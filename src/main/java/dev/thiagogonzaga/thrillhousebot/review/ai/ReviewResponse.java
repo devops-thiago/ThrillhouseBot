@@ -375,143 +375,142 @@ public record ReviewResponse(
       return withoutNulls(values).stream().map(CombiningMarks::bounded).toList();
     }
 
-    /** Convenience constructor for callers (and responses) that predate addressed gaps. */
-    public Summary(
-        int totalFindings,
-        int critical,
-        int high,
-        int medium,
-        int low,
-        String overallAssessment,
-        String prPurpose,
-        List<String> descriptionGaps,
-        List<String> suggestedLabels,
-        List<FileSummary> fileSummaries,
-        String walkthroughDiagram) {
-      this(
-          totalFindings,
-          critical,
-          high,
-          medium,
-          low,
-          overallAssessment,
-          prPurpose,
-          descriptionGaps,
-          suggestedLabels,
-          fileSummaries,
-          walkthroughDiagram,
-          List.of());
+    /**
+     * Starts a summary with nothing in it: no counts, no assessment or purpose, no gaps, labels,
+     * file summaries or diagram. Every component has that empty value, so none is an argument here;
+     * the five counts are adjacent {@code int}s and are set by name.
+     */
+    public static Builder builder() {
+      return new Builder();
+    }
+
+    /**
+     * A builder holding every component of this summary, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder()
+          .totalFindings(totalFindings)
+          .critical(critical)
+          .high(high)
+          .medium(medium)
+          .low(low)
+          .overallAssessment(overallAssessment)
+          .prPurpose(prPurpose)
+          .descriptionGaps(descriptionGaps)
+          .suggestedLabels(suggestedLabels)
+          .fileSummaries(fileSummaries)
+          .walkthroughDiagram(walkthroughDiagram)
+          .addressedGaps(addressedGaps);
+    }
+
+    /** Builds a {@link Summary} by component name; see {@link Summary#builder}. */
+    public static final class Builder {
+      private int totalFindings;
+      private int critical;
+      private int high;
+      private int medium;
+      private int low;
+      private String overallAssessment;
+      private String prPurpose;
+      private List<String> descriptionGaps = List.of();
+      private List<String> suggestedLabels = List.of();
+      private List<FileSummary> fileSummaries = List.of();
+      private String walkthroughDiagram;
+      private List<String> addressedGaps = List.of();
+
+      private Builder() {}
+
+      public Builder totalFindings(int totalFindings) {
+        this.totalFindings = totalFindings;
+        return this;
+      }
+
+      public Builder critical(int critical) {
+        this.critical = critical;
+        return this;
+      }
+
+      public Builder high(int high) {
+        this.high = high;
+        return this;
+      }
+
+      public Builder medium(int medium) {
+        this.medium = medium;
+        return this;
+      }
+
+      public Builder low(int low) {
+        this.low = low;
+        return this;
+      }
+
+      public Builder overallAssessment(String overallAssessment) {
+        this.overallAssessment = overallAssessment;
+        return this;
+      }
+
+      public Builder prPurpose(String prPurpose) {
+        this.prPurpose = prPurpose;
+        return this;
+      }
+
+      /** A null list, or a null element, is dropped as the record drops it. */
+      public Builder descriptionGaps(List<String> descriptionGaps) {
+        this.descriptionGaps = withoutNulls(descriptionGaps);
+        return this;
+      }
+
+      public Builder suggestedLabels(List<String> suggestedLabels) {
+        this.suggestedLabels = withoutNulls(suggestedLabels);
+        return this;
+      }
+
+      public Builder fileSummaries(List<FileSummary> fileSummaries) {
+        this.fileSummaries = withoutNulls(fileSummaries);
+        return this;
+      }
+
+      public Builder walkthroughDiagram(String walkthroughDiagram) {
+        this.walkthroughDiagram = walkthroughDiagram;
+        return this;
+      }
+
+      public Builder addressedGaps(List<String> addressedGaps) {
+        this.addressedGaps = withoutNulls(addressedGaps);
+        return this;
+      }
+
+      public Summary build() {
+        return new Summary(
+            totalFindings,
+            critical,
+            high,
+            medium,
+            low,
+            overallAssessment,
+            prPurpose,
+            descriptionGaps,
+            suggestedLabels,
+            fileSummaries,
+            walkthroughDiagram,
+            addressedGaps);
+      }
     }
 
     /** This summary with its description gaps replaced and no addressed gaps left to apply. */
     public Summary withDescriptionGaps(List<String> gaps) {
-      return new Summary(
-          totalFindings,
-          critical,
-          high,
-          medium,
-          low,
-          overallAssessment,
-          prPurpose,
-          gaps,
-          suggestedLabels,
-          fileSummaries,
-          walkthroughDiagram,
-          List.of());
+      return toBuilder().descriptionGaps(gaps).addressedGaps(List.of()).build();
     }
 
     /** This summary with its file summaries replaced; every other field is kept. */
     public Summary withFileSummaries(List<FileSummary> rows) {
-      return new Summary(
-          totalFindings,
-          critical,
-          high,
-          medium,
-          low,
-          overallAssessment,
-          prPurpose,
-          descriptionGaps,
-          suggestedLabels,
-          rows,
-          walkthroughDiagram,
-          addressedGaps);
+      return toBuilder().fileSummaries(rows).build();
     }
 
     static <T> List<T> withoutNulls(List<T> values) {
       return values == null ? List.of() : values.stream().filter(Objects::nonNull).toList();
-    }
-
-    /** Convenience constructor for callers (and responses) that predate label suggestions. */
-    public Summary(
-        int totalFindings,
-        int critical,
-        int high,
-        int medium,
-        int low,
-        String overallAssessment,
-        String prPurpose,
-        List<String> descriptionGaps) {
-      this(
-          totalFindings,
-          critical,
-          high,
-          medium,
-          low,
-          overallAssessment,
-          prPurpose,
-          descriptionGaps,
-          List.of());
-    }
-
-    /** Convenience constructor for callers (and responses) that predate per-file summaries. */
-    public Summary(
-        int totalFindings,
-        int critical,
-        int high,
-        int medium,
-        int low,
-        String overallAssessment,
-        String prPurpose,
-        List<String> descriptionGaps,
-        List<String> suggestedLabels) {
-      this(
-          totalFindings,
-          critical,
-          high,
-          medium,
-          low,
-          overallAssessment,
-          prPurpose,
-          descriptionGaps,
-          suggestedLabels,
-          List.of(),
-          null);
-    }
-
-    /** Convenience constructor for callers (and responses) that predate the walkthrough diagram. */
-    public Summary(
-        int totalFindings,
-        int critical,
-        int high,
-        int medium,
-        int low,
-        String overallAssessment,
-        String prPurpose,
-        List<String> descriptionGaps,
-        List<String> suggestedLabels,
-        List<FileSummary> fileSummaries) {
-      this(
-          totalFindings,
-          critical,
-          high,
-          medium,
-          low,
-          overallAssessment,
-          prPurpose,
-          descriptionGaps,
-          suggestedLabels,
-          fileSummaries,
-          null);
     }
   }
 }

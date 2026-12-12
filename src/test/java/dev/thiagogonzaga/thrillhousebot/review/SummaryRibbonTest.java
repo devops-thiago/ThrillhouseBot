@@ -120,18 +120,10 @@ class SummaryRibbonTest {
             .firstReview(true)
             .build();
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            null,
-            List.of("The description promises a retry that the change does not add."),
-            List.of(),
-            List.of(),
-            null);
+        ReviewResponse.Summary.builder()
+            .descriptionGaps(
+                List.of("The description promises a retry that the change does not add."))
+            .build();
 
     var summary = generator.generate(2, 5, 0, List.of(), aiSummary, round);
 
@@ -557,9 +549,7 @@ class SummaryRibbonTest {
   }
 
   private String withPurpose(String purpose) {
-    var aiSummary =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, purpose, List.of(), List.of(), List.of(), null);
+    var aiSummary = ReviewResponse.Summary.builder().prPurpose(purpose).build();
     return generator.generate(1, 5, 0, List.of(), aiSummary, round(ReviewState.APPROVE, true));
   }
 

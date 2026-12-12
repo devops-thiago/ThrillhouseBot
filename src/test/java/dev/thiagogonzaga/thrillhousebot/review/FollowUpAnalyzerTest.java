@@ -572,7 +572,13 @@ class FollowUpAnalyzerTest {
                 new ReviewResponse.Finding(
                     "high", "high", "src/C.java", 30, "Genuinely new bug", "d", null, null)),
             List.of(),
-            new ReviewResponse.Summary(2, 0, 1, 1, 0, "assessment", "purpose", List.of()));
+            ReviewResponse.Summary.builder()
+                .totalFindings(2)
+                .high(1)
+                .medium(1)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .build());
 
     var result =
         analyzer.dropRepliedDuplicates(
@@ -5572,7 +5578,12 @@ class FollowUpAnalyzerTest {
     return new ReviewResponse(
         List.of(findings),
         List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-        new ReviewResponse.Summary(findings.length, 0, 0, findings.length, 0, "a", "p", List.of()));
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.length)
+            .medium(findings.length)
+            .overallAssessment("a")
+            .prPurpose("p")
+            .build());
   }
 
   private static List<String> titlesOf(ReviewResponse response) {

@@ -418,6 +418,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   `resolveMissingPrDetails` never fills it: a caller that does not know it passes an empty one.
   Every other component starts as not known yet, and a description the request does not carry
   stays `null` so that `resolveMissingPrDetails` reads it.
+  `ReviewResponse.Summary.builder()` (#1743) takes no argument: an empty summary is a value the
+  code builds on purpose. Jackson still reads a summary through the canonical constructor and
+  its `@JsonProperty` names (`ReviewResponseTest.aStoredSummaryIsReadAndWrittenBackUnchanged`).
+  A copy that must not carry the addressed gaps on says so with `.addressedGaps(List.of())`, as
+  `withDescriptionGaps`, `SecurityScan` and `PromptLabelScrubber` do.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

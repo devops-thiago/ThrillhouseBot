@@ -2369,18 +2369,14 @@ class SecurityScanTest {
   void aSummaryThatReachesTheMergeIsScrubbedToo() {
     var key = fake.googleApiKey();
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Adds " + key,
-            "Purpose " + key,
-            List.of("gap " + key),
-            List.of("security"),
-            List.of(new ReviewResponse.FileSummary("a.env", "sets " + key)),
-            "flowchart TD\n  A[" + key + "]");
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Adds " + key)
+            .prPurpose("Purpose " + key)
+            .descriptionGaps(List.of("gap " + key))
+            .suggestedLabels(List.of("security"))
+            .fileSummaries(List.of(new ReviewResponse.FileSummary("a.env", "sets " + key)))
+            .walkthroughDiagram("flowchart TD\n  A[" + key + "]")
+            .build();
     var merged =
         merge(
             scan(true, false),

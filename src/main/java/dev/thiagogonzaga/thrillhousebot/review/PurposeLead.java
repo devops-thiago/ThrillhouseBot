@@ -264,19 +264,7 @@ final class PurposeLead {
 
   private static ReviewResponse.Summary withPurpose(
       ReviewResponse.Summary summary, String purpose) {
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        summary.overallAssessment(),
-        purpose,
-        summary.descriptionGaps(),
-        summary.suggestedLabels(),
-        summary.fileSummaries(),
-        summary.walkthroughDiagram(),
-        summary.addressedGaps());
+    return summary.toBuilder().prPurpose(purpose).build();
   }
 
   private static boolean isBlank(String text) {

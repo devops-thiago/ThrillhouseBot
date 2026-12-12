@@ -259,7 +259,9 @@ final class DescriptionGapCarryover {
     ReviewResponse.Summary apply(ReviewResponse.Summary summary) {
       if (summary == null) {
         var kept = screened(gaps);
-        return kept.isEmpty() ? null : new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, kept);
+        return kept.isEmpty()
+            ? null
+            : ReviewResponse.Summary.builder().descriptionGaps(kept).build();
       }
       // The call saw the first carried gaps as G1…Gk, so in its own gaps a G<n> up to k is one of
       // them even when words follow it (#974), short of a name such as "G1 GC" or "G1-specific";

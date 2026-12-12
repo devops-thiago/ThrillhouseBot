@@ -70,8 +70,12 @@ class SeverityCalibratorTest {
     return new ReviewResponse(
         List.of(findings),
         List.of(),
-        new ReviewResponse.Summary(
-            findings.length, 0, 0, 0, findings.length, "assessment", "purpose", List.of()));
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.length)
+            .low(findings.length)
+            .overallAssessment("assessment")
+            .prPurpose("purpose")
+            .build());
   }
 
   private static ReviewResponse.Finding calibrateOne(ReviewResponse.Finding raw) {

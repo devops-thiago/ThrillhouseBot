@@ -60,8 +60,13 @@ class OverviewScreenTest {
 
   private static ReviewResponse.Summary summary(
       String purpose, List<ReviewResponse.FileSummary> files) {
-    return new ReviewResponse.Summary(
-        1, 0, 1, 0, 0, "ok", purpose, List.of(), List.of(), files, null, List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment("ok")
+        .prPurpose(purpose)
+        .fileSummaries(files)
+        .build();
   }
 
   private static ReviewResponse.FileSummary row(String path, String text) {
@@ -267,19 +272,13 @@ class OverviewScreenTest {
   @Test
   void onlyTheAssessmentChangingStillYieldsANewSummary() {
     var answer =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "Solid. It is +555 lines across 6 directories.",
-            "Adds a retry.",
-            List.of(),
-            List.of(),
-            List.of(row("react/src/main.tsx", "renders")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("Solid. It is +555 lines across 6 directories.")
+            .prPurpose("Adds a retry.")
+            .fileSummaries(List.of(row("react/src/main.tsx", "renders")))
+            .build();
 
     var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH);
 
@@ -545,15 +544,10 @@ class OverviewScreenTest {
   @Test
   void eachPurposeCutIsLoggedWithoutItsText() {
     var answer =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Fine. One medium finding remains.",
-            "Closes ABCD-77. Adds a dashboard. It touches 6 files.",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Fine. One medium finding remains.")
+            .prPurpose("Closes ABCD-77. Adds a dashboard. It touches 6 files.")
+            .build();
 
     try (var log = CapturedLog.of(OverviewScreen.class)) {
       assertEquals(

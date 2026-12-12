@@ -398,7 +398,14 @@ class DescriptionGapCollapseTest {
 
   /** The Description vs. Implementation section rendered for one gap and one finding. */
   private static String section(String gap, Finding finding, String prText, String issue) {
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "Adds a service.", List.of(gap));
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("Adds a service.")
+            .descriptionGaps(List.of(gap))
+            .build();
     var round =
         ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
             .mediumCount(1)

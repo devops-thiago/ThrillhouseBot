@@ -772,15 +772,11 @@ class LinkedIssueCriteriaTest {
             .highestRisk(RiskLevel.LOW)
             .build();
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "The issue's 'declines two offers' rule is not honored.",
-            List.of(credited));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("The issue's 'declines two offers' rule is not honored.")
+            .descriptionGaps(List.of(credited))
+            .build();
 
     var rendered =
         new PrSummaryGenerator(false)
@@ -1143,7 +1139,12 @@ class LinkedIssueCriteriaTest {
             0,
             List.of(),
             new CiFailureOverview.Overview(
-                new ReviewResponse.Summary(1, 0, 1, 0, 0, "ok", "Adds a refill queue.", List.of()),
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .high(1)
+                    .overallAssessment("ok")
+                    .prPurpose("Adds a refill queue.")
+                    .build(),
                 ""),
             result,
             sources);
@@ -1195,8 +1196,10 @@ class LinkedIssueCriteriaTest {
             new CiFailureOverview.Overview(
                 DescriptionGapCarryover.of(conversation, bot, ISSUE_267)
                     .apply(
-                        new ReviewResponse.Summary(
-                            0, 0, 0, 0, 0, "ok", "Adds a queue.", List.of())),
+                        ReviewResponse.Summary.builder()
+                            .overallAssessment("ok")
+                            .prPurpose("Adds a queue.")
+                            .build()),
                 ""),
             fixed,
             sources);
@@ -1750,15 +1753,11 @@ class LinkedIssueCriteriaTest {
             + " freed";
     var carried = "Linked issue #281: " + sweep + " — no changed file runs a sweep.";
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds a Go lane allocator. Issue #281 is linked as the feature ticket.",
-            List.of(carried));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a Go lane allocator. Issue #281 is linked as the feature ticket.")
+            .descriptionGaps(List.of(carried))
+            .build();
 
     var verdicts =
         List.of(

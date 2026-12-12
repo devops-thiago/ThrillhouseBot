@@ -733,20 +733,16 @@ public final class PromptLabelScrubber {
 
   private static ReviewResponse.Summary scrub(ReviewResponse.Summary s, Set<String> paths) {
     var scrubbed =
-        new ReviewResponse.Summary(
-            s.totalFindings(),
-            s.critical(),
-            s.high(),
-            s.medium(),
-            s.low(),
-            scrub(s.overallAssessment(), paths),
-            scrub(s.prPurpose(), paths),
-            s.descriptionGaps().stream().map(g -> scrub(g, paths)).toList(),
-            s.suggestedLabels(),
-            s.fileSummaries().stream()
-                .map(f -> new ReviewResponse.FileSummary(f.path(), scrub(f.summary(), paths)))
-                .toList(),
-            s.walkthroughDiagram());
+        s.toBuilder()
+            .overallAssessment(scrub(s.overallAssessment(), paths))
+            .prPurpose(scrub(s.prPurpose(), paths))
+            .descriptionGaps(s.descriptionGaps().stream().map(g -> scrub(g, paths)).toList())
+            .fileSummaries(
+                s.fileSummaries().stream()
+                    .map(f -> new ReviewResponse.FileSummary(f.path(), scrub(f.summary(), paths)))
+                    .toList())
+            .addressedGaps(List.of())
+            .build();
     // The same instance when nothing leaked, so a caller holding the model's summary still does.
     return scrubbed.equals(s) ? s : scrubbed;
   }

@@ -2461,8 +2461,7 @@ class AiReviewServiceTest {
         new ReviewResponse(
             List.of(),
             List.of(),
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", "p", List.of(), List.of(), List.of(), null));
+            ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build());
     when(repairService.repair(anyLong(), eq(AiResponses.ModelLane.CONCISE), anyString(), any()))
         .thenReturn(Optional.of(new ResponseRepairService.Repair(repaired, repairedBody)));
     when(parser.unreadFileSummaries(repairedBody)).thenReturn(Optional.of("a.py: x"));
@@ -2529,8 +2528,11 @@ class AiReviewServiceTest {
         new ReviewResponse(
             List.of(),
             List.of(),
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", "p", List.of("gap"), List.of(), List.of(), null));
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("p")
+                .descriptionGaps(List.of("gap"))
+                .build());
     when(parser.parseSummary(raw)).thenReturn(parsed);
     when(parser.unreadFileSummaries(raw)).thenReturn(Optional.of("a.py: adds X"));
     var rows = List.of(new ReviewResponse.FileSummary("a.py", "Adds X"));
@@ -2555,24 +2557,16 @@ class AiReviewServiceTest {
         new ReviewResponse(
             List.of(),
             List.of(),
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                "ok",
-                "p",
-                List.of(),
-                List.of(),
-                List.of(new ReviewResponse.FileSummary("a.py", "x")),
-                null));
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("p")
+                .fileSummaries(List.of(new ReviewResponse.FileSummary("a.py", "x")))
+                .build());
     var noRows =
         new ReviewResponse(
             List.of(),
             List.of(),
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", "p", List.of(), List.of(), List.of(), null));
+            ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build());
     var noSummary = new ReviewResponse(List.of(), List.of(), null);
     when(parser.parseSummary(anyString())).thenReturn(withRows, noRows, noSummary, noRows);
     when(parser.unreadFileSummaries(anyString()))
@@ -2597,8 +2591,7 @@ class AiReviewServiceTest {
             new ReviewResponse(
                 List.of(),
                 List.of(),
-                new ReviewResponse.Summary(
-                    0, 0, 0, 0, 0, "ok", "p", List.of(), List.of(), List.of(), null)));
+                ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build()));
 
     service.review(session, PROMPT_INPUTS);
 

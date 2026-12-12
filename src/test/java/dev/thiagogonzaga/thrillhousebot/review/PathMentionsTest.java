@@ -90,8 +90,12 @@ class PathMentionsTest {
 
   private static ReviewResponse.Summary summary(
       String purpose, List<String> gaps, List<ReviewResponse.FileSummary> files) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "Comment.", purpose, gaps, List.of(), files, null, List.of());
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("Comment.")
+        .prPurpose(purpose)
+        .descriptionGaps(gaps)
+        .fileSummaries(files)
+        .build();
   }
 
   /** react #249: the purpose sentence naming a README path that does not exist is cut. */
@@ -330,7 +334,7 @@ class PathMentionsTest {
     var files = new ArrayList<>(C_302);
     files.add(new FileDiff("docs/CONFIG-C.md", "added", 9, 0, 9, "+| `DOCK_PORT` | Port. |"));
     files.add(new FileDiff("docs/C-V19.md", "renamed", 0, 0, 0, null, "README.md"));
-    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, purpose, List.of());
+    var summary = ReviewResponse.Summary.builder().prPurpose(purpose).build();
 
     var screened =
         InventedArtifacts.screen(
@@ -357,15 +361,10 @@ class PathMentionsTest {
   void eachPurposeCutIsLoggedWithoutItsText() {
     var mentions = mentions(REACT, "", REACT_TREE);
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Fine. It edits docs/GONE.md.",
-            "It pages loans. It edits docs/NOPE.md.",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Fine. It edits docs/GONE.md.")
+            .prPurpose("It pages loans. It edits docs/NOPE.md.")
+            .build();
 
     try (var log = CapturedLog.of(PathMentions.class)) {
       mentions.screen(summary, PurposeCuts.logged());
@@ -378,7 +377,7 @@ class PathMentionsTest {
     }
     // Screened only to be judged, a lead it cuts is recorded and not logged.
     var quiet = PurposeCuts.quiet();
-    var lead = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, "It edits docs/NOPE.md.", List.of());
+    var lead = ReviewResponse.Summary.builder().prPurpose("It edits docs/NOPE.md.").build();
     try (var log = CapturedLog.of(PathMentions.class)) {
       assertEquals("", mentions.screen(lead, quiet).prPurpose());
       assertTrue(quiet.leadCut());
@@ -677,22 +676,16 @@ class PathMentionsTest {
   void everySummaryFieldIsScreened() {
     var mentions = mentions(REACT, "", REACT_TREE);
     var input =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Comment. See docs/NOPE.md.",
-            null,
-            List.of("The description names docs/NOPE.md.", "The issue asks for paging."),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary(
-                    "react/src/loans/paging.ts", "Pages rows. Mirrors src/old/pager.ts."),
-                new ReviewResponse.FileSummary("docs/REACT-V17.md", "The moved README.")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Comment. See docs/NOPE.md.")
+            .descriptionGaps(
+                List.of("The description names docs/NOPE.md.", "The issue asks for paging."))
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary(
+                        "react/src/loans/paging.ts", "Pages rows. Mirrors src/old/pager.ts."),
+                    new ReviewResponse.FileSummary("docs/REACT-V17.md", "The moved README.")))
+            .build();
 
     var screened = mentions.screen(input, PurposeCuts.logged());
 
@@ -818,19 +811,11 @@ class PathMentionsTest {
     var diagram =
         "flowchart TD\n  A[\"README to docs/REACT-VIV.md\"] --> B[\"react/paging.ts rows\"]";
     var input =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds paging.",
-            List.of(),
-            List.of(),
-            List.of(),
-            diagram,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds paging.")
+            .walkthroughDiagram(diagram)
+            .build();
 
     assertEquals(
         "flowchart TD\n  A[\"README to \"] --> B[\"react/src/loans/paging.ts rows\"]",

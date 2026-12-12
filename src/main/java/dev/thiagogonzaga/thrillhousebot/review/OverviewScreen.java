@@ -310,19 +310,11 @@ final class OverviewScreen {
         && Objects.equals(assessment, summary.overallAssessment())) {
       return summary;
     }
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        assessment,
-        purpose,
-        summary.descriptionGaps(),
-        summary.suggestedLabels(),
-        fileSummaries,
-        summary.walkthroughDiagram(),
-        summary.addressedGaps());
+    return summary.toBuilder()
+        .overallAssessment(assessment)
+        .prPurpose(purpose)
+        .fileSummaries(fileSummaries)
+        .build();
   }
 
   /**
