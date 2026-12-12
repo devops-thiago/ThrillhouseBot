@@ -101,20 +101,16 @@ class AssembledPromptVocabularyTest {
             .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "o",
-            "r",
-            1,
-            "headsha",
-            "Round charges half up",
-            "Fixes #7",
-            "basesha",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            false,
-            "main",
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("headsha")
+            .prTitle("Round charges half up")
+            .prDescription("Fixes #7")
+            .baseSha("basesha")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .baseRef("main")
+            .build();
     return assembler.assemble(
         ctx,
         req,

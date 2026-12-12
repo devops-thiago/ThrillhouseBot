@@ -57,18 +57,15 @@ class ReviewNotifierTest {
   private static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-09-29T12:00:00Z"), ZoneOffset.UTC);
   private static final ReviewRequest REQUEST =
-      new ReviewRequest(
-          "octo",
-          "repo",
-          42,
-          "0123456789",
-          "Title",
-          "",
-          "base",
-          "main",
-          1L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      ReviewRequest.builder("octo", "repo", 42)
+          .commitSha("0123456789")
+          .prTitle("Title")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(1L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
   private static final ReviewResult CLEAN =
       ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
           .firstReview(true)

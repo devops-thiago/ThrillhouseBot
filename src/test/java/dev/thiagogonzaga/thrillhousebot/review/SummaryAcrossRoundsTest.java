@@ -2230,8 +2230,15 @@ class SummaryAcrossRoundsTest {
           new PendingReviewGuard());
 
   private static final ReviewOrchestrator.ReviewRequest REQUEST =
-      new ReviewOrchestrator.ReviewRequest(
-          "o", "r", 1, "sha", "t", "", "base", "main", 9L, TestScopes.REPOSITORY_ID, false);
+      ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+          .commitSha("sha")
+          .prTitle("t")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(9L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
 
   /** Runs the post-review thread resolution for {@code result} over {@code threads}. */
   private void resolveThreads(

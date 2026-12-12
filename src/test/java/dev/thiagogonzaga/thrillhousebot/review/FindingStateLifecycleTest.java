@@ -422,8 +422,16 @@ class FindingStateLifecycleTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String head) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner", "repo", PR, head, "t", "b", "base", "main", 31L, 310L, false, "main", false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", PR)
+        .commitSha(head)
+        .prTitle("t")
+        .prDescription("b")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(31L)
+        .repositoryId(310L)
+        .baseRef("main")
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(

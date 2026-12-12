@@ -83,23 +83,24 @@ class ReviewedHeadIsNotReviewedAgainTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest automatic(String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner", "repo", 42, sha, "title", null, "", "main", 1L, TestScopes.REPOSITORY_ID, false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+        .commitSha(sha)
+        .prTitle("title")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 
   private static ReviewOrchestrator.ReviewRequest manual() {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        42,
-        "",
-        "(manual review)",
-        "",
-        "",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        true);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+        .prTitle("(manual review)")
+        .prDescription("")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .manualTrigger(true)
+        .build();
   }
 
   /** Every automatic review is posted for the head it names, and the manual one for this head. */

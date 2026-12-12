@@ -795,18 +795,15 @@ class ReviewPublisherTest {
   void agentNextStepsOnTheReviewRequestPathNamesTheHeadAndKeepsCommandHintsVerbatim() {
     when(agentNextStepsConfig.enabled()).thenReturn(true);
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "o",
-            "r",
-            1,
-            "abcdef1234567890abcdef1234567890abcdef12",
-            "t",
-            "",
-            "base",
-            "main",
-            9L,
-            TestScopes.REPOSITORY_ID,
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("abcdef1234567890abcdef1234567890abcdef12")
+            .prTitle("t")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(9L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
     var doubleCheck =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var result =
@@ -1223,8 +1220,15 @@ class ReviewPublisherTest {
     // behind no flag and posts on this round regardless, so it carries the names.
     followUpSummaryEnabled(false);
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "o", "r", 1, "sha", "t", "", "base", "main", 9L, TestScopes.REPOSITORY_ID, false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("sha")
+            .prTitle("t")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(9L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
     // A thread exists on the PR, just not for this finding — so the reply surface is skipped for
     // being unmatched, not for the PR having no inline comments at all.
     var otherThread =

@@ -942,20 +942,13 @@ public class ReviewContextLoader {
       return req;
     }
     var pr = prClient.getPullRequest(auth, ACCEPT, req.owner(), req.repo(), req.prNumber());
-    return new ReviewOrchestrator.ReviewRequest(
-        req.owner(),
-        req.repo(),
-        req.prNumber(),
-        namesHead ? req.commitSha() : headOf(pr),
-        pr.title() != null ? pr.title() : req.prTitle(),
-        pr.body() != null ? pr.body() : "",
-        pr.base() != null ? pr.base().sha() : "",
-        req.defaultBranch(),
-        req.installationId(),
-        req.repositoryId(),
-        req.isManualTrigger(),
-        pr.base() != null ? pr.base().ref() : "",
-        req.forceSummary());
+    return req.toBuilder()
+        .commitSha(namesHead ? req.commitSha() : headOf(pr))
+        .prTitle(pr.title() != null ? pr.title() : req.prTitle())
+        .prDescription(pr.body() != null ? pr.body() : "")
+        .baseSha(pr.base() != null ? pr.base().sha() : "")
+        .baseRef(pr.base() != null ? pr.base().ref() : "")
+        .build();
   }
 
   private static String headOf(GitHubPullRequestClient.PullRequestDetails pr) {
