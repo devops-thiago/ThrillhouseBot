@@ -65,8 +65,7 @@ final class StandInThreads {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   static final String NOTE = SecurityScan.STAND_IN_NOTE;
 

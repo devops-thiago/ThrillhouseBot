@@ -87,8 +87,7 @@ class OpenSetCorpusReplayTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   /** One thread the bot opened: its root comment's id, file and marker, and the round it is of. */
   private record PostedThread(long id, String path, String title, String marker, int round) {

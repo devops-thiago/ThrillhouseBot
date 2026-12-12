@@ -242,15 +242,9 @@ class FindingPipelineTest {
   }
 
   private static DiffBudgetPlanner.BudgetPlan multiBatchPlan(List<String> omittedByName) {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(batch("a.java"), batch("b.java")),
-        omittedByName,
-        List.of(),
-        true,
-        null,
-        null,
-        null,
-        null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+        .omittedFiles(omittedByName)
+        .build();
   }
 
   @Test
@@ -1293,8 +1287,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length", null, true));
 
@@ -1325,8 +1320,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
 
@@ -1392,8 +1388,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiReviewException("AI review timed out after PT5M", 1, null));
 
@@ -1876,9 +1873,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("clipped.java")), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("clipped.java")), true).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -1897,9 +1892,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -1928,8 +1921,9 @@ class FindingPipelineTest {
 
   private static DiffBudgetPlanner.BudgetPlan singleBatchPlan(
       DiffBudgetPlanner.DiffBatch batch, List<String> omittedByName) {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(batch), omittedByName, List.of(), true, null, null, null, null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(batch), true)
+        .omittedFiles(omittedByName)
+        .build();
   }
 
   /**
@@ -2003,17 +1997,10 @@ class FindingPipelineTest {
             List.of(app),
             null);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/App.java")),
-            List.of("vendor/bundle.js" + injected),
-            List.of(),
-            List.of("assets/logo.png" + injected),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("src/App.java")), true)
+            .omittedFiles(List.of("vendor/bundle.js" + injected))
+            .patchlessFiles(List.of("assets/logo.png" + injected))
+            .build();
 
     var diff = captureBudgetedReviewDiff(session, ctx, plan);
 
@@ -2046,17 +2033,11 @@ class FindingPipelineTest {
             new FileDiff(
                 "src/a" + injected + "/Tiny.java", "modified", 3, 1, 4, "@@ -1 +1 @@\n+x\n"));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/a" + injected + "/Tiny.java")),
-            List.of("vendor/bundle.js" + injected),
-            List.of(),
-            List.of("assets/logo.png" + injected),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(batch("src/a" + injected + "/Tiny.java")), true)
+            .omittedFiles(List.of("vendor/bundle.js" + injected))
+            .patchlessFiles(List.of("assets/logo.png" + injected))
+            .build();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -2093,17 +2074,9 @@ class FindingPipelineTest {
     var app = new FileDiff("src/App.java", "modified", 3, 0, 3, "@@ -1 +1 @@\n+x\n");
     var ctx = reviewContext(List.of(app), List.of(app), null);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/App.java")),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("src/App.java")), true)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
 
     var diff = captureBudgetedReviewDiff(session, ctx, plan);
 
@@ -2124,17 +2097,10 @@ class FindingPipelineTest {
     var ctx = reviewContext(List.of(app, logo), List.of(app, logo), null);
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/App.java"), batch("src/App.java")),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(batch("src/App.java"), batch("src/App.java")), true)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
@@ -2260,8 +2226,9 @@ class FindingPipelineTest {
             session,
             new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", ""),
             ctx,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+                .omittedFiles(List.of("a.java", "b.java"))
+                .build(),
             new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
             ReviewEvidence.NONE);
     verify(aiReviewService, never()).review(any(), any());
@@ -3153,23 +3120,15 @@ class FindingPipelineTest {
       var rest = batchOfWhole(files.subList(1, 3));
       return switch (this) {
         case WHOLE_DIFF_CALL ->
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(batchOfWhole(files)), List.of(), List.of(), false, null, null, null, null);
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(batchOfWhole(files)), false).build();
         case ONE_BUDGETED_CALL -> singleBatchPlan(batchOfWhole(files), List.of());
         case SEVERAL_CALLS, FAILED_CALL ->
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(a, rest), List.of(), List.of(), true, null, null, null, null);
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(a, rest), true).build();
         case OVER_BUDGET -> singleBatchPlan(a, List.of("b.java", "c.java"));
         case NO_CALL ->
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(),
-                List.of("a.java", "b.java", "c.java"),
-                List.of(),
-                true,
-                null,
-                null,
-                null,
-                null);
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+                .omittedFiles(List.of("a.java", "b.java", "c.java"))
+                .build();
       };
     }
   }
@@ -3319,17 +3278,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -3453,9 +3404,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("Dockerfile")), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("Dockerfile")), true).build();
     var raised =
         new ReviewResponse.Finding(
             "medium",
@@ -3506,9 +3455,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("Dockerfile")), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("Dockerfile")), true).build();
     var raised =
         new ReviewResponse.Finding(
             "medium",
@@ -3548,9 +3495,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     when(aiReviewService.review(eq(session), any()))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
 
@@ -3771,8 +3716,9 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java"))
+            .build();
     lenient().when(budgetPlanner.callCapLeavesNoSummaryCall()).thenReturn(true);
     var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "n/a", "big change", List.of());
     when(aiReviewService.summarize(eq(session), any()))
@@ -3796,9 +3742,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     when(aiReviewService.review(eq(session), any()))
         .thenThrow(
             new AiResponseTruncatedException("finish_reason=length", partialBatchBody(), false));
@@ -3988,8 +3932,9 @@ class FindingPipelineTest {
             new FileDiff("b.java", "modified", 2, 0, 2, "@@ -1 +1 @@\n+y\n"));
     var batch = new DiffBudgetPlanner.DiffBatch("### a.java\n### b.java\n", batchFiles, 10);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch), List.of(), List.of("a.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch), true)
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
             new ReviewResponse(
@@ -4017,15 +3962,9 @@ class FindingPipelineTest {
                     any()))
         .thenReturn(Map.of(1, "a.java"));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java"), batch("b.java")),
-            List.of(),
-            List.of("a.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
             new ReviewResponse(List.of(), List.of(keyed(1, "resolved", "looks fixed")), null));
@@ -4142,15 +4081,9 @@ class FindingPipelineTest {
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("pom.xml")),
-            List.of(),
-            clipped ? List.of("pom.xml") : List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("pom.xml")), true)
+            .clippedFiles(clipped ? List.of("pom.xml") : List.of())
+            .build();
 
     var result =
         pipeline.run(
@@ -4189,15 +4122,8 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("pom.xml"), batch("CHANGELOG.md")),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("pom.xml"), batch("CHANGELOG.md")), true)
+            .build();
 
     var result =
         pipeline.run(
@@ -4308,17 +4234,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            batched
-                ? List.of(batch("pom.xml"), batch("src/main/java/Foo.java"))
-                : List.of(batch("pom.xml")),
-            List.of(),
-            clipped ? List.of("pom.xml") : List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                batched
+                    ? List.of(batch("pom.xml"), batch("src/main/java/Foo.java"))
+                    : List.of(batch("pom.xml")),
+                true)
+            .clippedFiles(clipped ? List.of("pom.xml") : List.of())
+            .build();
 
     var result =
         pipeline.run(
@@ -4530,15 +4452,9 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java"), batch("b.java")),
-            List.of(),
-            List.of("a.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(1_000_000);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -4572,15 +4488,10 @@ class FindingPipelineTest {
             null);
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java"), batch("b.java")),
-            List.of("z.java"),
-            List.of("a.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+            .omittedFiles(List.of("z.java"))
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(1_000_000);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5091,8 +5002,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
     var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "too large", "unknown", List.of());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
@@ -5121,9 +5033,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var template =
         new AiReviewService.PromptInputs("(no changes detected)", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5310,9 +5220,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var docs = batchAdding("README.md", "| `X_KEY` | the key | `1` |");
     var code = batchAdding("src/main/java/app/Plain.java", "  var total = a + b;");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(docs, code), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(docs, code), true).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5401,9 +5309,7 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs(
             "raw legacy diff", "ctx", "base", "s", "t", "", "", "", "ASSEMBLED_PROMPT");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5428,17 +5334,12 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("", "ctx", "", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(
-                batchAdding("src/main/java/app/Trigger.java", REGEX_ADDITION),
-                batchAdding("src/main/java/app/Plain.java", "  var total = a + b;")),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(
+                    batchAdding("src/main/java/app/Trigger.java", REGEX_ADDITION),
+                    batchAdding("src/main/java/app/Plain.java", "  var total = a + b;")),
+                true)
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -6699,8 +6600,7 @@ class FindingPipelineTest {
             session,
             new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", ""),
             reviewContext(),
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build(),
             new DiffLineResolver(Map.of()),
             ReviewEvidence.NONE);
 

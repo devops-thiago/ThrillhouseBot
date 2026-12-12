@@ -406,6 +406,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   `ReviewContext.builder(files, lineResolverSupplier)` takes the two components with no value
   that means "none", every other one starts as a pull request with no earlier round, and
   `ReviewContextBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `DiffBudgetPlanner.BudgetPlan.builder(batches, budgeted)` (#1741) sets only what the planner
+  decides: the omitted, clipped and patchless files. The slots the review pass writes while it
+  runs always start empty, and the plan has no `toBuilder()`, because a copy would share those
+  live slots with the plan it came from or lose what was recorded on them. A test that needs a
+  plan built on a slot of its own calls the canonical constructor.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

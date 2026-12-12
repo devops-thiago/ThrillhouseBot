@@ -75,8 +75,7 @@ class RedactedSecretAcrossRoundsTest {
           BlockingStrictness.BALANCED);
 
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   /** The head both rounds review when it does not move. */
   private FileDiff head() {

@@ -300,8 +300,7 @@ class RetriedFollowUpRoundTest {
             session,
             new AiReviewService.PromptInputs("diff", "ctx", "", "", "", previousFindings, ""),
             ctx,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build(),
             ctx.lineResolver(),
             ReviewEvidence.NONE);
 
@@ -375,8 +374,9 @@ class RetriedFollowUpRoundTest {
             session,
             new AiReviewService.PromptInputs("diff", "ctx", "", "", "", "", ""),
             ctx,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of("rust/src/huge.rs"), List.of(), true, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+                .omittedFiles(List.of("rust/src/huge.rs"))
+                .build(),
             ctx.lineResolver(),
             ReviewEvidence.NONE);
 
@@ -386,8 +386,7 @@ class RetriedFollowUpRoundTest {
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(), List.of(), List.of(), false, null, null, null, null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
   }
 
   /** The round as it is stored and read back: through its JSON, as the session history holds it. */

@@ -415,26 +415,21 @@ class DescriptionFindingAcrossRoundsTest {
     var guarded = rounds.guarded(ctx, List.of());
     // The round reviewed the file the race is on, so the decline is weighed against that code.
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(
-                new DiffBudgetPlanner.DiffBatch(
-                    "--- src/Server.java\n+    count++;\n",
-                    List.of(
-                        new GitHubPullRequestClient.FileDiff(
-                            "src/Server.java",
-                            "modified",
-                            1,
-                            0,
-                            1,
-                            "@@ -55 +55 @@\n+    count++;")),
-                    10)),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(
+                    new DiffBudgetPlanner.DiffBatch(
+                        "--- src/Server.java\n+    count++;\n",
+                        List.of(
+                            new GitHubPullRequestClient.FileDiff(
+                                "src/Server.java",
+                                "modified",
+                                1,
+                                0,
+                                1,
+                                "@@ -55 +55 @@\n+    count++;")),
+                        10)),
+                true)
+            .build();
 
     var third =
         new VerdictBuilder(
