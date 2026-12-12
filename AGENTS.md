@@ -398,7 +398,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   safe default: a verdict left out would read as one with every earlier round readable, and
   could approve a round that should be held. A copy goes through `toBuilder()`, so a component
   added later is carried with no change at the call site. Do not add a shorter constructor for a
-  new component; give it a default in `ReviewResult.Builder`.
+  new component: give it a default in `ReviewResult.Builder` and a line in `toBuilder()`, which
+  lists every component and would otherwise copy the new one as its default.
+  `ReviewResultTest.aCopyThroughTheBuilderKeepsEveryComponent` fails for a component the test
+  leaves at its default, so a new one cannot skip the check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

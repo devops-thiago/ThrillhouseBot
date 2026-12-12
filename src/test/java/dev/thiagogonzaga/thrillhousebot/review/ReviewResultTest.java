@@ -1315,7 +1315,7 @@ class ReviewResultTest {
   }
 
   @Test
-  void aCopyThroughTheBuilderKeepsEveryComponent() {
+  void aCopyThroughTheBuilderKeepsEveryComponent() throws ReflectiveOperationException {
     var finding = new Finding(RiskLevel.HIGH, "f", 1, "t", "d", null, null);
     var carried = new Finding(RiskLevel.LOW, "g", 2, "t", "d", null, null);
     var truncation =
@@ -1352,6 +1352,30 @@ class ReviewResultTest {
             List.of(carried));
 
     assertEquals(original, original.toBuilder().build());
+    // The equality above proves a component is copied only when it differs from the builder's
+    // default here. A component added to the record must be given such a value in this test.
+    var defaults = ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null)).build();
+    for (var component : ReviewResult.class.getRecordComponents()) {
+      assertNotEquals(
+          component.getAccessor().invoke(defaults),
+          component.getAccessor().invoke(original),
+          component.getName() + " is at its default, so the copy is not checked for it");
+    }
+  }
+
+  @Test
+  void aCopyKeepsTheStateDerivedWhenTheRoundWasBuilt() {
+    var critical = new Finding(RiskLevel.CRITICAL, "f", 1, "t", "d", null, null);
+    var round =
+        ReviewResult.builder(List.of(critical), ReviewResult.Verdict.of(null))
+            .criticalCount(1)
+            .highestRisk(RiskLevel.CRITICAL)
+            .build();
+
+    var copy = round.toBuilder().findings(List.of()).criticalCount(0).highestRisk(null).build();
+
+    assertEquals(ReviewState.fromHighestRisk(RiskLevel.CRITICAL), round.reviewState());
+    assertEquals(round.reviewState(), copy.reviewState());
   }
 
   @Test
