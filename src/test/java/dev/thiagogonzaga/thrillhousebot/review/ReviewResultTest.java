@@ -1287,7 +1287,7 @@ class ReviewResultTest {
   }
 
   @Test
-  void aBuiltResultStartsAsAFirstCompleteReviewOfACleanChange() {
+  void aBuiltResultStartsAsACompleteFollowUpReviewOfACleanChange() {
     var built =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
 

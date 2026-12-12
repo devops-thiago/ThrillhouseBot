@@ -125,8 +125,9 @@ public record ReviewResult(
    * Starts a result from the two components no result may leave to a default: the round's findings
    * and its verdict. A verdict left out would be read as one with every earlier round readable,
    * which can allow an approval that should be held, so both are arguments here and not setters.
-   * Every other component starts at the value of a first, complete review of a clean change: no
-   * counts, no risk, an empty summary, nothing omitted, CI readable and its required set known.
+   * Every other component starts at the value of a complete review of a clean change: no counts, no
+   * risk, an empty summary, nothing omitted, CI readable and its required set known. The result is
+   * not a first review unless {@link Builder#firstReview} says so.
    */
   public static Builder builder(List<Finding> findings, Verdict verdict) {
     return new Builder(findings, verdict);
