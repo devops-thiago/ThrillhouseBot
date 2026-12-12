@@ -2689,73 +2689,18 @@ class ReviewContextLoaderTest {
   void nullRepoSettingsDefaultToEmptySettings() {
     var priorStart = java.time.Instant.parse("2026-01-01T00:00:00Z");
     var withStarts =
-        new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            List.of(),
-            SupersededFindingsCarryover.Carried.NONE,
-            "",
-            false,
-            VerifiedWriters.none(),
-            List.of(priorStart),
-            null,
-            true,
-            CitedLocationResolver.RepositoryListing.NONE);
+        ReviewContextLoader.ReviewContext.builder(List.of(), () -> new DiffLineResolver(Map.of()))
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .priorRoundStarts(List.of(priorStart))
+            .build();
     assertEquals(RepoSettings.EMPTY, withStarts.repoSettings());
     assertNull(withStarts.repoCheckFailOn());
     assertTrue(withStarts.inlineCommentsComplete());
 
     var withoutCheckFailOn =
-        new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            List.of(),
-            SupersededFindingsCarryover.Carried.NONE,
-            "",
-            false,
-            VerifiedWriters.none());
+        ReviewContextLoader.ReviewContext.builder(List.of(), () -> new DiffLineResolver(Map.of()))
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .build();
     assertNull(withoutCheckFailOn.repoCheckFailOn());
     assertTrue(withoutCheckFailOn.inlineCommentsComplete());
   }

@@ -59,35 +59,15 @@ class PriorOverviewCarryoverTest {
   private static ReviewContextLoader.ReviewContext context(
       List<ReviewResponse> priorRounds, boolean headUnchanged) {
     var file = new FileDiff("src/lib.rs", "modified", 1, 0, 1, "");
-    return new ReviewContextLoader.ReviewContext(
-        List.of(file),
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        priorRounds,
-        false,
-        !priorRounds.isEmpty(),
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(file),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        headUnchanged,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(file), () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(!priorRounds.isEmpty())
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(headUnchanged)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {

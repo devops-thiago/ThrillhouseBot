@@ -116,31 +116,16 @@ class UnconfirmedDeclineAcrossRoundsTest {
     var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
     comments.add(root());
     comments.addAll(replies);
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            !jsons.isEmpty(),
-            jsons.isEmpty() ? null : jsons.get(0),
-            comments,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(Map.of(FILE, PATCH)),
-            null,
-            List.of(),
-            List.of())
+    return ReviewContextLoader.ReviewContext.builder(
+            files, () -> new DiffLineResolver(Map.of(FILE, PATCH)))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(!jsons.isEmpty())
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(comments)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(WRITERS);
   }
 

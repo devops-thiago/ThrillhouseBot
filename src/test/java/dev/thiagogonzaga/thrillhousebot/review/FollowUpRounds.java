@@ -172,31 +172,18 @@ final class FollowUpRounds {
             rounds - 1 - round < pushedAfter.getOrDefault(path, 0)
                 ? FileChange.CHANGED
                 : FileChange.UNCHANGED;
-    return new ReviewContextLoader.ReviewContext(
+    return ReviewContextLoader.ReviewContext.builder(
             files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            priorRounds.isEmpty(),
-            !priorRounds.isEmpty(),
-            jsons.isEmpty() ? null : jsons.get(0),
-            List.copyOf(comments),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged),
-            null,
-            List.copyOf(conversation),
-            List.of())
+            () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(priorRounds.isEmpty())
+        .hasContext(!priorRounds.isEmpty())
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(List.copyOf(comments))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(List.copyOf(conversation))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

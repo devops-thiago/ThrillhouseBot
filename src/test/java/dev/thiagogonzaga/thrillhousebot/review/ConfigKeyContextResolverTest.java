@@ -1571,29 +1571,11 @@ class ConfigKeyContextResolverTest {
             new ReviewDiffFormatter(List.of(), 5000),
             ReviewDimensionRouter.disabled());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                files,
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                configKeyContext,
-                "",
-                files,
-                () -> new DiffLineResolver(Map.of()),
-                null)
+        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .configKeyContext(configKeyContext)
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var req =
         new ReviewOrchestrator.ReviewRequest(

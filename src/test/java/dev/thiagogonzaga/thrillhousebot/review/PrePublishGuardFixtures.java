@@ -69,32 +69,17 @@ final class PrePublishGuardFixtures {
 
   static ReviewContextLoader.ReviewContext context(
       List<ReviewResponse> previousResponses, SupersededFindingsCarryover.Carried carried) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of("{}"),
-            previousResponses,
-            false,
-            true,
-            "{}",
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            List.of(),
-            carried)
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .priorAiResponseJsons(List.of("{}"))
+        .priorAiResponses(previousResponses)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson("{}")
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .carried(carried)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

@@ -3159,31 +3159,18 @@ class SummaryAcrossRoundsTest {
     var roundPatches = patches;
     roundPatches.forEach(
         (path, patch) -> files.add(new FileDiff(path, "modified", 4, 0, 4, patch)));
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            reviewedDiff,
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            firstReview,
-            hasContext,
-            jsons.isEmpty() ? null : jsons.get(0),
-            threads,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(roundPatches),
-            null,
-            conversation,
-            List.of())
+    return ReviewContextLoader.ReviewContext.builder(
+            files, () -> new DiffLineResolver(roundPatches))
+        .diff(reviewedDiff)
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(firstReview)
+        .hasContext(hasContext)
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

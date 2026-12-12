@@ -194,31 +194,17 @@ class OpenSetCorpusReplayTest {
     var files = new ArrayList<FileDiff>();
     paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
     DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
-    return new ReviewContextLoader.ReviewContext(
+    return ReviewContextLoader.ReviewContext.builder(
             files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            true,
-            jsons.get(0),
-            threads,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(Map.of(), paths, DiffLineResolver.HeadFiles.NONE, unchanged),
-            null,
-            List.of(),
-            List.of())
+            () -> new DiffLineResolver(Map.of(), paths, DiffLineResolver.HeadFiles.NONE, unchanged))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

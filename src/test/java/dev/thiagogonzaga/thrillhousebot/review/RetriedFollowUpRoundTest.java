@@ -420,35 +420,17 @@ class RetriedFollowUpRoundTest {
     var patches = new java.util.HashMap<String, String>();
     files.forEach(file -> patches.put(file.filename(), file.patch()));
     var resolver = new DiffLineResolver(patches);
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        jsons,
-        priorRounds,
-        false,
-        true,
-        jsons.get(0),
-        threads,
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> resolver,
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        true,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> resolver)
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(true)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static List<String> titles(List<?> findings) {

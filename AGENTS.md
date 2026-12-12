@@ -402,6 +402,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   lists every component and would otherwise copy the new one as its default.
   `ReviewResultTest.aCopyThroughTheBuilderKeepsEveryComponent` fails for a component the test
   leaves at its default, so a new one cannot skip the check.
+  `ReviewContextLoader.ReviewContext` follows the same rule (#1740):
+  `ReviewContext.builder(files, lineResolverSupplier)` takes the two components with no value
+  that means "none", every other one starts as a pull request with no earlier round, and
+  `ReviewContextBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
