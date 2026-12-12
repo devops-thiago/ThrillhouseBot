@@ -384,14 +384,7 @@ public class FindingFeedbackCaptureService {
     try {
       var reactions =
           reactionClient.listReviewCommentReactions(
-              ctx.auth(),
-              ACCEPT,
-              ctx.owner(),
-              ctx.repo(),
-              ctx.commentId(),
-              content,
-              GitHubReactionClient.REACTIONS_PER_PAGE,
-              page);
+              ctx.auth(), ACCEPT, ctx.owner(), ctx.repo(), ctx.commentId(), content, page);
       return reactions == null ? List.of() : reactions;
     } catch (RuntimeException e) {
       log.debug(

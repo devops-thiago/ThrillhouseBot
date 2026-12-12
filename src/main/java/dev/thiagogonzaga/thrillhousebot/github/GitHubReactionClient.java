@@ -123,11 +123,10 @@ public interface GitHubReactionClient {
       @QueryParam("page") int page);
 
   /**
-   * One page of an inline comment's reactions, healing a rejected credential per page (#626).
-   * Mirrors the annotated method's parameter list one-to-one — GitHub's endpoint takes exactly
-   * these arguments, so bundling them would only add a shape the wire does not have (java:S107).
+   * One page of an inline comment's reactions, healing a rejected credential per page (#626). The
+   * page size is always {@link #REACTIONS_PER_PAGE}: a caller pages until a page comes back shorter
+   * than that, so it is not a choice a caller makes.
    */
-  @SuppressWarnings("java:S107")
   default List<Reaction> listReviewCommentReactions(
       String auth,
       String accept,
@@ -135,14 +134,13 @@ public interface GitHubReactionClient {
       String repo,
       long commentId,
       String content,
-      int perPage,
       int page) {
     return GitHubTokenRefresh.SHARED.retrying(
         "reactions page " + page + " of inline comment " + commentId + " on " + owner + "/" + repo,
         auth,
         credential ->
             listReviewCommentReactionsOnce(
-                credential, accept, owner, repo, commentId, content, perPage, page));
+                credential, accept, owner, repo, commentId, content, REACTIONS_PER_PAGE, page));
   }
 
   @GET
@@ -159,11 +157,10 @@ public interface GitHubReactionClient {
       @QueryParam("page") int page);
 
   /**
-   * One page of an issue comment's reactions, healing a rejected credential per page (#626).
-   * Mirrors the annotated method's parameter list one-to-one — GitHub's endpoint takes exactly
-   * these arguments, so bundling them would only add a shape the wire does not have (java:S107).
+   * One page of an issue comment's reactions, healing a rejected credential per page (#626). The
+   * page size is always {@link #REACTIONS_PER_PAGE}: a caller pages until a page comes back shorter
+   * than that, so it is not a choice a caller makes.
    */
-  @SuppressWarnings("java:S107")
   default List<Reaction> listIssueCommentReactions(
       String auth,
       String accept,
@@ -171,14 +168,13 @@ public interface GitHubReactionClient {
       String repo,
       long commentId,
       String content,
-      int perPage,
       int page) {
     return GitHubTokenRefresh.SHARED.retrying(
         "reactions page " + page + " of issue comment " + commentId + " on " + owner + "/" + repo,
         auth,
         credential ->
             listIssueCommentReactionsOnce(
-                credential, accept, owner, repo, commentId, content, perPage, page));
+                credential, accept, owner, repo, commentId, content, REACTIONS_PER_PAGE, page));
   }
 
   /** One of GitHub's fixed reaction contents, e.g. {@code eyes}. */
