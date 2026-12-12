@@ -93,19 +93,11 @@ class ReviewPublisherAgentPromptTest {
         "repo",
         8,
         "sha",
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0),
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build(),
         new DiffLineResolver(Map.of(FILE, PATCH)));
 
     var comment = ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
@@ -134,19 +126,11 @@ class ReviewPublisherAgentPromptTest {
         "repo",
         7,
         "sha",
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0),
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build(),
         new DiffLineResolver(Map.of(FILE, PATCH)));
 
     var comment = ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
@@ -191,19 +175,11 @@ class ReviewPublisherAgentPromptTest {
         "repo",
         9,
         "sha",
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0),
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build(),
         new DiffLineResolver(Map.of(FILE, PATCH)));
 
     var comment = ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);

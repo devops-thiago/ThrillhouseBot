@@ -313,19 +313,13 @@ class PromptLabelScrubberTest {
         new Finding(
             RiskLevel.MEDIUM, "go/calendar.go", 32, "No retry", "(dimension 9) Gap.", "", "");
     var result =
-        new ReviewResult(
-            List.of(leaked),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "## Summary\nA trace mismatch (dimension 9).\n<!-- marker dimension 9 -->",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(leaked), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .summaryMarkdown(
+                "## Summary\nA trace mismatch (dimension 9).\n<!-- marker dimension 9 -->")
+            .build();
 
     var scrubbed = PromptLabelScrubber.scrub(result);
 
@@ -339,25 +333,15 @@ class PromptLabelScrubberTest {
     var carried =
         new Finding(RiskLevel.HIGH, "go/store.go", 9, "Open race", "(dimension 10) Race.", "", "");
     var withOpen =
-        new ReviewResult(
-            List.of(leaked),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            new ReviewResult.Verdict(
-                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
-            false,
-            "## Summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            null,
-            0,
-            List.of(carried));
+        ReviewResult.builder(
+                List.of(leaked),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("## Summary")
+            .openPreviousFindings(List.of(carried))
+            .build();
     var scrubbedOpen = PromptLabelScrubber.scrub(withOpen).openPreviousFindings();
     assertEquals(1, scrubbedOpen.size());
     assertEquals("Race.", scrubbedOpen.getFirst().description());
@@ -366,25 +350,15 @@ class PromptLabelScrubberTest {
     var cleanRound =
         new Finding(RiskLevel.MEDIUM, "go/calendar.go", 32, "No retry", "Gap.", "", "");
     var onlyCarriedLeaks =
-        new ReviewResult(
-            List.of(cleanRound),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            new ReviewResult.Verdict(
-                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
-            false,
-            "## Summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            null,
-            0,
-            List.of(carried));
+        ReviewResult.builder(
+                List.of(cleanRound),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("## Summary")
+            .openPreviousFindings(List.of(carried))
+            .build();
     assertEquals(
         "Race.",
         PromptLabelScrubber.scrub(onlyCarriedLeaks)
@@ -393,57 +367,35 @@ class PromptLabelScrubberTest {
             .description());
 
     var clean =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .build();
     assertSame(clean, PromptLabelScrubber.scrub(clean));
 
     // Clean findings under a summary that leaked: the summary alone is rewritten.
     var summaryOnly =
-        new ReviewResult(
-            List.of(new Finding(RiskLevel.LOW, null, 0, "Plain", "Plain.", "", "")),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "Dimension 4 stale comment.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(new Finding(RiskLevel.LOW, null, 0, "Plain", "Plain.", "", "")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown("Dimension 4 stale comment.")
+            .build();
     var rewritten = PromptLabelScrubber.scrub(summaryOnly);
     assertEquals("Stale comment.", rewritten.summaryMarkdown());
     assertSame(summaryOnly.findings().getFirst(), rewritten.findings().getFirst());
 
     // A leaked status note alone: a reopened decline's note is posted in the review body.
     var noteOnly =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(
-                new ReviewResult.PreviousFindingStatus(
-                    3, "unresolved", "Still wrong (dimension 4).")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .previousStatuses(
+                List.of(
+                    new ReviewResult.PreviousFindingStatus(
+                        3, "unresolved", "Still wrong (dimension 4).")))
+            .build();
     assertEquals(
         "Still wrong.", PromptLabelScrubber.scrub(noteOnly).previousStatuses().getFirst().note());
   }
@@ -597,20 +549,18 @@ class PromptLabelScrubberTest {
 
     // The publisher's guard: a stored round's findings, review body and status notes.
     var result =
-        new ReviewResult(
-            List.of(
-                new Finding(RiskLevel.MEDIUM, "Config.java", 16, "Key", SECTION_NAME_LEAK, "", "")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "## Summary\n" + LEARNING_ID_LEAK + "\n<!-- thrillhousebot:finding=3 [L51] -->",
-            List.of(new ReviewResult.PreviousFindingStatus(3, "unresolved", LEARNING_ID_LEAK)),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(
+                    new Finding(
+                        RiskLevel.MEDIUM, "Config.java", 16, "Key", SECTION_NAME_LEAK, "", "")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown(
+                "## Summary\n" + LEARNING_ID_LEAK + "\n<!-- thrillhousebot:finding=3 [L51] -->")
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(3, "unresolved", LEARNING_ID_LEAK)))
+            .build();
     var published = PromptLabelScrubber.scrub(result);
     assertEquals(SECTION_NAME_CLEAN, published.findings().getFirst().description());
     assertEquals(

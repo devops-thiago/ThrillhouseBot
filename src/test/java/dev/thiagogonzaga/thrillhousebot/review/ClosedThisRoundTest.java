@@ -60,8 +60,9 @@ class ClosedThisRoundTest {
   }
 
   private static ReviewResult round(ReviewResult.PreviousFindingStatus... statuses) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, null, false, "", List.of(statuses), List.of(), 0, false);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null))
+        .previousStatuses(List.of(statuses))
+        .build();
   }
 
   @Test
@@ -266,20 +267,10 @@ class ClosedThisRoundTest {
             BOT,
             new PendingReviewGuard());
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            null,
-            false,
-            summary,
-            List.of(status(1, "resolved", null)),
-            List.of(),
-            0,
-            false);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null))
+            .summaryMarkdown(summary)
+            .previousStatuses(List.of(status(1, "resolved", null)))
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(

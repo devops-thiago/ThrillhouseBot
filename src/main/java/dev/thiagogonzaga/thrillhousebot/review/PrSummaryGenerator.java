@@ -900,25 +900,15 @@ public class PrSummaryGenerator {
     }
     var highest = findings.stream().map(Finding::risk).min(Comparator.naturalOrder()).orElse(null);
     var result =
-        new ReviewResult(
-            findings,
-            counts.getOrDefault(RiskLevel.CRITICAL, 0),
-            counts.getOrDefault(RiskLevel.HIGH, 0),
-            counts.getOrDefault(RiskLevel.MEDIUM, 0),
-            counts.getOrDefault(RiskLevel.LOW, 0),
-            highest,
-            new ReviewResult.Verdict(
-                round.reviewState(), round.priorRoundsUnreadable(), round.checkRunSettings()),
-            round.isFirstReview(),
-            round.summaryMarkdown(),
-            round.previousStatuses(),
-            round.offendingCiChecks(),
-            round.omittedFiles(),
-            round.ciUnreadable(),
-            round.requiredContextsKnown(),
-            round.truncation(),
-            round.blockingWithheldByConfidence(),
-            open);
+        round.toBuilder()
+            .findings(findings)
+            .criticalCount(counts.getOrDefault(RiskLevel.CRITICAL, 0))
+            .highCount(counts.getOrDefault(RiskLevel.HIGH, 0))
+            .mediumCount(counts.getOrDefault(RiskLevel.MEDIUM, 0))
+            .lowCount(counts.getOrDefault(RiskLevel.LOW, 0))
+            .highestRisk(highest)
+            .openPreviousFindings(open)
+            .build();
     return new CurrentState(result, carried);
   }
 

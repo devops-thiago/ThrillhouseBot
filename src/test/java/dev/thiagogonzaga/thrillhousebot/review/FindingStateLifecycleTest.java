@@ -413,19 +413,12 @@ class FindingStateLifecycleTest {
 
   private static ReviewResult result(
       List<Finding> findings, List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        statuses,
-        List.of(),
-        0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .build();
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String head) {

@@ -99,7 +99,8 @@ final class PrePublishGuardFixtures {
   }
 
   static ReviewResult result(List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .previousStatuses(statuses)
+        .build();
   }
 }

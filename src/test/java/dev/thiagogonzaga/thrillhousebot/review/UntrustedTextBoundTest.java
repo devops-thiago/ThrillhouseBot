@@ -299,19 +299,9 @@ class UntrustedTextBoundTest {
                 List.of(),
                 new ReviewResponse.Summary(
                     0, 0, 0, 0, 0, "ok", "Adds retries.", List.of(), List.of(), List.of(), diagram),
-                new ReviewResult(
-                    List.of(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    null,
-                    ReviewState.APPROVE,
-                    true,
-                    "",
-                    List.of(),
-                    List.of(),
-                    0));
+                ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                    .firstReview(true)
+                    .build());
     assertTrue(summary.contains("```mermaid\nsequenceDiagram"), summary);
     assertEquals(CombiningMarks.MAX_RUN, longestRun(summary));
   }
