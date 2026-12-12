@@ -49,27 +49,15 @@ class CheckFailOnTest {
       List<Finding> openPrevious,
       List<ReviewResult.PreviousFindingStatus> statuses,
       CheckFailOn checkFailOn) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        0,
-        0,
-        null,
-        new ReviewResult.Verdict(
-            state,
-            false,
-            new ReviewResult.CheckRunSettings(checkFailOn, BlockingStrictness.BALANCED)),
-        false,
-        "",
-        statuses,
-        List.of(),
-        0,
-        false,
-        true,
-        ReviewResult.TruncationDetail.EMPTY,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                state,
+                false,
+                new ReviewResult.CheckRunSettings(checkFailOn, BlockingStrictness.BALANCED)))
+        .previousStatuses(statuses)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   @ParameterizedTest
@@ -116,19 +104,11 @@ class CheckFailOnTest {
   void cleanAndCiHeldReviewsNeverFailUnderAnyMode(CheckFailOn mode) {
     assertFalse(mode.failsCheck(result(ReviewState.APPROVE, List.of(), List.of(), List.of())));
     var ciHeld =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(new ReviewResult.CiCheck("build", "check_run", "in_progress", null)),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check_run", "in_progress", null)))
+            .build();
     assertTrue(ciHeld.heldOnCiOnly());
     assertFalse(mode.failsCheck(ciHeld));
   }

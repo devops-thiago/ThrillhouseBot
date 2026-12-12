@@ -54,22 +54,20 @@ class NotificationPayloadsTest {
 
   private static ReviewResult result(
       List<Finding> findings, int critical, int high, int medium, int low, ReviewState state) {
-    return new ReviewResult(
-        findings,
-        critical,
-        high,
-        medium,
-        low,
-        RiskLevel.HIGH,
-        state,
-        false,
-        "SUMMARY-MARKDOWN",
-        List.of(
-            new ReviewResult.PreviousFindingStatus(1, "resolved", null),
-            new ReviewResult.PreviousFindingStatus(2, "unresolved", null),
-            new ReviewResult.PreviousFindingStatus(3, "unresolved", null)),
-        List.of(),
-        2);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(state))
+        .criticalCount(critical)
+        .highCount(high)
+        .mediumCount(medium)
+        .lowCount(low)
+        .highestRisk(RiskLevel.HIGH)
+        .summaryMarkdown("SUMMARY-MARKDOWN")
+        .previousStatuses(
+            List.of(
+                new ReviewResult.PreviousFindingStatus(1, "resolved", null),
+                new ReviewResult.PreviousFindingStatus(2, "unresolved", null),
+                new ReviewResult.PreviousFindingStatus(3, "unresolved", null)))
+        .omittedFiles(2)
+        .build();
   }
 
   private static ReviewResult withFindings() {
@@ -86,8 +84,10 @@ class NotificationPayloadsTest {
 
   /** Nothing but a CI hold stood between this verdict and APPROVE (#825). */
   private static ReviewResult heldOnCi() {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 0, true);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .firstReview(true)
+        .ciUnreadable(true)
+        .build();
   }
 
   private static ReviewOutcome completed(ReviewResult result) {
@@ -469,27 +469,17 @@ class NotificationPayloadsTest {
   @Test
   void jsonCheckConclusionReflectsCheckFailOnWhileKeepingVerdict() throws Exception {
     var commentWithMedium =
-        new ReviewResult(
-            List.of(finding(RiskLevel.MEDIUM, "a.java", 1, "Medium issue")),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.MEDIUM,
-            new ReviewResult.Verdict(
-                ReviewState.COMMENT,
-                false,
-                new ReviewResult.CheckRunSettings(CheckFailOn.MEDIUM, BlockingStrictness.BALANCED)),
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY,
-            0,
-            List.of());
+        ReviewResult.builder(
+                List.of(finding(RiskLevel.MEDIUM, "a.java", 1, "Medium issue")),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT,
+                    false,
+                    new ReviewResult.CheckRunSettings(
+                        CheckFailOn.MEDIUM, BlockingStrictness.BALANCED)))
+            .lowCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .build();
 
     var json =
         parse(

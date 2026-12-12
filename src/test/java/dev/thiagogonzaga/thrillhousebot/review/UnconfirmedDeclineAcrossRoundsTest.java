@@ -502,25 +502,12 @@ class UnconfirmedDeclineAcrossRoundsTest {
   @Test
   void aPartialReviewHeldOnUnreadableRoundsNamesBothOnTheCheckRun() {
     var partial =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            new ReviewResult.Verdict(
-                ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT),
-            false,
-            "",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            null,
-            0,
-            List.of());
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+            .omittedFiles(2)
+            .build();
 
     var checkSummary = CheckSummaries.of(partial);
 

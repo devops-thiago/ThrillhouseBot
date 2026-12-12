@@ -133,19 +133,11 @@ class ReviewConfidenceTest {
   @Test
   void leavesCiOutWhenItIsNotAloneInHoldingApproval() {
     var round =
-        new ReviewResult(
-            findings(RiskLevel.LOW),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(FAILED),
-            0);
+        ReviewResult.builder(findings(RiskLevel.LOW), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .offendingCiChecks(List.of(FAILED))
+            .build();
 
     assertEquals(ReviewConfidence.Reason.LOW_FINDING, of(round).reason());
   }
@@ -243,22 +235,11 @@ class ReviewConfidenceTest {
 
   private static ReviewResult heldWith(
       ReviewResult.TruncationDetail truncation, ReviewResult.CiCheck check) {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        true,
-        "",
-        List.of(),
-        List.of(check),
-        0,
-        false,
-        true,
-        truncation);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .firstReview(true)
+        .offendingCiChecks(List.of(check))
+        .truncation(truncation)
+        .build();
   }
 
   private static String generate(PrSummaryGenerator generator, ReviewResult round) {
@@ -285,19 +266,14 @@ class ReviewConfidenceTest {
 
   private static ReviewResult result(ReviewState state, int omitted, RiskLevel... risks) {
     var counts = Arrays.asList(risks);
-    return new ReviewResult(
-        findings(risks),
-        Collections.frequency(counts, RiskLevel.CRITICAL),
-        Collections.frequency(counts, RiskLevel.HIGH),
-        Collections.frequency(counts, RiskLevel.MEDIUM),
-        Collections.frequency(counts, RiskLevel.LOW),
-        null,
-        state,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        omitted);
+    return ReviewResult.builder(findings(risks), ReviewResult.Verdict.of(state))
+        .criticalCount(Collections.frequency(counts, RiskLevel.CRITICAL))
+        .highCount(Collections.frequency(counts, RiskLevel.HIGH))
+        .mediumCount(Collections.frequency(counts, RiskLevel.MEDIUM))
+        .lowCount(Collections.frequency(counts, RiskLevel.LOW))
+        .firstReview(true)
+        .omittedFiles(omitted)
+        .build();
   }
 
   private static ReviewResult.TruncationDetail gaps(
@@ -317,41 +293,20 @@ class ReviewConfidenceTest {
       List<ReviewResult.PreviousFindingStatus> previous,
       ReviewResult.TruncationDetail truncation,
       boolean priorRoundsUnreadable) {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        new ReviewResult.Verdict(
-            ReviewState.COMMENT, priorRoundsUnreadable, ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "",
-        previous,
-        List.of(),
-        0,
-        false,
-        true,
-        truncation,
-        0,
-        List.of());
+    return ReviewResult.builder(
+            List.of(),
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, priorRoundsUnreadable, ReviewResult.CheckRunSettings.DEFAULT))
+        .previousStatuses(previous)
+        .truncation(truncation)
+        .build();
   }
 
   private static ReviewResult held(List<ReviewResult.CiCheck> checks, boolean unreadable) {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        true,
-        "",
-        List.of(),
-        checks,
-        0,
-        unreadable);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .firstReview(true)
+        .offendingCiChecks(checks)
+        .ciUnreadable(unreadable)
+        .build();
   }
 }

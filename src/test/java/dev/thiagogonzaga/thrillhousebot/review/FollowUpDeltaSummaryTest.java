@@ -49,19 +49,13 @@ class FollowUpDeltaSummaryTest {
 
   private static ReviewResult followUp(
       List<Finding> findings, List<ReviewResult.PreviousFindingStatus> statuses, int omittedFiles) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        statuses,
-        List.of(),
-        omittedFiles);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .omittedFiles(omittedFiles)
+        .build();
   }
 
   private static Finding finding(String file) {
@@ -82,24 +76,16 @@ class FollowUpDeltaSummaryTest {
       List<Finding> findings,
       List<ReviewResult.PreviousFindingStatus> statuses,
       List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "summary",
-        statuses,
-        List.of(),
-        0,
-        false,
-        true,
-        ReviewResult.TruncationDetail.EMPTY,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   private static ReviewResult.PreviousFindingStatus replaced(int id) {
@@ -618,22 +604,14 @@ class FollowUpDeltaSummaryTest {
             List.of(),
             SummaryDegradation.NONE);
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .omittedFiles(2)
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -651,22 +629,13 @@ class FollowUpDeltaSummaryTest {
         new ReviewResult.TruncationDetail(
             List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -682,22 +651,15 @@ class FollowUpDeltaSummaryTest {
         new ReviewResult.TruncationDetail(
             List.of("b.java"), List.of(), List.of(), List.of(), SummaryDegradation.SUMMARY_FAILED);
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .omittedFiles(1)
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -715,22 +677,13 @@ class FollowUpDeltaSummaryTest {
         new ReviewResult.TruncationDetail(
             List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING);
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -753,22 +706,14 @@ class FollowUpDeltaSummaryTest {
             SummaryDegradation.NONE,
             new VerificationCoverage(2, 0));
     var result =
-        new ReviewResult(
-            List.of(finding("a.java"), finding("b.java")),
-            0,
-            0,
-            2,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java"), finding("b.java")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(2)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -791,22 +736,15 @@ class FollowUpDeltaSummaryTest {
             SummaryDegradation.NONE,
             new VerificationCoverage(2, 0));
     var result =
-        new ReviewResult(
-            List.of(finding("a.java"), finding("b.java")),
-            0,
-            0,
-            2,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java"), finding("b.java")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(2)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .omittedFiles(1)
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 

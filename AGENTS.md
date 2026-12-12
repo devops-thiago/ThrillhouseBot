@@ -393,6 +393,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   `VerdictBuilder.buildResult` passes both to `ReviewState.fromFindings`, so a backstop hold can
   request changes, not only downgrade an approval
   (`SummaryAcrossRoundsTest.anEarlierCriticalStillOpenRequestsChangesWhenTheNewFindingsAreLow`).
+- **`ReviewResult` is built by component name** (#1546, #1738).
+  `ReviewResult.builder(findings, verdict)` takes as arguments the two components that have no
+  safe default: a verdict left out would read as one with every earlier round readable, and
+  could approve a round that should be held. A copy goes through `toBuilder()`, so a component
+  added later is carried with no change at the call site. Do not add a shorter constructor for a
+  new component; give it a default in `ReviewResult.Builder`.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

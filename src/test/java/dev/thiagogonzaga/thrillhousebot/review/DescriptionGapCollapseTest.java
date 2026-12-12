@@ -400,23 +400,10 @@ class DescriptionGapCollapseTest {
   private static String section(String gap, Finding finding, String prText, String issue) {
     var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "Adds a service.", List.of(gap));
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            null,
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .build();
     var sources = new PrSummaryGenerator.DescriptionSources(prText + "\n" + issue, Set.of(), issue);
     var rendered =
         new PrSummaryGenerator(false)

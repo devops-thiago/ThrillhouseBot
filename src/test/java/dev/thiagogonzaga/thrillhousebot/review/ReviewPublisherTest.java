@@ -116,8 +116,10 @@ class ReviewPublisherTest {
   }
 
   private static ReviewResult followUpResult(List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "summary", statuses, List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .build();
   }
 
   private static final ReviewResult RESOLVED_FOLLOW_UP =
@@ -167,19 +169,9 @@ class ReviewPublisherTest {
     var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
     var summary = PrSummaryGenerator.SUMMARY_HEADING + "\n\n- `" + LONG_RUN_PATH + ":3`\n";
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(summary)
+            .build();
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, round, true));
     var created = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -320,19 +312,10 @@ class ReviewPublisherTest {
             BotIdentity.of("thrillhousebot"),
             new PendingReviewGuard());
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING)
+            .build();
 
     assertTrue(
         partial
@@ -500,19 +483,10 @@ class ReviewPublisherTest {
     var head = "abcdef1234567890abcdef1234567890abcdef12";
     var summary = PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.";
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -542,34 +516,17 @@ class ReviewPublisherTest {
 
   private String publishedSummaryOf(Finding finding, DiffLineResolver lineResolver) {
     var counts =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .build();
     var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
             "auth",
@@ -613,19 +570,10 @@ class ReviewPublisherTest {
     when(reviewConfig.maxReviewComments()).thenReturn(0);
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var counts =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .build();
     var generator =
         new PrSummaryGenerator(
             false,
@@ -634,19 +582,11 @@ class ReviewPublisherTest {
             new BrandChrome(branded, branded));
     var summary = generator.generate(1, 5, 0, List.of(), null, counts);
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -680,19 +620,11 @@ class ReviewPublisherTest {
     when(reviewConfig.maxReviewComments()).thenReturn(0);
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.")
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -722,35 +654,18 @@ class ReviewPublisherTest {
     when(reviewConfig.maxReviewComments()).thenReturn(0);
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var counts =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .build();
     var trimmed =
         new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts).stripTrailing();
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            trimmed,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(trimmed)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -787,19 +702,11 @@ class ReviewPublisherTest {
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var fenced = "```text\n" + ReadBackMarkers.FOOTER + "\n```\n";
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nThe diagram:\n\n" + fenced,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nThe diagram:\n\n" + fenced)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -845,34 +752,17 @@ class ReviewPublisherTest {
     var doubtful =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var counts =
-        new ReviewResult(
-            List.of(doubtful),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubtful), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .build();
     var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
     var round =
-        new ReviewResult(
-            List.of(doubtful),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubtful), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -920,19 +810,12 @@ class ReviewPublisherTest {
     var doubleCheck =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var result =
-        new ReviewResult(
-            List.of(doubleCheck),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubleCheck), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.")
+            .build();
 
     publisher.publishSummary("auth", req, result, null, List.of(), InlineComments.NONE);
 
@@ -970,19 +853,9 @@ class ReviewPublisherTest {
         .thenReturn(comments);
 
     var followUp =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.")
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -1025,19 +898,9 @@ class ReviewPublisherTest {
         .thenReturn(List.of(IssueComments.of(99L, priorSummary, BOT)));
 
     var followUp =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.")
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -1066,19 +929,12 @@ class ReviewPublisherTest {
     var open =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 12, "NPE", "d", null, null);
     var result =
-        new ReviewResult(
-            List.of(open),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(open), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
 
     assertTrue(
         publisher
@@ -1109,19 +965,10 @@ class ReviewPublisherTest {
   @Test
   void firstRoundPostsTheSummaryWithTheMarkerOnItsFirstLine() {
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
 
     assertTrue(
         publisher
@@ -1238,19 +1085,12 @@ class ReviewPublisherTest {
     var finding =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 12, "NPE", "d", null, null);
     var firstReview =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
 
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, firstReview, false));
     var open =
@@ -1277,8 +1117,9 @@ class ReviewPublisherTest {
   @Test
   void followUpWithNoSummaryToPostTouchesNothing() {
     var blank =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, " ", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(" ")
+            .build();
 
     assertFalse(
         publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, blank, false)).standsIn());
@@ -1343,19 +1184,12 @@ class ReviewPublisherTest {
   void firstReviewDoesNotGainAFollowUpDeltaEvenWhenSummaryFailed() {
     followUpSummaryEnabled(true);
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "summary",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
     assertEquals(
         "",
         publisher.followUpDeltaSection(
@@ -1477,19 +1311,9 @@ class ReviewPublisherTest {
     var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
     var prior = new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha1", bot);
     var clean =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown("summary")
+            .build();
     publisher.postReview(
         new ReviewPublisher.PostReviewRequest(
             "auth",
@@ -1524,37 +1348,20 @@ class ReviewPublisherTest {
 
   /** A follow-up with no new findings whose approval pending CI holds back. */
   private static ReviewResult heldOnCi() {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        List.of(),
-        List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-        0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .summaryMarkdown("summary")
+        .offendingCiChecks(List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+        .build();
   }
 
   private static ReviewResult withFinding(ReviewState state) {
     var finding =
         new Finding(RiskLevel.HIGH, "src/A.java", 3, "Missing null check", "desc", null, null);
-    return new ReviewResult(
-        List.of(finding),
-        0,
-        1,
-        0,
-        0,
-        RiskLevel.HIGH,
-        state,
-        false,
-        "summary",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(state))
+        .highCount(1)
+        .highestRisk(RiskLevel.HIGH)
+        .summaryMarkdown("summary")
+        .build();
   }
 
   private void post(
@@ -1673,19 +1480,9 @@ class ReviewPublisherTest {
   @Test
   void roundThatApprovesAgainKeepsTheEarlierApproval() {
     var approving =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown("summary")
+            .build();
 
     post("sha2", approving, List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN)));
 
@@ -1768,19 +1565,12 @@ class ReviewPublisherTest {
   void firstRoundHeldOnCiThatPostsNoReviewStillDismissesTheEarlierApproval() {
     // The summary comment stands in for this round's review, so nothing else would withdraw it.
     var firstRoundHeldOnCi =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+            .build();
 
     publisher.postReview(
         new ReviewPublisher.PostReviewRequest(
@@ -2100,45 +1890,25 @@ class ReviewPublisherTest {
 
   /** A follow-up that raised nothing and is held because no stored earlier round could be read. */
   private static ReviewResult heldOnUnreadableRounds() {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        new ReviewResult.Verdict(ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "summary",
-        List.of(),
-        List.of(),
-        0,
-        false,
-        true,
-        null,
-        0,
-        List.of());
+    return ReviewResult.builder(
+            List.of(),
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+        .summaryMarkdown("summary")
+        .build();
   }
 
   /** A failed check is said to have failed, and a pending one to be pending. */
   @Test
   void theReviewBodySaysACheckFailedOrIsPending() {
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(
-                new ReviewResult.CiCheck("test", "check-run", "failing", "failure"),
-                new ReviewResult.CiCheck("lint", "check-run", "pending", null)),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(
+                    new ReviewResult.CiCheck("test", "check-run", "failing", "failure"),
+                    new ReviewResult.CiCheck("lint", "check-run", "pending", null)))
+            .build();
 
     post("sha2", held, List.of());
 

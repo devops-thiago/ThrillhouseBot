@@ -1463,25 +1463,25 @@ public class VerdictBuilder {
             prSummaryInputs.commitSha(),
             overview.ciSentences());
     var summaryRound =
-        new ReviewResult(
-            tally.findings(),
-            tally.critical(),
-            tally.high(),
-            tally.medium(),
-            tally.low(),
-            tally.highest(),
-            new ReviewResult.Verdict(
-                state, heldOnUnreadableRounds, summaryInputs.checkRunSettings()),
-            isFirstReview,
-            "",
-            previousStatuses,
-            offendingCiChecks,
-            diffStats.omittedFiles(),
-            ciUnreadable,
-            requiredContextsKnown,
-            diffStats.truncation(),
-            withheldByConfidence,
-            summaryInputs.openPrevious());
+        ReviewResult.builder(
+                tally.findings(),
+                new ReviewResult.Verdict(
+                    state, heldOnUnreadableRounds, summaryInputs.checkRunSettings()))
+            .criticalCount(tally.critical())
+            .highCount(tally.high())
+            .mediumCount(tally.medium())
+            .lowCount(tally.low())
+            .highestRisk(tally.highest())
+            .firstReview(isFirstReview)
+            .previousStatuses(previousStatuses)
+            .offendingCiChecks(offendingCiChecks)
+            .omittedFiles(diffStats.omittedFiles())
+            .ciUnreadable(ciUnreadable)
+            .requiredContextsKnown(requiredContextsKnown)
+            .truncation(diffStats.truncation())
+            .blockingWithheldByConfidence(withheldByConfidence)
+            .openPreviousFindings(summaryInputs.openPrevious())
+            .build();
     var summaryMarkdown =
         summaryGenerator.generate(
             new PrSummaryGenerator.SummaryRequest(
@@ -1508,24 +1508,7 @@ public class VerdictBuilder {
     summaryMarkdown =
         withCoverageBanners(summaryMarkdown, diffStats, summaryInputs.overviewCarried());
 
-    return new ReviewResult(
-        tally.findings(),
-        tally.critical(),
-        tally.high(),
-        tally.medium(),
-        tally.low(),
-        tally.highest(),
-        new ReviewResult.Verdict(state, heldOnUnreadableRounds, summaryInputs.checkRunSettings()),
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        diffStats.omittedFiles(),
-        ciUnreadable,
-        requiredContextsKnown,
-        diffStats.truncation(),
-        withheldByConfidence,
-        summaryInputs.openPrevious());
+    return summaryRound.toBuilder().summaryMarkdown(summaryMarkdown).build();
   }
 
   /**

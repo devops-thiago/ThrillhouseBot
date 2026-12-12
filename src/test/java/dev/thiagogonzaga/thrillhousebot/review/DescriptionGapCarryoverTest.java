@@ -142,19 +142,9 @@ class DescriptionGapCarryoverTest {
                     0,
                     List.of(),
                     aiSummary,
-                    new ReviewResult(
-                        List.of(),
-                        0,
-                        0,
-                        0,
-                        0,
-                        null,
-                        ReviewState.APPROVE,
-                        true,
-                        "",
-                        List.of(),
-                        List.of(),
-                        0));
+                    ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                        .firstReview(true)
+                        .build());
         assertTrue(body.contains("```mermaid\nsequenceDiagram\n  A->>B: call\n" + opening), body);
 
         assertEquals(List.of(), DescriptionGapCarryover.listedGaps(body), body);
@@ -640,19 +630,11 @@ class DescriptionGapCarryoverTest {
 
     private String render(ReviewResponse.Summary aiSummary) {
       var result =
-          new ReviewResult(
-              List.of(HARDCODED_KEY),
-              0,
-              1,
-              0,
-              0,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              false,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(HARDCODED_KEY), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .highCount(1)
+              .highestRisk(RiskLevel.HIGH)
+              .build();
       return generator.generate(3, 40, 0, List.of(), aiSummary, result);
     }
 
@@ -1323,19 +1305,9 @@ class DescriptionGapCarryoverTest {
     /** An approving round with no findings open, as the 19:10 `/review` of #1124 was. */
     private String renderApproved(ReviewResponse.Summary aiSummary) {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              RiskLevel.LOW,
-              ReviewState.APPROVE,
-              false,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .highestRisk(RiskLevel.LOW)
+              .build();
       return generator.generate(10, 489, 5, List.of(), aiSummary, result);
     }
 

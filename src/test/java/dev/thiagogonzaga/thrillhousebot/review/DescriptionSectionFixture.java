@@ -68,19 +68,10 @@ final class DescriptionSectionFixture {
       List<Finding> findings,
       PrSummaryGenerator.DescriptionSources sources) {
     var round =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            findings.size(),
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(findings.size())
+            .highestRisk(RiskLevel.MEDIUM)
+            .build();
     return new PrSummaryGenerator(false)
         .generate(4, 50, 0, List.of(), new CiFailureOverview.Overview(summary, ""), round, sources);
   }
