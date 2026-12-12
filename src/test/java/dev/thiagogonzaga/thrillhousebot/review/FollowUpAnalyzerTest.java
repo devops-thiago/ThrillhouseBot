@@ -8041,19 +8041,10 @@ class FollowUpAnalyzerTest {
     var acme = BotIdentity.of(login);
     var closed =
         ClosedFindingNames.reviewBodySection(
-            new ReviewResult(
-                List.of(),
-                0,
-                0,
-                0,
-                0,
-                null,
-                ReviewState.APPROVE,
-                false,
-                "",
-                List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
-                List.of(),
-                0),
+            ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                .previousStatuses(
+                    List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")))
+                .build(),
             List.of(
                 new ReviewResponse.Finding(
                     "high", "high", "src/C.java", 5, "Old leak", "d", null, null)),

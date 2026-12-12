@@ -70,8 +70,9 @@ class ReviewNotifierTest {
           TestScopes.REPOSITORY_ID,
           false);
   private static final ReviewResult CLEAN =
-      new ReviewResult(
-          List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+      ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+          .firstReview(true)
+          .build();
   private static final String SESSION = "https://bot.example/session/x";
   private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
 

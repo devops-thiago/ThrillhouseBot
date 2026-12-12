@@ -291,24 +291,11 @@ public class CiHoldRevisit {
       ReviewState state,
       CiStatusEvaluator.CiEvaluation evaluation,
       ReviewResult.CheckRunSettings checkRunSettings) {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        new ReviewResult.Verdict(state, false, checkRunSettings),
-        false,
-        "",
-        List.of(),
-        evaluation.offendingChecks(),
-        0,
-        evaluation.unreadable(),
-        evaluation.requiredContextsKnown(),
-        ReviewResult.TruncationDetail.EMPTY,
-        0,
-        List.of());
+    return ReviewResult.builder(List.of(), new ReviewResult.Verdict(state, false, checkRunSettings))
+        .offendingCiChecks(evaluation.offendingChecks())
+        .ciUnreadable(evaluation.unreadable())
+        .requiredContextsKnown(evaluation.requiredContextsKnown())
+        .build();
   }
 
   private void updateCheckRun(

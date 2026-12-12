@@ -1538,8 +1538,9 @@ class SummaryAcrossRoundsTest {
   }
 
   private static ReviewResult noFindings() {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+        .firstReview(true)
+        .build();
   }
 
   /** The same on the path where the round's new finding opens no thread and the body lists it. */

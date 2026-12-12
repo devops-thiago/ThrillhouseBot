@@ -115,24 +115,14 @@ class NotPostedInlineListTest {
 
   private static ReviewResult result(
       List<Finding> findings, boolean firstReview, List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        0,
-        0,
-        null,
-        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
-        firstReview,
-        "summary",
-        List.of(),
-        List.of(),
-        0,
-        false,
-        true,
-        null,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .firstReview(firstReview)
+        .summaryMarkdown("summary")
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   /**

@@ -677,24 +677,12 @@ public final class PromptLabelScrubber {
         && openPrevious.equals(result.openPreviousFindings())) {
       return result;
     }
-    return new ReviewResult(
-        findings,
-        result.criticalCount(),
-        result.highCount(),
-        result.mediumCount(),
-        result.lowCount(),
-        result.highestRisk(),
-        result.verdict(),
-        result.isFirstReview(),
-        summary,
-        statuses,
-        result.offendingCiChecks(),
-        result.omittedFiles(),
-        result.ciUnreadable(),
-        result.requiredContextsKnown(),
-        result.truncation(),
-        result.blockingWithheldByConfidence(),
-        openPrevious);
+    return result.toBuilder()
+        .findings(findings)
+        .summaryMarkdown(summary)
+        .previousStatuses(statuses)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   /** Rendered markdown scrubbed against the files {@code findings} are filed on. */

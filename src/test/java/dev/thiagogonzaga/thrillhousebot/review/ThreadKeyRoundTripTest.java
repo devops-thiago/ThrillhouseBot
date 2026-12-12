@@ -108,19 +108,13 @@ class ThreadKeyRoundTripTest {
   private GitHubReviewClient.PullRequestComment published(ReviewResponse stored) {
     var result =
         PromptLabelScrubber.scrub(
-            new ReviewResult(
-                stored.findings().stream().map(Finding::fromAiResponse).toList(),
-                0,
-                1,
-                0,
-                0,
-                RiskLevel.HIGH,
-                ReviewState.REQUEST_CHANGES,
-                true,
-                "",
-                List.of(),
-                List.of(),
-                0));
+            ReviewResult.builder(
+                    stored.findings().stream().map(Finding::fromAiResponse).toList(),
+                    ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+                .highCount(1)
+                .highestRisk(RiskLevel.HIGH)
+                .firstReview(true)
+                .build());
     publisher.postInlineComments(
         new InlineFindingThreads.CommentTarget(
             "Bearer tok", "owner", "repo", 8, "sha", Optional.empty(), posted -> ""),

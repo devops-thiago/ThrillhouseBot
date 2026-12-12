@@ -257,19 +257,10 @@ class AnsweredDescriptionGapsTest {
             "Reads related code outside the diff.",
             List.of(MEMBER_CALL_GAP, CONTEXT_EVIDENCE_GAP, ESCAPER_GAP, IGNORE_LIST_GAP));
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
     var sources =
         new PrSummaryGenerator.DescriptionSources("", Set.of())
             .withRound(List.of(MEMBER_CALL_FINDING), ADDED_CODE);

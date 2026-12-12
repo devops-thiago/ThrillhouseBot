@@ -1105,23 +1105,16 @@ class VerdictBuilderTest {
     // The findings-present branch shares the same suffix as the no-issues branches: a review with
     // findings whose summary response was cut must still carry the marker in the check run.
     var result =
-        new ReviewResult(
-            List.of(new Finding(RiskLevel.LOW, "f.java", 1, "T", "d", null, null)),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT));
+        ReviewResult.builder(
+                List.of(new Finding(RiskLevel.LOW, "f.java", 1, "T", "d", null, null)),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .truncation(
+                new ReviewResult.TruncationDetail(
+                    List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT))
+            .build();
 
     var checkSummary = CheckSummaries.of(result);
 
@@ -1145,33 +1138,17 @@ class VerdictBuilderTest {
             new ReviewResult.PreviousFindingStatus(2, "UNRESOLVED", "still there"),
             new ReviewResult.PreviousFindingStatus(3, "resolved", "fixed"));
     var followUp =
-        new ReviewResult(
-            List.of(newFinding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "",
-            statuses,
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(newFinding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .previousStatuses(statuses)
+            .build();
     var firstRound =
-        new ReviewResult(
-            List.of(newFinding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(newFinding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .build();
 
     assertEquals(
         "3 open findings: 1 new (0 critical, 0 high, 1 medium, 0 low), 2 still open from earlier"
@@ -1749,22 +1726,11 @@ class VerdictBuilderTest {
     for (int i = 0; i < pending; i++) {
       checks.add(new ReviewResult.CiCheck("pending-" + i, "check-run", "pending", null));
     }
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        state,
-        true,
-        "",
-        List.of(),
-        checks,
-        0,
-        false,
-        requiredKnown,
-        null);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(state))
+        .firstReview(true)
+        .offendingCiChecks(checks)
+        .requiredContextsKnown(requiredKnown)
+        .build();
   }
 
   /**
@@ -1810,25 +1776,19 @@ class VerdictBuilderTest {
       List<ReviewResult.CiCheck> checks,
       boolean ciUnreadable,
       int omittedFiles) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        new ReviewResult.Verdict(
-            ReviewState.REQUEST_CHANGES, false, ReviewResult.CheckRunSettings.DEFAULT),
-        stillOpen == 0,
-        "",
-        unresolved(stillOpen),
-        checks,
-        omittedFiles,
-        ciUnreadable,
-        true,
-        null,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                ReviewState.REQUEST_CHANGES, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .firstReview(stillOpen == 0)
+        .previousStatuses(unresolved(stillOpen))
+        .offendingCiChecks(checks)
+        .omittedFiles(omittedFiles)
+        .ciUnreadable(ciUnreadable)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   private static final Finding RIDER_LIMIT_BYPASS =
@@ -1917,25 +1877,17 @@ class VerdictBuilderTest {
               }
               var summary =
                   CheckSummaries.of(
-                      new ReviewResult(
-                          findings,
-                          0,
-                          0,
-                          findings.size(),
-                          0,
-                          null,
-                          new ReviewResult.Verdict(
-                              state, unreadableRounds, ReviewResult.CheckRunSettings.DEFAULT),
-                          false,
-                          "",
-                          unresolved(stillOpen),
-                          TEST_FAILED,
-                          omitted,
-                          true,
-                          true,
-                          null,
-                          withheld,
-                          List.of()));
+                      ReviewResult.builder(
+                              findings,
+                              new ReviewResult.Verdict(
+                                  state, unreadableRounds, ReviewResult.CheckRunSettings.DEFAULT))
+                          .mediumCount(findings.size())
+                          .previousStatuses(unresolved(stillOpen))
+                          .offendingCiChecks(TEST_FAILED)
+                          .omittedFiles(omitted)
+                          .ciUnreadable(true)
+                          .blockingWithheldByConfidence(withheld)
+                          .build());
               assertTrue(summary.contains("1 required CI check(s) failed"), summary);
               assertTrue(summary.contains("CI status for some checks could not be read"), summary);
             }
@@ -1982,22 +1934,12 @@ class VerdictBuilderTest {
       int omitted,
       boolean ciUnreadable,
       boolean contextsKnown) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        0,
-        0,
-        null,
-        state,
-        false,
-        "",
-        List.of(),
-        checks,
-        omitted,
-        ciUnreadable,
-        contextsKnown,
-        ReviewResult.TruncationDetail.EMPTY);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(state))
+        .offendingCiChecks(checks)
+        .omittedFiles(omitted)
+        .ciUnreadable(ciUnreadable)
+        .requiredContextsKnown(contextsKnown)
+        .build();
   }
 
   private static String title(ReviewResult result) {
@@ -2042,22 +1984,9 @@ class VerdictBuilderTest {
   void checkTitleTakesTheStatusCountWhenTheListHoldsFewer() {
     var unlisted = new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there");
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(unlisted),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(List.of(unlisted))
+            .build();
 
     assertEquals("1 finding, none blocking", title(round));
   }
@@ -2072,25 +2001,26 @@ class VerdictBuilderTest {
   }
 
   private static ReviewResult withOpenPrevious(ReviewResult round, List<Finding> open) {
-    return new ReviewResult(
-        round.findings(),
-        round.criticalCount(),
-        round.highCount(),
-        round.mediumCount(),
-        round.lowCount(),
-        round.highestRisk(),
-        new ReviewResult.Verdict(
-            round.reviewState(), round.priorRoundsUnreadable(), round.checkRunSettings()),
-        round.isFirstReview(),
-        round.summaryMarkdown(),
-        round.previousStatuses(),
-        round.offendingCiChecks(),
-        round.omittedFiles(),
-        round.ciUnreadable(),
-        round.requiredContextsKnown(),
-        round.truncation(),
-        round.blockingWithheldByConfidence(),
-        open);
+    return ReviewResult.builder(
+            round.findings(),
+            new ReviewResult.Verdict(
+                round.reviewState(), round.priorRoundsUnreadable(), round.checkRunSettings()))
+        .criticalCount(round.criticalCount())
+        .highCount(round.highCount())
+        .mediumCount(round.mediumCount())
+        .lowCount(round.lowCount())
+        .highestRisk(round.highestRisk())
+        .firstReview(round.isFirstReview())
+        .summaryMarkdown(round.summaryMarkdown())
+        .previousStatuses(round.previousStatuses())
+        .offendingCiChecks(round.offendingCiChecks())
+        .omittedFiles(round.omittedFiles())
+        .ciUnreadable(round.ciUnreadable())
+        .requiredContextsKnown(round.requiredContextsKnown())
+        .truncation(round.truncation())
+        .blockingWithheldByConfidence(round.blockingWithheldByConfidence())
+        .openPreviousFindings(open)
+        .build();
   }
 
   @Test
@@ -2116,24 +2046,25 @@ class VerdictBuilderTest {
     assertEquals(
         "Held: earlier rounds could not be read",
         title(
-            new ReviewResult(
-                held.findings(),
-                held.criticalCount(),
-                held.highCount(),
-                held.mediumCount(),
-                held.lowCount(),
-                held.highestRisk(),
-                new ReviewResult.Verdict(held.reviewState(), true, held.checkRunSettings()),
-                held.isFirstReview(),
-                held.summaryMarkdown(),
-                held.previousStatuses(),
-                held.offendingCiChecks(),
-                held.omittedFiles(),
-                held.ciUnreadable(),
-                held.requiredContextsKnown(),
-                held.truncation(),
-                held.blockingWithheldByConfidence(),
-                held.openPreviousFindings())));
+            ReviewResult.builder(
+                    held.findings(),
+                    new ReviewResult.Verdict(held.reviewState(), true, held.checkRunSettings()))
+                .criticalCount(held.criticalCount())
+                .highCount(held.highCount())
+                .mediumCount(held.mediumCount())
+                .lowCount(held.lowCount())
+                .highestRisk(held.highestRisk())
+                .firstReview(held.isFirstReview())
+                .summaryMarkdown(held.summaryMarkdown())
+                .previousStatuses(held.previousStatuses())
+                .offendingCiChecks(held.offendingCiChecks())
+                .omittedFiles(held.omittedFiles())
+                .ciUnreadable(held.ciUnreadable())
+                .requiredContextsKnown(held.requiredContextsKnown())
+                .truncation(held.truncation())
+                .blockingWithheldByConfidence(held.blockingWithheldByConfidence())
+                .openPreviousFindings(held.openPreviousFindings())
+                .build()));
   }
 
   @Test
@@ -3300,24 +3231,17 @@ class VerdictBuilderTest {
         hold == Hold.CI_FAILING
             ? List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"))
             : List.<ReviewResult.CiCheck>of();
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "",
-        statuses,
-        checks,
-        hold == Hold.TRUNCATED ? 2 : 0,
-        hold == Hold.CI_UNREADABLE,
-        true,
-        ReviewResult.TruncationDetail.EMPTY,
-        hold == Hold.CONFIDENCE ? 1 : 0,
-        open);
+    return ReviewResult.builder(
+            List.of(),
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .previousStatuses(statuses)
+        .offendingCiChecks(checks)
+        .omittedFiles(hold == Hold.TRUNCATED ? 2 : 0)
+        .ciUnreadable(hold == Hold.CI_UNREADABLE)
+        .blockingWithheldByConfidence(hold == Hold.CONFIDENCE ? 1 : 0)
+        .openPreviousFindings(open)
+        .build();
   }
 
   private static long instructionsIn(String summary) {
@@ -3417,30 +3341,19 @@ class VerdictBuilderTest {
             ACME,
             BlockingStrictness.BALANCED);
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
     var doubleCheck =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 9, "Maybe", "d", null, null);
     var withNew =
-        new ReviewResult(
-            List.of(doubleCheck),
-            0,
-            0,
-            0,
-            1,
-            null,
-            new ReviewResult.Verdict(
-                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
-            false,
-            "",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY,
-            0,
-            List.of(doubleCheck));
+        ReviewResult.builder(
+                List.of(doubleCheck),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+            .lowCount(1)
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")))
+            .openPreviousFindings(List.of(doubleCheck))
+            .build();
 
     assertEquals(0, instructionsIn(acmeBuilder.checkSummary(clean, InlineComments.NONE)));
     assertEquals(

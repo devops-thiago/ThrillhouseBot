@@ -486,19 +486,9 @@ class BaseCodeCitationsTest {
   private static String summary(BaseCodeCitations citations, List<String> gaps) {
     var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), "", citations);
     var empty =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
 
     return new PrSummaryGenerator(false)
         .generate(

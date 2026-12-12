@@ -45,19 +45,12 @@ class AgentNextStepsTest {
     var finding =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 3, "Risk", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var manifest = FindingsManifest.render(state);
     var section = AgentNextSteps.render(round, SHA, null, state, manifest, BOT, THREADS_BY_GRADE);
@@ -74,19 +67,12 @@ class AgentNextStepsTest {
     var finding =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -113,19 +99,12 @@ class AgentNextStepsTest {
   private static List<String> findingRowsFor(String path) {
     var finding = new Finding(RiskLevel.LOW, Confidence.LOW, path, 9, "Check me", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     return AgentNextSteps.render(round, SHA, null, state, null, BOT, THREADS_BY_GRADE)
         .lines()
@@ -257,19 +236,10 @@ class AgentNextStepsTest {
   @Test
   void cheatsheetUsesTheInstallationsBotDisplayName() {
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -283,19 +253,10 @@ class AgentNextStepsTest {
   @Test
   void cheatsheetEscapesTheUnderscoresOfTheName() {
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -314,21 +275,14 @@ class AgentNextStepsTest {
   @Test
   void theCiLineSaysWhichCheckFailedAndWhichIsPending() {
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(
-                new ReviewResult.CiCheck("build", "check-run", "failing", "failure"),
-                new ReviewResult.CiCheck("lint", "check-run", "pending", null)),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(
+                List.of(
+                    new ReviewResult.CiCheck("build", "check-run", "failing", "failure"),
+                    new ReviewResult.CiCheck("lint", "check-run", "pending", null)))
+            .build();
 
     assertTrue(
         AgentNextSteps.heldCiText(held)
@@ -345,19 +299,12 @@ class AgentNextStepsTest {
   void theCiLineNamesAHostileCheckInertly() {
     for (var name : PostedNames.HOSTILE) {
       var held =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              true,
-              "summary",
-              List.of(),
-              List.of(new ReviewResult.CiCheck(name, "check-run", "failing", "failure")),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .summaryMarkdown("summary")
+              .offendingCiChecks(
+                  List.of(new ReviewResult.CiCheck(name, "check-run", "failing", "failure")))
+              .build();
 
       var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
 
@@ -379,19 +326,11 @@ class AgentNextStepsTest {
       checks.add(new ReviewResult.CiCheck("|" + "@".repeat(500), "check-run", "failing", "f"));
     }
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            checks,
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(checks)
+            .build();
 
     var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
 
@@ -403,19 +342,12 @@ class AgentNextStepsTest {
 
   private static String ciLineFor(String checkName) {
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(new ReviewResult.CiCheck(checkName, "check-run", "failing", "failure")),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck(checkName, "check-run", "failing", "failure")))
+            .build();
     return AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
   }
 
@@ -447,19 +379,11 @@ class AgentNextStepsTest {
               "job-" + i + "-" + "x".repeat(500), "check-run", "failing", "f"));
     }
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            checks,
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(checks)
+            .build();
 
     var line = AgentNextSteps.heldCiText(held).lines().findFirst().orElseThrow();
 
@@ -470,19 +394,11 @@ class AgentNextStepsTest {
     assertFalse(line.contains("job-20-"), line);
 
     var atTheLimit =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            checks.subList(0, 20),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(checks.subList(0, 20))
+            .build();
     assertFalse(AgentNextSteps.heldCiText(atTheLimit).contains("more"));
   }
 
@@ -492,19 +408,13 @@ class AgentNextStepsTest {
     var doubleCheck =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(doubleCheck),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            checks,
-            0);
+        ReviewResult.builder(List.of(doubleCheck), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(checks)
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -546,19 +456,14 @@ class AgentNextStepsTest {
     var doubleCheck =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(inline, doubleCheck),
-            0,
-            1,
-            0,
-            1,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(inline, doubleCheck), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .lowCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
 
     for (var manifest : new String[] {null, ""}) {
@@ -578,19 +483,11 @@ class AgentNextStepsTest {
   void failingCiWithNothingOpenSuggestsOnlyFixingCi() {
     var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            checks,
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(checks)
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -641,19 +538,12 @@ class AgentNextStepsTest {
               RiskLevel.LOW, Confidence.LOW, "src/F" + i + ".java", i, "t" + i, "d", null, null));
     }
     var round =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            0,
-            findings.size(),
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "s",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(findings.size())
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown("s")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -672,22 +562,13 @@ class AgentNextStepsTest {
     var inline =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 1, "Inline", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(inline),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0,
-            true,
-            true,
-            null);
+        ReviewResult.builder(List.of(inline), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .ciUnreadable(true)
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -708,19 +589,10 @@ class AgentNextStepsTest {
   @Test
   void cheatsheetIsAlwaysPresentEvenWithNoFindingsAndGreenCi() {
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -761,19 +633,12 @@ class AgentNextStepsTest {
     var inline =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 1, "Inline", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(inline),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(inline), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     var section =
         AgentNextSteps.render(
@@ -790,8 +655,10 @@ class AgentNextStepsTest {
   }
 
   private static ReviewResult emptyRound(ReviewState state) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, state, true, "summary", List.of(), List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(state))
+        .firstReview(true)
+        .summaryMarkdown("summary")
+        .build();
   }
 
   private static void assertEqualsIgnoreCase(String expected, String actual) {

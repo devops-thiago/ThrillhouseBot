@@ -126,19 +126,11 @@ class BatchedInlineReviewTest {
   }
 
   private static ReviewResult result(ReviewState state, Finding... findings) {
-    return new ReviewResult(
-        List.of(findings),
-        0,
-        findings.length,
-        0,
-        0,
-        RiskLevel.HIGH,
-        state,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(List.of(findings), ReviewResult.Verdict.of(state))
+        .highCount(findings.length)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(true)
+        .build();
   }
 
   private void post(ReviewResult result) {
@@ -320,19 +312,14 @@ class BatchedInlineReviewTest {
             + " decline.";
     var delta = "**Previous findings resolved:** 1\n\n- Closed: `src/Old.java:1`";
     var result =
-        new ReviewResult(
-            List.of(finding(1, "Bug")),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", declineNote)),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(finding(1, "Bug")), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", declineNote)))
+            .build();
     publisher.postReview(
         new ReviewPublisher.PostReviewRequest(
             "Bearer tok",
@@ -860,20 +847,13 @@ class BatchedInlineReviewTest {
       List<ReviewResult.CiCheck> checks,
       boolean ciUnreadable,
       Finding... findings) {
-    return new ReviewResult(
-        List.of(findings),
-        0,
-        findings.length,
-        0,
-        0,
-        RiskLevel.HIGH,
-        state,
-        true,
-        "",
-        List.of(),
-        checks,
-        0,
-        ciUnreadable);
+    return ReviewResult.builder(List.of(findings), ReviewResult.Verdict.of(state))
+        .highCount(findings.length)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(true)
+        .offendingCiChecks(checks)
+        .ciUnreadable(ciUnreadable)
+        .build();
   }
 
   private String submittedBody() {

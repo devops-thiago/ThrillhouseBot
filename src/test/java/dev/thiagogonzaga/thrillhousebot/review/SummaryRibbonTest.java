@@ -113,19 +113,12 @@ class SummaryRibbonTest {
             null,
             null);
     var round =
-        new ReviewResult(
-            List.of(doubtful, scanned),
-            0,
-            1,
-            0,
-            1,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(doubtful, scanned), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .lowCount(1)
+            .firstReview(true)
+            .build();
     var aiSummary =
         new ReviewResponse.Summary(
             0,
@@ -152,19 +145,11 @@ class SummaryRibbonTest {
     var check = new ReviewResult.CiCheck("build", "check-run", "pending", null);
     var finding = new Finding(RiskLevel.LOW, "src/A.java", 1, "Nit", "desc", null, null);
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(check),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .offendingCiChecks(List.of(check))
+            .build();
 
     assertEquals("**Comment** · none blocking", SummaryRibbon.verdict(round, round, 0));
   }
@@ -312,19 +297,10 @@ class SummaryRibbonTest {
   void rewritesTheVerdictWhenAHeldApprovalIsReleased() {
     var check = new ReviewResult.CiCheck("build", "check-run", "pending", null);
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(check),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(check))
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), null, held);
     var released =
@@ -388,22 +364,15 @@ class SummaryRibbonTest {
   void warnsInAmberWhenCiFailsOrPartOfTheDiffWasNotRead() {
     var failing = new ReviewResult.CiCheck("build", "check-run", "failing", "failure");
     var withFailingCi =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(failing),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(failing))
+            .build();
     var partial =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 5);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(5)
+            .build();
 
     assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(withFailingCi, 0));
     assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(partial, 0));
@@ -413,35 +382,17 @@ class SummaryRibbonTest {
   void aReleasedHoldTurnsAnAmberCardGreenAndAFailingOneStaysAmber() {
     var pending = new ReviewResult.CiCheck("build", "check-run", "pending", null);
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(pending),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(pending))
+            .build();
     var summary = generator.generate(1, 5, 0, List.of(), null, held);
     var failing = new ReviewResult.CiCheck("build", "check-run", "failing", "failure");
     var stillHeld =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(failing),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(failing))
+            .build();
 
     var refreshed = CiSummarySections.refresh(summary, stillHeld, ReviewConfidenceTest.UNCAPPED);
 
@@ -618,18 +569,12 @@ class SummaryRibbonTest {
             .map(risk -> new Finding(risk, "src/A.java", 1, "Bug " + risk, "desc", null, null))
             .toList();
     var counts = Arrays.asList(risks);
-    return new ReviewResult(
-        findings,
-        Collections.frequency(counts, RiskLevel.CRITICAL),
-        Collections.frequency(counts, RiskLevel.HIGH),
-        Collections.frequency(counts, RiskLevel.MEDIUM),
-        Collections.frequency(counts, RiskLevel.LOW),
-        null,
-        state,
-        first,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(state))
+        .criticalCount(Collections.frequency(counts, RiskLevel.CRITICAL))
+        .highCount(Collections.frequency(counts, RiskLevel.HIGH))
+        .mediumCount(Collections.frequency(counts, RiskLevel.MEDIUM))
+        .lowCount(Collections.frequency(counts, RiskLevel.LOW))
+        .firstReview(first)
+        .build();
   }
 }

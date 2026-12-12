@@ -440,19 +440,12 @@ class ThrottledInlineCommentTest {
   }
 
   private static ReviewResult result(Finding... findings) {
-    return new ReviewResult(
-        List.of(findings),
-        0,
-        findings.length,
-        0,
-        0,
-        RiskLevel.HIGH,
-        ReviewState.REQUEST_CHANGES,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(
+            List.of(findings), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+        .highCount(findings.length)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(true)
+        .build();
   }
 
   /** {@code src/Other.java} is changed with no patch to parse, so it has no commentable line. */

@@ -768,19 +768,9 @@ class LinkedIssueCriteriaTest {
             + " waitlist — a review pass flags that the code keeps them in place.";
     assertTrue(DescriptionGapScreen.creditsReview(credited));
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
     var summary =
         new ReviewResponse.Summary(
             0,
@@ -1137,19 +1127,12 @@ class LinkedIssueCriteriaTest {
             null,
             null);
     var result =
-        new ReviewResult(
-            List.of(linkedLimit, persistence),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(linkedLimit, persistence),
+                ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .build();
     // No claim text: every description finding is named, so the pointed one must be held back.
     var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_267);
 
@@ -1200,19 +1183,9 @@ class LinkedIssueCriteriaTest {
     var bot = BotIdentity.of("thrillhousebot[bot]");
     assertEquals(List.of(), DescriptionGapCarryover.previousGaps(conversation, bot));
     var fixed =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
     var round2 =
         generator.generate(
             16,
@@ -1769,19 +1742,9 @@ class LinkedIssueCriteriaTest {
     // #1200, end to end: go #292's verdicts reach the rendered section; a gap the summary call
     // carried for a criterion the review now judges met leaves it.
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
     var sweep =
         "Holds that pass their expiry are released by a periodic sweep and the lane capacity is"
             + " freed";

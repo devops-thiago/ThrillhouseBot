@@ -398,24 +398,14 @@ class SummaryBlockingCountTest {
 
   private static ReviewResult withOpenPrevious(
       ReviewState state, List<Finding> findings, List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        count(findings, RiskLevel.CRITICAL),
-        count(findings, RiskLevel.HIGH),
-        count(findings, RiskLevel.MEDIUM),
-        count(findings, RiskLevel.LOW),
-        null,
-        new ReviewResult.Verdict(state, false, ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "",
-        List.of(),
-        List.of(),
-        0,
-        false,
-        true,
-        ReviewResult.TruncationDetail.EMPTY,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings, new ReviewResult.Verdict(state, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .criticalCount(count(findings, RiskLevel.CRITICAL))
+        .highCount(count(findings, RiskLevel.HIGH))
+        .mediumCount(count(findings, RiskLevel.MEDIUM))
+        .lowCount(count(findings, RiskLevel.LOW))
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   private static int count(List<Finding> findings, RiskLevel risk) {

@@ -185,20 +185,11 @@ class PostedFencesTest {
             List.of(),
             diagram);
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-            0,
-            false);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+            .build();
 
     var summary = new PrSummaryGenerator(true).generate(1, 5, 0, List.of(), aiSummary, held);
 

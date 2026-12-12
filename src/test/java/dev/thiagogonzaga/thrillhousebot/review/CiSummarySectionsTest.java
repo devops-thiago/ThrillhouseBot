@@ -41,8 +41,10 @@ class CiSummarySectionsTest {
   private final PrSummaryGenerator generator = new PrSummaryGenerator(true);
 
   private static ReviewResult ci(ReviewState state, List<ReviewResult.CiCheck> checks) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, state, true, "", List.of(), checks, 0, false);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(state))
+        .firstReview(true)
+        .offendingCiChecks(checks)
+        .build();
   }
 
   private String heldSummary() {
@@ -129,22 +131,10 @@ class CiSummarySectionsTest {
     var released =
         CiSummarySections.refresh(
             "x\n" + CiSummarySections.wrap(CiSummarySections.CHECKS, "old"),
-            new ReviewResult(
-                List.of(),
-                0,
-                0,
-                0,
-                0,
-                null,
-                ReviewState.APPROVE,
-                true,
-                "",
-                List.of(),
-                List.of(),
-                0,
-                false,
-                false,
-                ReviewResult.TruncationDetail.EMPTY),
+            ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                .firstReview(true)
+                .requiredContextsKnown(false)
+                .build(),
             ReviewConfidenceTest.UNCAPPED);
 
     assertTrue(released.contains("All checks are green."), released);
@@ -173,20 +163,11 @@ class CiSummarySectionsTest {
             0,
             List.of(),
             null,
-            new ReviewResult(
-                List.of(),
-                0,
-                0,
-                0,
-                0,
-                null,
-                ReviewState.COMMENT,
-                true,
-                "",
-                List.of(),
-                List.of(PENDING),
-                2,
-                false));
+            ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+                .firstReview(true)
+                .offendingCiChecks(List.of(PENDING))
+                .omittedFiles(2)
+                .build());
 
     assertFalse(summary.contains("thrillhousebot:ci-"), summary);
   }
