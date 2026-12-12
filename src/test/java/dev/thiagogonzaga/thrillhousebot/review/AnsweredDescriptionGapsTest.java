@@ -247,15 +247,12 @@ class AnsweredDescriptionGapsTest {
   @Test
   void theRenderedSectionDropsBothKindsAndKeepsTheRealMismatch() {
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "",
-            "Reads related code outside the diff.",
-            List.of(MEMBER_CALL_GAP, CONTEXT_EVIDENCE_GAP, ESCAPER_GAP, IGNORE_LIST_GAP));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("")
+            .prPurpose("Reads related code outside the diff.")
+            .descriptionGaps(
+                List.of(MEMBER_CALL_GAP, CONTEXT_EVIDENCE_GAP, ESCAPER_GAP, IGNORE_LIST_GAP))
+            .build();
     var round =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .previousStatuses(

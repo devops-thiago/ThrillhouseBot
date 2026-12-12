@@ -497,7 +497,12 @@ class BaseCodeCitationsTest {
             31,
             List.of(),
             new CiFailureOverview.Overview(
-                new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Fixes #952.", gaps), ""),
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("ok")
+                    .prPurpose("Fixes #952.")
+                    .descriptionGaps(gaps)
+                    .build(),
+                ""),
             empty,
             sources);
   }

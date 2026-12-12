@@ -859,19 +859,10 @@ public class FindingPipeline {
     boolean purposeCut = !isBlank(checked.prPurpose()) && isBlank(verified.prPurpose());
     boolean diagramCut =
         !isBlank(checked.walkthroughDiagram()) && isBlank(verified.walkthroughDiagram());
-    return new ReviewResponse.Summary(
-        filled.totalFindings(),
-        filled.critical(),
-        filled.high(),
-        filled.medium(),
-        filled.low(),
-        filled.overallAssessment(),
-        purposeCut ? null : filled.prPurpose(),
-        filled.descriptionGaps(),
-        filled.suggestedLabels(),
-        filled.fileSummaries(),
-        diagramCut ? null : filled.walkthroughDiagram(),
-        filled.addressedGaps());
+    return filled.toBuilder()
+        .prPurpose(purposeCut ? null : filled.prPurpose())
+        .walkthroughDiagram(diagramCut ? null : filled.walkthroughDiagram())
+        .build();
   }
 
   private static boolean isBlank(String text) {

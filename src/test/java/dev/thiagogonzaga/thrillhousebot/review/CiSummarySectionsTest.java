@@ -193,8 +193,11 @@ class CiSummarySectionsTest {
   /** A summary whose diagram, which is posted in a fenced block as written, is {@code diagram}. */
   private String summaryWithDiagram(String diagram, ReviewResult round) {
     var aiSummary =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, "ok", "Adds retries.", List.of(), List.of(), List.of(), diagram);
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds retries.")
+            .walkthroughDiagram(diagram)
+            .build();
     return generator.generate(1, 5, 0, List.of(), aiSummary, round);
   }
 

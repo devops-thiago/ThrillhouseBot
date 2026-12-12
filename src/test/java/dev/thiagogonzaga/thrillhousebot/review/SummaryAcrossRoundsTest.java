@@ -1711,21 +1711,13 @@ class SummaryAcrossRoundsTest {
             "int total = count * price;",
             "long total = (long) count * price;");
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Request changes.",
-            "Adds order totals. CI on this commit fails the check 'test' (failing test 'order"
-                + " total survives a large cart'), which no finding among the three verified above"
-                + " explains.",
-            List.of(),
-            List.of(),
-            List.of(),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Request changes.")
+            .prPurpose(
+                "Adds order totals. CI on this commit fails the check 'test' (failing test 'order"
+                    + " total survives a large cart'), which no finding among the three verified above"
+                    + " explains.")
+            .build();
     var round =
         new ReviewResponse(
             List.of(),

@@ -75,7 +75,12 @@ class ReviewResponseTest {
                 "critical", "Secret.java", 10, "Key leak", "Hardcoded", "sk-123", "env var"));
     var statuses = List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"));
     var summary =
-        new ReviewResponse.Summary(1, 1, 0, 0, 0, "needs fix", "adds endpoint", List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .critical(1)
+            .overallAssessment("needs fix")
+            .prPurpose("adds endpoint")
+            .build();
 
     var response = new ReviewResponse(findings, statuses, summary);
 
@@ -90,9 +95,14 @@ class ReviewResponseTest {
   void summaryConvenienceConstructorsDefaultNewFieldsToEmpty() {
     // Callers (and older AI responses) that predate file summaries and the walkthrough diagram
     // must still construct cleanly.
-    var noLabels = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "purpose", List.of());
+    var noLabels =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("purpose").build();
     var withLabels =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "purpose", List.of(), List.of("bug"));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("purpose")
+            .suggestedLabels(List.of("bug"))
+            .build();
 
     assertTrue(noLabels.fileSummaries().isEmpty());
     assertTrue(withLabels.fileSummaries().isEmpty());
@@ -104,17 +114,10 @@ class ReviewResponseTest {
   void summaryShouldDropNullFileSummaryElements() {
     // The AI may emit a null array element; the defensive copy must drop it, not throw.
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            null,
-            List.of(),
-            List.of(),
-            Arrays.asList(new ReviewResponse.FileSummary("a.java", "changed"), null));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .fileSummaries(Arrays.asList(new ReviewResponse.FileSummary("a.java", "changed"), null))
+            .build();
 
     assertEquals(1, summary.fileSummaries().size());
     assertEquals("a.java", summary.fileSummaries().get(0).path());
@@ -180,5 +183,132 @@ class ReviewResponseTest {
 
     var read = mapper.treeToValue(written, ReviewResponse.CriterionVerdict.class);
     assertEquals(stored, read);
+  }
+
+  private static final String STORED_SUMMARY =
+      """
+      {"total_findings": 3, "critical": 1, "high": 1, "medium": 1, "low": 0,
+       "overall_assessment": "Needs work.", "pr_purpose": "Adds a guard.",
+       "description_gaps": ["The description names no test."],
+       "suggested_labels": ["bug"],
+       "file_summaries": [{"path": "src/A.java", "summary": "adds guard"}],
+       "walkthrough_diagram": "flowchart TD; A --> B",
+       "addressed_gaps": ["G1"]}
+      """;
+
+  @Test
+  void aBuiltSummaryStartsEmpty() {
+    assertEquals(
+        new ReviewResponse.Summary(
+            0, 0, 0, 0, 0, null, null, List.of(), List.of(), List.of(), null, List.of()),
+        ReviewResponse.Summary.builder().build());
+  }
+
+  @Test
+  void aSummaryCopyThroughTheBuilderKeepsEveryComponent() throws ReflectiveOperationException {
+    var original =
+        new ReviewResponse.Summary(
+            15,
+            1,
+            2,
+            4,
+            8,
+            "assessment",
+            "purpose",
+            List.of("gap"),
+            List.of("bug"),
+            List.of(new ReviewResponse.FileSummary("a.java", "adds guard")),
+            "flowchart TD",
+            List.of("G1"));
+
+    assertEquals(original, original.toBuilder().build());
+    // A component is proven copied only when it differs here from the builder's default, so a
+    // component added to the record must be given such a value in this test.
+    var defaults = ReviewResponse.Summary.builder().build();
+    for (var component : ReviewResponse.Summary.class.getRecordComponents()) {
+      assertNotEquals(
+          component.getAccessor().invoke(defaults),
+          component.getAccessor().invoke(original),
+          component.getName() + " is at its default, so the copy is not checked for it");
+    }
+  }
+
+  @Test
+  void aSummaryCopyChangesOnlyWhatItSets() {
+    var original =
+        ReviewResponse.Summary.builder().high(2).prPurpose("purpose").addressedGaps(List.of("G1"));
+
+    var copy = original.build().toBuilder().overallAssessment("assessment").build();
+
+    assertEquals("assessment", copy.overallAssessment());
+    assertEquals("purpose", copy.prPurpose());
+    assertEquals(2, copy.high());
+    assertEquals(List.of("G1"), copy.addressedGaps());
+  }
+
+  @Test
+  void aSummaryBuilderDropsAMissingListAndAMissingElementAsTheRecordDoes() {
+    var withNullElement = new java.util.ArrayList<String>();
+    withNullElement.add("gap");
+    withNullElement.add(null);
+
+    var built =
+        ReviewResponse.Summary.builder()
+            .descriptionGaps(withNullElement)
+            .suggestedLabels(null)
+            .fileSummaries(null)
+            .addressedGaps(null)
+            .build();
+
+    assertEquals(List.of("gap"), built.descriptionGaps());
+    assertEquals(List.of(), built.suggestedLabels());
+    assertEquals(List.of(), built.fileSummaries());
+    assertEquals(List.of(), built.addressedGaps());
+  }
+
+  @Test
+  void aStoredSummaryIsReadAndWrittenBackUnchanged() throws Exception {
+    var mapper = new ObjectMapper();
+
+    var read = mapper.readValue(STORED_SUMMARY, ReviewResponse.Summary.class);
+
+    assertEquals(mapper.readTree(STORED_SUMMARY), mapper.readTree(mapper.writeValueAsString(read)));
+    assertEquals(
+        ReviewResponse.Summary.builder()
+            .totalFindings(3)
+            .critical(1)
+            .high(1)
+            .medium(1)
+            .overallAssessment("Needs work.")
+            .prPurpose("Adds a guard.")
+            .descriptionGaps(List.of("The description names no test."))
+            .suggestedLabels(List.of("bug"))
+            .fileSummaries(List.of(new ReviewResponse.FileSummary("src/A.java", "adds guard")))
+            .walkthroughDiagram("flowchart TD; A --> B")
+            .addressedGaps(List.of("G1"))
+            .build(),
+        read);
+  }
+
+  @Test
+  void aSummaryWithoutItsOptionalFieldsIsReadAsAnEmptyBuiltOne() throws Exception {
+    var read =
+        new ObjectMapper()
+            .readValue(
+                "{\"total_findings\": 2, \"overall_assessment\": \"ok\"}",
+                ReviewResponse.Summary.class);
+
+    assertEquals(
+        ReviewResponse.Summary.builder().totalFindings(2).overallAssessment("ok").build(), read);
+  }
+
+  @Test
+  void aBuiltSummaryIsWrittenWithTheStoredFieldNamesAndNoOther() throws Exception {
+    var mapper = new ObjectMapper();
+    var built = mapper.readValue(STORED_SUMMARY, ReviewResponse.Summary.class).toBuilder().build();
+
+    var written = mapper.readTree(mapper.writeValueAsString(built));
+
+    assertEquals(mapper.readTree(STORED_SUMMARY), written);
   }
 }

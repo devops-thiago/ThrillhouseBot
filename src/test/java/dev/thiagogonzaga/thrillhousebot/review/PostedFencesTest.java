@@ -172,18 +172,13 @@ class PostedFencesTest {
             + "\n"
             + PrSummaryGenerator.SUMMARY_HEADING;
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds retries.",
-            List.of("The description says retries are capped, but the loop has no limit."),
-            List.of(),
-            List.of(),
-            diagram);
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds retries.")
+            .descriptionGaps(
+                List.of("The description says retries are capped, but the loop has no limit."))
+            .walkthroughDiagram(diagram)
+            .build();
     var held =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
             .firstReview(true)

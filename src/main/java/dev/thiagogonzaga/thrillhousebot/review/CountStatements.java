@@ -457,19 +457,7 @@ final class CountStatements {
       return summary;
     }
     Log.info("Cut the summary sentences that state a finding count or a change size");
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        assessment,
-        purpose,
-        summary.descriptionGaps(),
-        summary.suggestedLabels(),
-        summary.fileSummaries(),
-        summary.walkthroughDiagram(),
-        summary.addressedGaps());
+    return summary.toBuilder().overallAssessment(assessment).prPurpose(purpose).build();
   }
 
   /**

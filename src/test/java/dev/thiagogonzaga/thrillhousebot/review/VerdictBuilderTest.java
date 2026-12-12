@@ -599,19 +599,11 @@ class VerdictBuilderTest {
         new ReviewResponse(
                 List.of(),
                 List.of(),
-                new ReviewResponse.Summary(
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    null,
-                    "Adds a cache layer.",
-                    List.of(),
-                    List.of(),
-                    List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
-                    null,
-                    List.of()))
+                ReviewResponse.Summary.builder()
+                    .prPurpose("Adds a cache layer.")
+                    .fileSummaries(
+                        List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")))
+                    .build())
             .withLinkedIssueCriteria(verdicts);
     return ReviewContextLoader.ReviewContext.builder(
             List.of(file), () -> new DiffLineResolver(Map.of()))

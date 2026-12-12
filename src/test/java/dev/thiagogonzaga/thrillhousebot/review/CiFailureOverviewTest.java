@@ -54,8 +54,12 @@ class CiFailureOverviewTest {
           null);
 
   private static ReviewResponse.Summary summary(String assessment, String purpose) {
-    return new ReviewResponse.Summary(
-        1, 0, 1, 0, 0, assessment, purpose, List.of(), List.of(), List.of(), null, List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment(assessment)
+        .prPurpose(purpose)
+        .build();
   }
 
   private static final String PULLS =

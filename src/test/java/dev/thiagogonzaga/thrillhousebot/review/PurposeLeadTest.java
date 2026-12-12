@@ -530,7 +530,10 @@ class PurposeLeadTest {
   }
 
   private static ReviewResponse.Summary answer(String purpose) {
-    return new ReviewResponse.Summary(0, 0, 0, 0, 0, "Looks fine.", purpose, List.of());
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("Looks fine.")
+        .prPurpose(purpose)
+        .build();
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {

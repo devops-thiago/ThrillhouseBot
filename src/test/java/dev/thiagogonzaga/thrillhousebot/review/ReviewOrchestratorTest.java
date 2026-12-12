@@ -3128,8 +3128,11 @@ class ReviewOrchestratorTest {
         when(labeler.fetchExistingLabels(anyString(), anyString(), anyString()))
             .thenReturn(List.of(new GitHubLabelClient.Label("bug", null, "ededed")));
         var summary =
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "looks good", "adds a thing", List.of(), List.of("bug", "docs"));
+            ReviewResponse.Summary.builder()
+                .overallAssessment("looks good")
+                .prPurpose("adds a thing")
+                .suggestedLabels(List.of("bug", "docs"))
+                .build();
         // #664: labels are a summary field, written by the summary call the review ends with.
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -3189,8 +3192,10 @@ class ReviewOrchestratorTest {
         when(labeler.fetchExistingLabels(anyString(), anyString(), anyString()))
             .thenReturn(List.of());
         var summary =
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "looks good", "adds a thing", List.of(), List.of());
+            ReviewResponse.Summary.builder()
+                .overallAssessment("looks good")
+                .prPurpose("adds a thing")
+                .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
         doThrow(new RuntimeException("labeler boom")).when(labeler).applyOrSuggest(any());
@@ -3266,8 +3271,10 @@ class ReviewOrchestratorTest {
         when(labeler.fetchExistingLabels(anyString(), anyString(), anyString()))
             .thenReturn(List.of());
         var summary =
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "looks good", "adds a thing", List.of(), List.of());
+            ReviewResponse.Summary.builder()
+                .overallAssessment("looks good")
+                .prPurpose("adds a thing")
+                .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -9664,8 +9671,10 @@ class ReviewOrchestratorTest {
               new ReviewResponse(
                   List.of(),
                   List.of(),
-                  new ReviewResponse.Summary(
-                      0, 0, 0, 0, 0, "Looks fine.", "Adds a cache.", List.of(), List.of())));
+                  ReviewResponse.Summary.builder()
+                      .overallAssessment("Looks fine.")
+                      .prPurpose("Adds a cache.")
+                      .build()));
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = sessionWithPublicId();
         mockedStatic

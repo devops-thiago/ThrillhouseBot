@@ -313,20 +313,18 @@ final class BotNameCensus {
   }
 
   private static ReviewResponse.Summary overview(boolean findings) {
-    return new ReviewResponse.Summary(
-        findings ? 2 : 0,
-        0,
-        findings ? 1 : 0,
-        findings ? 1 : 0,
-        0,
-        "The change reads well.",
-        "Adds a cast to the parser.",
-        List.of(),
-        List.of(),
-        CHANGED.stream()
-            .map(file -> new ReviewResponse.FileSummary(file.path(), "Changes the parser."))
-            .toList(),
-        "flowchart TD\n  A --> B");
+    return ReviewResponse.Summary.builder()
+        .totalFindings(findings ? 2 : 0)
+        .high(findings ? 1 : 0)
+        .medium(findings ? 1 : 0)
+        .overallAssessment("The change reads well.")
+        .prPurpose("Adds a cast to the parser.")
+        .fileSummaries(
+            CHANGED.stream()
+                .map(file -> new ReviewResponse.FileSummary(file.path(), "Changes the parser."))
+                .toList())
+        .walkthroughDiagram("flowchart TD\n  A --> B")
+        .build();
   }
 
   /** The notice the publisher posts when a review fails. */

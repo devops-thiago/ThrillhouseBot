@@ -462,16 +462,13 @@ class PrSummaryGeneratorTest {
     // #58: the summary call lists acceptance criteria the change leaves unaddressed as
     // description gaps; the intro then names the linked issue, not only the PR description.
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds retries.",
-            List.of(
-                "Linked issue #7: document the setting — no README or docs path is in the change"));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds retries.")
+            .descriptionGaps(
+                List.of(
+                    "Linked issue #7: document the setting — no README or docs path is in the change"))
+            .build();
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -499,15 +496,12 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldRenderPrPurposeAndDescriptionGaps() {
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds a user update endpoint with validation.",
-            List.of("Description claims tests were added, but no test files changed", "  "));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a user update endpoint with validation.")
+            .descriptionGaps(
+                List.of("Description claims tests were added, but no test files changed", "  "))
+            .build();
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -526,17 +520,14 @@ class PrSummaryGeneratorTest {
   @Test
   void aMentionAnywhereInTheModelsSummaryIsPostedSoItNotifiesNobody() {
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Lets @octocat rotate keys.",
-            List.of(
-                "The description credits @acme/security, but `@PreAuthorize` is not added <!-- x"
-                    + " -->"));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Lets @octocat rotate keys.")
+            .descriptionGaps(
+                List.of(
+                    "The description credits @acme/security, but `@PreAuthorize` is not added <!-- x"
+                        + " -->"))
+            .build();
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -580,7 +571,8 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldNeutralizeHostilePrPurpose() {
     var hostilePurpose = "Legit purpose.\n### Injected heading\n</details>\n```\n| pipe";
-    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", hostilePurpose, List.of());
+    var aiSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(hostilePurpose).build();
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -600,7 +592,10 @@ class PrSummaryGeneratorTest {
   @Test
   void keepsACodeSpanInThePurposeParagraph() {
     var aiSummary =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a `POST /readings` path.", List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a `POST /readings` path.")
+            .build();
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -620,9 +615,15 @@ class PrSummaryGeneratorTest {
 
   @Test
   void shouldOmitPurposeAndGapSectionsWhenTheSummaryReportsNeither() {
-    var blankSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", " ", List.of());
-    var nullPurposeSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", null, null);
-    var blankGapsSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", null, List.of(" ", ""));
+    var blankSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(" ").build();
+    var nullPurposeSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").descriptionGaps(null).build();
+    var blankGapsSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .descriptionGaps(List.of(" ", ""))
+            .build();
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -1438,8 +1439,10 @@ class PrSummaryGeneratorTest {
   }
 
   private static ReviewResponse.Summary summaryWithFiles(ReviewResponse.FileSummary... files) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(files), null);
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("ok")
+        .fileSummaries(List.of(files))
+        .build();
   }
 
   @Test
@@ -1748,8 +1751,10 @@ class PrSummaryGeneratorTest {
   }
 
   private static ReviewResponse.Summary summaryWithDiagram(String diagram) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(), diagram);
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("ok")
+        .walkthroughDiagram(diagram)
+        .build();
   }
 
   private static int countOccurrences(String haystack, String needle) {
@@ -1782,27 +1787,24 @@ class PrSummaryGeneratorTest {
                 null,
                 null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "ok",
-            null,
-            List.of(
-                "The runnable entry point passes a hardcoded empty task list to `dispatchDueTasks`,"
-                    + " so the shipped service cannot actually dispatch any task.",
-                "PR says TaskRunRepository persists run history, but the added class only contains"
-                    + " searchRunsByTaskName; no insert/update/upsert write path is present in the"
-                    + " diff."),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary(
-                    "src/main/java/com/thrillhouse/scheduler/Main.java",
-                    "Added one-shot entry point; hardcodes an empty task list and reads only"
-                        + " registry URL env var")),
-            null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .descriptionGaps(
+                List.of(
+                    "The runnable entry point passes a hardcoded empty task list to `dispatchDueTasks`,"
+                        + " so the shipped service cannot actually dispatch any task.",
+                    "PR says TaskRunRepository persists run history, but the added class only contains"
+                        + " searchRunsByTaskName; no insert/update/upsert write path is present in the"
+                        + " diff."))
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary(
+                        "src/main/java/com/thrillhouse/scheduler/Main.java",
+                        "Added one-shot entry point; hardcodes an empty task list and reads only"
+                            + " registry URL env var")))
+            .build();
     var result =
         ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
             .highCount(1)
@@ -1860,24 +1862,20 @@ class PrSummaryGeneratorTest {
             null,
             null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            6,
-            5,
-            0,
-            1,
-            0,
-            "ok",
-            null,
-            List.of(
-                "Periodic banned-IP refresh claimed in the PR is not implemented: banlist_fetch is"
-                    + " called only once at startup (src/main.c:45) and LOGD_BAN_REFRESH_INTERVAL"
-                    + " is read into cfg.ban_refresh_interval (src/config.c:46) but never used.",
-                "Duplicate skipping is claimed to last 'within a connection's lifetime', but dedup"
-                    + " state is process-global in rotator.c (already_seen/remember), so identical"
-                    + " messages from different clients/connections are also dropped."),
-            List.of(),
-            List.of(),
-            null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(6)
+            .critical(5)
+            .medium(1)
+            .overallAssessment("ok")
+            .descriptionGaps(
+                List.of(
+                    "Periodic banned-IP refresh claimed in the PR is not implemented: banlist_fetch is"
+                        + " called only once at startup (src/main.c:45) and LOGD_BAN_REFRESH_INTERVAL"
+                        + " is read into cfg.ban_refresh_interval (src/config.c:46) but never used.",
+                    "Duplicate skipping is claimed to last 'within a connection's lifetime', but dedup"
+                        + " state is process-global in rotator.c (already_seen/remember), so identical"
+                        + " messages from different clients/connections are also dropped."))
+            .build();
     var result =
         ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
             .criticalCount(5)
@@ -1905,21 +1903,16 @@ class PrSummaryGeneratorTest {
                 null,
                 null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "ok",
-            null,
-            List.of(
-                "Per-source 'rotated' log files and LOGD_MAX_FILE_SIZE rollover claimed in the PR"
-                    + " and docs: rotator_write always appends to <source>.log and never reads"
-                    + " r->max_file_size (src/rotator.c:13,45); no rotation logic exists."),
-            List.of(),
-            List.of(),
-            null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .descriptionGaps(
+                List.of(
+                    "Per-source 'rotated' log files and LOGD_MAX_FILE_SIZE rollover claimed in the PR"
+                        + " and docs: rotator_write always appends to <source>.log and never reads"
+                        + " r->max_file_size (src/rotator.c:13,45); no rotation logic exists."))
+            .build();
     var result =
         ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
             .highCount(1)
@@ -1968,8 +1961,12 @@ class PrSummaryGeneratorTest {
                 null,
                 null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            1, 0, 0, 1, 0, "ok", null, List.of(gap), List.of(), List.of(), null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .descriptionGaps(List.of(gap))
+            .build();
     var result =
         ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
             .mediumCount(1)
@@ -1989,7 +1986,10 @@ class PrSummaryGeneratorTest {
   @Test
   void descriptionGapsSectionIsOmittedWhenTheModelReportedNoGap() {
     var aiSummary =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a cache wrapper.", List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a cache wrapper.")
+            .build();
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -2241,8 +2241,11 @@ class PrSummaryGeneratorTest {
             10,
             0,
             List.of(),
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", "p", List.of(), List.of(), List.of(), diagram, List.of()),
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("p")
+                .walkthroughDiagram(diagram)
+                .build(),
             roundWith(List.of(), List.of()));
     assertFalse(summary.contains("Control-Flow Diagram"), summary);
   }
@@ -2258,8 +2261,11 @@ class PrSummaryGeneratorTest {
             10,
             0,
             List.of(),
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", "p", List.of(), List.of(), List.of(), directive, List.of()),
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("p")
+                .walkthroughDiagram(directive)
+                .build(),
             roundWith(List.of(), List.of()));
 
     assertFalse(summary.contains("Control-Flow Diagram"), summary);
@@ -2362,7 +2368,13 @@ class PrSummaryGeneratorTest {
   }
 
   private static ReviewResponse.Summary summaryWithGaps(List<String> gaps) {
-    return new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "Adds a service.", gaps);
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .medium(1)
+        .overallAssessment("ok")
+        .prPurpose("Adds a service.")
+        .descriptionGaps(gaps)
+        .build();
   }
 
   @Test
@@ -2912,7 +2924,11 @@ class PrSummaryGeneratorTest {
   void aPurposeThatStartsWithTildesDoesNotHideTheSummarysSections() {
     var gap = "The description says retries are capped, but the loop has no limit.";
     var aiSummary =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "~~~ adds retries", List.of(gap));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("~~~ adds retries")
+            .descriptionGaps(List.of(gap))
+            .build();
     var held =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
             .firstReview(true)

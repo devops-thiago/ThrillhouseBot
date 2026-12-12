@@ -42,8 +42,12 @@ class FindingDeduplicatorTest {
     return new ReviewResponse(
         List.of(findings),
         List.of(),
-        new ReviewResponse.Summary(
-            findings.length, critical, 0, 0, 0, "assessment", "purpose", List.of()));
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.length)
+            .critical(critical)
+            .overallAssessment("assessment")
+            .prPurpose("purpose")
+            .build());
   }
 
   @Test

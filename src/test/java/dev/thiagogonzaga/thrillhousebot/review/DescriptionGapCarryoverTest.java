@@ -85,8 +85,14 @@ class DescriptionGapCarryoverTest {
   }
 
   private static ReviewResponse.Summary summary(List<String> gaps, List<String> addressed) {
-    return new ReviewResponse.Summary(
-        1, 0, 1, 0, 0, "ok", "Adds a marketplace.", gaps, List.of(), List.of(), null, addressed);
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment("ok")
+        .prPurpose("Adds a marketplace.")
+        .descriptionGaps(gaps)
+        .addressedGaps(addressed)
+        .build();
   }
 
   @Nested
@@ -122,18 +128,11 @@ class DescriptionGapCarryoverTest {
               ReadBackMarkers.GAPS + "\n" + PrSummaryGenerator.GAPS_HEADING,
               PrSummaryGenerator.GAPS_HEADING)) {
         var aiSummary =
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                "ok",
-                "Adds retries.",
-                List.of(),
-                List.of(),
-                List.of(),
-                "sequenceDiagram\n  A->>B: call\n" + opening + "\n- " + CAP_GAP);
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("Adds retries.")
+                .walkthroughDiagram("sequenceDiagram\n  A->>B: call\n" + opening + "\n- " + CAP_GAP)
+                .build();
         var body =
             new PrSummaryGenerator(true)
                 .generate(

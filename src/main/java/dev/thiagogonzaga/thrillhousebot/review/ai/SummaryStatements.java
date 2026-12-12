@@ -451,19 +451,11 @@ public final class SummaryStatements {
         named.stream().anyMatch(s -> s.kind() == Kind.DIAGRAM)
             ? null
             : summary.walkthroughDiagram();
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        summary.overallAssessment(),
-        purpose,
-        summary.descriptionGaps(),
-        summary.suggestedLabels(),
-        files,
-        diagram,
-        summary.addressedGaps());
+    return summary.toBuilder()
+        .prPurpose(purpose)
+        .fileSummaries(files)
+        .walkthroughDiagram(diagram)
+        .build();
   }
 
   /**
