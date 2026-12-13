@@ -309,7 +309,28 @@ class SummarySurfaceDeduplicatorTest {
             "Linked issue #288: the first speaker of a track is notified, other speakers stay"
                 + " unnotified.",
             "Linked issue #288: the first speaker of a track is not notified, other speakers stay"
-                + " unnotified."));
+                + " unnotified."),
+        // The "not" negates another place than the one the "un" word stands at.
+        arguments(
+            "The duplicate view is registered twice and the old listener is unregistered on close",
+            "The duplicate view is not registered twice on close"),
+        arguments(
+            "Staff accounts are locked after five failures and guest accounts are unlocked on"
+                + " logout",
+            "Staff accounts are not locked after five failures on logout"),
+        arguments(
+            "Units are registered over HTTP and duplicates are unregistered nightly",
+            "Units are not registered over HTTP nightly"),
+        // A negator closing the text negates no word, and "un" alone is no prefixed word.
+        arguments(
+            "Expired holds are released by the nightly sweep job", "Expired holds released? No"),
+        arguments(
+            "The UN report is published by the press office monthly",
+            "The UN report is not published by the press office monthly"),
+        arguments(
+            UNNOTIFIED,
+            "Linked issue #288: decide() never notifies the first accepted proposal's speaker of"
+                + " an accepted track."));
   }
 
   @Test
