@@ -40,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewer;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseCaps;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseRepairService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -630,7 +631,7 @@ class PromptEvalTest {
             orEmpty(evalCase.spec().patchCoverage()),
             orEmpty(evalCase.spec().learnings()));
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff(PromptTemplateEscaper.fence(evalCase.diff()))
             .prContext(
                 PromptTemplateEscaper.fence(
@@ -664,7 +665,7 @@ class PromptEvalTest {
    * pass the must-not-find cases as reviews that found nothing. A call that outlives {@link
    * #SAMPLE_TIMEOUT_MINUTES} still ends the run.
    */
-  private ReviewResponse review(AiReviewService.PromptInputs inputs) throws Exception {
+  private ReviewResponse review(PromptInputs inputs) throws Exception {
     for (var attempt = 1; attempt <= PARSE_ATTEMPTS; attempt++) {
       var raw = new CompletableFuture<String>();
       prReviewer

@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -137,10 +138,9 @@ public class FindingPipeline {
    * sized the overhead from, and a batch's is never larger than that.
    */
   private record BatchPrompts(
-      AiReviewService.PromptInputs template, String withheldNotice, ReviewDimensionRouter router) {
+      PromptInputs template, String withheldNotice, ReviewDimensionRouter router) {
 
-    AiReviewService.PromptInputs forBatch(
-        DiffBudgetPlanner.DiffBatch batch, String baseComparison) {
+    PromptInputs forBatch(DiffBudgetPlanner.DiffBatch batch, String baseComparison) {
       return withDiff(
           template,
           PromptTemplateEscaper.fence(withheldNotice + batch.text()),
@@ -189,8 +189,8 @@ public class FindingPipeline {
      * Copies the shared prompt context, swapping the diff, base-comparison and trailing-guidance
      * slots and the system prompt.
      */
-    private static AiReviewService.PromptInputs withDiff(
-        AiReviewService.PromptInputs base,
+    private static PromptInputs withDiff(
+        PromptInputs base,
         String diff,
         String baseComparison,
         String repoInstructions,
@@ -264,7 +264,7 @@ public class FindingPipeline {
    */
   ReviewResponse run(
       ReviewSession session,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       DiffLineResolver lineResolver,
@@ -291,7 +291,7 @@ public class FindingPipeline {
 
   private ReviewResponse runWithLedger(
       ReviewSession session,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       DiffLineResolver lineResolver,
@@ -490,7 +490,7 @@ public class FindingPipeline {
    */
   private ReviewResponse runMultiCall(
       ReviewSession session,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       DiffLineResolver lineResolver,
@@ -684,9 +684,7 @@ public class FindingPipeline {
    * linked issues it was given, and the repository listing its evidence round reads on first use.
    */
   private static PathMentions pathMentions(
-      ReviewContextLoader.ReviewContext ctx,
-      AiReviewService.PromptInputs promptInputs,
-      ReviewEvidence evidence) {
+      ReviewContextLoader.ReviewContext ctx, PromptInputs promptInputs, ReviewEvidence evidence) {
     return PathMentions.of(
         ctx.files(),
         Objects.requireNonNullElse(promptInputs.prContext(), "")
@@ -717,7 +715,7 @@ public class FindingPipeline {
   private ReviewResponse withSummary(
       ReviewSession session,
       ReviewResponse refined,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       PathMentions mentions) {
@@ -877,7 +875,7 @@ public class FindingPipeline {
    */
   private SummaryVerificationService.Material summaryVerificationMaterial(
       ReviewResponse refined,
-      AiReviewService.PromptInputs inputs,
+      PromptInputs inputs,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan) {
     var budget = budgetPlanner.perCallInputBudget();
@@ -908,8 +906,8 @@ public class FindingPipeline {
   }
 
   /** The inputs with the carried gaps' request appended to the summary call's guidance. */
-  private static AiReviewService.PromptInputs withCarriedGaps(
-      AiReviewService.PromptInputs promptInputs, DescriptionGapCarryover.Carry carry) {
+  private static PromptInputs withCarriedGaps(
+      PromptInputs promptInputs, DescriptionGapCarryover.Carry carry) {
     var section = carry.promptSection();
     if (section.isEmpty()) {
       return promptInputs;
@@ -925,7 +923,7 @@ public class FindingPipeline {
    * title and description the summary call reads (#946), and held on an unchanged head (#964).
    */
   private DescriptionGapCarryover.Carry carryFor(
-      ReviewContextLoader.ReviewContext ctx, AiReviewService.PromptInputs promptInputs) {
+      ReviewContextLoader.ReviewContext ctx, PromptInputs promptInputs) {
     return DescriptionGapCarryover.of(
             ctx.conversationComments(),
             botIdentity,
@@ -1221,7 +1219,7 @@ public class FindingPipeline {
   private BatchOutcome refineBatchOutcome(
       int index,
       DiffBudgetPlanner.DiffBatch batch,
-      AiReviewService.PromptInputs batchInputs,
+      PromptInputs batchInputs,
       ReviewResponse batchResponse,
       BatchRun run) {
     var withCarried =
@@ -1257,7 +1255,7 @@ public class FindingPipeline {
    * The PR title and description a review call was given, unfenced: what a model status on a
    * finding about the PR description is held to (#1701), the same text on every lane.
    */
-  private static String prText(AiReviewService.PromptInputs inputs) {
+  private static String prText(PromptInputs inputs) {
     return PromptTemplateEscaper.unfence(inputs.prContext());
   }
 
@@ -1315,7 +1313,7 @@ public class FindingPipeline {
    */
   private ReviewResponse summarizeWithoutReview(
       ReviewSession session,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       ReviewEvidence evidence) {
@@ -1407,8 +1405,7 @@ public class FindingPipeline {
    * emitting a rollup note in the header's place (#486 P4). That also keeps the note's count
    * honest: everything it can drop is a file.
    */
-  private String clampOverview(
-      String header, String fileRows, AiReviewService.PromptInputs promptInputs) {
+  private String clampOverview(String header, String fileRows, PromptInputs promptInputs) {
     var budget = budgetPlanner.perCallInputBudget();
     if (budget == Integer.MAX_VALUE) {
       return header + fileRows;
@@ -1465,7 +1462,7 @@ public class FindingPipeline {
    */
   private String budgetedFindingsJson(
       List<ReviewResponse.Finding> findings,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       String changedFilesOverview) {
     var budget = budgetPlanner.perCallInputBudget();
     if (budget == Integer.MAX_VALUE) {

@@ -16,24 +16,23 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 /**
- * Turns a loaded {@link ReviewContextLoader.ReviewContext} into the {@link
- * AiReviewService.PromptInputs} the model is called with — fencing the diff and every untrusted
- * prose slot in an unforgeable CSPRNG boundary, and assembling the trailing guidance of each call.
- * The review call's ({@code repoInstructions}) carries the review-only requests (mock fidelity, bug
- * fix efficacy, config-key definitions, heuristic failure modes, patch coverage, the opt-in
- * CI-failure list) and the repository instructions, global then path-scoped; its system prompt is
- * the one the {@link ReviewDimensionRouter} picks for the pull request's files (#665). The summary
- * call's ({@code summaryInstructions}) carries the label and diagram requests — they gate {@code
- * suggested_labels} and {@code walkthrough_diagram}, which only the summary call writes (#664) —
- * and the project-wide instructions. Extracted from {@code ReviewOrchestrator} as the pure
- * prompt-shaping transform.
+ * Turns a loaded {@link ReviewContextLoader.ReviewContext} into the {@link PromptInputs} the model
+ * is called with — fencing the diff and every untrusted prose slot in an unforgeable CSPRNG
+ * boundary, and assembling the trailing guidance of each call. The review call's ({@code
+ * repoInstructions}) carries the review-only requests (mock fidelity, bug fix efficacy, config-key
+ * definitions, heuristic failure modes, patch coverage, the opt-in CI-failure list) and the
+ * repository instructions, global then path-scoped; its system prompt is the one the {@link
+ * ReviewDimensionRouter} picks for the pull request's files (#665). The summary call's ({@code
+ * summaryInstructions}) carries the label and diagram requests — they gate {@code suggested_labels}
+ * and {@code walkthrough_diagram}, which only the summary call writes (#664) — and the project-wide
+ * instructions. Extracted from {@code ReviewOrchestrator} as the pure prompt-shaping transform.
  */
 @ApplicationScoped
 public class ReviewPromptAssembler {
@@ -104,7 +103,7 @@ public class ReviewPromptAssembler {
     }
   }
 
-  AiReviewService.PromptInputs assemble(
+  PromptInputs assemble(
       ReviewContextLoader.ReviewContext ctx, ReviewOrchestrator.ReviewRequest req) {
     return assemble(ctx, req, TrailingContext.NONE);
   }
@@ -122,7 +121,7 @@ public class ReviewPromptAssembler {
    * maintainer guidance — learnings next to the instructions they refine. Each section is fenced
    * separately with its own request above its fence, so none can read as part of another.
    */
-  AiReviewService.PromptInputs assemble(
+  PromptInputs assemble(
       ReviewContextLoader.ReviewContext ctx,
       ReviewOrchestrator.ReviewRequest req,
       TrailingContext extra) {
@@ -187,7 +186,7 @@ public class ReviewPromptAssembler {
                         linkedIssuesSection(TicketContextPrompts.SUMMARY_REQUEST, linkedIssues),
                         ciFailuresSummarySection(ciFailures)))),
             languageGuidance);
-    return AiReviewService.PromptInputs.builder()
+    return PromptInputs.builder()
         .diff(fencedDiff)
         .prContext(
             PromptTemplateEscaper.fence(

@@ -45,6 +45,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerifier;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ModelCallGate;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewer;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrSummarizer;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseRepairService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponseParser;
@@ -277,7 +278,7 @@ class RetriedFollowUpRoundTest {
                 nan),
             List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
             null);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("I reviewed the diff; here are my findings."))
         .thenAnswer(inv -> new FakeTokenStream(mapper.writeValueAsString(retried)));
     var previousFindings =
@@ -298,7 +299,7 @@ class RetriedFollowUpRoundTest {
     var response =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("diff")
                 .prContext("ctx")
                 .previousFindings(previousFindings)
@@ -309,11 +310,11 @@ class RetriedFollowUpRoundTest {
             ReviewEvidence.NONE);
 
     // Both attempts carried the follow-up context, earlier rounds' open findings included.
-    var sent = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var sent = ArgumentCaptor.forClass(PromptInputs.class);
     verify(prReviewer, times(2)).reviewStream(sent.capture());
     assertEquals(
         List.of(previousFindings, previousFindings),
-        sent.getAllValues().stream().map(AiReviewService.PromptInputs::previousFindings).toList());
+        sent.getAllValues().stream().map(PromptInputs::previousFindings).toList());
     assertTrue(previousFindings.contains("Still open from earlier rounds"), previousFindings);
     assertTrue(previousFindings.contains(offByOne.title()), previousFindings);
 
@@ -376,7 +377,7 @@ class RetriedFollowUpRoundTest {
     var response =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder().diff("diff").prContext("ctx").build(),
+            PromptInputs.builder().diff("diff").prContext("ctx").build(),
             ctx,
             DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
                 .omittedFiles(List.of("rust/src/huge.rs"))
@@ -386,7 +387,7 @@ class RetriedFollowUpRoundTest {
 
     assertEquals(
         List.of(), titles(response.findings()), "no second thread for the scan's findings");
-    verify(prReviewer, times(0)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(0)).reviewStream(any(PromptInputs.class));
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {

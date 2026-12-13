@@ -29,8 +29,8 @@ import static org.mockito.Mockito.when;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -883,7 +883,7 @@ class DiffBudgetPlannerTest {
     when(reviewConfig.maxInputTokens()).thenReturn(0);
     var files = List.of(file("dir/f1.java", 5, patch(5)), file("dir/f2.java", 5, patch(5)));
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -907,7 +907,7 @@ class DiffBudgetPlannerTest {
     var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
     var real = file("dir/f1.java", 5, patch(5));
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -935,7 +935,7 @@ class DiffBudgetPlannerTest {
     when(reviewConfig.maxAiCalls()).thenReturn(6);
     var files = List.of(file("dir/f1.java", 5, patch(5)), file("dir/f2.java", 5, patch(5)));
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -966,7 +966,7 @@ class DiffBudgetPlannerTest {
                 + "t");
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + 30);
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -999,7 +999,7 @@ class DiffBudgetPlannerTest {
                 + "t");
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + 30);
     var without =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1010,7 +1010,7 @@ class DiffBudgetPlannerTest {
         ReviewPromptAssembler.ciFailuresSection(
             "### unit-tests (conclusion: failure)\n" + "assertion failed ".repeat(200));
     var with =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1046,7 +1046,7 @@ class DiffBudgetPlannerTest {
                 + "t");
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + 30);
     var without =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1058,7 +1058,7 @@ class DiffBudgetPlannerTest {
             TicketContextPrompts.REVIEW_REQUEST,
             "### Issue #7: Add retries\n" + "acceptance criterion ".repeat(200));
     var with =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1124,7 +1124,7 @@ class DiffBudgetPlannerTest {
       var alone =
           planner.plan(
               List.of(f1, f2),
-              AiReviewService.PromptInputs.builder()
+              PromptInputs.builder()
                   .diff("d")
                   .prContext("ctx")
                   .baseComparison("base")
@@ -1138,7 +1138,7 @@ class DiffBudgetPlannerTest {
     var together =
         planner.plan(
             List.of(f1, f2),
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -1167,7 +1167,7 @@ class DiffBudgetPlannerTest {
     var plain =
         planner.plan(
             List.of(f1, f2),
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -1177,7 +1177,7 @@ class DiffBudgetPlannerTest {
     var with =
         planner.plan(
             List.of(f1, f2),
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -1206,7 +1206,7 @@ class DiffBudgetPlannerTest {
   void boundingThePreviousFindingsKeepsTheSummaryCallGuidance() {
     budget(20_000);
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1230,7 +1230,7 @@ class DiffBudgetPlannerTest {
     // would silently send the monolith while the plan was sized for the routed one.
     budget(20_000);
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1267,7 +1267,7 @@ class DiffBudgetPlannerTest {
                 + "t");
     budget(routedOverhead + sectionTokens(f1) + sectionTokens(f2) + 30);
     var monolith =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1275,7 +1275,7 @@ class DiffBudgetPlannerTest {
             .relatedTests("t")
             .build();
     var routedInputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1305,7 +1305,7 @@ class DiffBudgetPlannerTest {
     var f1 = file("dir/f1.java", 5, patch(5));
     var f2 = file("dir/f2.java", 5, patch(5));
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1368,7 +1368,7 @@ class DiffBudgetPlannerTest {
     for (var i = 0; i < 200; i++) {
       var fenced = sections.stream().map(PromptTemplateEscaper::fence).toList();
       var inputs =
-          AiReviewService.PromptInputs.builder()
+          PromptInputs.builder()
               .diff("d")
               .prContext(fenced.get(0))
               .baseComparison(fenced.get(1))
@@ -1455,8 +1455,8 @@ class DiffBudgetPlannerTest {
     return sb.toString();
   }
 
-  private static AiReviewService.PromptInputs inputsWith(String previousFindings) {
-    return AiReviewService.PromptInputs.builder()
+  private static PromptInputs inputsWith(String previousFindings) {
+    return PromptInputs.builder()
         .diff("d")
         .prContext("ctx")
         .baseComparison("base")

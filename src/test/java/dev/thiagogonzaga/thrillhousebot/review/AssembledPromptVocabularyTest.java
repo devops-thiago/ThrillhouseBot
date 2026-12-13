@@ -27,8 +27,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptVocabulary;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
@@ -57,7 +57,7 @@ class AssembledPromptVocabularyTest {
       +  private static final Pattern P = Pattern.compile("/pause");
       """;
 
-  private static AiReviewService.PromptInputs assembled() {
+  private static PromptInputs assembled() {
     var files =
         List.of(
             new GitHubPullRequestClient.FileDiff(
@@ -124,7 +124,7 @@ class AssembledPromptVocabularyTest {
   /**
    * The review call as sent, part by part, with the routed prompt of a call that left areas out.
    */
-  private static Map<String, String> reviewCall(AiReviewService.PromptInputs inputs) {
+  private static Map<String, String> reviewCall(PromptInputs inputs) {
     var parts = new LinkedHashMap<String, String>();
     parts.put("review system prompt", inputs.reviewSystemPrompt());
     parts.put(
@@ -138,7 +138,7 @@ class AssembledPromptVocabularyTest {
   /**
    * The summary call as sent, part by part, with the request for the gaps an earlier round listed.
    */
-  private static Map<String, String> summaryCall(AiReviewService.PromptInputs inputs) {
+  private static Map<String, String> summaryCall(PromptInputs inputs) {
     var parts = new LinkedHashMap<String, String>();
     parts.put("summary system prompt", PrReviewPrompts.SUMMARY_SYSTEM);
     parts.put("summary user template", PrReviewPrompts.SUMMARY_USER);

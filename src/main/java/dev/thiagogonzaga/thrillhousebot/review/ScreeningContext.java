@@ -16,8 +16,8 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 
 /**
@@ -37,7 +37,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 record ScreeningContext(
     ReviewSession session,
     String quoteSource,
-    AiReviewService.PromptInputs promptInputs,
+    PromptInputs promptInputs,
     DiffBudgetPlanner.BudgetPlan plan,
     ReviewEvidence evidence,
     ReviewResponse response,
@@ -49,7 +49,7 @@ record ScreeningContext(
       ReviewSession session,
       ReviewResponse response,
       String quoteSource,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       DiffBudgetPlanner.BudgetPlan plan,
       ReviewEvidence evidence) {
     return new ScreeningContext(

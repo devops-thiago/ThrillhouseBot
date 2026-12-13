@@ -227,7 +227,7 @@ class ChatModelWiringTest {
     try (var _ = ReasoningRepeat.override(effort)) {
       prReviewer
           .reviewStream(
-              AiReviewService.PromptInputs.builder()
+              PromptInputs.builder()
                   .diff(diff)
                   .prContext("prContext")
                   .baseComparison("baseComparison")

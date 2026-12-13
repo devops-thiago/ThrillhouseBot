@@ -95,8 +95,8 @@ class AiReviewServiceTest {
   /** Repairs nothing unless a test says so: every refused answer goes to the full retry. */
   @Mock private ResponseRepairService repairService;
 
-  private static final AiReviewService.PromptInputs PROMPT_INPUTS =
-      AiReviewService.PromptInputs.builder().diff("diff").baseComparison("base").build();
+  private static final PromptInputs PROMPT_INPUTS =
+      PromptInputs.builder().diff("diff").baseComparison("base").build();
 
   @InjectMocks private AiReviewService service;
 
@@ -123,14 +123,14 @@ class AiReviewServiceTest {
     // #665: the system prompt is a per-call value — the monolith by default, the routed prompt
     // the assembler or the pipeline picked otherwise — and it must reach the model unchanged.
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
     service.review(session, PROMPT_INPUTS);
     service.review(
         session,
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("diff")
             .baseComparison("base")
             .reviewSystemPrompt("ROUTED_PROMPT")
@@ -147,11 +147,7 @@ class AiReviewServiceTest {
   void aNullSystemPromptReadsAsTheMonolith() {
     assertEquals(
         PrReviewPrompts.SYSTEM,
-        AiReviewService.PromptInputs.builder()
-            .diff("d")
-            .reviewSystemPrompt(null)
-            .build()
-            .reviewSystemPrompt());
+        PromptInputs.builder().diff("d").reviewSystemPrompt(null).build().reviewSystemPrompt());
   }
 
   @Test
@@ -160,7 +156,7 @@ class AiReviewServiceTest {
     // prompt, previous findings included — the retry is not a first review.
     ReviewSession session = reviewSession();
     var followUp =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("DIFF")
             .prContext("PR_CONTEXT")
             .baseComparison("BASE")
@@ -171,7 +167,7 @@ class AiReviewServiceTest {
             .summaryInstructions("SUMMARY_INSTRUCTIONS")
             .reviewSystemPrompt("SYSTEM_PROMPT")
             .build();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("not json"))
         .thenAnswer(inv -> new FakeTokenStream("{\"findings\":[]}"));
     var parsed = new ReviewResponse(List.of(), List.of(), null);
@@ -189,7 +185,7 @@ class AiReviewServiceTest {
   void withTheReasoningStreamOnTheReviewCallsReasoningReachesTheDashboardAheadOfItsOutput() {
     when(dashboardConfig.reasoningStreamEnabled()).thenReturn(true);
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}").withThinking("Check the null path."));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -209,7 +205,7 @@ class AiReviewServiceTest {
   @Test
   void withTheReasoningStreamOffNoReasoningIsSent() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}").withThinking("Check the null path."));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -224,7 +220,7 @@ class AiReviewServiceTest {
   void aBatchCallSendsNoReasoningEvenWithTheStreamOn() {
     lenient().when(dashboardConfig.reasoningStreamEnabled()).thenReturn(true);
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}").withThinking("Check the null path."));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -240,7 +236,7 @@ class AiReviewServiceTest {
   @Test
   void shouldUseUnknownErrorReasonOnRetryAfterNullMessageFailure() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new AiReviewException(null, 1, new RuntimeException())))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -261,7 +257,7 @@ class AiReviewServiceTest {
   void shouldUseFailureMessageOnRetryWhenPresent() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(2);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new RuntimeException("provider down")))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -285,7 +281,7 @@ class AiReviewServiceTest {
     var siblingCall = ReviewSessionContext.currentCallId();
     ReviewSessionContext.clear();
 
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -298,7 +294,7 @@ class AiReviewServiceTest {
   @Test
   void reviewBatchEmitsBatchProgressAndSuppressesTokenStream() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -352,7 +348,7 @@ class AiReviewServiceTest {
   void shouldWrapStreamErrorWithNullMessage() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new RuntimeException()));
 
     AiReviewException ex =
@@ -366,7 +362,7 @@ class AiReviewServiceTest {
   void shouldRetryUntilSuccess() {
     ReviewSession session = reviewSession();
 
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
@@ -379,7 +375,7 @@ class AiReviewServiceTest {
     var response = service.review(session, PROMPT_INPUTS);
 
     assertNotNull(response);
-    verify(prReviewer, times(3)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(3)).reviewStream(any(PromptInputs.class));
 
     var captor = ArgumentCaptor.forClass(SessionEventBroadcaster.SessionEvent.class);
     verify(broadcaster, atLeastOnce()).broadcast(captor.capture());
@@ -390,7 +386,7 @@ class AiReviewServiceTest {
   void shouldStopBroadcastingAfterStreamError() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new OrphanedAfterErrorTokenStream(100));
 
     assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -404,7 +400,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new OrphanedAfterCompleteTokenStream(2_000));
     // Timeout wins before parse; stub is present to document the intended happy-path return value.
     lenient()
@@ -421,8 +417,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
-        .thenReturn(new OrphanedTokenStream(100));
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenReturn(new OrphanedTokenStream(100));
 
     assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
 
@@ -463,7 +458,7 @@ class AiReviewServiceTest {
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
     var stream = new LateErrorTokenStream(1_500);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class))).thenReturn(stream);
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenReturn(stream);
 
     AiReviewException ex =
         assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -483,7 +478,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(30);
     var streamWaitStarted = new CountDownLatch(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation -> {
               streamWaitStarted.countDown();
@@ -515,8 +510,7 @@ class AiReviewServiceTest {
   void shouldTimeoutWhenStreamNeverCompletes() {
     ReviewSession session = reviewSession();
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
-        .thenReturn(new HangingTokenStream());
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenReturn(new HangingTokenStream());
 
     AiReviewException ex =
         assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -650,7 +644,7 @@ class AiReviewServiceTest {
   @Test
   void shouldParseFromCompleteResponseWhenNoPartialTokens() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new CompleteOnlyTokenStream("{\"findings\":[]}"));
     when(parser.parse("{\"findings\":[]}"))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -666,7 +660,7 @@ class AiReviewServiceTest {
   @Test
   void shouldCoalesceStreamBroadcastsForManySmallTokens() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("abcdefghij", 1));
     when(parser.parse("abcdefghij")).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -692,7 +686,7 @@ class AiReviewServiceTest {
   void shouldFlushPendingChunkOnStreamError() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(
             new PartialThenErrorTokenStream(
                 "partial-output", new RuntimeException("stream failed")));
@@ -714,7 +708,7 @@ class AiReviewServiceTest {
   void shouldFlushOnCharThresholdBeforeCompletion() {
     ReviewSession session = reviewSession();
     var payload = "x".repeat(768);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream(payload, 256));
     when(parser.parse(payload)).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -731,7 +725,7 @@ class AiReviewServiceTest {
   @Test
   void shouldFlushOnTimeIntervalBeforeCompletion() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new DelayedChunkTokenStream("abcdef", 1, 300));
     when(parser.parse("abcdef")).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -750,7 +744,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new PartialHangingTokenStream("partial-output"));
 
     assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -767,7 +761,7 @@ class AiReviewServiceTest {
   void shouldTruncateStreamTailForLargeResponses() {
     ReviewSession session = reviewSession();
     var chunk = "x".repeat(500);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream(chunk + chunk + chunk + chunk + chunk));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -790,8 +784,7 @@ class AiReviewServiceTest {
   void shouldSanitizeBlankErrorMessagesOnStreamFailure() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
-        .thenThrow(new RuntimeException());
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenThrow(new RuntimeException());
 
     assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
 
@@ -810,7 +803,7 @@ class AiReviewServiceTest {
   void shouldRethrowAiReviewExceptionFromStream() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(
             new ErrorTokenStream(
                 new AiReviewException("model unavailable", 1, new RuntimeException())));
@@ -826,7 +819,7 @@ class AiReviewServiceTest {
   void shouldWrapNonRuntimeStreamErrors() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new Exception("checked failure")));
 
     AiReviewException ex =
@@ -841,7 +834,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     var longMessage = "x".repeat(250);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenThrow(new RuntimeException(longMessage));
 
     assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -898,7 +891,7 @@ class AiReviewServiceTest {
   void shouldUseUnknownErrorReasonOnRetryWhenFailureHasNoMessage() {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(2);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenThrow(new RuntimeException())
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -933,7 +926,7 @@ class AiReviewServiceTest {
   void shouldThrowAfterExhaustingRetries() {
     ReviewSession session = reviewSession();
 
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("not-json"));
     when(parser.parse(anyString())).thenThrow(new IllegalArgumentException("still bad"));
 
@@ -941,7 +934,7 @@ class AiReviewServiceTest {
         assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
 
     assertEquals(3, ex.attempts());
-    verify(prReviewer, times(3)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(3)).reviewStream(any(PromptInputs.class));
   }
 
   @Test
@@ -949,8 +942,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
-        .thenReturn(new HangingTokenStream());
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenReturn(new HangingTokenStream());
     StreamingHandle handle = mock(StreamingHandle.class);
     var cancellableService =
         new AiReviewService(
@@ -979,8 +971,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
-        .thenReturn(new HangingTokenStream());
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenReturn(new HangingTokenStream());
 
     // HangingTokenStream is not a Quarkus stream, so no handle exists — timeout must still work
     AiReviewException ex =
@@ -995,8 +986,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
-        .thenReturn(new HangingTokenStream());
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenReturn(new HangingTokenStream());
     StreamingHandle handle = mock(StreamingHandle.class);
     doThrow(new IllegalStateException("already closed")).when(handle).cancel();
     var cancellableService =
@@ -1044,7 +1034,7 @@ class AiReviewServiceTest {
         .doThrow(new TokenSpendCeilingExceededException(120_000, 100_000))
         .when(tokenLedger)
         .ensureCallAllowed(42L);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new RuntimeException("provider down")));
 
     var thrown =
@@ -1052,7 +1042,7 @@ class AiReviewServiceTest {
             TokenSpendCeilingExceededException.class, () -> service.review(session, PROMPT_INPUTS));
 
     assertTrue(thrown.getMessage().contains("REVIEW_MAX_TOKENS_PER_REVIEW"), thrown.getMessage());
-    verify(prReviewer, times(1)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(1)).reviewStream(any(PromptInputs.class));
   }
 
   @Test
@@ -1069,7 +1059,7 @@ class AiReviewServiceTest {
             TokenSpendCeilingExceededException.class, () -> service.review(session, PROMPT_INPUTS));
 
     assertTrue(thrown.getMessage().contains("REVIEW_MAX_TOKENS_PER_REVIEW"), thrown.getMessage());
-    verify(prReviewer, never()).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, never()).reviewStream(any(PromptInputs.class));
   }
 
   @Test
@@ -1093,7 +1083,7 @@ class AiReviewServiceTest {
             callGate,
             responseCaps,
             repairService);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new RuntimeException("transient")))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -1101,7 +1091,7 @@ class AiReviewServiceTest {
     var response = uncappedService.review(session, PROMPT_INPUTS);
 
     assertNotNull(response);
-    verify(prReviewer, times(2)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(2)).reviewStream(any(PromptInputs.class));
   }
 
   @Test
@@ -1126,7 +1116,7 @@ class AiReviewServiceTest {
             responseCaps,
             repairService);
     when(reviewConfig.maxAiRetries()).thenReturn(5);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new FakeTokenStream("{\"schema\":\"unexpected\"}"));
     when(parser.parse(anyString()))
         .thenAnswer(
@@ -1145,7 +1135,7 @@ class AiReviewServiceTest {
 
     assertTrue(thrown.getMessage().contains("REVIEW_MAX_TOKENS_PER_REVIEW"), thrown.getMessage());
     assertEquals(106_000L, realLedger.tokensSpent(42L), "two attempts billed, not five");
-    verify(prReviewer, times(2)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(2)).reviewStream(any(PromptInputs.class));
   }
 
   @Test
@@ -1154,7 +1144,7 @@ class AiReviewServiceTest {
     // point. Retrying it bills maxAiRetries identical failures, so exactly one call must be made.
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[{\"file\":\"A", starts));
 
     var thrown =
@@ -1173,7 +1163,7 @@ class AiReviewServiceTest {
     // #622: a context-length rejection is deterministic — the identical request against the
     // identical window is rejected identically — so exactly one full-price call must be made.
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(
             new ErrorTokenStream(
                 new RuntimeException(
@@ -1187,14 +1177,14 @@ class AiReviewServiceTest {
     assertTrue(
         thrown.getMessage().contains("context window"),
         "the message must name the deterministic cause: " + thrown.getMessage());
-    verify(prReviewer, times(1)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(1)).reviewStream(any(PromptInputs.class));
   }
 
   @Test
   void shouldNotBroadcastRetryEventsForAContextWindowRejection() {
     // The dashboard must not show a retry that never happens.
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new RuntimeException("prompt is too long: 250000")));
 
     assertThrows(
@@ -1221,7 +1211,7 @@ class AiReviewServiceTest {
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     var effortPerCall = new java.util.ArrayList<String>();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation -> {
               effortPerCall.add(ReasoningRepeat.current());
@@ -1263,7 +1253,7 @@ class AiReviewServiceTest {
   void aSecondCapOnTheRepeatWithoutReasoningFailsTheCall() {
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         // No usage reported on the first stop: the step-down log must cope without counts.
         .thenReturn(new TruncatedTokenStream("", starts))
         .thenReturn(TruncatedTokenStream.reasoningExhausted(starts));
@@ -1297,7 +1287,7 @@ class AiReviewServiceTest {
     when(reasoning.repeatEffort()).thenReturn(Optional.of("none"));
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     var calls = new java.util.concurrent.atomic.AtomicInteger();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation ->
                 calls.incrementAndGet() == 1
@@ -1393,7 +1383,7 @@ class AiReviewServiceTest {
     var content = deliberation(2 * InlinedDeliberationGuard.BOUND_CHARS);
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     var calls = new java.util.concurrent.atomic.AtomicInteger();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation ->
                 calls.incrementAndGet() == 1
@@ -1417,7 +1407,7 @@ class AiReviewServiceTest {
   void aCallAtTheConfiguredEffortIsNeverStoppedForItsProse() {
     ReviewSession session = reviewSession();
     var content = deliberation(2 * InlinedDeliberationGuard.BOUND_CHARS);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream(content, 400));
     var parsed = new ReviewResponse(List.of(), List.of(), null);
     when(parser.parse(content)).thenReturn(parsed);
@@ -1464,7 +1454,7 @@ class AiReviewServiceTest {
   void aLengthStopWithContentIsNotRepeatedWithReasoningDisabled() {
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[", starts));
 
     assertThrows(AiResponseTruncatedException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -1485,7 +1475,7 @@ class AiReviewServiceTest {
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     var effortPerCall = new java.util.ArrayList<String>();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation -> {
               effortPerCall.add(ReasoningRepeat.current());
@@ -1538,7 +1528,7 @@ class AiReviewServiceTest {
     when(reasoning.effort()).thenReturn("None");
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> TruncatedTokenStream.reasoningExhausted(starts));
 
     assertThrows(AiResponseTruncatedException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -1583,7 +1573,7 @@ class AiReviewServiceTest {
     // The dashboard must not show a retry that never happens.
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[", starts));
 
     assertThrows(AiResponseTruncatedException.class, () -> service.review(session, PROMPT_INPUTS));
@@ -1605,7 +1595,7 @@ class AiReviewServiceTest {
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     ReviewSession session = reviewSession();
     var partial = "{\"findings\":[{\"file\":\"A";
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream(partial, starts));
 
     var thrown =
@@ -1680,7 +1670,7 @@ class AiReviewServiceTest {
             TestResponseCaps.of(96_000, 8192),
             repairService);
     var starts = new java.util.concurrent.atomic.AtomicInteger();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation ->
                 TruncatedTokenStream.withUsage(
@@ -1711,7 +1701,7 @@ class AiReviewServiceTest {
     // truncation must keep naming max-output-tokens — the lane decides the wording, not a default.
     var starts = new java.util.concurrent.atomic.AtomicInteger();
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(invocation -> new TruncatedTokenStream("{\"findings\":[", starts));
 
     var thrown =
@@ -1773,7 +1763,7 @@ class AiReviewServiceTest {
     when(reviewConfig.maxAiRetries()).thenReturn(1);
     var gate = new ModelCallGate(1, Duration.ofSeconds(30), System::nanoTime);
     var slotsWhileRunning = new AtomicInteger(-1);
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation -> {
               slotsWhileRunning.set(gate.availableSlots());
@@ -1847,7 +1837,7 @@ class AiReviewServiceTest {
       var thrown =
           assertThrows(AiReviewException.class, () -> limited.review(session, PROMPT_INPUTS));
 
-      verify(prReviewer, never()).reviewStream(any(AiReviewService.PromptInputs.class));
+      verify(prReviewer, never()).reviewStream(any(PromptInputs.class));
       assertTrue(
           thrown.getCause().getMessage().contains("AI_MAX_CONCURRENT_CALLS=1"),
           thrown.getCause().getMessage());
@@ -1946,7 +1936,7 @@ class AiReviewServiceTest {
     var streams = new ArrayDeque<TokenStream>();
     streams.add(first);
     streams.addAll(List.of(then));
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             inv -> {
               models.add(String.valueOf(ModelOverride.current()));
@@ -2349,7 +2339,7 @@ class AiReviewServiceTest {
   @Test
   void eachRefusedAttemptGetsOneRepairAndTheLastFailureStaysTheParsersRefusal() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("not json"));
     when(parser.parse(anyString()))
         .thenThrow(new IllegalArgumentException("Model response is not valid review JSON"));
@@ -2425,7 +2415,7 @@ class AiReviewServiceTest {
   @Test
   void aLengthStopIsNotRepaired() {
     ReviewSession session = reviewSession();
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
+    when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(
             invocation ->
                 new TruncatedTokenStream("{\"findings\":[{\"file\":\"A", new AtomicInteger()));
@@ -2608,11 +2598,11 @@ class AiReviewServiceTest {
   }
 
   private void stubReviewStreams(TokenStream first, TokenStream... then) {
-    when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class))).thenReturn(first, then);
+    when(prReviewer.reviewStream(any(PromptInputs.class))).thenReturn(first, then);
   }
 
   private void verifyReviewStreamCalls(int expected) {
-    verify(prReviewer, times(expected)).reviewStream(any(AiReviewService.PromptInputs.class));
+    verify(prReviewer, times(expected)).reviewStream(any(PromptInputs.class));
   }
 
   /**

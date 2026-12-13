@@ -286,12 +286,12 @@ public abstract class AbstractPrSuggestionGenerator {
   /**
    * Everything except the diff that every batch call of one command repeats, so the planner can
    * subtract it before sizing batches. Mirrors how {@link DiffBudgetPlanner#plan(List,
-   * dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService.PromptInputs)} assembles the review
-   * path's overhead: both prompt templates, the per-call fence scaffolding, and each non-diff
-   * section — omitting any of them would let "in-budget" batches overshoot the model's real input
-   * limit. The scaffolding is the fixed-width stand-in, not a live fence, so the estimate — and the
-   * plan built on it — is the same for the same inputs (#604). The repository instructions arrive
-   * fenced afresh on every command, so their fence is sized at that width too (#1627).
+   * dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs)} assembles the review path's overhead:
+   * both prompt templates, the per-call fence scaffolding, and each non-diff section — omitting any
+   * of them would let "in-budget" batches overshoot the model's real input limit. The scaffolding
+   * is the fixed-width stand-in, not a live fence, so the estimate — and the plan built on it — is
+   * the same for the same inputs (#604). The repository instructions arrive fenced afresh on every
+   * command, so their fence is sized at that width too (#1627).
    */
   protected String sharedPromptOverhead(String systemPrompt, String userPrompt, Inputs inputs) {
     return systemPrompt

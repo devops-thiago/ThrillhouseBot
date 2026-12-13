@@ -37,8 +37,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -1538,7 +1538,7 @@ class VerdictBuilderTest {
     var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
     var real = new FileDiff("a.java", "modified", 1, 0, 1, "@@ -1,0 +1 @@\n+x");
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")

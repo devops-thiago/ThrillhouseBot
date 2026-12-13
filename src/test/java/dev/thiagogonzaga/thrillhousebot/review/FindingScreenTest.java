@@ -30,8 +30,8 @@ import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -45,8 +45,8 @@ import org.mockito.ArgumentCaptor;
 class FindingScreenTest {
 
   private static final String QUOTE_SOURCE = "### a.java\n+x\n";
-  private static final AiReviewService.PromptInputs INPUTS =
-      AiReviewService.PromptInputs.builder()
+  private static final PromptInputs INPUTS =
+      PromptInputs.builder()
           .diff("fenced diff")
           .prContext("pr ctx")
           .projectStack("stack")
@@ -183,7 +183,7 @@ class FindingScreenTest {
     when(budgetPlanner.perCallInputBudget()).thenReturn(200);
     var longContext = "word ".repeat(2_000);
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext(longContext)
             .projectStack("s")

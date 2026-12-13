@@ -2090,7 +2090,7 @@ class PrReviewPromptsContentTest {
   @Test
   void promptInputsNumberTheDiffOnlyForThePrompt() {
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("```diff\n@@ -1 +3 @@\n+x\n```")
             .reviewSystemPrompt(null)
             .build();

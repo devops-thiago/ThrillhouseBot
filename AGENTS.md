@@ -432,13 +432,14 @@ also posts a finding through the publisher and finds its thread from the stored 
   uncovered is a value, `TruncationDetail.EMPTY`. Its first six components are lists of file
   names, each one clause of the posted truncation note, so a file class is always set by name.
   `TruncationDetailBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
-  `AiReviewService.PromptInputs.builder()` (#1755) takes no argument: all ten components are
-  strings, so every prompt section is set by name. A section left unset is empty, the review
-  system prompt is `PrReviewPrompts.SYSTEM`, and the record stays `@TemplateData` with the
-  component names the templates read. `DiffBudgetPlanner.boundPreviousFindings`,
-  `FindingPipeline.BatchPrompts.withDiff` and `withSummaryInstructions` copy through
-  `toBuilder()`, and `PromptInputsBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its
-  copy check.
+  `PromptInputs.builder()` (#1755) takes no argument: all ten components are strings, so every
+  prompt section is set by name. The record is a file of its own in `review/ai`, not a member of
+  `AiReviewService`, which its builder would take one class past Sonar's coupling limit. A
+  section left unset is empty, the review system prompt is `PrReviewPrompts.SYSTEM`, and the
+  record stays `@TemplateData` with the component names the templates read.
+  `DiffBudgetPlanner.boundPreviousFindings`, `FindingPipeline.BatchPrompts.withDiff` and
+  `withSummaryInstructions` copy through `toBuilder()`, and
+  `PromptInputsBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
@@ -1717,7 +1718,7 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   prefix. The verifier's carve-outs follow the same switch:
   `FindingVerificationService.verifierSystemPrompt` routes them by the files its candidates are
   anchored in (`ReviewDimensionRouter.dimensionsForPaths`).
-- The review call's one template variable is the `AiReviewService.PromptInputs` record, bound as
+- The review call's one template variable is the `PromptInputs` record, bound as
   `@V("inputs")` on `PrReviewer.reviewStream` (#993); `PrReviewPrompts.USER` reads its components
   as `{{inputs.diff}}` and so on. The record is `@TemplateData` so the native image resolves them
   without reflection. The system prompt reaches the model the same way

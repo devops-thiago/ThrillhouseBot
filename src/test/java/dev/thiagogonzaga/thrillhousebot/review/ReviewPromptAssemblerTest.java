@@ -28,8 +28,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import java.util.List;
 import java.util.Map;
@@ -284,7 +284,7 @@ class ReviewPromptAssemblerTest {
           assembleWith(ReviewDimensionRouter.disabled()).reviewSystemPrompt());
     }
 
-    private AiReviewService.PromptInputs assembleWith(ReviewDimensionRouter router) {
+    private PromptInputs assembleWith(ReviewDimensionRouter router) {
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -398,8 +398,7 @@ class ReviewPromptAssemblerTest {
       assertTrue(repoInstructions.contains(PromptTemplateEscaper.fencePrefix()), repoInstructions);
     }
 
-    private static AiReviewService.PromptInputs assembleFor(
-        RepoSettings settings, String filename) {
+    private static PromptInputs assembleFor(RepoSettings settings, String filename) {
       var files =
           List.of(
               new GitHubPullRequestClient.FileDiff(filename, "modified", 1, 0, 1, "@@ -1 +1 @@"));
@@ -491,8 +490,7 @@ class ReviewPromptAssemblerTest {
       assertFalse(inputs.summaryInstructions().contains("Mock Fidelity Check"));
     }
 
-    private static AiReviewService.PromptInputs assemble(
-        boolean diagram, List<GitHubLabelClient.Label> labels) {
+    private static PromptInputs assemble(boolean diagram, List<GitHubLabelClient.Label> labels) {
       var filename = "payments/ChargeTest.java";
       var files =
           List.of(
@@ -590,7 +588,7 @@ class ReviewPromptAssemblerTest {
           "a review with no coverage data carries exactly the guidance it carried before");
     }
 
-    private static AiReviewService.PromptInputs assembleWithCoverage(String patchCoverage) {
+    private static PromptInputs assembleWithCoverage(String patchCoverage) {
       var files =
           List.of(
               new GitHubPullRequestClient.FileDiff(
@@ -702,20 +700,19 @@ class ReviewPromptAssemblerTest {
       assertEquals("", ReviewPromptAssembler.ciFailuresSummarySection(" \n "));
     }
 
-    private static AiReviewService.PromptInputs assemble(String ciFailures) {
+    private static PromptInputs assemble(String ciFailures) {
       return assembleWith(ciFailures, null);
     }
 
-    static AiReviewService.PromptInputs assembleWith(String ciFailures, String learnings) {
+    static PromptInputs assembleWith(String ciFailures, String learnings) {
       return assembleWith(ciFailures, "", learnings);
     }
 
-    static AiReviewService.PromptInputs assembleWith(
-        String ciFailures, String linkedIssues, String learnings) {
+    static PromptInputs assembleWith(String ciFailures, String linkedIssues, String learnings) {
       return assembleWith(ciFailures, "", linkedIssues, learnings);
     }
 
-    static AiReviewService.PromptInputs assembleWith(
+    static PromptInputs assembleWith(
         String ciFailures, String staticAnalysis, String linkedIssues, String learnings) {
       var files =
           List.of(
@@ -928,7 +925,7 @@ class ReviewPromptAssemblerTest {
       assertEquals("", assemble(null, "", "body").linkedIssues());
       assertEquals(
           "",
-          AiReviewService.PromptInputs.builder()
+          PromptInputs.builder()
               .diff("d")
               .prContext("c")
               .baseComparison("b")
@@ -966,7 +963,7 @@ class ReviewPromptAssemblerTest {
       assertTrue(withoutTicket.contains("BUG-FIX ISSUE COPY"), withoutTicket);
     }
 
-    private static AiReviewService.PromptInputs assemble(
+    private static PromptInputs assemble(
         String linkedIssues, String bugFixIssueText, String prBody) {
       var files =
           List.of(

@@ -368,7 +368,7 @@ class AiServicePromptRenderingTest {
         captureStreaming(
             () ->
                 prReviewer.reviewStream(
-                    AiReviewService.PromptInputs.builder()
+                    PromptInputs.builder()
                         .diff(PromptTemplateEscaper.escape("DIFF_SENTINEL"))
                         .prContext(PromptTemplateEscaper.escape("PRCONTEXT_SENTINEL"))
                         .baseComparison(PromptTemplateEscaper.escape("BASECMP_SENTINEL"))
@@ -401,10 +401,7 @@ class AiServicePromptRenderingTest {
               streamingChatModel,
               () ->
                   prReviewer.reviewStream(
-                      AiReviewService.PromptInputs.builder()
-                          .diff("d")
-                          .reviewSystemPrompt(expected)
-                          .build()));
+                      PromptInputs.builder().diff("d").reviewSystemPrompt(expected).build()));
       assertEquals(expected, systemText(request));
     }
   }
@@ -445,7 +442,7 @@ class AiServicePromptRenderingTest {
   @Test
   void reviewPromptCarriesTheNumberedDiff() throws InterruptedException {
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("```diff\n@@ -1 +5 @@\n+x\n```")
             .reviewSystemPrompt(null)
             .build();
@@ -475,7 +472,7 @@ class AiServicePromptRenderingTest {
                 .replace("}}", "}"));
     var cases =
         java.util.List.of(
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("DIFF\nline {{x}}")
                 .prContext("CTX")
                 .baseComparison("BASE")
@@ -487,8 +484,8 @@ class AiServicePromptRenderingTest {
                 .reviewSystemPrompt("SYS {{y}} {\"a\":1}")
                 .linkedIssues("LINKED")
                 .build(),
-            AiReviewService.PromptInputs.builder().diff("DIFF").baseComparison("BASE").build(),
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder().diff("DIFF").baseComparison("BASE").build(),
+            PromptInputs.builder()
                 .diff("DIFF")
                 .prContext(null)
                 .baseComparison("BASE")
@@ -499,7 +496,7 @@ class AiServicePromptRenderingTest {
                 .summaryInstructions(null)
                 .reviewSystemPrompt(null)
                 .build(),
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("```diff\n@@ -1 +5 @@\n+x\n```")
                 .reviewSystemPrompt(null)
                 .build());

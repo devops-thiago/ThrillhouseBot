@@ -18,7 +18,6 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService.PromptInputs;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;

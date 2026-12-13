@@ -57,6 +57,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewTimeoutException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.DeliberationFixture;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptVocabulary;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -252,7 +253,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -294,7 +295,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -335,7 +336,7 @@ class FindingPipelineTest {
 
     pipeline.run(
         session,
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -356,7 +357,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -429,7 +430,7 @@ class FindingPipelineTest {
     assertTrue(description.length() >= 65_536, "the description is GitHub-maximum sized");
     var prContext = PromptTemplateEscaper.fence(PromptSections.prContext("Big PR", description));
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext(prContext)
             .baseComparison("base")
@@ -493,7 +494,7 @@ class FindingPipelineTest {
         PromptTemplateEscaper.fence(
             PromptSections.prContext("Big PR", "Fixes the parser. ".repeat(50)));
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext(prContext)
             .baseComparison("base")
@@ -589,7 +590,7 @@ class FindingPipelineTest {
                 maintainerClears(901L, "src/A.java:10", firstRound.title()),
                 maintainerClears(902L, "src/A.java:11", secondRound.title())));
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -629,7 +630,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = litigatedContext(List.of(), List.of());
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -679,7 +680,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = litigatedContext(List.of(), List.of());
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -803,7 +804,7 @@ class FindingPipelineTest {
                 maintainerClears(901L, "src/A.java:10", firstRound.title()),
                 maintainerClears(902L, "src/A.java:11", secondRound.title())));
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -873,7 +874,7 @@ class FindingPipelineTest {
             null,
             null);
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -929,7 +930,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -977,7 +978,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1023,7 +1024,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1056,7 +1057,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1092,7 +1093,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1162,7 +1163,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1229,7 +1230,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1275,7 +1276,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1317,7 +1318,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1353,7 +1354,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1390,7 +1391,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1445,7 +1446,7 @@ class FindingPipelineTest {
       var result =
           pipeline.run(
               session,
-              AiReviewService.PromptInputs.builder()
+              PromptInputs.builder()
                   .diff("d")
                   .prContext("ctx")
                   .baseComparison("base")
@@ -1473,7 +1474,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1517,7 +1518,7 @@ class FindingPipelineTest {
     // must not fail the review either: same counts-only degradation, empty findings, persisted.
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -1556,7 +1557,7 @@ class FindingPipelineTest {
     // multi-call lane's summarize seam, with the skip recorded on the plan for disclosure.
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -1597,7 +1598,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1637,7 +1638,7 @@ class FindingPipelineTest {
     // the review post with its omission disclosures and the failed summary named.
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -1673,7 +1674,7 @@ class FindingPipelineTest {
     // be degraded into a posted counts-only review.
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1712,7 +1713,7 @@ class FindingPipelineTest {
     // carries the interrupted attempt as its cause.
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1747,7 +1748,7 @@ class FindingPipelineTest {
     // AiReviewException and must reach the orchestrator exactly as it did before #851.
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1780,7 +1781,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1858,7 +1859,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1907,7 +1908,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1952,7 +1953,7 @@ class FindingPipelineTest {
         ReviewSession.create(
             TestScopes.scope("owner/repo"), "owner/repo", 1, "Move a package", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -1989,7 +1990,7 @@ class FindingPipelineTest {
   private String captureSummaryChangedFiles(
       ReviewSession session, ReviewContextLoader.ReviewContext ctx) {
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -2170,14 +2171,14 @@ class FindingPipelineTest {
                 2,
                 "@@ -4,2 +4,4 @@ public void send(String to) {\n+    retry();\n+public void retry() {"));
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
             .projectStack("stack")
             .relatedTests("tests")
             .build();
-    var reviewCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var reviewCaptor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), reviewCaptor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var summaryCaptor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
@@ -2210,7 +2211,7 @@ class FindingPipelineTest {
             TestScopes.scope("owner/repo"), "owner/repo", 1, "One big file", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -2218,7 +2219,7 @@ class FindingPipelineTest {
             .relatedTests("t")
             .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("clipped.java")), true).build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -2235,7 +2236,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -2243,7 +2244,7 @@ class FindingPipelineTest {
             .relatedTests("t")
             .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -2259,14 +2260,14 @@ class FindingPipelineTest {
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan) {
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
             .projectStack("s")
             .relatedTests("t")
             .build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -2395,7 +2396,7 @@ class FindingPipelineTest {
             .patchlessFiles(List.of("assets/logo.png" + injected))
             .build();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -2459,7 +2460,7 @@ class FindingPipelineTest {
     var logo = new FileDiff("assets/logo.png", "added", 9, 0, 9, null);
     var ctx = reviewContext(List.of(app, logo), List.of(app, logo), null);
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -2582,7 +2583,7 @@ class FindingPipelineTest {
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     return pipeline.run(
         session,
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -2600,7 +2601,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("raw legacy diff")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -2680,7 +2681,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -2775,7 +2776,7 @@ class FindingPipelineTest {
     when(aiReviewService.review(eq(session), any())).thenReturn(theCallAnswers);
     return pipeline.run(
         session,
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -3261,7 +3262,7 @@ class FindingPipelineTest {
 
     pipeline.run(
         session,
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -3589,7 +3590,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("raw")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -3684,7 +3685,7 @@ class FindingPipelineTest {
   void aPatchlessOnlyPlanSkipsTheReviewCallAndKeepsTheSummary() {
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -3779,7 +3780,7 @@ class FindingPipelineTest {
         ReviewSession.create(
             TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR with a move", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -3791,7 +3792,7 @@ class FindingPipelineTest {
             List.of(new FileDiff("docs/JAVA.md", "renamed", 0, 0, 0, null, "README.md")),
             List.of(),
             null);
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     when(aiReviewService.summarize(eq(session), any()))
@@ -3824,7 +3825,7 @@ class FindingPipelineTest {
             TestScopes.scope("owner/repo"), "owner/repo", 1, "Add the container image", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -3881,7 +3882,7 @@ class FindingPipelineTest {
             TestScopes.scope("owner/repo"), "owner/repo", 1, "Add the container image", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -3928,7 +3929,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -3958,7 +3959,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4009,7 +4010,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4059,7 +4060,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4120,7 +4121,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4150,7 +4151,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4184,7 +4185,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4214,7 +4215,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4248,7 +4249,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -4280,7 +4281,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4315,7 +4316,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4345,7 +4346,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4396,7 +4397,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4462,7 +4463,7 @@ class FindingPipelineTest {
             TestScopes.scope("owner/repo"), "owner/repo", 1, "One clipped file", "sha");
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw")
             .prContext("ctx")
             .baseComparison("base")
@@ -4504,7 +4505,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4546,7 +4547,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContextAfterPrior();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4607,8 +4608,8 @@ class FindingPipelineTest {
   }
 
   /** The prompt of a call given #1647's text with its description fixed, fenced as assembled. */
-  private static AiReviewService.PromptInputs pr1647FixedPrompt() {
-    return AiReviewService.PromptInputs.builder()
+  private static PromptInputs pr1647FixedPrompt() {
+    return PromptInputs.builder()
         .diff("d")
         .prContext(PromptTemplateEscaper.fence(Pr1647Fixture.prText(Pr1647Fixture.FIXED)))
         .baseComparison("base")
@@ -4717,7 +4718,7 @@ class FindingPipelineTest {
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
     var stalePrompt =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext(PromptTemplateEscaper.fence(Pr1647Fixture.prText(Pr1647Fixture.STALE)))
             .baseComparison("base")
@@ -4856,7 +4857,7 @@ class FindingPipelineTest {
     }
     var ctx = reviewContext(List.of(), files, null);
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -4926,7 +4927,7 @@ class FindingPipelineTest {
       var session =
           ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
       var template =
-          AiReviewService.PromptInputs.builder()
+          PromptInputs.builder()
               .diff("d")
               .prContext(PromptTemplateEscaper.fence("Title: Big PR\n\nAdds the component layer."))
               .previousFindings(PromptTemplateEscaper.fence("1. [F1] high a.java:3 Old finding"))
@@ -4958,7 +4959,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Huge PR", "sha");
     var ctx = reviewContext();
-    var template = AiReviewService.PromptInputs.builder().diff("d").prContext("d").build();
+    var template = PromptInputs.builder().diff("d").prContext("d").build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(10);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -4987,7 +4988,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
-    var template = AiReviewService.PromptInputs.builder().diff("d").prContext("d").build();
+    var template = PromptInputs.builder().diff("d").prContext("d").build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(10);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
@@ -5015,7 +5016,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5058,7 +5059,7 @@ class FindingPipelineTest {
                 new FileDiff("a.java", "modified", 3, 0, 3, "")),
             null);
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5092,7 +5093,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
-    var template = AiReviewService.PromptInputs.builder().diff("d").prContext("d").build();
+    var template = PromptInputs.builder().diff("d").prContext("d").build();
     // Descriptions long enough that one finding outweighs the changed-files overview: the budget
     // below leaves room for exactly one, and the overview keeps its own (larger) share unclamped.
     var desc =
@@ -5170,7 +5171,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5210,7 +5211,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5249,7 +5250,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5285,7 +5286,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5322,7 +5323,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5361,7 +5362,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5395,7 +5396,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5451,7 +5452,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5522,7 +5523,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5594,7 +5595,7 @@ class FindingPipelineTest {
             mock(ModelRouter.class));
     var session = persistedSession();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5649,7 +5650,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -5691,7 +5692,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("(no changes detected)")
             .prContext("ctx")
             .baseComparison("base")
@@ -5699,7 +5700,7 @@ class FindingPipelineTest {
             .relatedTests("t")
             .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -5720,7 +5721,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Huge PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5779,7 +5780,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -5839,13 +5840,13 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     // repoInstructions is what assemble() produces under budgeting: no heuristic section in it.
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .prContext("ctx")
             .projectStack("stack")
             .relatedTests("tests")
             .repoInstructions("repo rules")
             .build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -5905,7 +5906,7 @@ class FindingPipelineTest {
     var docs = batchAdding("README.md", "| `X_KEY` | the key | `1` |");
     var code = batchAdding("src/main/java/app/Plain.java", "  var total = a + b;");
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(docs, code), true).build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     when(aiReviewService.summarize(eq(session), any()))
@@ -5914,7 +5915,7 @@ class FindingPipelineTest {
     routedPipeline()
         .run(
             session,
-            AiReviewService.PromptInputs.builder().prContext("ctx").projectStack("stack").build(),
+            PromptInputs.builder().prContext("ctx").projectStack("stack").build(),
             reviewContext(),
             plan,
             new DiffLineResolver(Map.of()),
@@ -5944,7 +5945,7 @@ class FindingPipelineTest {
   void withRoutingOffEveryBatchCarriesTheMonolith() {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     when(aiReviewService.summarize(eq(session), any()))
@@ -5952,7 +5953,7 @@ class FindingPipelineTest {
 
     pipeline.run(
         session,
-        AiReviewService.PromptInputs.builder().prContext("ctx").projectStack("stack").build(),
+        PromptInputs.builder().prContext("ctx").projectStack("stack").build(),
         reviewContext(),
         multiBatchPlan(),
         new DiffLineResolver(Map.of()),
@@ -5969,14 +5970,14 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Docs", "sha");
     var docs = batchAdding("docs/config.md", "| `X_KEY` | the key | `1` |");
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
     routedPipeline()
         .run(
             session,
-            AiReviewService.PromptInputs.builder().prContext("ctx").projectStack("stack").build(),
+            PromptInputs.builder().prContext("ctx").projectStack("stack").build(),
             reviewContext(),
             singleBatchPlan(docs, List.of()),
             new DiffLineResolver(Map.of()),
@@ -5991,7 +5992,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("raw legacy diff")
             .prContext("ctx")
             .baseComparison("base")
@@ -6000,7 +6001,7 @@ class FindingPipelineTest {
             .reviewSystemPrompt("ASSEMBLED_PROMPT")
             .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -6023,11 +6024,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
-            .prContext("ctx")
-            .projectStack("stack")
-            .relatedTests("tests")
-            .build();
+        PromptInputs.builder().prContext("ctx").projectStack("stack").relatedTests("tests").build();
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(
                 List.of(
@@ -6035,7 +6032,7 @@ class FindingPipelineTest {
                     batchAdding("src/main/java/app/Plain.java", "  var total = a + b;")),
                 true)
             .build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     when(aiReviewService.summarize(eq(session), any()))
@@ -6070,12 +6067,8 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Add a test", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
-            .prContext("ctx")
-            .projectStack("stack")
-            .relatedTests("tests")
-            .build();
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        PromptInputs.builder().prContext("ctx").projectStack("stack").relatedTests("tests").build();
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -6104,11 +6097,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Add a test", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
-            .prContext("ctx")
-            .projectStack("stack")
-            .relatedTests("tests")
-            .build();
+        PromptInputs.builder().prContext("ctx").projectStack("stack").relatedTests("tests").build();
     var bare =
         new DiffBudgetPlanner.DiffBatch(
             "### src/test/java/app/TriggerTest.java\n```diff\n@@ -1 +1 @@\n+"
@@ -6116,7 +6105,7 @@ class FindingPipelineTest {
                 + "\n```\n\n",
             List.of(new FileDiff("src/test/java/app/TriggerTest.java", "modified", 1, 0, 1, "")),
             10);
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -6141,15 +6130,11 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Empty batch", "sha");
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
-            .prContext("ctx")
-            .projectStack("stack")
-            .relatedTests("tests")
-            .build();
+        PromptInputs.builder().prContext("ctx").projectStack("stack").relatedTests("tests").build();
     var empty =
         new DiffBudgetPlanner.DiffBatch(
             "", List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")), 0);
-    var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+    var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -6202,7 +6187,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Huge PR", "sha");
     var ctx = reviewContext();
-    var template = AiReviewService.PromptInputs.builder().diff("d").prContext("d").build();
+    var template = PromptInputs.builder().diff("d").prContext("d").build();
     var inherited = PrReviewPrompts.SUMMARY_SYSTEM + PrReviewPrompts.SUMMARY_USER + "d";
     when(budgetPlanner.perCallInputBudget())
         .thenReturn(new TokenCounter().estimateTokens(inherited) + 20);
@@ -6233,7 +6218,7 @@ class FindingPipelineTest {
         ReviewSession.create(
             TestScopes.scope("owner/repo"), "owner/repo", 1, "All files ignored", "sha");
     var ctx = reviewContext(List.of(), List.of(), new ReviewContextLoader.PrTotals(23, 1612, 240));
-    var template = AiReviewService.PromptInputs.builder().diff("d").prContext("d").build();
+    var template = PromptInputs.builder().diff("d").prContext("d").build();
     var inherited = PrReviewPrompts.SUMMARY_SYSTEM + PrReviewPrompts.SUMMARY_USER + "d";
     when(budgetPlanner.perCallInputBudget())
         .thenReturn(new TokenCounter().estimateTokens(inherited) + 400);
@@ -6268,7 +6253,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Ceiling PR", "sha");
     var ctx = reviewContext();
-    var template = AiReviewService.PromptInputs.builder().diff("d").prContext("d").build();
+    var template = PromptInputs.builder().diff("d").prContext("d").build();
     var plan = multiBatchPlan();
     plan.recordSpendCeilingSkippedFiles(List.of("b.java"));
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
@@ -6303,7 +6288,7 @@ class FindingPipelineTest {
               String.format("src/main/java/app/Component%02d.java", i), "modified", 3, 0, 3, ""));
     }
     var ctx = reviewContext(List.of(), files, null);
-    var template = AiReviewService.PromptInputs.builder().diff("d").prContext("d").build();
+    var template = PromptInputs.builder().diff("d").prContext("d").build();
     var inherited = PrReviewPrompts.SUMMARY_SYSTEM + PrReviewPrompts.SUMMARY_USER + "d";
     when(budgetPlanner.perCallInputBudget())
         .thenReturn(new TokenCounter().estimateTokens(inherited) + 400);
@@ -6348,7 +6333,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -6443,7 +6428,7 @@ class FindingPipelineTest {
   void aRejectedFindingIsNotRePublishedByALaterRoundOnTheSameHead() {
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -6498,7 +6483,7 @@ class FindingPipelineTest {
   void aRejectionOnAnOlderHeadDoesNotSuppressTheFindingAfterAPush() {
     var ctx = reviewContext();
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -6567,8 +6552,8 @@ class FindingPipelineTest {
     return litigatedContext(List.of(), List.of(posted));
   }
 
-  private static AiReviewService.PromptInputs promptLinking(String linkedIssues) {
-    return AiReviewService.PromptInputs.builder()
+  private static PromptInputs promptLinking(String linkedIssues) {
+    return PromptInputs.builder()
         .diff("d")
         .prContext("ctx")
         .baseComparison("base")
@@ -6789,7 +6774,7 @@ class FindingPipelineTest {
             .verifiedWriters(KnownWriters.ALL)
             .build();
     var inputs =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext(
                 PromptTemplateEscaper.fence(
@@ -6895,7 +6880,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -6981,7 +6966,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7010,7 +6995,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7041,7 +7026,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7094,7 +7079,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7121,7 +7106,7 @@ class FindingPipelineTest {
     var result =
         pipeline.run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7175,7 +7160,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Same head", "sha");
     var template =
-        AiReviewService.PromptInputs.builder()
+        PromptInputs.builder()
             .diff("d")
             .prContext("ctx")
             .baseComparison("base")
@@ -7297,7 +7282,7 @@ class FindingPipelineTest {
         pipelineWith(summaryVerification)
             .run(
                 session,
-                AiReviewService.PromptInputs.builder()
+                PromptInputs.builder()
                     .diff("d")
                     .prContext("ctx")
                     .baseComparison("base")
@@ -7350,7 +7335,7 @@ class FindingPipelineTest {
     pipelineWith(summaryVerification)
         .run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7395,7 +7380,7 @@ class FindingPipelineTest {
     pipelineWith(summaryVerification)
         .run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7431,7 +7416,7 @@ class FindingPipelineTest {
         pipelineWith(summaryVerification)
             .run(
                 session,
-                AiReviewService.PromptInputs.builder()
+                PromptInputs.builder()
                     .diff("d")
                     .prContext("ctx")
                     .baseComparison("base")
@@ -7461,7 +7446,7 @@ class FindingPipelineTest {
     pipelineWith(summaryVerification)
         .run(
             session,
-            AiReviewService.PromptInputs.builder()
+            PromptInputs.builder()
                 .diff("d")
                 .prContext("ctx")
                 .baseComparison("base")
@@ -7530,7 +7515,7 @@ class FindingPipelineTest {
         pipelineWith(summaryVerification)
             .run(
                 session,
-                AiReviewService.PromptInputs.builder()
+                PromptInputs.builder()
                     .diff("d")
                     .prContext("ctx")
                     .baseComparison("base")
@@ -7677,7 +7662,7 @@ class FindingPipelineTest {
                     pipelineCheckingWith(verifier)
                         .run(
                             session,
-                            AiReviewService.PromptInputs.builder()
+                            PromptInputs.builder()
                                 .diff("d")
                                 .prContext("ctx")
                                 .baseComparison("base")
