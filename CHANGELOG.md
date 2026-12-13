@@ -119,7 +119,7 @@ All notable changes to ThrillhouseBot.
   never saw. Right after that label the clause now reads "that this code can receive", and the
   prompt asks for the reason in the author's terms: who or what sends the input. The label itself
   stays, and so does "domain" anywhere else.
-- **A new finding a few lines from an open one about something else is posted** (#TBD): a medium or
+- **A new finding a few lines from an open one about something else is posted** (#1771): a medium or
   low finding whose text shared enough words with an open finding nearby in the same file was
   dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is
   hardcoded to 300 seconds instead of being configurable" was dropped as a repeat of "Alerts are
