@@ -219,7 +219,7 @@ class RetriedFollowUpRoundTest {
             config,
             BOT,
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
   }
 
   @Test

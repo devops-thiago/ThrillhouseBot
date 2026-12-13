@@ -18,16 +18,19 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import io.quarkus.logging.Log;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
  * Settles the inline comments a round posted on their own, outside a pending review, when the
  * review post that should follow them fails (#1767). A failed round is stored as failed and no
- * later round reads its findings, so a comment it leaves keeps a finding marker nothing tracks.
- * {@link ReviewPublisher} owns the one instance.
+ * later round reads its findings, so a comment it leaves keeps a finding marker nothing tracks. A
+ * bean, injected into {@link ReviewPublisher}.
  *
  * <p>Only a failure that may have landed the review (a timeout, a reset, a 5xx) is looked into. Two
  * reads of the pull request's reviews, {@link #RECHECK_DELAY} apart, decide, since a write whose
@@ -42,7 +45,8 @@ import java.util.stream.Collectors;
  * this one landed cannot be told. A delete that fails is logged and counted the same way; it never
  * changes the failure the round reports.
  */
-final class StrandedThreads {
+@ApplicationScoped
+class StrandedThreads {
 
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String REVIEW_PENDING = "PENDING";
@@ -56,8 +60,11 @@ final class StrandedThreads {
   private final WithdrawalTiming timing;
 
   /** {@code timing} waits {@link #RECHECK_DELAY} between the two reads. */
+  @Inject
   StrandedThreads(
-      GitHubReviewClient reviewClient, BotIdentity botIdentity, WithdrawalTiming timing) {
+      @RestClient GitHubReviewClient reviewClient,
+      BotIdentity botIdentity,
+      WithdrawalTiming timing) {
     this.reviewClient = reviewClient;
     this.botIdentity = botIdentity;
     this.timing = timing;

@@ -119,7 +119,8 @@ class ThrottledInlineCommentTest {
             config,
             BotIdentity.of("thrillhousebot[bot]"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   /** GitHub throttles the first attempt only: the repeat is the same comment, on the same line. */

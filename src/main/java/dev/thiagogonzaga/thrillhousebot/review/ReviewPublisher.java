@@ -102,7 +102,7 @@ public class ReviewPublisher {
       ThrillhouseConfig config,
       BotIdentity botIdentity,
       PendingReviewGuard pendingReviewGuard,
-      WithdrawalTiming timing) {
+      StrandedThreads strandedThreads) {
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
     this.reviewThreadService = reviewThreadService;
@@ -112,7 +112,7 @@ public class ReviewPublisher {
     this.botIdentity = botIdentity;
     this.pendingReviewGuard = pendingReviewGuard;
     this.approvalWithdrawals = new ApprovalWithdrawals(reviewClient, config, botIdentity);
-    this.strandedThreads = new StrandedThreads(reviewClient, botIdentity, timing);
+    this.strandedThreads = strandedThreads;
     this.inlineThreads =
         new InlineFindingThreads(
             reviewClient, reviewThreadService, suggestionFormatter, config, botIdentity);
@@ -672,12 +672,17 @@ public class ReviewPublisher {
       return "";
     }
     return threadsLeft == 1
-        ? "\n\nAn inline comment this attempt posted may still be on the pull request. Later"
-            + " reviews do not track it, so resolve it by hand once it is dealt with."
-        : "\n\n"
-            + threadsLeft
-            + " inline comments this attempt posted may still be on the pull request. Later"
-            + " reviews do not track them, so resolve them by hand once they are dealt with.";
+        ? """
+
+
+            An inline comment this attempt posted may still be on the pull request. Later \
+            reviews do not track it, so resolve it by hand once it is dealt with."""
+        : """
+
+
+            COUNT inline comments this attempt posted may still be on the pull request. Later \
+            reviews do not track them, so resolve them by hand once they are dealt with."""
+            .replace("COUNT", Integer.toString(threadsLeft));
   }
 
   /**

@@ -347,7 +347,7 @@ final class BotNameCensus {
         config,
         identity,
         new PendingReviewGuard(),
-        new WithdrawalTiming());
+        new StrandedThreads(mock(GitHubReviewClient.class), identity, new WithdrawalTiming()));
   }
 
   /** The one comment posted through {@code comments}, as GitHub gets it. */

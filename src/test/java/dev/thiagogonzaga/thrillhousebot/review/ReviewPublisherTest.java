@@ -95,7 +95,8 @@ class ReviewPublisherTest {
           config,
           BotIdentity.of("thrillhousebot"),
           new PendingReviewGuard(),
-          new WithdrawalTiming());
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   @BeforeEach
   void stubReviewConfig() {
@@ -312,7 +313,8 @@ class ReviewPublisherTest {
             configWithGithubOnly(),
             BotIdentity.of("thrillhousebot"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
     var firstReview =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -362,7 +364,7 @@ class ReviewPublisherTest {
         config,
         identity,
         new PendingReviewGuard(),
-        new WithdrawalTiming());
+        new StrandedThreads(reviewClient, identity, new WithdrawalTiming()));
   }
 
   @Test
@@ -381,8 +383,11 @@ class ReviewPublisherTest {
 
     assertTrue(
         body.endsWith(
-            "\n\nAn inline comment this attempt posted may still be on the pull request. Later"
-                + " reviews do not track it, so resolve it by hand once it is dealt with."),
+            """
+
+
+            An inline comment this attempt posted may still be on the pull request. Later \
+            reviews do not track it, so resolve it by hand once it is dealt with."""),
         body);
   }
 
@@ -392,8 +397,11 @@ class ReviewPublisherTest {
 
     assertTrue(
         body.endsWith(
-            "\n\n3 inline comments this attempt posted may still be on the pull request. Later"
-                + " reviews do not track them, so resolve them by hand once they are dealt with."),
+            """
+
+
+            3 inline comments this attempt posted may still be on the pull request. Later \
+            reviews do not track them, so resolve them by hand once they are dealt with."""),
         body);
   }
 

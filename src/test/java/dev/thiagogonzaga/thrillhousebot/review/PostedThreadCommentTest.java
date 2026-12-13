@@ -86,7 +86,7 @@ class PostedThreadCommentTest {
         config,
         identity,
         new PendingReviewGuard(),
-        new WithdrawalTiming());
+        new StrandedThreads(reviewClient, identity, new WithdrawalTiming()));
   }
 
   private static ReviewResult resultOf(Finding finding) {

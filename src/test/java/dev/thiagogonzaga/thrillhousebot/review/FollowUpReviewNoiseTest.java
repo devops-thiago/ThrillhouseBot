@@ -75,7 +75,7 @@ class FollowUpReviewNoiseTest {
           config,
           BOT,
           new PendingReviewGuard(),
-          new WithdrawalTiming());
+          new StrandedThreads(reviews, BOT, new WithdrawalTiming()));
 
   @BeforeEach
   void configured() {

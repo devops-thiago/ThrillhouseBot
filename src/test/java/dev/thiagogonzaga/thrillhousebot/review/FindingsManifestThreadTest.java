@@ -99,7 +99,8 @@ class FindingsManifestThreadTest {
             config,
             BotIdentity.of("thrillhousebot"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
   }
 
   private static Finding finding(RiskLevel risk, Confidence confidence, String file, int line) {

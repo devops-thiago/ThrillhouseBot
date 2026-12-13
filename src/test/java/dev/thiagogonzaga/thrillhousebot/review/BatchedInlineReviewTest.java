@@ -133,7 +133,7 @@ class BatchedInlineReviewTest {
         publisherConfig,
         BotIdentity.of("thrillhousebot[bot]"),
         guard,
-        timing);
+        new StrandedThreads(reviewClient, BotIdentity.of("thrillhousebot[bot]"), timing));
   }
 
   private static Finding finding(int line, String title) {

@@ -87,7 +87,7 @@ class ThreadKeyRoundTripTest {
             config,
             BOT,
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
   }
 
   /** The round as the pipeline stores it. */

@@ -159,7 +159,10 @@ class FollowUpDeltaSummaryTest {
             config,
             BotIdentity.of("thrillhousebot[bot]"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                mock(GitHubReviewClient.class),
+                BotIdentity.of("thrillhousebot[bot]"),
+                new WithdrawalTiming()));
     var changed = new DiffLineResolver(Map.of(), List.of(file));
 
     var notInTheDiff = new DiffLineResolver(Map.of(), List.of("another/File.java"));

@@ -96,7 +96,8 @@ class NotPostedInlineListTest {
           config,
           BotIdentity.of("thrillhousebot"),
           new PendingReviewGuard(),
-          new WithdrawalTiming());
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   @BeforeEach
   void stubConfig() {
@@ -471,7 +472,8 @@ class NotPostedInlineListTest {
             config,
             BotIdentity.of("acme-reviewer[bot]"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("acme-reviewer[bot]"), new WithdrawalTiming()));
 
     acme.postReview(
         new ReviewPublisher.PostReviewRequest(

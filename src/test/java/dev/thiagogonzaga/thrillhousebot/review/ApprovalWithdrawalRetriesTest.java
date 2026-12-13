@@ -190,7 +190,7 @@ class ApprovalWithdrawalRetriesTest {
               config,
               BotIdentity.of(BOT),
               new PendingReviewGuard(),
-              new WithdrawalTiming());
+              new StrandedThreads(reviewClient, BotIdentity.of(BOT), new WithdrawalTiming()));
       when(authClient.getAuthHeader(77L, "r"))
           .thenAnswer(
               call -> {

@@ -85,7 +85,8 @@ class RescuedReviewBodyLostWriteTest {
             mock(ThrillhouseConfig.class),
             BotIdentity.of("thrillhousebot[bot]"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   private static WebApplicationException throttled() {

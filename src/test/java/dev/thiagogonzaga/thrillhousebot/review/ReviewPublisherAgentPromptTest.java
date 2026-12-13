@@ -80,7 +80,8 @@ class ReviewPublisherAgentPromptTest {
             config,
             BotIdentity.of("thrillhousebot[bot]"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   @Test
@@ -166,7 +167,8 @@ class ReviewPublisherAgentPromptTest {
             config,
             BotIdentity.of("thrillhousebot[bot]"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
     when(reviewClient.createPullRequestComment(any(), any(), any(), any(), eq(9), any()))
         .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(1L, "c", FILE, 1));
 

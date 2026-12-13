@@ -98,7 +98,8 @@ class RemovedLineCommentTest {
             config,
             BotIdentity.of("thrillhousebot[bot]"),
             new PendingReviewGuard(),
-            new WithdrawalTiming());
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   @Test

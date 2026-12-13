@@ -607,7 +607,7 @@ final class BotNameReplies {
         publisherConfig(maxComments),
         identity,
         new PendingReviewGuard(),
-        new WithdrawalTiming());
+        new StrandedThreads(reviews, identity, new WithdrawalTiming()));
   }
 
   /** A publisher for {@code identity} on {@code config} that posts no conversation comment. */
@@ -626,7 +626,7 @@ final class BotNameReplies {
         config,
         identity,
         new PendingReviewGuard(),
-        new WithdrawalTiming());
+        new StrandedThreads(reviews, identity, new WithdrawalTiming()));
   }
 
   /** The configuration of a publisher that opens at most {@code maxComments} inline threads. */
