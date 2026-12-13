@@ -261,7 +261,7 @@ class SummarySurfaceDeduplicatorTest {
           + " notified.";
 
   /**
-   * A known limit (#1770): the two #299 gaps state one claim, one with "unnotified" and one with
+   * A known limit (#1773): the two #299 gaps state one claim, one with "unnotified" and one with
    * "not notified", and stay two bullets. Every word of the second is in the first and only the
    * second negates, so they read as one statement with opposite polarity. Which word a negator
    * negates cannot be told from the words, and reading an "un" word as a negation merged opposite
