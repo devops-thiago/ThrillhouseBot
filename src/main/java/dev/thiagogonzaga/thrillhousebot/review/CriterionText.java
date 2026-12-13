@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -91,8 +92,18 @@ final class CriterionText {
   /** What may end the criterion a gap states, besides a dash. */
   private static final List<String> GAP_SEPARATORS = List.of(": ", ", but ");
 
-  /** What ends a clause inside a criterion, followed by a blank: "; ", ": ", ", ", ". ". */
+  /**
+   * What ends a clause inside a criterion, followed by a blank: "; ", ": ", ", ", ". ". A period
+   * that closes an {@link #ABBREVIATION} ends none.
+   */
   private static final String CLAUSE_BREAKS = ";:,.";
+
+  /**
+   * An abbreviation or a title a period closes ("e.g.", "etc.", "Dr."), read on the canonical form,
+   * where case is gone: {@link SentenceBreaks#ABBREVIATION} without its case.
+   */
+  private static final Pattern ABBREVIATION =
+      Pattern.compile(SentenceBreaks.ABBREVIATION.pattern(), Pattern.CASE_INSENSITIVE);
 
   /**
    * {@code text} as it is compared: blanks folded, emphasis and code marks at the edges of words
@@ -302,7 +313,8 @@ final class CriterionText {
    * The one criterion that {@code form}, a few words long at least, is the opening words of: the
    * criterion goes on after them with a blank, or with a clause break and a blank ("for 1 to 14
    * days; snooze requests …", #1770). A mark with no blank after it is inside a number ("1.5",
-   * "1,500"), and a form ending before it opens no criterion.
+   * "1,500"), and a period closing an abbreviation or a title ("e.g. ", "Dr. ") is inside a
+   * sentence; a form ending before either opens no criterion.
    */
   private static int opening(String form, List<String> criteria) {
     if (form.split(" ").length < MIN_PREFIX_WORDS) {
@@ -325,7 +337,14 @@ final class CriterionText {
     var next = form.length();
     return criterion.startsWith(form)
         && criterion.startsWith(" ", next + 1)
-        && CLAUSE_BREAKS.indexOf(criterion.charAt(next)) >= 0;
+        && CLAUSE_BREAKS.indexOf(criterion.charAt(next)) >= 0
+        && !closesAnAbbreviation(criterion, next);
+  }
+
+  /** Whether the mark at {@code at} in {@code criterion} is a period closing an abbreviation. */
+  private static boolean closesAnAbbreviation(String criterion, int at) {
+    var lead = criterion.substring(Math.max(0, at - SentenceBreaks.ABBREVIATION_CHARS), at + 1);
+    return criterion.charAt(at) == '.' && ABBREVIATION.matcher(lead).find();
   }
 
   /** The positions of the criteria whose canonical form is {@code form}. */

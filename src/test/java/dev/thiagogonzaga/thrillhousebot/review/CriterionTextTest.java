@@ -221,6 +221,30 @@ class CriterionTextTest {
     assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, REMINDERS), afterTheColon);
   }
 
+  /** Criteria a period inside a sentence runs through: an abbreviation and a title. */
+  private static final List<String> ABBREVIATED =
+      List.of(
+          "Larger uploads are refused, e.g. files over 5 MB, with a message",
+          "Reports are signed by Dr. Smith before they are sent",
+          "Exports end each row. A blank line separates two exports");
+
+  // A period that closes an abbreviation or a title is no clause break, so a gap that stops
+  // before it quotes a fragment of the criterion, which is a claim of its own; a period that ends
+  // a sentence still is one.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '\0',
+      textBlock =
+          """
+          -1 | "Larger uploads are refused, e.g" — nothing checks the size limit
+          -1 | "Reports are signed by Dr" — nothing signs them
+          2 | "Exports end each row" — rows run together
+          """)
+  void aPeriodClosingAnAbbreviationIsNoClauseBreak(int expected, String afterTheColon) {
+    assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, ABBREVIATED), afterTheColon);
+  }
+
   // #1770: a gap without the "Linked issue #N:" opening states a criterion only by quoting the
   // whole of it, and quoting nothing else; an opening, the word rule and a first clause play no
   // part, since such a gap may report another defect of the same feature.
