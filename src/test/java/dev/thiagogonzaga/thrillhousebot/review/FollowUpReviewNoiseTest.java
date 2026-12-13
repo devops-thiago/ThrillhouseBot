@@ -119,18 +119,15 @@ class FollowUpReviewNoiseTest {
     var section =
         publisher.followUpDeltaSection(
             result, summaryCommandPosted, List.of(CLOSED), new DiffLineResolver(Map.of()));
-    return new ReviewPublisher.PostReviewRequest(
-        "auth",
-        "o",
-        "r",
-        7,
-        "sha",
-        result,
-        new DiffLineResolver(Map.of("src/New.java", "@@ -0,0 +1 @@\n+newCode\n")),
-        summaryCommandPosted,
-        List.of(CLOSED),
-        section,
-        List.of());
+    return ReviewPublisher.PostReviewRequest.builder("o", "r", 7)
+        .auth("auth")
+        .commitSha("sha")
+        .result(result)
+        .lineResolver(new DiffLineResolver(Map.of("src/New.java", "@@ -0,0 +1 @@\n+newCode\n")))
+        .summaryPosted(summaryCommandPosted)
+        .previousFindings(List.of(CLOSED))
+        .followUpDeltaSection(section)
+        .build();
   }
 
   private GitHubReviewClient.CreateReviewRequest postedReview() {
@@ -295,16 +292,13 @@ class FollowUpReviewNoiseTest {
             1,
             ReviewResult.TruncationDetail.EMPTY);
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            7,
-            "sha",
-            result,
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(CLOSED)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 7)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .previousFindings(List.of(CLOSED))
+            .build());
     var body = postedReview().body();
     assertTrue(body.contains(ClosedFindingNames.REVIEW_BODY_LEAD_IN), body);
     assertTrue(body.contains(ReviewResult.TRUNCATION_NOTICE_LEAD_IN), body);
