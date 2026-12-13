@@ -130,6 +130,11 @@ All notable changes to ThrillhouseBot.
   a much shorter rewording of an open finding may now be posted as a second finding. A reworded copy
   with at least eight content words is still dropped. With `review.language: pt-BR`, Portuguese
   function words still count as shared content.
+- **The log line for a round whose head GitHub does not compare as ahead reads for every status**
+  (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
+  diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
+  head to it as diverged, not ahead", and a comparison that carries no status says so instead of
+  leaving the word out. Only the log text changes.
 
 ### Errata
 
