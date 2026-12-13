@@ -1493,6 +1493,23 @@ class BatchedInlineReviewTest {
         .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
   }
 
+  /**
+   * A lost review post with no comment posted on its own has nothing to settle and reads nothing.
+   */
+  @Test
+  void aLostReviewPostWithNoCommentPostedOnItsOwnReadsNothing() {
+    separateCommentThenReviewPostFails(500);
+
+    var round = result(ReviewState.COMMENT);
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertTrue(failure.mayHaveLanded());
+    assertEquals(0, failure.threadsLeft());
+    verify(reviewClient, never())
+        .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
+    verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
+  }
+
   @Test
   void aCommentPostedWithNoIdIsCountedAsLeftWhenTheReviewDidNotLand() {
     separateCommentThenReviewPostFails(500);
