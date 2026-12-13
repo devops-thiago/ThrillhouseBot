@@ -462,6 +462,56 @@ final class DefectIdentity {
         && classes.stream().noneMatch(otherClasses::contains);
   }
 
+  /**
+   * A value as a finding names it: two digits or more, or a decimal, that does not run on from a
+   * letter, digit, underscore or dot ({@code v2}, {@code sha256} and the {@code 20} of {@code 3.20}
+   * are not numbers of their own), is not an operand of an expression ({@code n-1}, {@code
+   * len()-10}), and is not followed by more digits ({@code 300_000} is not {@code 300}). A unit may
+   * follow it ({@code 300s}). A single digit is left out: "page 1", "1-based" and "n - 1" are how a
+   * finding counts or indexes, and its reworded copy says "first page" or "one-based". Bounded like
+   * {@link #IDENTIFIER_SHAPES}.
+   */
+  private static final Pattern NUMBER =
+      Pattern.compile(
+          "(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_)\\]][-+*/])"
+              + "(\\d{2,18}(?:\\.\\d{1,18})?|\\d\\.\\d{1,18})(?![0-9_]|\\.\\d)");
+
+  /**
+   * Whether either finding's title names a number its counterpart's title and description never
+   * name (#1771): the two are about different values. "Cooldown window is hardcoded to 300 seconds"
+   * is not "Alerts are hardwired to a placeholder webhook domain" two lines up, however many words
+   * their descriptions share, when the webhook finding never names the 300. A reworded copy of one
+   * finding keeps the value its title is about. A copy that spells it out ("three") or drops it
+   * from both title and description is kept as a second finding, the safe direction.
+   */
+  static boolean namesDifferentValues(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    return namesValueNotIn(a.title(), b) || namesValueNotIn(b.title(), a);
+  }
+
+  /** Whether {@code title} names a number {@code other}'s title and own description do not. */
+  private static boolean namesValueNotIn(String title, ReviewResponse.Finding other) {
+    var values = numbers(title);
+    values.removeAll(
+        numbers(
+            Objects.toString(other.title(), "")
+                + " "
+                + Objects.toString(
+                    FindingVerificationService.withoutUnverifiedNote(other.description()), "")));
+    return !values.isEmpty();
+  }
+
+  /** The numbers {@code text} names ({@link #NUMBER}). */
+  static Set<String> numbers(String text) {
+    var values = new HashSet<String>();
+    if (text != null) {
+      var matcher = NUMBER.matcher(text);
+      while (matcher.find()) {
+        values.add(matcher.group(1));
+      }
+    }
+    return values;
+  }
+
   private static boolean sharesClass(String title, String otherTitle) {
     var classes = defectClasses(title);
     classes.retainAll(defectClasses(otherTitle));

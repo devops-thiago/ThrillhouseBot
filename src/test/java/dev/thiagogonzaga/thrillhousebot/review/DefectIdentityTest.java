@@ -353,6 +353,32 @@ class DefectIdentityTest {
   }
 
   @Test
+  void numbersAreValuesThatStandOnTheirOwn() {
+    assertEquals(
+        Set.of("300", "1.5", "64", "999", "3.20", "10"),
+        DefectIdentity.numbers(
+            "300s cooldown, 1.5x, 64KB, 0-based, page 1, -999 sentinel, alpine:3.20, v2, sha256,"
+                + " 300_000, n-1, len()-16, a[i]*12, 10."));
+    assertEquals(Set.of(), DefectIdentity.numbers(null));
+  }
+
+  @Test
+  void namesDifferentValuesWhenATitleNamesANumberTheOtherFindingNeverNames() {
+    var cooldown = at("medium", "high", "main.rs", 29, "Cooldown hardcoded to 300 seconds", "x");
+    var webhook = at("medium", "high", "main.rs", 27, "Webhook URL is a placeholder", "No value");
+    var restated = at("medium", "high", "main.rs", 31, "Cooldown is not tunable", "Literal 300.");
+    var untitled = at("medium", "high", "main.rs", 31, null, null);
+
+    assertTrue(DefectIdentity.namesDifferentValues(cooldown, webhook));
+    assertTrue(DefectIdentity.namesDifferentValues(webhook, cooldown), "either way round");
+    assertFalse(DefectIdentity.namesDifferentValues(cooldown, restated));
+    assertFalse(DefectIdentity.namesDifferentValues(restated, cooldown));
+    assertFalse(DefectIdentity.namesDifferentValues(webhook, restated), "no title names one");
+    assertTrue(DefectIdentity.namesDifferentValues(cooldown, untitled));
+    assertFalse(DefectIdentity.namesDifferentValues(untitled, webhook));
+  }
+
+  @Test
   void namesDifferentIdentifiersOnlyWhenBothNameSomeAndNoneMatch() {
     assertTrue(DefectIdentity.namesDifferentIdentifiers("POLL_INTERVAL unit", "TRACKED_PORTS sep"));
     assertFalse(DefectIdentity.namesDifferentIdentifiers("POLL_INTERVAL unit", "No unit given"));

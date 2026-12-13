@@ -638,6 +638,142 @@ class OpenSetCorpusReplayTest {
     assertEquals(List.of(raised), guarded.findings());
   }
 
+  /** The literal call two of ThrillhouseBot-test#296's findings flag, the cooldown one at :29. */
+  private static final String INGESTER_LINE =
+      "    let ingester = Arc::new(Ingester::new(sink, history, cfg.threshold_c, 300));";
+
+  /** The literal sink {@code rust/src/main.rs:27}'s webhook finding flags. */
+  private static final String SINK_LINE =
+      "    let sink = Arc::new(WebhookSink { url: \"https://oncall.example.net/hook\".to_string() });";
+
+  /**
+   * ThrillhouseBot-test#296's dropped finding (#1771): its title as the drop logged it and, as its
+   * description, the verifier's note on it. The finding's own description was never logged.
+   */
+  private static ReviewResponse.Finding cooldown(String risk, String suggestionOld) {
+    return new ReviewResponse.Finding(
+        risk,
+        "high",
+        "rust/src/main.rs",
+        29,
+        "Cooldown window is hardcoded to 300 seconds instead of being configurable",
+        "The diff shows the cooldown literal 300 passed to Ingester::new while threshold and poll"
+            + " interval come from Config, so it is not tunable as the PR's other settings are.",
+        suggestionOld,
+        null);
+  }
+
+  /**
+   * ThrillhouseBot-test#296 (#1771): "Cooldown window is hardcoded to 300 seconds…" on {@code
+   * rust/src/main.rs:29} is another defect than the open thread two lines up, "Alerts are hardwired
+   * to a placeholder webhook domain…": two literals in one constructor block. Their words overlap
+   * as much as two wordings of one claim do, so the tolerant test still pairs them, but the
+   * cooldown title names a value, 300, that the webhook finding never names. Rated MEDIUM or LOW it
+   * was dropped as the thread's repeat, and no other finding on the pull request reports it.
+   */
+  @ParameterizedTest
+  @CsvSource({"medium, false", "low, false", "medium, true", "low, true"})
+  void pr296sCooldownFindingIsKeptBesideTheWebhookThreadTwoLinesUp(String risk, boolean quoted)
+      throws IOException {
+    var pullRequest = load(296);
+    var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
+    var prior = quoted ? quoting(webhook, SINK_LINE) : webhook;
+    var raised = cooldown(risk, quoted ? INGESTER_LINE : null);
+    assertTrue(FollowUpAnalyzer.isSameFinding(raised, prior), "the overlap arm reads one claim");
+    assertFalse(DefectIdentity.sameDefect(raised, prior));
+    assertFalse(FollowUpAnalyzer.isRepeat(raised, prior));
+
+    var guarded = guardedBesideThread(pullRequest, prior, raised);
+
+    assertEquals(List.of(raised), guarded.findings());
+  }
+
+  /**
+   * The other direction, on the same thread: a MEDIUM or LOW copy of the webhook finding two lines
+   * down, reworded and naming no value the thread does not, is still its repeat and is dropped,
+   * whether the two quote their own lines or nothing. So is a reworded copy of the cooldown finding
+   * two lines below it that names the 300 too.
+   */
+  @ParameterizedTest
+  @CsvSource({"medium, false", "low, false", "medium, true", "low, true"})
+  void aRewordedCopyTwoLinesAwayIsStillDroppedAsARepeat(String risk, boolean quoted)
+      throws IOException {
+    var pullRequest = load(296);
+    var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
+    var prior = quoted ? quoting(webhook, SINK_LINE) : webhook;
+    var reworded =
+        new ReviewResponse.Finding(
+            risk,
+            "high",
+            "rust/src/main.rs",
+            29,
+            "On-call webhook URL is a placeholder literal with no setting to configure it",
+            "main.rs builds the on-call WebhookSink with the literal URL"
+                + " \"https://oncall.example.net/hook\", a reserved example domain no real on-call"
+                + " service answers. Config::from_env() offers no webhook setting and"
+                + " docs/CONFIG-RUST.md documents none, so an operator has no way to point alerts"
+                + " at the real endpoint. Add a RAIL_WEBHOOK_URL variable in rust/src/config.rs,"
+                + " use it here, and document it.",
+            quoted ? INGESTER_LINE : null,
+            null);
+    assertTrue(FollowUpAnalyzer.isRepeat(reworded, prior));
+    assertEquals(List.of(), guardedBesideThread(pullRequest, prior, reworded).findings());
+
+    var cooldown = cooldown("medium", quoted ? INGESTER_LINE : null);
+    var cooldownAgain =
+        new ReviewResponse.Finding(
+            risk,
+            "high",
+            "rust/src/main.rs",
+            31,
+            "Alert cooldown is a fixed 300-second literal the operator cannot tune",
+            "The cooldown literal 300 is passed to Ingester::new while threshold and poll interval"
+                + " come from Config, so it is not tunable as the other settings are.",
+            quoted ? "        cfg.poll_interval," : null,
+            null);
+    assertTrue(FollowUpAnalyzer.isRepeat(cooldownAgain, cooldown));
+    assertTrue(FollowUpAnalyzer.duplicatesOpenThread(cooldownAgain, cooldown));
+  }
+
+  private static ReviewResponse.Finding quoting(ReviewResponse.Finding finding, String line) {
+    return new ReviewResponse.Finding(
+        finding.risk(),
+        finding.confidence(),
+        finding.file(),
+        finding.line(),
+        finding.title(),
+        finding.description(),
+        line,
+        finding.suggestionNew());
+  }
+
+  /** What the open-thread guard keeps of {@code raised} with {@code prior} open on its thread. */
+  private static ReviewResponse guardedBesideThread(
+      PullRequest pullRequest, ReviewResponse.Finding prior, ReviewResponse.Finding raised) {
+    var thread =
+        pullRequest.threads().stream()
+            .filter(t -> t.title().equals(prior.title()))
+            .findFirst()
+            .orElseThrow();
+    var root =
+        new GitHubReviewClient.PullRequestComment(
+            thread.id(),
+            null,
+            prior.file(),
+            "**" + thread.title() + "**\n\n" + thread.marker(),
+            BOT_USER,
+            null);
+    var priorRounds = List.of(new ReviewResponse(List.of(prior), List.of(), null));
+    var ctx = context(priorRounds, List.of(raised), List.of(root));
+    return FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        new ReviewResponse(List.of(raised), List.of(), null),
+        priorRounds,
+        List.of(root),
+        ctx.lineResolver(),
+        Map.of(),
+        BOT);
+  }
+
   /** Every pull request of the corpus run: ThrillhouseBot-test#292 to #307. */
   private static final List<Integer> CORPUS_PULL_REQUESTS =
       IntStream.rangeClosed(292, 307).boxed().toList();

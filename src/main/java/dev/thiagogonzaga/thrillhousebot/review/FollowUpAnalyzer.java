@@ -4297,9 +4297,12 @@ public class FollowUpAnalyzer {
    *       too. Inside the window a similar title within {@link #DUPLICATE_LINE_TOLERANCE} lines, or
    *       enough shared content, is the model rewording a finding it raises again
    *       (ThrillhouseBot-test#146); beyond it the overlap arm alone also reads a fetch that reads
-   *       one page as the size limit never enforced 23 lines away (ThrillhouseBot-test#292). Two
-   *       different MEDIUM or LOW findings inside the window that share enough wording are still
-   *       taken for one.
+   *       one page as the size limit never enforced 23 lines away (ThrillhouseBot-test#292). Either
+   *       way, a title that names a number the other finding never names is about another value
+   *       ({@link DefectIdentity#namesDifferentValues}): the cooldown hardcoded to 300 seconds is
+   *       not the placeholder webhook two lines up whose description shares most of its words
+   *       (ThrillhouseBot-test#296, #1771). Two different MEDIUM or LOW findings inside the window
+   *       that share enough wording and name no such number are still taken for one.
    * </ul>
    *
    * <p>The cost is accepted and it is not bounded: a blocking-grade defect the model raises again
@@ -4313,6 +4316,7 @@ public class FollowUpAnalyzer {
       case CRITICAL, HIGH -> isSameByIdentity(finding, prior);
       case MEDIUM, LOW ->
           isSameFinding(finding, prior)
+              && !DefectIdentity.namesDifferentValues(finding, prior)
               && (Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
                   || DefectIdentity.sameDefect(finding, prior));
     };
