@@ -46,8 +46,9 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * that review may be an earlier round's, so whether this one landed cannot be told. So too when a
  * read that misses it returns a listing at its size limit ({@link
  * ReviewListing#MAX_LISTED_REVIEWS}): past that many reviews the listing may stop short of the
- * newest, this round's among them. A delete that fails is logged and counted the same way; it never
- * changes the failure the round reports.
+ * newest, this round's among them. A delete that fails is logged and counted the same way, and so
+ * is a comment whose post answered without an id ({@link InlineFindingThreads#UNKNOWN_COMMENT}),
+ * which no delete can name; neither changes the failure the round reports.
  */
 @ApplicationScoped
 class StrandedThreads {
@@ -111,7 +112,7 @@ class StrandedThreads {
     }
     var left = 0;
     for (var commentId : separateComments) {
-      if (!deleted(post, commentId, where)) {
+      if (commentId == InlineFindingThreads.UNKNOWN_COMMENT || !deleted(post, commentId, where)) {
         left++;
       }
     }

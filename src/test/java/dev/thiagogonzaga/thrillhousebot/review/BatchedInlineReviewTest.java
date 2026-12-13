@@ -1494,16 +1494,19 @@ class BatchedInlineReviewTest {
   }
 
   @Test
-  void aLostReviewPostWithNoCommentIdToTakeBackReadsNothing() {
+  void aCommentPostedWithNoIdIsCountedAsLeftWhenTheReviewDidNotLand() {
     separateCommentThenReviewPostFails(500);
     when(reviewClient.createPullRequestComment(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(null);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7))).thenReturn(List.of());
 
     var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
     var failure = assertThrows(ReviewPostException.class, () -> post(round));
 
-    assertEquals(0, failure.threadsLeft());
-    verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
+    // GitHub accepted the comment, so it is on the pull request; with no id, no delete can name it.
+    assertEquals(1, failure.threadsLeft());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
   }
 
   @Test

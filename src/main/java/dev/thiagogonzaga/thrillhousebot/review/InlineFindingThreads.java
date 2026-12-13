@@ -69,6 +69,13 @@ final class InlineFindingThreads {
   }
 
   /**
+   * The id a comment posted on its own stands under when its post answered without one: GitHub
+   * accepted it, so it is on the pull request, but no delete can name it (#1767). GitHub's comment
+   * ids start at 1.
+   */
+  static final long UNKNOWN_COMMENT = 0L;
+
+  /**
    * The findings that opened a review thread, the ones GitHub took no thread for at all, the ones
    * skipped because {@code maxReviewComments} was reached (never tried for anchoring), and the ones
    * withheld because confidence is low (routed to the summary instead).
@@ -91,8 +98,10 @@ final class InlineFindingThreads {
    * pull request does not change, so no route was tried for them (#925).
    *
    * <p>{@code separateComments} are the ids of the comments posted on their own over REST, outside
-   * a pending review, which GitHub keeps whatever happens to the review post after them (#1767).
-   * Empty when every thread went onto the round's pending review.
+   * a pending review, which GitHub keeps whatever happens to the review post after them (#1767). A
+   * comment whose post answered without an id is there as {@link #UNKNOWN_COMMENT}: it is on the
+   * pull request, but cannot be taken back. Empty when every thread went onto the round's pending
+   * review.
    */
   record InlineCommentResult(
       List<Finding> threaded,
@@ -776,8 +785,6 @@ final class InlineFindingThreads {
     var posted =
         reviewClient.createPullRequestComment(
             target.auth(), ACCEPT, target.owner(), target.repo(), target.prNumber(), request);
-    if (posted != null) {
-      separate.add(posted.id());
-    }
+    separate.add(posted == null ? UNKNOWN_COMMENT : posted.id());
   }
 }
