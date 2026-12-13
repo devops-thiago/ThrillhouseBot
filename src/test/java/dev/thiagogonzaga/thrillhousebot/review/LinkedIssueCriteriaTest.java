@@ -1634,21 +1634,58 @@ class LinkedIssueCriteriaTest {
 
     // The quote ends between two words of the criterion, not at a clause break of it.
     assertEquals(List.of(), unmetRecorded(ISSUE_291, List.of(bloodGroup), registered).replaced());
+    // Nor does a quote of a first clause stand for the criterion: only the whole of it does.
+    var clauses =
+        DescriptionSectionFixture.issue(
+            291, "Blood bank unit expiry tracker", registered.replace(" and", ", and"));
+    var bloodGroupDropped =
+        "The description says \"Units can be registered over HTTP\" but registration drops the"
+            + " blood group field.";
+    assertEquals(
+        List.of(),
+        unmetRecorded(clauses, List.of(bloodGroupDropped), registered.replace(" and", ", and"))
+            .replaced());
+    var utc =
+        "The description says \"Staff can snooze a reminder for 1 to 14 days\" but the snooze is"
+            + " stored in UTC and fires a day early.";
+    assertEquals(List.of(), unmetRecorded(ISSUE_284, List.of(utc), SNOOZE).replaced());
   }
 
   @Test
   void aNumberOfAnotherRepositoryIsAnotherIssue() {
-    for (var reference : List.of("acme/other#291", "other#291", "acme/#291", "other_#291")) {
+    for (var reference :
+        List.of(
+            "acme/other#291",
+            "other#291",
+            "acme/#291",
+            "other_#291",
+            "café#291",
+            "acme/other.repo#291",
+            "issue.#291",
+            "the -#291")) {
       var gap = "The criterion of " + reference + " \"" + EXPIRY_422 + "\" is unmet.";
       assertEquals(
           List.of(), unmetRecorded(ISSUE_291, List.of(gap), EXPIRY_422).replaced(), reference);
     }
-    // A number sign after a blank or a mark is the linked issue's own number.
-    for (var reference : List.of("(#291)", "issue.#291", "the -#291")) {
+    // A number sign after a blank or a bracket is the linked issue's own number.
+    for (var reference : List.of("(#291)", "#291", "issue: #291")) {
       var own = "The criterion of " + reference + " \"" + EXPIRY_422 + "\" is unmet.";
       assertEquals(
           List.of(own), unmetRecorded(ISSUE_291, List.of(own), EXPIRY_422).replaced(), reference);
     }
+  }
+
+  @Test
+  void aLongRunBeforeANumberSignIsReadInLinearTime() {
+    var run = "a/".repeat(40_000);
+    var gap = "The criterion of " + run + "#291 \"" + EXPIRY_422 + "\" is unmet. " + run;
+
+    var replaced =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(1),
+            () -> unmetRecorded(ISSUE_291, List.of(gap), EXPIRY_422).replaced());
+
+    assertEquals(List.of(), replaced);
   }
 
   /** ThrillhouseBot-test#284's snooze criterion, the issue #301 is linked to. */

@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 
 /**
@@ -281,24 +280,20 @@ final class CriterionText {
 
   /**
    * The position of the criterion a gap that does not open with {@code Linked issue #N:} states by
-   * quoting it, given the passages it quotes, or -1: each passage is one criterion in canonical
-   * form, or its opening up to one of its clause breaks ({@link #opensAtClauseBreak}), and every
-   * one of them names the same criterion. A gap quoting a few opening words that end between two
-   * words of the criterion, anything else as well, or nothing, makes a claim of its own (#1770).
+   * quoting it, given the passages it quotes, or -1: each passage is the whole of one criterion in
+   * canonical form, and every one of them is the same criterion. A gap quoting only part of a
+   * criterion, even its first clause, may report another defect of the same feature ("'Staff can
+   * snooze a reminder for 1 to 14 days' but the snooze fires a day early"); one quoting anything
+   * else as well, or nothing, makes a claim of its own (#1770).
    */
   static int ofQuotes(List<String> passages, List<String> criteria) {
     var named = -1;
     for (var passage : passages) {
-      var form = canonical(passage);
-      var same = sameForm(form, criteria);
-      var at =
-          same.size() == 1
-              ? same.getFirst()
-              : opening(form, criteria, CriterionText::opensAtClauseBreak);
-      if (at < 0 || (named >= 0 && named != at)) {
+      var same = sameForm(canonical(passage), criteria);
+      if (same.size() != 1 || (named >= 0 && named != same.getFirst())) {
         return -1;
       }
-      named = at;
+      named = same.getFirst();
     }
     return named;
   }
@@ -310,21 +305,12 @@ final class CriterionText {
    * "1,500"), and a form ending before it opens no criterion.
    */
   private static int opening(String form, List<String> criteria) {
-    return opening(form, criteria, CriterionText::opens);
-  }
-
-  /**
-   * The one criterion that {@code form}, a few words long at least, is the opening words of, as
-   * {@code opens} tells, or -1.
-   */
-  private static int opening(
-      String form, List<String> criteria, BiPredicate<String, String> opens) {
     if (form.split(" ").length < MIN_PREFIX_WORDS) {
       return -1;
     }
     var opened = new ArrayList<Integer>();
     for (var at = 0; at < criteria.size(); at++) {
-      if (opens.test(form, canonical(criteria.get(at)))) {
+      if (opens(form, canonical(criteria.get(at)))) {
         opened.add(at);
       }
     }
@@ -333,11 +319,9 @@ final class CriterionText {
 
   /** Whether {@code criterion} goes on after {@code form} with a blank or a clause break. */
   private static boolean opens(String form, String criterion) {
-    return criterion.startsWith(form + " ") || opensAtClauseBreak(form, criterion);
-  }
-
-  /** Whether {@code criterion} goes on after {@code form} with a clause break and a blank. */
-  private static boolean opensAtClauseBreak(String form, String criterion) {
+    if (criterion.startsWith(form + " ")) {
+      return true;
+    }
     var next = form.length();
     return criterion.startsWith(form)
         && criterion.startsWith(" ", next + 1)

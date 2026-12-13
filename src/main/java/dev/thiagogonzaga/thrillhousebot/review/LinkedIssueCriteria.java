@@ -30,9 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -121,11 +119,11 @@ final class LinkedIssueCriteria {
   /** The section's line counting the criteria it left out. */
   private static final Pattern MORE_NOT_SHOWN = Pattern.compile("^- \\(\\d++ more not shown\\)$");
 
-  /**
-   * An issue referenced by its number, with what is written right before the number sign: "#291",
-   * or "acme/other#291" and "other#291", which are issues of other repositories.
-   */
-  private static final Pattern ISSUE_REFERENCE = Pattern.compile("[\\w./-]*+#\\d++");
+  /** An issue referenced by its number: "#291". What stands before it is read apart. */
+  private static final Pattern ISSUE_REFERENCE = Pattern.compile("#\\d++");
+
+  /** Marks that, right before a number sign, tie the number to another repository's name. */
+  private static final String REPOSITORY_MARKS = "_/.-";
 
   /** The task-list mark the section keeps before a criterion: "[ ] " or "[x] ". */
   private static final Pattern TASK_MARK = Pattern.compile("^\\[[ xX]]\\s*+");
@@ -447,29 +445,25 @@ final class LinkedIssueCriteria {
   }
 
   /**
-   * The issues {@code text} references by number, each once: {@code #291} when a blank or a mark
-   * stands before the number sign, else the whole reference ({@code acme/other#291}), which is an
-   * issue of another repository and never one of the linked keys.
+   * The issues {@code text} references by number, each once: {@code #291} when the text opens with
+   * it or a blank or a bracket stands before it. After a letter or a digit of any script, or one of
+   * {@value #REPOSITORY_MARKS} ({@code acme/other#291}, {@code café#291}), the number is another
+   * repository's issue, kept with the character before it so it is never one of the linked keys.
+   * Each reference is read once, with the one character before it, so the work is linear in the
+   * text whatever runs of names it holds.
    */
   private static Set<String> issuesReferenced(String text) {
-    return ISSUE_REFERENCE
-        .matcher(text)
-        .results()
-        .map(MatchResult::group)
-        .map(LinkedIssueCriteria::issueKey)
-        .collect(Collectors.toSet());
-  }
-
-  /** {@code reference} as a key: its number alone unless a word or a "/" qualifies it. */
-  private static String issueKey(String reference) {
-    var sign = reference.lastIndexOf('#');
-    if (sign == 0) {
-      return reference;
+    var issues = new HashSet<String>();
+    var reference = ISSUE_REFERENCE.matcher(text);
+    while (reference.find()) {
+      var at = reference.start();
+      var before = at > 0 ? text.codePointBefore(at) : ' ';
+      issues.add(
+          Character.isLetterOrDigit(before) || REPOSITORY_MARKS.indexOf(before) >= 0
+              ? Character.toString(before) + reference.group()
+              : reference.group());
     }
-    var before = reference.charAt(sign - 1);
-    return before == '/' || Character.isLetterOrDigit(before) || before == '_'
-        ? reference
-        : reference.substring(sign);
+    return issues;
   }
 
   /**

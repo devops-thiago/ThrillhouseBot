@@ -221,25 +221,24 @@ class CriterionTextTest {
     assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, REMINDERS), afterTheColon);
   }
 
-  // #1770: a gap without the "Linked issue #N:" opening states a criterion only by quoting it,
-  // whole or up to one of its clause breaks, and quoting nothing else; the word rule plays no part.
+  // #1770: a gap without the "Linked issue #N:" opening states a criterion only by quoting the
+  // whole of it, and quoting nothing else; an opening, the word rule and a first clause play no
+  // part, since such a gap may report another defect of the same feature.
   @Test
-  void quotedPassagesNameACriterionOnlyWhenEachIsThatCriterionOrItsFirstClauses() {
-    var snooze = "Staff can snooze a reminder for 1 to 14 days";
+  void quotedPassagesNameACriterionOnlyWhenEachIsThatWholeCriterion() {
+    var whole = REMINDERS.get(1);
+    var firstClause = "Staff can snooze a reminder for 1 to 14 days";
     var board = "The board lists every reminder due from today";
-    var bracket =
-        "The board lists every reminder due from today up to and including the configured"
-            + " look-ahead window (in days";
 
-    assertEquals(1, CriterionText.ofQuotes(List.of(REMINDERS.get(1)), REMINDERS));
-    assertEquals(1, CriterionText.ofQuotes(List.of(snooze, "**" + snooze + "**"), REMINDERS));
-    // Opening words that end between two words of the criterion are a claim of their own.
+    assertEquals(1, CriterionText.ofQuotes(List.of(whole), REMINDERS));
+    assertEquals(1, CriterionText.ofQuotes(List.of(whole, "**" + whole + "**"), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(firstClause), REMINDERS));
     assertEquals(-1, CriterionText.ofQuotes(List.of(board), REMINDERS));
-    assertEquals(-1, CriterionText.ofQuotes(List.of(snooze, board), REMINDERS));
-    assertEquals(-1, CriterionText.ofQuotes(List.of(snooze, "snooze"), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(whole, REMINDERS.get(0)), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(whole, "snooze"), REMINDERS));
     assertEquals(-1, CriterionText.ofQuotes(List.of(), REMINDERS));
-    // A closing bracket is no clause break, and a cut that leaves most words is no quote of it.
-    assertEquals(-1, CriterionText.ofQuotes(List.of(bracket), REMINDERS));
+    // Two criteria written alike name neither.
+    assertEquals(-1, CriterionText.ofQuotes(List.of(whole), List.of(whole, whole + ".")));
   }
 
   @Test
