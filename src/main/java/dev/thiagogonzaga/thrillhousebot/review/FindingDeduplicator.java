@@ -125,6 +125,32 @@ public class FindingDeduplicator {
   }
 
   /**
+   * The share of content words a MEDIUM or LOW finding must have in common with an earlier one to
+   * be dropped as its repeat on shared content ({@link FollowUpAnalyzer#isRepeat}, #1771). Lower
+   * than {@link #CONTENT_OVERLAP_THRESHOLD}: function words, which every two findings share, no
+   * longer count on either side. On the corpus every pair the token overlap took for a repeat
+   * shares at least 0.40 of its content words, except the #296 cooldown and webhook findings, at
+   * 0.29.
+   */
+  static final double CONTENT_WORD_OVERLAP_THRESHOLD = 0.4;
+
+  /**
+   * {@link #contentOverlap} over content words only: the title and description read as {@link
+   * SummarySurfaceDeduplicator#claim} reads them, without stop words, negators, numbers and single
+   * characters, and with crude stems. A short description shares "the", "is", "so" and "as" with
+   * any long one, which the token overlap counts as shared substance (#1771).
+   */
+  static double contentWordOverlap(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    Set<String> wordsA = SummarySurfaceDeduplicator.claim(combinedText(a)).wordSet();
+    Set<String> wordsB = SummarySurfaceDeduplicator.claim(combinedText(b)).wordSet();
+    if (Math.min(wordsA.size(), wordsB.size()) < MIN_CONTENT_TOKENS) {
+      return 0.0;
+    }
+    long shared = wordsA.stream().filter(wordsB::contains).count();
+    return (double) shared / Math.min(wordsA.size(), wordsB.size());
+  }
+
+  /**
    * Title and description as the overlap reads them. The unverified note a fail-open round appends
    * to every finding it keeps (#885) is left out: it is shared verbatim, so it would read as common
    * substance between findings that have none.

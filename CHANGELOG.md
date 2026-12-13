@@ -119,13 +119,14 @@ All notable changes to ThrillhouseBot.
   never saw. Right after that label the clause now reads "that this code can receive", and the
   prompt asks for the reason in the author's terms: who or what sends the input. The label itself
   stays, and so does "domain" anywhere else.
-- **A new finding a few lines from an open one about another value is posted** (#TBD): a medium or
-  low finding whose description shared enough words with an open finding nearby in the same file
-  was dropped as its re-raise, even when the two were about different literals. "Cooldown window is
+- **A new finding a few lines from an open one about something else is posted** (#TBD): a medium or
+  low finding whose text shared enough words with an open finding nearby in the same file was
+  dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is
   hardcoded to 300 seconds instead of being configurable" was dropped as a repeat of "Alerts are
-  hardwired to a placeholder webhook domain" two lines up, and no other finding reported it. A
-  finding whose title names a value (two digits or more, or a decimal) the other finding never names
-  is now a new finding. A reworded copy of an open finding that keeps its value is still dropped.
+  hardwired to a placeholder webhook domain" two lines up, and no other finding reported it. The
+  words two such findings share are now counted without function words, and a finding whose title
+  names a value (two digits or more, or a decimal) the other finding never names is a new finding.
+  A reworded copy of an open finding is still dropped.
 
 ### Errata
 

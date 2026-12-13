@@ -365,6 +365,42 @@ class FindingDeduplicatorTest {
   }
 
   @Test
+  void contentWordOverlapCountsNoFunctionWords() {
+    // #1771: two claims about different things, written in the same function words.
+    var first =
+        finding(
+            "medium",
+            "f",
+            1,
+            "Retry delay is fixed",
+            "It is so that the retry delay value is set as it was in the scheduler and is not read"
+                + " from the store at all.");
+    var second =
+        finding(
+            "medium",
+            "f",
+            3,
+            "Webhook host placeholder",
+            "It is so that the webhook host is set as it was in the sink builder and is not taken"
+                + " from the config at all.");
+    assertTrue(
+        FindingDeduplicator.contentOverlap(first, second)
+            >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD);
+    assertTrue(
+        FindingDeduplicator.contentWordOverlap(first, second)
+            < FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD);
+    assertEquals(
+        1.0,
+        FindingDeduplicator.contentWordOverlap(
+            first, finding("low", "f", 2, first.title(), first.description())));
+    assertEquals(
+        0.0,
+        FindingDeduplicator.contentWordOverlap(
+            first, finding("low", "f", 2, "Retry delay", "It is the delay.")),
+        "too few content words to measure");
+  }
+
+  @Test
   void contentOverlapDoesNotReadTheSharedUnverifiedNoteAsCommonSubstance() {
     // #885: a whole round on the verifier's fail-open path gives every finding the same note. It
     // says something about the round, not the defect, so two distinct claims must not look alike

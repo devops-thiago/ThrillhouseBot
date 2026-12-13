@@ -646,17 +646,29 @@ class OpenSetCorpusReplayTest {
   private static final String SINK_LINE =
       "    let sink = Arc::new(WebhookSink { url: \"https://oncall.example.net/hook\".to_string() });";
 
+  /** The title ThrillhouseBot-test#296's dropped cooldown finding was logged under (#1771). */
+  private static final String COOLDOWN_TITLE =
+      "Cooldown window is hardcoded to 300 seconds instead of being configurable";
+
+  /** The same title without the value, so only the description's words can tell the two apart. */
+  private static final String COOLDOWN_TITLE_WITHOUT_VALUE =
+      "Cooldown window is hardcoded instead of being configurable";
+
   /**
    * ThrillhouseBot-test#296's dropped finding (#1771): its title as the drop logged it and, as its
    * description, the verifier's note on it. The finding's own description was never logged.
    */
   private static ReviewResponse.Finding cooldown(String risk, String suggestionOld) {
+    return cooldown(risk, suggestionOld, COOLDOWN_TITLE);
+  }
+
+  private static ReviewResponse.Finding cooldown(String risk, String suggestionOld, String title) {
     return new ReviewResponse.Finding(
         risk,
         "high",
         "rust/src/main.rs",
         29,
-        "Cooldown window is hardcoded to 300 seconds instead of being configurable",
+        title,
         "The diff shows the cooldown literal 300 passed to Ingester::new while threshold and poll"
             + " interval come from Config, so it is not tunable as the PR's other settings are.",
         suggestionOld,
@@ -664,28 +676,83 @@ class OpenSetCorpusReplayTest {
   }
 
   /**
-   * ThrillhouseBot-test#296 (#1771): "Cooldown window is hardcoded to 300 seconds…" on {@code
-   * rust/src/main.rs:29} is another defect than the open thread two lines up, "Alerts are hardwired
-   * to a placeholder webhook domain…": two literals in one constructor block. Their words overlap
-   * as much as two wordings of one claim do, so the tolerant test still pairs them, but the
-   * cooldown title names a value, 300, that the webhook finding never names. Rated MEDIUM or LOW it
-   * was dropped as the thread's repeat, and no other finding on the pull request reports it.
+   * ThrillhouseBot-test#296 (#1771): "Cooldown window is hardcoded…" on {@code rust/src/main.rs:29}
+   * is another defect than the open thread two lines up, "Alerts are hardwired to a placeholder
+   * webhook domain…": two literals in one constructor block. Counted over every token, the short
+   * cooldown description shares 17 of its 36 with the long webhook one, nearly all of them function
+   * words ("the", "is", "so", "as"), so the tolerant test still pairs them. Counted over content
+   * words they share 6 of 20 or 21, under {@link
+   * FindingDeduplicator#CONTENT_WORD_OVERLAP_THRESHOLD}, with the value in the title or without it.
+   * Rated MEDIUM or LOW it was dropped as the thread's repeat, and no other finding on the pull
+   * request reports it.
    */
   @ParameterizedTest
-  @CsvSource({"medium, false", "low, false", "medium, true", "low, true"})
-  void pr296sCooldownFindingIsKeptBesideTheWebhookThreadTwoLinesUp(String risk, boolean quoted)
-      throws IOException {
+  @CsvSource({
+    "medium, false, true",
+    "low, false, true",
+    "medium, true, true",
+    "low, true, true",
+    "medium, false, false",
+    "low, false, false",
+    "medium, true, false",
+    "low, true, false"
+  })
+  void pr296sCooldownFindingIsKeptBesideTheWebhookThreadTwoLinesUp(
+      String risk, boolean quoted, boolean valueInTitle) throws IOException {
     var pullRequest = load(296);
     var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
     var prior = quoted ? quoting(webhook, SINK_LINE) : webhook;
-    var raised = cooldown(risk, quoted ? INGESTER_LINE : null);
+    var raised =
+        cooldown(
+            risk,
+            quoted ? INGESTER_LINE : null,
+            valueInTitle ? COOLDOWN_TITLE : COOLDOWN_TITLE_WITHOUT_VALUE);
     assertTrue(FollowUpAnalyzer.isSameFinding(raised, prior), "the overlap arm reads one claim");
     assertFalse(DefectIdentity.sameDefect(raised, prior));
+    assertTrue(
+        FindingDeduplicator.contentWordOverlap(raised, prior)
+            < FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD);
+    assertEquals(valueInTitle, DefectIdentity.namesDifferentValues(raised, prior));
     assertFalse(FollowUpAnalyzer.isRepeat(raised, prior));
 
     var guarded = guardedBesideThread(pullRequest, prior, raised);
 
     assertEquals(List.of(raised), guarded.findings());
+  }
+
+  /**
+   * What the value adds over the content words: a cooldown finding whose long description follows
+   * the webhook finding's own shape (a literal in a constructor call, no setting read, no key
+   * documented, add a variable and document it) shares most of its content words with it, so the
+   * content words alone take it for the thread's repeat. Its title names the 300 the webhook
+   * finding never names, so it is kept.
+   */
+  @ParameterizedTest
+  @CsvSource({"medium", "low"})
+  void aParallelDescriptionIsKeptByTheValueItsTitleNames(String risk) throws IOException {
+    var webhook = finding(load(296), "rust/src/main.rs", 27, "Alerts are hardwired");
+    var parallel =
+        new ReviewResponse.Finding(
+            risk,
+            "high",
+            "rust/src/main.rs",
+            29,
+            COOLDOWN_TITLE,
+            "The ingester is constructed with a literal cooldown: let ingester ="
+                + " Arc::new(Ingester::new(sink, history, cfg.threshold_c, 300));. The threshold"
+                + " comes from Config, but nothing in the diff reads a cooldown setting from"
+                + " configuration, and docs/CONFIG-RUST.md lists no cooldown key, so an operator"
+                + " has no way to tune how long a sensor stays silent after an alert. Per the PR"
+                + " description, settings are read from environment variables. Add a"
+                + " RAIL_COOLDOWN_SECS variable in rust/src/config.rs and use it here, and"
+                + " document it in docs/CONFIG-RUST.md.",
+            null,
+            null);
+    assertTrue(
+        FindingDeduplicator.contentWordOverlap(parallel, webhook)
+            >= FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD);
+    assertTrue(DefectIdentity.namesDifferentValues(parallel, webhook));
+    assertFalse(FollowUpAnalyzer.isRepeat(parallel, webhook));
   }
 
   /**
