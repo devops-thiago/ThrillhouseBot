@@ -31,11 +31,14 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Two bullets of Description vs. Implementation become one only on identity: a gap that repeats a
- * record's issue and criterion word for word, and the criterion a finding citing the issue takes
- * the line of. Words two bullets share, or a line of code both cite, never make them one: a gap,
- * its evidence or a finding's bullet lost to a wrong match is worse than a gap listed twice. The
- * ribbon's "Description gaps N" counts the bullets shown, whatever they are. Every round runs in
- * the bot's order ({@link DescriptionSectionFixture.Round}).
+ * record's issue and criterion word for word, or quotes the criterion whole or up to a word or
+ * clause break, and the criterion a finding citing the issue takes the line of. Two gaps are one
+ * when the summary's gap-to-gap rule finds the same claim in both, a word with an "un" prefix
+ * matching the same word negated (#1770). Words a gap shares with a record's criterion, or a line
+ * of code two bullets cite, never make them one: a gap, its evidence or a finding's bullet lost to
+ * a wrong match is worse than a gap listed twice. The ribbon's "Description gaps N" counts the
+ * bullets shown, whatever they are. Every round runs in the bot's order ({@link
+ * DescriptionSectionFixture.Round}).
  */
 class DescriptionGapDuplicatesTest {
 
