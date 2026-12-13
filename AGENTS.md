@@ -423,6 +423,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   its `@JsonProperty` names (`ReviewResponseTest.aStoredSummaryIsReadAndWrittenBackUnchanged`).
   A copy that must not carry the addressed gaps on says so with `.addressedGaps(List.of())`, as
   `withDescriptionGaps`, `SecurityScan` and `PromptLabelScrubber` do.
+  `PrSummaryGenerator.DescriptionSources.builder()` (#1756) takes no argument either: sources with
+  nothing known are a value, `DescriptionSources.NONE`, and `criterionVerdicts` and `records`
+  share a type, so each is set by name. `withRecords`, `withRound` and `withChecked` copy through
+  `toBuilder()`, and `DescriptionSourcesBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is
+  its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

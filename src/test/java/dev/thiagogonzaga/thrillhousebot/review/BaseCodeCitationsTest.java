@@ -484,7 +484,7 @@ class BaseCodeCitationsTest {
 
   /** The summary of an empty review whose summary call listed {@code gaps}. */
   private static String summary(BaseCodeCitations citations, List<String> gaps) {
-    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), "", citations);
+    var sources = PrSummaryGenerator.DescriptionSources.builder().baseCode(citations).build();
     var empty =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .highestRisk(RiskLevel.LOW)
