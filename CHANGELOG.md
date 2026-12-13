@@ -119,6 +119,11 @@ All notable changes to ThrillhouseBot.
   never saw. Right after that label the clause now reads "that this code can receive", and the
   prompt asks for the reason in the author's terms: who or what sends the input. The label itself
   stays, and so does "domain" anywhere else.
+- **The log line for a round whose head GitHub does not compare as ahead reads for every status**
+  (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
+  diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
+  head to it as diverged, not ahead", and a comparison that carries no status says so instead of
+  leaving the word out. Only the log text changes.
 
 ### Errata
 
