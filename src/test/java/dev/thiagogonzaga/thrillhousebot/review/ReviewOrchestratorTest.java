@@ -9251,18 +9251,19 @@ class ReviewOrchestratorTest {
 
     /**
      * A request whose commit is null is one that names no head, and a pull request GitHub returns
-     * without a head leaves none to name (#1768): the start line says "(manual)" and no second line
-     * is written with an empty commit.
+     * without a head, or with a head that carries no sha, leaves none to name (#1768): the start
+     * line says "(manual)" and no second line is written with an empty commit.
      */
-    @Test
-    void noHeadLineIsWrittenWhenThePullRequestCarriesNone() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void noHeadLineIsWrittenWhenThePullRequestCarriesNone(boolean headWithoutSha) {
       when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
               new GitHubPullRequestClient.PullRequestDetails(
                   "add new API",
                   "Adds a new API endpoint",
-                  null,
+                  headWithoutSha ? new GitHubPullRequestClient.Ref(null, "feature") : null,
                   new GitHubPullRequestClient.Ref("basesha5678", "main")));
       // The review ends here: what it logs up to its check run is all this test reads.
       when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))

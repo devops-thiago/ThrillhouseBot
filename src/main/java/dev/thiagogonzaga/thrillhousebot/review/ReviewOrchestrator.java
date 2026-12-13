@@ -343,6 +343,11 @@ public class ReviewOrchestrator {
     return moved ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), ctx) : "";
   }
 
+  /** Whether {@code sha} names a commit: a head GitHub or a request left out is null or blank. */
+  private static boolean namesCommit(String sha) {
+    return sha != null && !sha.isBlank();
+  }
+
   /**
    * Main entry point for reviewing a PR. Called from WebhookEvents for pull_request (opened,
    * synchronize) and /review triggers.
@@ -358,7 +363,7 @@ public class ReviewOrchestrator {
     var startedAt = Instant.now();
     // A request queued without a head, such as a /review, names none until it is read below
     // (#1768): the line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
-    var namesHead = request.commitSha() != null && !request.commitSha().isBlank();
+    var namesHead = namesCommit(request.commitSha());
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
         request.owner(),
@@ -394,7 +399,7 @@ public class ReviewOrchestrator {
               s.setCommitSha(resolved.commitSha());
             });
       }
-      if (!namesHead && !resolved.commitSha().isBlank()) {
+      if (!namesHead && namesCommit(resolved.commitSha())) {
         Log.infof(
             "Reviewing %s/%s #%d at its head %s",
             resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
