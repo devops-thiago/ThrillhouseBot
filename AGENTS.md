@@ -1098,24 +1098,30 @@ also posts a finding through the publisher and finds its thread from the stored 
     `REPEAT_WINDOW` lines (nine, three times the tolerance), and beyond that only with
     `sameDefect` too (#292: a distinct finding 23 lines from the thread it was taken for). The
     window is a judgement, not derived from data: the corpus census is the same at every
-    window. Either way, shared content counts content words only
-    (`FindingDeduplicator.contentWordOverlap`, the words `SummarySurfaceDeduplicator.claim`
-    keeps, at least `CONTENT_WORD_OVERLAP_THRESHOLD`, 0.41, of the shorter side), where
-    `isSameFinding` counts every token (#1771). A short description shares "the", "is", "so" and
-    "as" with any long one: "Cooldown window is hardcoded to 300 seconds…" on #296
-    `rust/src/main.rs:29` shared 17 of its 36 tokens with the placeholder-webhook thread two
-    lines up, and 6 of its 21 content words, 0.29. On the corpus the true repeats the token count
-    took share at least 0.423 of their content words (#303 `zig/Dockerfile:2`), and the one pair
-    that changed is #303 `zig/src/reading.zig:17`/`:19`, two different defects at 0.400, now two
-    findings at every grade. When either finding has fewer than `MIN_CONTENT_TOKENS` (eight)
-    content words, the share of every token decides, as before (`FindingDeduplicator.sharesContent`):
-    "Unused variable count" reworded as "Variable count is never read" is still its repeat. The
-    stop words are English only (`SummarySurfaceDeduplicator.claim`): with `review.language:
-    pt-BR`, "que", "com", "como" and "para" count as content words, so two different Portuguese
-    findings written in the same phrasing are still taken for one. Known and left: two different
-    MEDIUM or LOW findings inside the window that share enough content words are still taken for
-    one (#298 `:42`/`:34` at its
-    posted grade), and so is the one blocking pair the tolerant test and the quoted line both take
+    window. Either way, the title must be similar within the tolerance, or the content shared
+    as `FindingDeduplicator.sharesContent` counts it (#1771), where `isSameFinding` counts every
+    token. That depends on how many content words (the words `SummarySurfaceDeduplicator.claim`
+    keeps) each finding has, `MIN_CONTENT_TOKENS` (eight) being enough: when both have enough, at
+    least `CONTENT_WORD_OVERLAP_THRESHOLD`, 0.41, of the shorter side's content words are shared;
+    when neither has, at least 0.45 of the shorter side's tokens, as before ("Unused variable
+    count" reworded as "Variable count is never read", seven content words each, is still its
+    repeat); when only one has, never, and the finding is posted. A short description shares
+    "the", "is", "so" and "as" with any long one: "Cooldown window is hardcoded to 300 seconds…"
+    on #296 `rust/src/main.rs:29` shared 17 of its 36 tokens with the placeholder-webhook thread
+    two lines up, and 6 of its 21 content words, 0.29; "Cooldown is hardcoded" with six content
+    words shared half its tokens. On the corpus the true repeats the token count took share at
+    least 0.423 of their content words (#303 `zig/Dockerfile:2`), and the one pair that changed
+    is #303 `zig/src/reading.zig:17`/`:19`, two different defects at 0.400, now two findings at
+    every grade. The stop words are English only: with `review.language: pt-BR`, "que", "com",
+    "como" and "para" count as content words, so two different Portuguese findings written in
+    the same phrasing are still taken for one. Known and left: two different MEDIUM or LOW
+    findings inside the window that share enough content words are still taken for one (#298
+    `:42`/`:34` at its posted grade); so is a different finding with just enough content words,
+    eight or nine, beside a long one when a few generic stems reach 0.41 ("Cooldown hardcoded" /
+    "The cooldown is a literal 300 and it is not read from the config as the others are, so
+    operators lose it." beside the #296 webhook thread, 0.50); and two short different findings
+    that share enough tokens. So is the one blocking pair the tolerant test and the quoted line
+    both take
     for one: the two refund findings above, two lines apart, when both quote the same line (as
     on the base; without the quote, or beyond the window, both are posted).
     `sameDefect` alone, which pairs any

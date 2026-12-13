@@ -150,10 +150,20 @@ public class FindingDeduplicator {
 
   /**
    * Whether two findings share enough content to be one claim reworded, for a drop ({@link
-   * FollowUpAnalyzer#isRepeat}): {@link #CONTENT_WORD_OVERLAP_THRESHOLD} of their content words.
-   * When either has too few content words to measure, the share of every token decides, at {@link
-   * #CONTENT_OVERLAP_THRESHOLD}: "Unused variable count" reworded as "Variable count is never read"
-   * has seven content words and is still that finding.
+   * FollowUpAnalyzer#isRepeat}). It depends on how many content words each has, {@link
+   * #MIN_CONTENT_TOKENS} being enough:
+   *
+   * <ul>
+   *   <li>both have enough: at least {@link #CONTENT_WORD_OVERLAP_THRESHOLD} of the shorter side's
+   *       content words are shared;
+   *   <li>neither has enough: at least {@link #CONTENT_OVERLAP_THRESHOLD} of the shorter side's
+   *       tokens are shared, as before #1771. "Unused variable count" reworded as "Variable count
+   *       is never read", seven content words each, is still that finding;
+   *   <li>one has enough and the other not: never. The short side's tokens are mostly function
+   *       words, which any long description holds: "Cooldown is hardcoded", six content words,
+   *       shares half its tokens with the webhook finding two lines up on ThrillhouseBot-test#296
+   *       (71 content words). Kept, it is a second finding, which can be seen and answered.
+   * </ul>
    *
    * <p>The stop words are English only. A finding written in Portuguese ({@code review.language:
    * pt-BR}) keeps its function words ("que", "com", "como", "para") as content words, so two
@@ -162,10 +172,14 @@ public class FindingDeduplicator {
   static boolean sharesContent(ReviewResponse.Finding a, ReviewResponse.Finding b) {
     Set<String> wordsA = contentWords(a);
     Set<String> wordsB = contentWords(b);
-    if (!measurable(wordsA, wordsB)) {
-      return contentOverlap(a, b) >= CONTENT_OVERLAP_THRESHOLD;
+    var enoughA = wordsA.size() >= MIN_CONTENT_TOKENS;
+    var enoughB = wordsB.size() >= MIN_CONTENT_TOKENS;
+    if (enoughA != enoughB) {
+      return false;
     }
-    return coefficient(wordsA, wordsB) >= CONTENT_WORD_OVERLAP_THRESHOLD;
+    return enoughA
+        ? coefficient(wordsA, wordsB) >= CONTENT_WORD_OVERLAP_THRESHOLD
+        : contentOverlap(a, b) >= CONTENT_OVERLAP_THRESHOLD;
   }
 
   private static Set<String> contentWords(ReviewResponse.Finding f) {

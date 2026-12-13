@@ -419,17 +419,23 @@ class FindingDeduplicatorTest {
             15,
             "Variable count is never read",
             "count is assigned here but it is never used afterwards.");
-    var other =
-        finding(
-            "medium",
-            "f",
-            12,
-            "Loop bound off",
-            "range stops one short of len, skipping the final row of results.");
+    var other = finding("medium", "f", 12, "Loop bound off", "The range ends early.");
 
     assertEquals(0.0, FindingDeduplicator.contentWordOverlap(reworded, open));
     assertTrue(FindingDeduplicator.sharesContent(reworded, open), "8 of 11 tokens");
-    assertFalse(FindingDeduplicator.sharesContent(other, open));
+    assertFalse(FindingDeduplicator.sharesContent(other, open), "both short, few tokens shared");
+
+    var longer =
+        finding(
+            "medium",
+            "f",
+            11,
+            "Unused variable count in the report builder",
+            "The variable count is assigned by the report builder but it is never read anywhere"
+                + " in this function, so the summary row prints a stale total.");
+    assertTrue(FindingDeduplicator.contentOverlap(reworded, longer) >= 0.45, "tokens agree");
+    assertFalse(FindingDeduplicator.sharesContent(reworded, longer), "one side too short");
+    assertFalse(FindingDeduplicator.sharesContent(longer, reworded));
   }
 
   @Test

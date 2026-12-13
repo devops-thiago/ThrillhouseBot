@@ -902,6 +902,73 @@ class OpenSetCorpusReplayTest {
   }
 
   /**
+   * A short cooldown finding beside ThrillhouseBot-test#296's long webhook finding two lines up
+   * (#1771). The short one has fewer than {@value FindingDeduplicator#MIN_CONTENT_TOKENS} content
+   * words and the long one 71, so their content words cannot be compared and their tokens, half of
+   * the short side's mostly function words, say nothing. It is kept: on the open-thread guard,
+   * after a maintainer's reply, and after a clear.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "medium | Cooldown is hardcoded"
+            + " | It is passed as 300 so it cannot be set like the other ones are.",
+        "low | Cooldown is hardcoded"
+            + " | It is passed as 300 so it cannot be set like the other ones are.",
+        "medium | Cooldown hardcoded"
+            + " | The cooldown is a literal 300 and it is not read from the config as the others"
+            + " are.",
+        "medium | Cooldown is fixed at 300"
+            + " | This is a literal in the call, so it is not configurable and should be."
+      })
+  void aShortFindingBesideALongOneIsKept(String risk, String title, String description)
+      throws IOException {
+    var pullRequest = load(296);
+    var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
+    var thread =
+        pullRequest.threads().stream()
+            .filter(t -> t.title().equals(webhook.title()))
+            .findFirst()
+            .orElseThrow();
+    var raised =
+        new ReviewResponse.Finding(
+            risk, "high", webhook.file(), 29, title, description, null, null);
+    assertFalse(FollowUpAnalyzer.isRepeat(raised, webhook));
+    assertEquals(List.of(raised), guardedBesideThread(pullRequest, webhook, raised).findings());
+
+    var kept = keptAfterAReplyAndAfterAClear(webhook, thread.id(), thread.marker(), raised);
+
+    assertEquals(List.of(List.of(raised), List.of(raised)), kept, risk);
+  }
+
+  /**
+   * Known and left (#1771): a different finding with just enough content words, eight or nine,
+   * beside a long one can still share 0.41 of them on generic stems ("cooldown", "literal", "read",
+   * "config") and be taken for its repeat. Pinned so a change to it is a decision.
+   */
+  @Test
+  void aShortFindingWithJustEnoughContentWordsCanStillReadAsTheLongOne() throws IOException {
+    var webhook = finding(load(296), "rust/src/main.rs", 27, "Alerts are hardwired");
+    var raised =
+        new ReviewResponse.Finding(
+            "medium",
+            "high",
+            webhook.file(),
+            29,
+            "Cooldown hardcoded",
+            "The cooldown is a literal 300 and it is not read from the config as the others are,"
+                + " so operators lose it.",
+            null,
+            null);
+
+    assertTrue(
+        FindingDeduplicator.contentWordOverlap(raised, webhook)
+            >= FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD);
+    assertTrue(FollowUpAnalyzer.isRepeat(raised, webhook));
+  }
+
+  /**
    * What is kept of {@code raised} with {@code prior} open on the thread {@code threadId}: once a
    * maintainer answered the thread, and once {@code prior} was cleared from the conversation with
    * its file unchanged.
