@@ -1008,8 +1008,9 @@ class VerdictBuilderTest {
             .highestRisk(RiskLevel.LOW)
             .firstReview(true)
             .truncation(
-                new ReviewResult.TruncationDetail(
-                    List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT))
+                ReviewResult.TruncationDetail.builder()
+                    .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+                    .build())
             .build();
 
     var checkSummary = CheckSummaries.of(result);
@@ -2787,8 +2788,7 @@ class VerdictBuilderTest {
             1,
             0,
             1,
-            new ReviewResult.TruncationDetail(
-                List.of("f.java"), List.of(), List.of(), List.of(), SummaryDegradation.NONE));
+            ReviewResult.TruncationDetail.builder().omittedFileNames(List.of("f.java")).build());
 
     var result =
         builder.buildResult(

@@ -278,15 +278,10 @@ class ReviewConfidenceTest {
 
   private static ReviewResult.TruncationDetail gaps(
       List<String> patchless, int candidates, int verified) {
-    return new ReviewResult.TruncationDetail(
-        List.of(),
-        List.of(),
-        patchless,
-        List.of(),
-        List.of(),
-        List.of(),
-        SummaryDegradation.NONE,
-        new VerificationCoverage(candidates, verified));
+    return ReviewResult.TruncationDetail.builder()
+        .patchlessFileNames(patchless)
+        .verification(new VerificationCoverage(candidates, verified))
+        .build();
   }
 
   private static ReviewResult withCaveats(

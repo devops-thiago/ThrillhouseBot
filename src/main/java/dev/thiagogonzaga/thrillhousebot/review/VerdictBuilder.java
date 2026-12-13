@@ -440,28 +440,25 @@ public class VerdictBuilder {
     var verificationCoverage = postedCoverage(plan.verificationCoverage(), aiResponse.findings());
     var truncation =
         plan.budgeted()
-            ? new ReviewResult.TruncationDetail(
-                withoutNames(
-                    withoutNames(plan.effectiveOmittedFiles(), ceilingSkipped), callFailed),
-                clipped,
+            ? ReviewResult.TruncationDetail.builder()
+                .omittedFileNames(
+                    withoutNames(
+                        withoutNames(plan.effectiveOmittedFiles(), ceilingSkipped), callFailed))
+                .clippedFileNames(clipped)
                 // Patchless files are their own class (#628): they hold approval like an omission,
                 // but the disclosure must say GitHub returned no content, not blame the budget.
-                plan.patchlessFiles(),
-                ceilingSkipped,
-                responseCut,
-                callFailed,
-                plan.summaryDegradation(),
-                verificationCoverage,
-                plan.callFailureCauses())
-            : new ReviewResult.TruncationDetail(
-                List.of(),
-                List.of(),
-                plan.patchlessFiles(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                verificationCoverage);
+                .patchlessFileNames(plan.patchlessFiles())
+                .spendCeilingSkippedFileNames(ceilingSkipped)
+                .responseCutFileNames(responseCut)
+                .callFailedFileNames(callFailed)
+                .summaryDegradation(plan.summaryDegradation())
+                .verification(verificationCoverage)
+                .callFailureCauses(plan.callFailureCauses())
+                .build()
+            : ReviewResult.TruncationDetail.builder()
+                .patchlessFileNames(plan.patchlessFiles())
+                .verification(verificationCoverage)
+                .build();
     var omitted =
         plan.budgeted()
             ? plan.effectiveOmittedFiles().size()

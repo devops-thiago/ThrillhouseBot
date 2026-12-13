@@ -330,106 +330,128 @@ public record ReviewResult(
       SummaryDegradation summaryDegradation,
       VerificationCoverage verification,
       Map<String, String> callFailureCauses) {
-    public static final TruncationDetail EMPTY =
-        new TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+    public static final TruncationDetail EMPTY = builder().build();
 
     /**
-     * Convenience constructor for details built before failure causes were recorded (and tests):
-     * the call-failed clause then names its files without a cause.
+     * Starts a detail with nothing uncovered: no file in any class, a complete summary, every
+     * attempted verification completed and no failure cause. Every component has that empty value
+     * and {@link #EMPTY} is built from it, so none is an argument here; the six file classes are
+     * adjacent lists of names, each one clause of the posted note, and are set by name.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> patchlessFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation,
-        VerificationCoverage verification) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          patchlessFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          verification,
-          Map.of());
+    public static Builder builder() {
+      return new Builder();
     }
 
     /**
-     * Convenience constructor for details built before the patchless class existed (and tests): no
-     * patchless file was seen, so no such clause is rendered. The production path ({@code
-     * VerdictBuilder}) passes the real list through the canonical constructor.
+     * A builder holding every component of this detail, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation,
-        VerificationCoverage verification) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          List.of(),
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          verification);
+    public Builder toBuilder() {
+      return new Builder()
+          .omittedFileNames(omittedFileNames)
+          .clippedFileNames(clippedFileNames)
+          .patchlessFileNames(patchlessFileNames)
+          .spendCeilingSkippedFileNames(spendCeilingSkippedFileNames)
+          .responseCutFileNames(responseCutFileNames)
+          .callFailedFileNames(callFailedFileNames)
+          .summaryDegradation(summaryDegradation)
+          .verification(verification)
+          .callFailureCauses(callFailureCauses);
     }
 
     /**
-     * Convenience constructor for details built before the verification-coverage class existed (and
-     * tests): every attempted verification completed, so no such clause is rendered. The production
-     * path ({@code VerdictBuilder}) passes the real coverage through the canonical constructor.
+     * Builds a {@link TruncationDetail} by component name; see {@link TruncationDetail#builder}.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          VerificationCoverage.EMPTY);
-    }
+    public static final class Builder {
+      private List<String> omittedFileNames = List.of();
+      private List<String> clippedFileNames = List.of();
+      private List<String> patchlessFileNames = List.of();
+      private List<String> spendCeilingSkippedFileNames = List.of();
+      private List<String> responseCutFileNames = List.of();
+      private List<String> callFailedFileNames = List.of();
+      private SummaryDegradation summaryDegradation = SummaryDegradation.NONE;
+      private VerificationCoverage verification = VerificationCoverage.EMPTY;
+      private Map<String, String> callFailureCauses = Map.of();
 
-    /**
-     * Convenience constructor for details built before the call-failed class existed (and tests):
-     * no review call failed, so no such clause is rendered. The production path ({@code
-     * VerdictBuilder}) passes the real list through the canonical constructor.
-     */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        SummaryDegradation summaryDegradation) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          List.of(),
-          summaryDegradation);
+      private Builder() {}
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder omittedFileNames(List<String> omittedFileNames) {
+        this.omittedFileNames =
+            omittedFileNames == null ? List.of() : List.copyOf(omittedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder clippedFileNames(List<String> clippedFileNames) {
+        this.clippedFileNames =
+            clippedFileNames == null ? List.of() : List.copyOf(clippedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder patchlessFileNames(List<String> patchlessFileNames) {
+        this.patchlessFileNames =
+            patchlessFileNames == null ? List.of() : List.copyOf(patchlessFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder spendCeilingSkippedFileNames(List<String> spendCeilingSkippedFileNames) {
+        this.spendCeilingSkippedFileNames =
+            spendCeilingSkippedFileNames == null
+                ? List.of()
+                : List.copyOf(spendCeilingSkippedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder responseCutFileNames(List<String> responseCutFileNames) {
+        this.responseCutFileNames =
+            responseCutFileNames == null ? List.of() : List.copyOf(responseCutFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder callFailedFileNames(List<String> callFailedFileNames) {
+        this.callFailedFileNames =
+            callFailedFileNames == null ? List.of() : List.copyOf(callFailedFileNames);
+        return this;
+      }
+
+      /** A null degradation is read as none, as the record reads it. */
+      public Builder summaryDegradation(SummaryDegradation summaryDegradation) {
+        this.summaryDegradation = summaryDegradation;
+        return this;
+      }
+
+      /**
+       * A null coverage is read as every attempted verification completed, as the record reads it.
+       */
+      public Builder verification(VerificationCoverage verification) {
+        this.verification = verification;
+        return this;
+      }
+
+      /** A null map is read as no cause known, as the record reads it. */
+      public Builder callFailureCauses(Map<String, String> callFailureCauses) {
+        this.callFailureCauses =
+            callFailureCauses == null ? Map.of() : Map.copyOf(callFailureCauses);
+        return this;
+      }
+
+      public TruncationDetail build() {
+        return new TruncationDetail(
+            omittedFileNames,
+            clippedFileNames,
+            patchlessFileNames,
+            spendCeilingSkippedFileNames,
+            responseCutFileNames,
+            callFailedFileNames,
+            summaryDegradation,
+            verification,
+            callFailureCauses);
+      }
     }
 
     public TruncationDetail {

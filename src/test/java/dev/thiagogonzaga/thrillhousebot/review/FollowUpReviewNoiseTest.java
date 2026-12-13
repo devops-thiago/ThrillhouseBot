@@ -200,15 +200,10 @@ class FollowUpReviewNoiseTest {
   void coverageAndUnverifiedDisclosuresAppearOnceWithTheCounts(
       int omitted, int candidates, int verified) {
     var detail =
-        new ReviewResult.TruncationDetail(
-            omitted == 0 ? List.of() : List.of("a.java", "b.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(candidates, verified));
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(omitted == 0 ? List.of() : List.of("a.java", "b.java"))
+            .verification(new VerificationCoverage(candidates, verified))
+            .build();
     publisher.postReview(
         request(
             result(ReviewState.COMMENT, List.of(NEW), resolved(), List.of(), omitted, detail),

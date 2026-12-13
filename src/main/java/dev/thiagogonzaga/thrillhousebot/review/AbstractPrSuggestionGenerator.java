@@ -325,15 +325,11 @@ public abstract class AbstractPrSuggestionGenerator {
     }
     return ReviewResult.truncationDisclosure(
         plan.omittedFiles().size() + plan.clippedFiles().size() + plan.patchlessFiles().size(),
-        new ReviewResult.TruncationDetail(
-            plan.omittedFiles(),
-            plan.clippedFiles(),
-            plan.patchlessFiles(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY));
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(plan.omittedFiles())
+            .clippedFileNames(plan.clippedFiles())
+            .patchlessFileNames(plan.patchlessFiles())
+            .build());
   }
 
   /**
