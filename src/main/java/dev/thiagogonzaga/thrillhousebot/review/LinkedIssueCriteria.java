@@ -121,8 +121,11 @@ final class LinkedIssueCriteria {
   /** The section's line counting the criteria it left out. */
   private static final Pattern MORE_NOT_SHOWN = Pattern.compile("^- \\(\\d++ more not shown\\)$");
 
-  /** An issue referenced by its number: "#291". */
-  private static final Pattern ISSUE_REFERENCE = Pattern.compile("#\\d++");
+  /**
+   * An issue referenced by its number, with what is written right before the number sign: "#291",
+   * or "acme/other#291" and "other#291", which are issues of other repositories.
+   */
+  private static final Pattern ISSUE_REFERENCE = Pattern.compile("[\\w./-]*+#\\d++");
 
   /** The task-list mark the section keeps before a criterion: "[ ] " or "[x] ". */
   private static final Pattern TASK_MARK = Pattern.compile("^\\[[ xX]]\\s*+");
@@ -443,13 +446,30 @@ final class LinkedIssueCriteria {
             .anyMatch(saved -> saved.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
   }
 
-  /** The issues {@code text} references by number ({@code #291}), each once. */
+  /**
+   * The issues {@code text} references by number, each once: {@code #291} when a blank or a mark
+   * stands before the number sign, else the whole reference ({@code acme/other#291}), which is an
+   * issue of another repository and never one of the linked keys.
+   */
   private static Set<String> issuesReferenced(String text) {
     return ISSUE_REFERENCE
         .matcher(text)
         .results()
         .map(MatchResult::group)
+        .map(LinkedIssueCriteria::issueKey)
         .collect(Collectors.toSet());
+  }
+
+  /** {@code reference} as a key: its number alone unless a word or a "/" qualifies it. */
+  private static String issueKey(String reference) {
+    var sign = reference.lastIndexOf('#');
+    if (sign == 0) {
+      return reference;
+    }
+    var before = reference.charAt(sign - 1);
+    return before == '/' || Character.isLetterOrDigit(before) || before == '_'
+        ? reference
+        : reference.substring(sign);
   }
 
   /**

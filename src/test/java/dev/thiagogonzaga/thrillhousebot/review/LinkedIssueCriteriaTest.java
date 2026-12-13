@@ -1624,6 +1624,33 @@ class LinkedIssueCriteriaTest {
         List.of(ownIssue), unmetRecorded(ISSUE_291, List.of(ownIssue), EXPIRY_422).replaced());
   }
 
+  @Test
+  void aFreeFormGapQuotingOnlyACriterionsOpeningWordsMakesAClaimOfItsOwn() {
+    var registered =
+        "Units can be registered over HTTP and a duplicate unit id is not registered twice";
+    var bloodGroup =
+        "The description says \"Units can be registered over HTTP\" but registration silently"
+            + " drops the unit's blood group field.";
+
+    // The quote ends between two words of the criterion, not at a clause break of it.
+    assertEquals(List.of(), unmetRecorded(ISSUE_291, List.of(bloodGroup), registered).replaced());
+  }
+
+  @Test
+  void aNumberOfAnotherRepositoryIsAnotherIssue() {
+    for (var reference : List.of("acme/other#291", "other#291", "acme/#291", "other_#291")) {
+      var gap = "The criterion of " + reference + " \"" + EXPIRY_422 + "\" is unmet.";
+      assertEquals(
+          List.of(), unmetRecorded(ISSUE_291, List.of(gap), EXPIRY_422).replaced(), reference);
+    }
+    // A number sign after a blank or a mark is the linked issue's own number.
+    for (var reference : List.of("(#291)", "issue.#291", "the -#291")) {
+      var own = "The criterion of " + reference + " \"" + EXPIRY_422 + "\" is unmet.";
+      assertEquals(
+          List.of(own), unmetRecorded(ISSUE_291, List.of(own), EXPIRY_422).replaced(), reference);
+    }
+  }
+
   /** ThrillhouseBot-test#284's snooze criterion, the issue #301 is linked to. */
   private static final String SNOOZE =
       "Staff can snooze a reminder for 1 to 14 days; snooze requests longer than 14 days are"

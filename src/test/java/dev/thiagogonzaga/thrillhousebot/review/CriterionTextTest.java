@@ -222,9 +222,9 @@ class CriterionTextTest {
   }
 
   // #1770: a gap without the "Linked issue #N:" opening states a criterion only by quoting it,
-  // whole or up to a word or clause break, and quoting nothing else; the word rule plays no part.
+  // whole or up to one of its clause breaks, and quoting nothing else; the word rule plays no part.
   @Test
-  void quotedPassagesNameACriterionOnlyWhenEachIsThatCriterionOrItsOpening() {
+  void quotedPassagesNameACriterionOnlyWhenEachIsThatCriterionOrItsFirstClauses() {
     var snooze = "Staff can snooze a reminder for 1 to 14 days";
     var board = "The board lists every reminder due from today";
     var bracket =
@@ -233,7 +233,8 @@ class CriterionTextTest {
 
     assertEquals(1, CriterionText.ofQuotes(List.of(REMINDERS.get(1)), REMINDERS));
     assertEquals(1, CriterionText.ofQuotes(List.of(snooze, "**" + snooze + "**"), REMINDERS));
-    assertEquals(0, CriterionText.ofQuotes(List.of(board), REMINDERS));
+    // Opening words that end between two words of the criterion are a claim of their own.
+    assertEquals(-1, CriterionText.ofQuotes(List.of(board), REMINDERS));
     assertEquals(-1, CriterionText.ofQuotes(List.of(snooze, board), REMINDERS));
     assertEquals(-1, CriterionText.ofQuotes(List.of(snooze, "snooze"), REMINDERS));
     assertEquals(-1, CriterionText.ofQuotes(List.of(), REMINDERS));
