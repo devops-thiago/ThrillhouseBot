@@ -2090,8 +2090,10 @@ class PrReviewPromptsContentTest {
   @Test
   void promptInputsNumberTheDiffOnlyForThePrompt() {
     var inputs =
-        new AiReviewService.PromptInputs(
-            "```diff\n@@ -1 +3 @@\n+x\n```", "", "", "", "", "", "", "", null);
+        AiReviewService.PromptInputs.builder()
+            .diff("```diff\n@@ -1 +3 @@\n+x\n```")
+            .reviewSystemPrompt(null)
+            .build();
 
     assertEquals("```diff\n@@ -1 +3 @@\n3 +x\n```", inputs.numberedDiff());
     assertEquals("```diff\n@@ -1 +3 @@\n+x\n```", inputs.diff());

@@ -227,16 +227,15 @@ class ChatModelWiringTest {
     try (var _ = ReasoningRepeat.override(effort)) {
       prReviewer
           .reviewStream(
-              new AiReviewService.PromptInputs(
-                  diff,
-                  "prContext",
-                  "baseComparison",
-                  "stack",
-                  "tests",
-                  "previous",
-                  "instr",
-                  "",
-                  PrReviewPrompts.SYSTEM))
+              AiReviewService.PromptInputs.builder()
+                  .diff(diff)
+                  .prContext("prContext")
+                  .baseComparison("baseComparison")
+                  .projectStack("stack")
+                  .relatedTests("tests")
+                  .previousFindings("previous")
+                  .repoInstructions("instr")
+                  .build())
           .onPartialResponse(token -> {})
           .onCompleteResponse(response -> done.complete(null))
           .onError(done::completeExceptionally)

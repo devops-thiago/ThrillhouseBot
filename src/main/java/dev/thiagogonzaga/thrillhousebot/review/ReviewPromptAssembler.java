@@ -187,20 +187,23 @@ public class ReviewPromptAssembler {
                         linkedIssuesSection(TicketContextPrompts.SUMMARY_REQUEST, linkedIssues),
                         ciFailuresSummarySection(ciFailures)))),
             languageGuidance);
-    return new AiReviewService.PromptInputs(
-        fencedDiff,
-        PromptTemplateEscaper.fence(PromptSections.prContext(req.prTitle(), req.prDescription())),
-        PromptTemplateEscaper.fence(ctx.baseComparison()),
-        fencedStack,
-        PromptTemplateEscaper.fence(relatedTests),
-        PromptTemplateEscaper.fence(ctx.previousFindings()),
-        reviewGuidance,
-        summaryGuidance,
+    return AiReviewService.PromptInputs.builder()
+        .diff(fencedDiff)
+        .prContext(
+            PromptTemplateEscaper.fence(
+                PromptSections.prContext(req.prTitle(), req.prDescription())))
+        .baseComparison(PromptTemplateEscaper.fence(ctx.baseComparison()))
+        .projectStack(fencedStack)
+        .relatedTests(PromptTemplateEscaper.fence(relatedTests))
+        .previousFindings(PromptTemplateEscaper.fence(ctx.previousFindings()))
+        .repoInstructions(reviewGuidance)
+        .summaryInstructions(summaryGuidance)
         // The whole pull request's system prompt (#665): the largest any batch of it can get, so
         // the planner sizes the shared overhead from a prompt no batch's own exceeds. The pipeline
         // swaps in each batch's own; budgeting off, the one call reviews exactly these files.
-        dimensionRouter.systemPromptFor(ctx.reviewableFiles()),
-        linkedIssues);
+        .reviewSystemPrompt(dimensionRouter.systemPromptFor(ctx.reviewableFiles()))
+        .linkedIssues(linkedIssues)
+        .build();
   }
 
   /**

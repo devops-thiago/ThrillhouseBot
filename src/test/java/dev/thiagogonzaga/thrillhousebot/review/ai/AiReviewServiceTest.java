@@ -96,7 +96,7 @@ class AiReviewServiceTest {
   @Mock private ResponseRepairService repairService;
 
   private static final AiReviewService.PromptInputs PROMPT_INPUTS =
-      new AiReviewService.PromptInputs("diff", "", "base", "", "", "", "");
+      AiReviewService.PromptInputs.builder().diff("diff").baseComparison("base").build();
 
   @InjectMocks private AiReviewService service;
 
@@ -130,7 +130,11 @@ class AiReviewServiceTest {
     service.review(session, PROMPT_INPUTS);
     service.review(
         session,
-        new AiReviewService.PromptInputs("diff", "", "base", "", "", "", "", "", "ROUTED_PROMPT"));
+        AiReviewService.PromptInputs.builder()
+            .diff("diff")
+            .baseComparison("base")
+            .reviewSystemPrompt("ROUTED_PROMPT")
+            .build());
 
     verify(prReviewer)
         .reviewStream(
@@ -143,7 +147,10 @@ class AiReviewServiceTest {
   void aNullSystemPromptReadsAsTheMonolith() {
     assertEquals(
         PrReviewPrompts.SYSTEM,
-        new AiReviewService.PromptInputs("d", "", "", "", "", "", "", "", null)
+        AiReviewService.PromptInputs.builder()
+            .diff("d")
+            .reviewSystemPrompt(null)
+            .build()
             .reviewSystemPrompt());
   }
 
@@ -153,16 +160,17 @@ class AiReviewServiceTest {
     // prompt, previous findings included — the retry is not a first review.
     ReviewSession session = reviewSession();
     var followUp =
-        new AiReviewService.PromptInputs(
-            "DIFF",
-            "PR_CONTEXT",
-            "BASE",
-            "STACK",
-            "TESTS",
-            "1. [HIGH] src/a.rs:22 — sync fetches only the first page",
-            "REPO_INSTRUCTIONS",
-            "SUMMARY_INSTRUCTIONS",
-            "SYSTEM_PROMPT");
+        AiReviewService.PromptInputs.builder()
+            .diff("DIFF")
+            .prContext("PR_CONTEXT")
+            .baseComparison("BASE")
+            .projectStack("STACK")
+            .relatedTests("TESTS")
+            .previousFindings("1. [HIGH] src/a.rs:22 — sync fetches only the first page")
+            .repoInstructions("REPO_INSTRUCTIONS")
+            .summaryInstructions("SUMMARY_INSTRUCTIONS")
+            .reviewSystemPrompt("SYSTEM_PROMPT")
+            .build();
     when(prReviewer.reviewStream(any(AiReviewService.PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("not json"))
         .thenAnswer(inv -> new FakeTokenStream("{\"findings\":[]}"));

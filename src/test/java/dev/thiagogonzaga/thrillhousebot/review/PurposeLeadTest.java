@@ -511,8 +511,13 @@ class PurposeLeadTest {
   }
 
   private static AiReviewService.PromptInputs inputs() {
-    return new AiReviewService.PromptInputs(
-        "d", "Title: Round 20", "base", "stack", "tests", "", "");
+    return AiReviewService.PromptInputs.builder()
+        .diff("d")
+        .prContext("Title: Round 20")
+        .baseComparison("base")
+        .projectStack("stack")
+        .relatedTests("tests")
+        .build();
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {

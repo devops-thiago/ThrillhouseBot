@@ -432,6 +432,13 @@ also posts a finding through the publisher and finds its thread from the stored 
   uncovered is a value, `TruncationDetail.EMPTY`. Its first six components are lists of file
   names, each one clause of the posted truncation note, so a file class is always set by name.
   `TruncationDetailBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `AiReviewService.PromptInputs.builder()` (#1755) takes no argument: all ten components are
+  strings, so every prompt section is set by name. A section left unset is empty, the review
+  system prompt is `PrReviewPrompts.SYSTEM`, and the record stays `@TemplateData` with the
+  component names the templates read. `DiffBudgetPlanner.boundPreviousFindings`,
+  `FindingPipeline.BatchPrompts.withDiff` and `withSummaryInstructions` copy through
+  `toBuilder()`, and `PromptInputsBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its
+  copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
@@ -1766,12 +1773,10 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    not in the planned overhead, so keep it a small fixed constant the token safety margin absorbs.
 2. **A new template variable (lockstep).** A section that needs its own `{{#if}}` block in
    `PrReviewPrompts.USER` changes all of these in one diff: the prompt constant (read as
-   `{{inputs.<component>}}`), a `PromptInputs` component (and its convenience constructors),
-   `ReviewPromptAssembler.assemble`,
-   the other places that rebuild the record (`DiffBudgetPlanner.boundPreviousFindings`,
-   `FindingPipeline.BatchPrompts.withDiff`), and the `sharedOverhead` sum in
-   `DiffBudgetPlanner.plan`. Add the variable to `AiServicePromptRenderingTest`, including the
-   byte-for-byte rendering check.
+   `{{inputs.<component>}}`), a `PromptInputs` component (with its default in
+   `PromptInputs.Builder` and its line in `toBuilder()`), `ReviewPromptAssembler.assemble`, and
+   the `sharedOverhead` sum in `DiffBudgetPlanner.plan`. Add the variable to
+   `AiServicePromptRenderingTest`, including the byte-for-byte rendering check.
 
 The verifier does not see review-call context. If a finding raised from the new section must
 survive verification, attach the supporting material per finding through

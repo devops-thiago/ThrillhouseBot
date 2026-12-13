@@ -573,17 +573,7 @@ public class DiffBudgetPlanner {
         bounded.droppedEntries() == 0
             ? ""
             : " and omitted " + bounded.droppedEntries() + " that still did not fit");
-    return new AiReviewService.PromptInputs(
-        inputs.diff(),
-        inputs.prContext(),
-        inputs.baseComparison(),
-        inputs.projectStack(),
-        inputs.relatedTests(),
-        bounded.text(),
-        inputs.repoInstructions(),
-        inputs.summaryInstructions(),
-        inputs.reviewSystemPrompt(),
-        inputs.linkedIssues());
+    return inputs.toBuilder().previousFindings(bounded.text()).build();
   }
 
   /** A bounded previous-findings block: its text and what the bounding cost. */

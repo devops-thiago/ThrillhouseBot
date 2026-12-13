@@ -42,7 +42,13 @@ import org.junit.jupiter.api.Test;
 class FindingStageTest {
 
   private static final AiReviewService.PromptInputs INPUTS =
-      new AiReviewService.PromptInputs("fenced diff", "pr ctx", "", "stack", "tests", "prior", "");
+      AiReviewService.PromptInputs.builder()
+          .diff("fenced diff")
+          .prContext("pr ctx")
+          .projectStack("stack")
+          .relatedTests("tests")
+          .previousFindings("prior")
+          .build();
 
   private final ReviewSession session =
       ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 7, "PR", "sha");

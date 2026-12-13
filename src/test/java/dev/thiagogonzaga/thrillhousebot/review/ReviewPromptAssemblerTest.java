@@ -928,7 +928,15 @@ class ReviewPromptAssemblerTest {
       assertEquals("", assemble(null, "", "body").linkedIssues());
       assertEquals(
           "",
-          new AiReviewService.PromptInputs("d", "c", "b", "s", "t", "", "", "", null, null)
+          AiReviewService.PromptInputs.builder()
+              .diff("d")
+              .prContext("c")
+              .baseComparison("b")
+              .projectStack("s")
+              .relatedTests("t")
+              .reviewSystemPrompt(null)
+              .linkedIssues(null)
+              .build()
               .linkedIssues());
     }
 

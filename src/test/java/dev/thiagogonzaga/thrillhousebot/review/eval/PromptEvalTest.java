@@ -630,19 +630,20 @@ class PromptEvalTest {
             orEmpty(evalCase.spec().patchCoverage()),
             orEmpty(evalCase.spec().learnings()));
     var inputs =
-        new AiReviewService.PromptInputs(
-            PromptTemplateEscaper.fence(evalCase.diff()),
-            PromptTemplateEscaper.fence(
-                PromptSections.prContext(
-                    orEmpty(evalCase.spec().prTitle()), orEmpty(evalCase.spec().prDescription()))),
-            "",
-            "",
-            PromptTemplateEscaper.fence(relatedTests),
+        AiReviewService.PromptInputs.builder()
+            .diff(PromptTemplateEscaper.fence(evalCase.diff()))
+            .prContext(
+                PromptTemplateEscaper.fence(
+                    PromptSections.prContext(
+                        orEmpty(evalCase.spec().prTitle()),
+                        orEmpty(evalCase.spec().prDescription()))))
+            .relatedTests(PromptTemplateEscaper.fence(relatedTests))
             // A follow-up case lists the prior round's findings, as the context assembler does.
-            PromptTemplateEscaper.fence(orEmpty(evalCase.spec().previousFindings())),
-            repoInstructions,
-            "",
-            dimensionRouter.systemPromptFor(evalCase.files()));
+            .previousFindings(
+                PromptTemplateEscaper.fence(orEmpty(evalCase.spec().previousFindings())))
+            .repoInstructions(repoInstructions)
+            .reviewSystemPrompt(dimensionRouter.systemPromptFor(evalCase.files()))
+            .build();
     var parsed = review(inputs);
     if (parsed == null) {
       return UNPARSED;

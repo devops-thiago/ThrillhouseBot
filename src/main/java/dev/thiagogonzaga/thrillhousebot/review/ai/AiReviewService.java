@@ -726,28 +726,114 @@ public class AiReviewService {
       linkedIssues = linkedIssues == null ? "" : linkedIssues;
     }
 
-    /** Inputs that carry no linked-issue section of their own. */
-    public PromptInputs(
-        String diff,
-        String prContext,
-        String baseComparison,
-        String projectStack,
-        String relatedTests,
-        String previousFindings,
-        String repoInstructions,
-        String summaryInstructions,
-        String reviewSystemPrompt) {
-      this(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          summaryInstructions,
-          reviewSystemPrompt,
-          "");
+    /**
+     * Starts inputs with every section empty and the monolithic system prompt, every dimension
+     * included: no linked-issue section, and no summary-call guidance, so no label section, diagram
+     * request or repository instructions reach the summary call. All ten components are strings, so
+     * none is an argument here and each section is set by name.
+     */
+    public static Builder builder() {
+      return new Builder();
+    }
+
+    /**
+     * A builder holding every component of these inputs, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder()
+          .diff(diff)
+          .prContext(prContext)
+          .baseComparison(baseComparison)
+          .projectStack(projectStack)
+          .relatedTests(relatedTests)
+          .previousFindings(previousFindings)
+          .repoInstructions(repoInstructions)
+          .summaryInstructions(summaryInstructions)
+          .reviewSystemPrompt(reviewSystemPrompt)
+          .linkedIssues(linkedIssues);
+    }
+
+    /** Builds {@link PromptInputs} by component name; see {@link PromptInputs#builder}. */
+    public static final class Builder {
+      private String diff = "";
+      private String prContext = "";
+      private String baseComparison = "";
+      private String projectStack = "";
+      private String relatedTests = "";
+      private String previousFindings = "";
+      private String repoInstructions = "";
+      private String summaryInstructions = "";
+      private String reviewSystemPrompt = PrReviewPrompts.SYSTEM;
+      private String linkedIssues = "";
+
+      private Builder() {}
+
+      public Builder diff(String diff) {
+        this.diff = diff;
+        return this;
+      }
+
+      public Builder prContext(String prContext) {
+        this.prContext = prContext;
+        return this;
+      }
+
+      public Builder baseComparison(String baseComparison) {
+        this.baseComparison = baseComparison;
+        return this;
+      }
+
+      public Builder projectStack(String projectStack) {
+        this.projectStack = projectStack;
+        return this;
+      }
+
+      public Builder relatedTests(String relatedTests) {
+        this.relatedTests = relatedTests;
+        return this;
+      }
+
+      public Builder previousFindings(String previousFindings) {
+        this.previousFindings = previousFindings;
+        return this;
+      }
+
+      public Builder repoInstructions(String repoInstructions) {
+        this.repoInstructions = repoInstructions;
+        return this;
+      }
+
+      public Builder summaryInstructions(String summaryInstructions) {
+        this.summaryInstructions = summaryInstructions;
+        return this;
+      }
+
+      /** A null prompt is read as {@link PrReviewPrompts#SYSTEM}, as the record reads it. */
+      public Builder reviewSystemPrompt(String reviewSystemPrompt) {
+        this.reviewSystemPrompt = reviewSystemPrompt;
+        return this;
+      }
+
+      /** A null section is read as none, as the record reads it. */
+      public Builder linkedIssues(String linkedIssues) {
+        this.linkedIssues = linkedIssues;
+        return this;
+      }
+
+      public PromptInputs build() {
+        return new PromptInputs(
+            diff,
+            prContext,
+            baseComparison,
+            projectStack,
+            relatedTests,
+            previousFindings,
+            repoInstructions,
+            summaryInstructions,
+            reviewSystemPrompt,
+            linkedIssues);
+      }
     }
 
     /**
@@ -761,62 +847,7 @@ public class AiReviewService {
 
     /** These inputs with the summary call's guidance replaced; every other slot is kept. */
     public PromptInputs withSummaryInstructions(String replacement) {
-      return new PromptInputs(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          replacement,
-          reviewSystemPrompt,
-          linkedIssues);
-    }
-
-    /** Inputs whose review call carries the monolithic system prompt, every dimension included. */
-    public PromptInputs(
-        String diff,
-        String prContext,
-        String baseComparison,
-        String projectStack,
-        String relatedTests,
-        String previousFindings,
-        String repoInstructions,
-        String summaryInstructions) {
-      this(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          summaryInstructions,
-          PrReviewPrompts.SYSTEM);
-    }
-
-    /**
-     * Inputs with no summary-call guidance of their own: no label section, no diagram request, no
-     * repository instructions reach the summary call. For callers that only drive the review call.
-     */
-    public PromptInputs(
-        String diff,
-        String prContext,
-        String baseComparison,
-        String projectStack,
-        String relatedTests,
-        String previousFindings,
-        String repoInstructions) {
-      this(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          "");
+      return toBuilder().summaryInstructions(replacement).build();
     }
   }
 

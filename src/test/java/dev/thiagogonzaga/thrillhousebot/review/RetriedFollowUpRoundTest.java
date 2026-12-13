@@ -298,7 +298,11 @@ class RetriedFollowUpRoundTest {
     var response =
         pipeline.run(
             session,
-            new AiReviewService.PromptInputs("diff", "ctx", "", "", "", previousFindings, ""),
+            AiReviewService.PromptInputs.builder()
+                .diff("diff")
+                .prContext("ctx")
+                .previousFindings(previousFindings)
+                .build(),
             ctx,
             DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build(),
             ctx.lineResolver(),
@@ -372,7 +376,7 @@ class RetriedFollowUpRoundTest {
     var response =
         pipeline.run(
             session,
-            new AiReviewService.PromptInputs("diff", "ctx", "", "", "", "", ""),
+            AiReviewService.PromptInputs.builder().diff("diff").prContext("ctx").build(),
             ctx,
             DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
                 .omittedFiles(List.of("rust/src/huge.rs"))

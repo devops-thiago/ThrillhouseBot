@@ -210,7 +210,7 @@ class FindingPipelineSecurityScanTest {
                 holder.add(
                     pipeline.run(
                         session,
-                        new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+                        AiReviewService.PromptInputs.builder().diff("d").prContext("ctx").build(),
                         ctx,
                         plan,
                         new DiffLineResolver(Map.of()),
@@ -254,7 +254,7 @@ class FindingPipelineSecurityScanTest {
     var result =
         pipeline.run(
             session(),
-            new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+            AiReviewService.PromptInputs.builder().diff("d").prContext("ctx").build(),
             context(List.of(dockerfile)),
             plan,
             new DiffLineResolver(Map.of(dockerfile.filename(), dockerfile.patch())),
@@ -278,7 +278,7 @@ class FindingPipelineSecurityScanTest {
     var result =
         pipeline.run(
             session,
-            new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+            AiReviewService.PromptInputs.builder().diff("d").prContext("ctx").build(),
             context(List.of(secretFile, podFile)),
             plan,
             new DiffLineResolver(Map.of()),

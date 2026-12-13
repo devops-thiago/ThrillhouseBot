@@ -195,17 +195,12 @@ public class FindingPipeline {
         String baseComparison,
         String repoInstructions,
         String reviewSystemPrompt) {
-      return new AiReviewService.PromptInputs(
-          diff,
-          base.prContext(),
-          baseComparison,
-          base.projectStack(),
-          base.relatedTests(),
-          base.previousFindings(),
-          repoInstructions,
-          base.summaryInstructions(),
-          reviewSystemPrompt,
-          base.linkedIssues());
+      return base.toBuilder()
+          .diff(diff)
+          .baseComparison(baseComparison)
+          .repoInstructions(repoInstructions)
+          .reviewSystemPrompt(reviewSystemPrompt)
+          .build();
     }
   }
 

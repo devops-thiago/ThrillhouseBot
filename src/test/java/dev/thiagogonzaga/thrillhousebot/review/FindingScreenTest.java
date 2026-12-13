@@ -46,7 +46,13 @@ class FindingScreenTest {
 
   private static final String QUOTE_SOURCE = "### a.java\n+x\n";
   private static final AiReviewService.PromptInputs INPUTS =
-      new AiReviewService.PromptInputs("fenced diff", "pr ctx", "", "stack", "tests", "prior", "");
+      AiReviewService.PromptInputs.builder()
+          .diff("fenced diff")
+          .prContext("pr ctx")
+          .projectStack("stack")
+          .relatedTests("tests")
+          .previousFindings("prior")
+          .build();
 
   private final FindingQuoteValidator quoteValidator = mock(FindingQuoteValidator.class);
   private final FrameworkFalsePositiveFilter frameworkFilter =
@@ -176,7 +182,14 @@ class FindingScreenTest {
   void thePrContextIsBoundedToItsShareOfThePerCallBudgetBeforeTheVerifierSeesIt() {
     when(budgetPlanner.perCallInputBudget()).thenReturn(200);
     var longContext = "word ".repeat(2_000);
-    var inputs = new AiReviewService.PromptInputs("d", longContext, "", "s", "t", "p", "");
+    var inputs =
+        AiReviewService.PromptInputs.builder()
+            .diff("d")
+            .prContext(longContext)
+            .projectStack("s")
+            .relatedTests("t")
+            .previousFindings("p")
+            .build();
 
     screen.screenSingleCall(session, raw, QUOTE_SOURCE, inputs, plan(), evidence);
 

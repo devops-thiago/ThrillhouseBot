@@ -368,16 +368,15 @@ class AiServicePromptRenderingTest {
         captureStreaming(
             () ->
                 prReviewer.reviewStream(
-                    new AiReviewService.PromptInputs(
-                        PromptTemplateEscaper.escape("DIFF_SENTINEL"),
-                        PromptTemplateEscaper.escape("PRCONTEXT_SENTINEL"),
-                        PromptTemplateEscaper.escape("BASECMP_SENTINEL"),
-                        PromptTemplateEscaper.escape("STACK_SENTINEL"),
-                        PromptTemplateEscaper.escape("TESTS_SENTINEL"),
-                        PromptTemplateEscaper.escape("PREVFINDINGS_SENTINEL"),
-                        PromptTemplateEscaper.escape("INSTRUCTIONS_SENTINEL"),
-                        "",
-                        PrReviewPrompts.SYSTEM)));
+                    AiReviewService.PromptInputs.builder()
+                        .diff(PromptTemplateEscaper.escape("DIFF_SENTINEL"))
+                        .prContext(PromptTemplateEscaper.escape("PRCONTEXT_SENTINEL"))
+                        .baseComparison(PromptTemplateEscaper.escape("BASECMP_SENTINEL"))
+                        .projectStack(PromptTemplateEscaper.escape("STACK_SENTINEL"))
+                        .relatedTests(PromptTemplateEscaper.escape("TESTS_SENTINEL"))
+                        .previousFindings(PromptTemplateEscaper.escape("PREVFINDINGS_SENTINEL"))
+                        .repoInstructions(PromptTemplateEscaper.escape("INSTRUCTIONS_SENTINEL"))
+                        .build()));
 
     assertTrue(user.contains("DIFF_SENTINEL"), "diff missing");
     assertTrue(user.contains("PRCONTEXT_SENTINEL"), "prContext missing");
@@ -402,7 +401,10 @@ class AiServicePromptRenderingTest {
               streamingChatModel,
               () ->
                   prReviewer.reviewStream(
-                      new AiReviewService.PromptInputs("d", "", "", "", "", "", "", "", expected)));
+                      AiReviewService.PromptInputs.builder()
+                          .diff("d")
+                          .reviewSystemPrompt(expected)
+                          .build()));
       assertEquals(expected, systemText(request));
     }
   }
@@ -443,8 +445,10 @@ class AiServicePromptRenderingTest {
   @Test
   void reviewPromptCarriesTheNumberedDiff() throws InterruptedException {
     var inputs =
-        new AiReviewService.PromptInputs(
-            "```diff\n@@ -1 +5 @@\n+x\n```", "", "", "", "", "", "", "", null);
+        AiReviewService.PromptInputs.builder()
+            .diff("```diff\n@@ -1 +5 @@\n+x\n```")
+            .reviewSystemPrompt(null)
+            .build();
 
     var user =
         userText(
@@ -471,23 +475,34 @@ class AiServicePromptRenderingTest {
                 .replace("}}", "}"));
     var cases =
         java.util.List.of(
-            new AiReviewService.PromptInputs(
-                "DIFF\nline {{x}}",
-                "CTX",
-                "BASE",
-                "STACK",
-                "TESTS",
-                "PREV",
-                "INSTR",
-                "SUMMARY",
-                "SYS {{y}} {\"a\":1}",
-                "LINKED"),
-            new AiReviewService.PromptInputs(
-                "DIFF", "", "BASE", "", "", "", "", "", PrReviewPrompts.SYSTEM),
-            new AiReviewService.PromptInputs(
-                "DIFF", null, "BASE", null, null, null, null, null, null),
-            new AiReviewService.PromptInputs(
-                "```diff\n@@ -1 +5 @@\n+x\n```", "", "", "", "", "", "", "", null));
+            AiReviewService.PromptInputs.builder()
+                .diff("DIFF\nline {{x}}")
+                .prContext("CTX")
+                .baseComparison("BASE")
+                .projectStack("STACK")
+                .relatedTests("TESTS")
+                .previousFindings("PREV")
+                .repoInstructions("INSTR")
+                .summaryInstructions("SUMMARY")
+                .reviewSystemPrompt("SYS {{y}} {\"a\":1}")
+                .linkedIssues("LINKED")
+                .build(),
+            AiReviewService.PromptInputs.builder().diff("DIFF").baseComparison("BASE").build(),
+            AiReviewService.PromptInputs.builder()
+                .diff("DIFF")
+                .prContext(null)
+                .baseComparison("BASE")
+                .projectStack(null)
+                .relatedTests(null)
+                .previousFindings(null)
+                .repoInstructions(null)
+                .summaryInstructions(null)
+                .reviewSystemPrompt(null)
+                .build(),
+            AiReviewService.PromptInputs.builder()
+                .diff("```diff\n@@ -1 +5 @@\n+x\n```")
+                .reviewSystemPrompt(null)
+                .build());
     for (var inputs : cases) {
       var request =
           captureStreamingRequest(streamingChatModel, () -> prReviewer.reviewStream(inputs));
