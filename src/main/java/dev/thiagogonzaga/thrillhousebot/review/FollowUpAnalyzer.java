@@ -1325,13 +1325,17 @@ public class FollowUpAnalyzer {
         || DefectIdentity.classesConflict(finding.title(), prior.title())) {
       return false;
     }
-    if (Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE
+    return similarTitleNearby(finding, prior)
+        || FindingDeduplicator.contentOverlap(finding, prior)
+            >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD;
+  }
+
+  /** Similar titles within {@link #DUPLICATE_LINE_TOLERANCE} lines. */
+  private static boolean similarTitleNearby(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return Math.abs(finding.line() - prior.line()) <= DUPLICATE_LINE_TOLERANCE
         && FindingDeduplicator.titleSimilarity(finding.title(), prior.title())
-            >= FindingDeduplicator.TITLE_SIMILARITY_THRESHOLD) {
-      return true;
-    }
-    return FindingDeduplicator.contentOverlap(finding, prior)
-        >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD;
+            >= FindingDeduplicator.TITLE_SIMILARITY_THRESHOLD;
   }
 
   /**
@@ -4297,9 +4301,16 @@ public class FollowUpAnalyzer {
    *       too. Inside the window a similar title within {@link #DUPLICATE_LINE_TOLERANCE} lines, or
    *       enough shared content, is the model rewording a finding it raises again
    *       (ThrillhouseBot-test#146); beyond it the overlap arm alone also reads a fetch that reads
-   *       one page as the size limit never enforced 23 lines away (ThrillhouseBot-test#292). Two
-   *       different MEDIUM or LOW findings inside the window that share enough wording are still
-   *       taken for one.
+   *       one page as the size limit never enforced 23 lines away (ThrillhouseBot-test#292). Either
+   *       way, the title must be similar within {@link #DUPLICATE_LINE_TOLERANCE} lines or the
+   *       content shared as {@link FindingDeduplicator#sharesContent} counts it ({@link
+   *       #sharesWordsOrTitle}, #1771): content words when both findings have at least {@link
+   *       FindingDeduplicator#MIN_CONTENT_TOKENS} of them, every token when neither has, and never
+   *       when only one has. A short description shares its function words with any long one, and
+   *       that is how the cooldown hardcoded to 300 seconds, sharing 6 of its 21 content words
+   *       (0.29), read as the placeholder webhook two lines up (ThrillhouseBot-test#296). Two
+   *       different MEDIUM or LOW findings inside the window that share enough content words, or
+   *       two short ones that share enough tokens, are still taken for one.
    * </ul>
    *
    * <p>The cost is accepted and it is not bounded: a blocking-grade defect the model raises again
@@ -4313,9 +4324,22 @@ public class FollowUpAnalyzer {
       case CRITICAL, HIGH -> isSameByIdentity(finding, prior);
       case MEDIUM, LOW ->
           isSameFinding(finding, prior)
+              && sharesWordsOrTitle(finding, prior)
               && (Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
                   || DefectIdentity.sameDefect(finding, prior));
     };
+  }
+
+  /**
+   * The resemblance a MEDIUM or LOW drop takes beyond {@link #isSameFinding}'s vetoes: a similar
+   * title within {@link #DUPLICATE_LINE_TOLERANCE} lines, as there, or shared content as {@link
+   * FindingDeduplicator#sharesContent} counts it (#1771), where {@link #isSameFinding} counts every
+   * token. The token count stays for the passes that only list or recall a finding; a drop is the
+   * one that cannot be seen.
+   */
+  private static boolean sharesWordsOrTitle(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return similarTitleNearby(finding, prior) || FindingDeduplicator.sharesContent(finding, prior);
   }
 
   /**

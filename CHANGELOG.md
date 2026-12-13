@@ -130,6 +130,17 @@ All notable changes to ThrillhouseBot.
   there cannot be told from an earlier one because the round could not list the reviews when it
   began, or if a comment cannot be deleted, the comments stay and the failure notice says that some
   may remain. Rounds that post through a pending review are unchanged.
+- **A new finding a few lines from an open one about something else is posted** (#1771): a medium or
+  low finding whose text shared enough words with an open finding nearby in the same file was
+  dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is
+  hardcoded to 300 seconds instead of being configurable" was dropped as a repeat of "Alerts are
+  hardwired to a placeholder webhook domain" two lines up, and no other finding reported it. When
+  both findings have at least eight content words, the words they share are now counted without
+  English function words. When both are shorter, all their words count, as before. When only one is
+  shorter, the new finding is posted unless its title is like the open one's within three lines, so
+  a much shorter rewording of an open finding may now be posted as a second finding. A reworded copy
+  with at least eight content words is still dropped. With `review.language: pt-BR`, Portuguese
+  function words still count as shared content.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
