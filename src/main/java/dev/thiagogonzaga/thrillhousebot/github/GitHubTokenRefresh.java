@@ -276,6 +276,16 @@ final class GitHubTokenRefresh {
       }
       return Optional.empty();
     }
+    if (!GitHubWriteBudget.admits(operation, delay)) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "GitHub throttled {} after the review's rate-limit budget was spent"
+                + " - the read fails. {}",
+            operation,
+            error.get().diagnostics());
+      }
+      return Optional.empty();
+    }
     return Optional.of(delay);
   }
 

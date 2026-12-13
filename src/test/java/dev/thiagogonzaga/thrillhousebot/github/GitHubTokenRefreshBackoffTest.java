@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -245,6 +246,33 @@ class GitHubTokenRefreshBackoffTest {
     assertEquals(4, calls.get());
     assertEquals(
         List.of(Duration.ofMillis(1999), Duration.ofMillis(3999), Duration.ofMillis(7999)), slept);
+  }
+
+  @Test
+  void aReadThrottledPastTheReviewsBudgetIsNotRepeatedAgain() {
+    var calls = new AtomicInteger();
+    var refusal = throttled("Retry-After", "3");
+    var thrown = new AtomicReference<WebApplicationException>();
+
+    GitHubWriteBudget.within(
+        "a review",
+        Duration.ofSeconds(5),
+        () ->
+            thrown.set(
+                assertThrows(
+                    WebApplicationException.class,
+                    () ->
+                        refresh.retrying(
+                            "a PR read",
+                            DEAD,
+                            credential -> {
+                              calls.incrementAndGet();
+                              throw refusal;
+                            }))));
+
+    assertSame(refusal, thrown.get());
+    assertEquals(3, calls.get());
+    assertEquals(List.of(Duration.ofSeconds(3), Duration.ofSeconds(3)), slept);
   }
 
   @Test
