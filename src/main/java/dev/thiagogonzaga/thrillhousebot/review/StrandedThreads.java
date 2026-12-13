@@ -34,8 +34,10 @@ import java.util.stream.Collectors;
  * not, the comments are deleted by the ids their own posts returned, and the round still fails.
  * When the read fails, or the review was refused and its comment fallback failed too (that comment
  * may carry the body pointing at the threads), nothing is deleted and the failure says how many
- * comments may remain, for the failure notice. A delete that fails is logged and counted the same
- * way; it never changes the failure the round reports.
+ * comments may remain, for the failure notice. So too when a bot review on the head is found but
+ * the reviews were not listed before the round began ({@code priorReviewsRead} false): that review
+ * may be an earlier round's, so whether this one landed cannot be told. A delete that fails is
+ * logged and counted the same way; it never changes the failure the round reports.
  */
 final class StrandedThreads {
 
@@ -88,6 +90,15 @@ final class StrandedThreads {
             .map(GitHubReviewClient.ReviewResponse::id)
             .collect(Collectors.toSet());
     if (reviews.stream().anyMatch(review -> isThisRoundsReview(review, post, earlier))) {
+      if (!post.priorReviewsRead()) {
+        // #1767: with no earlier listing, the bot review found may be an earlier round's.
+        Log.warnf(
+            "A bot review with a body is on the head of %s, but the reviews were not listed before"
+                + " the round began, so it may be an earlier one — leaving the %d inline"
+                + " comment(s) posted on their own",
+            where, separateComments.size());
+        throw failure.leavingThreads(separateComments.size());
+      }
       Log.infof(
           "The review on %s reads as posted after its post failed — treating it as posted", where);
       return;
@@ -111,9 +122,7 @@ final class StrandedThreads {
    * GitHub makes around each comment posted on its own has an empty body. The body is not compared
    * with the one sent: a carried notice, the length cap and the read-side cleanup all change it,
    * and a review taken for this one by mistake only keeps comments, while one missed would delete
-   * the threads of a review that landed. Known limit: when the round could not list the reviews
-   * before it began, {@code priorReviews} is empty, and an earlier bot review on the same head with
-   * a body reads as this round's, so the round counts as posted.
+   * the threads of a review that landed.
    */
   private boolean isThisRoundsReview(
       GitHubReviewClient.ReviewResponse review,

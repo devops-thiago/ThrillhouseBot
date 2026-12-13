@@ -83,7 +83,8 @@ class ReviewContextBuilderTest {
             List.of(),
             RepoSettings.EMPTY,
             true,
-            CitedLocationResolver.RepositoryListing.NONE),
+            CitedLocationResolver.RepositoryListing.NONE,
+            true),
         built);
   }
 
@@ -148,7 +149,8 @@ class ReviewContextBuilderTest {
             List.of(Instant.EPOCH),
             new RepoSettings(List.of("docs/**"), List.of(), "coverage", "any", "repo", "pt-BR"),
             false,
-            CitedLocationResolver.RepositoryListing.of(null, "auth", "owner", "repo", "sha"));
+            CitedLocationResolver.RepositoryListing.of(null, "auth", "owner", "repo", "sha"),
+            false);
 
     var copy = original.toBuilder().build();
 

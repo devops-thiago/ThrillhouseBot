@@ -563,7 +563,8 @@ public class ReviewOrchestrator {
                     showEvidence
                         ? finding ->
                             evidence.basis().provenance(finding, linkedIssues, ctx.reviewLanguage())
-                        : finding -> ""));
+                        : finding -> "",
+                    ctx.priorReviewsRead()));
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
         // review has posted. However this part ends, an Error included, nothing keeps it after.

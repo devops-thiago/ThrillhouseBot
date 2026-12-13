@@ -764,6 +764,8 @@ public class ReviewPublisher {
    *     reader to a summary that lacks the items
    * @param inlineComments the PR's inline comments as this run's context load read them, which the
    *     still-open list links its rows to (#1436), and whether that read is complete
+   * @param priorReviewsRead false when that fetch failed, so {@code priorReviews} cannot tell a
+   *     review posted before this round from one this round posted (#1767)
    */
   record PostReviewRequest(
       String auth,
@@ -780,13 +782,50 @@ public class ReviewPublisher {
       Function<Finding, String> basis,
       boolean summaryListsDoubleCheck,
       InlineComments inlineComments,
-      Function<Finding, String> provenance) {
+      Function<Finding, String> provenance,
+      boolean priorReviewsRead) {
     PostReviewRequest {
       followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
       priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
       basis = java.util.Objects.requireNonNullElse(basis, InlineFindingThreads.NO_BASIS);
       provenance =
           java.util.Objects.requireNonNullElse(provenance, InlineFindingThreads.NO_PROVENANCE);
+    }
+
+    /** A request whose prior reviews were listed, so an empty list means there are none. */
+    PostReviewRequest(
+        String auth,
+        String owner,
+        String repo,
+        int prNumber,
+        String commitSha,
+        ReviewResult result,
+        DiffLineResolver lineResolver,
+        boolean summaryPosted,
+        List<ReviewResponse.Finding> previousFindings,
+        String followUpDeltaSection,
+        List<GitHubReviewClient.ReviewResponse> priorReviews,
+        Function<Finding, String> basis,
+        boolean summaryListsDoubleCheck,
+        InlineComments inlineComments,
+        Function<Finding, String> provenance) {
+      this(
+          auth,
+          owner,
+          repo,
+          prNumber,
+          commitSha,
+          result,
+          lineResolver,
+          summaryPosted,
+          previousFindings,
+          followUpDeltaSection,
+          priorReviews,
+          basis,
+          summaryListsDoubleCheck,
+          inlineComments,
+          provenance,
+          true);
     }
 
     PostReviewRequest(

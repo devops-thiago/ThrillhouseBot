@@ -125,8 +125,10 @@ All notable changes to ThrillhouseBot.
   the pull request with finding markers no later round reads. The bot now reads the pull request's
   reviews after such a failure. If its review is not there, it deletes the comments it posted on
   their own and the round still fails. If the review is there, the round counts as posted. If the
-  reviews cannot be read, or a comment cannot be deleted, the comments stay and the failure notice
-  says that some may remain. Rounds that post through a pending review are unchanged.
+  reviews cannot be read, if a review found there cannot be told from an earlier one because the
+  round could not list the reviews when it began, or if a comment cannot be deleted, the comments
+  stay and the failure notice says that some may remain. Rounds that post through a pending review
+  are unchanged.
 
 ### Errata
 

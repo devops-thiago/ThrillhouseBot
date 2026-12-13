@@ -1231,22 +1231,62 @@ class BatchedInlineReviewTest {
     verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(41L));
   }
 
+  /** A post request for the round of {@link #post} whose earlier listing of reviews failed. */
+  private static ReviewPublisher.PostReviewRequest withoutEarlierListing(ReviewResult result) {
+    return new ReviewPublisher.PostReviewRequest(
+        "Bearer tok",
+        "owner",
+        "repo",
+        7,
+        "sha",
+        result,
+        new DiffLineResolver(Map.of(FILE, PATCH)),
+        false,
+        List.of(),
+        "",
+        List.of(),
+        InlineFindingThreads.NO_BASIS,
+        false,
+        InlineComments.NONE,
+        InlineFindingThreads.NO_PROVENANCE,
+        false);
+  }
+
   /**
-   * Known limit: with no earlier listing to tell them apart, an earlier bot review on this head
-   * reads as this round's, which keeps the comments rather than risking a landed review's threads.
+   * With no earlier listing, a bot review on this head may be an earlier round's, so whether this
+   * round's landed cannot be told: nothing is deleted, the round fails and says what remains.
    */
   @Test
-  void withNoEarlierListingAnEarlierBotReviewOnThisHeadReadsAsThisRoundsReview() {
+  void withNoEarlierListingABotReviewOnThisHeadLeavesTheCommentsAndFails() {
     separateCommentThenReviewPostFails(500);
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(
             List.of(
                 new GitHubReviewClient.ReviewResponse(10L, "earlier", "COMMENTED", "sha", BOT)));
+    var request = withoutEarlierListing(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
 
-    post(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
+    var failure = assertThrows(ReviewPostException.class, () -> publisher.postReview(request));
 
+    assertEquals(1, failure.threadsLeft());
     verify(reviewClient, never())
         .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /**
+   * With nothing on the head that could be the review, an unread earlier listing changes nothing.
+   */
+  @Test
+  void withNoEarlierListingAndNoBotReviewOnThisHeadTheCommentsAreDeleted() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+    var request = withoutEarlierListing(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
+
+    var failure = assertThrows(ReviewPostException.class, () -> publisher.postReview(request));
+
+    assertEquals(0, failure.threadsLeft());
+    verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(41L));
   }
 
   @Test
