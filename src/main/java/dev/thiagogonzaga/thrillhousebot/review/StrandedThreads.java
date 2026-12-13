@@ -32,20 +32,22 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * later round reads its findings, so a comment it leaves keeps a finding marker nothing tracks. A
  * bean, injected into {@link ReviewPublisher}.
  *
- * <p>Only a failure that may have landed the review (a timeout, a reset, a 5xx) is looked into. Two
- * reads of the pull request's reviews, {@link #RECHECK_DELAY} apart, decide, since a write whose
- * answer was lost may show up late: when either finds the bot's review for this round, the round
- * counts as posted, as the batched submit counts a review that reads as submitted; when both miss
- * it, the comments are deleted by the ids their own posts returned (one already gone counts as
- * deleted), and the round still fails. When a read fails or the wait is interrupted, or the review
- * was refused and its comment fallback failed too (that comment may carry the body pointing at the
- * threads), nothing is deleted and the failure says how many comments may remain, for the failure
- * notice. So too when a bot review on the head is found but the reviews were not listed before the
- * round began ({@code priorReviewsRead} false): that review may be an earlier round's, so whether
- * this one landed cannot be told. So too when a read that misses it returns a listing at its size
- * limit ({@link ReviewListing#MAX_LISTED_REVIEWS}): past that many reviews the listing may stop
- * short of the newest, this round's among them. A delete that fails is logged and counted the same
- * way; it never changes the failure the round reports.
+ * <p>A refused review whose body the comment fallback posts is no failure: the round counts as
+ * posted, and its comments stay as that round's threads. Only a failure that may have landed the
+ * review (a timeout, a reset, a 5xx) is looked into. Two reads of the pull request's reviews,
+ * {@link #RECHECK_DELAY} apart, decide, since a write whose answer was lost may show up late: when
+ * either finds the bot's review for this round, the round counts as posted, as the batched submit
+ * counts a review that reads as submitted; when both miss it, the comments are deleted by the ids
+ * their own posts returned (one already gone counts as deleted), and the round still fails. When a
+ * read fails or the wait is interrupted, or the review was refused and its comment fallback failed
+ * too (that comment may carry the body pointing at the threads), nothing is deleted and the failure
+ * says how many comments may remain, for the failure notice. So too when a bot review on the head
+ * is found but the reviews were not listed before the round began ({@code priorReviewsRead} false):
+ * that review may be an earlier round's, so whether this one landed cannot be told. So too when a
+ * read that misses it returns a listing at its size limit ({@link
+ * ReviewListing#MAX_LISTED_REVIEWS}): past that many reviews the listing may stop short of the
+ * newest, this round's among them. A delete that fails is logged and counted the same way; it never
+ * changes the failure the round reports.
  */
 @ApplicationScoped
 class StrandedThreads {

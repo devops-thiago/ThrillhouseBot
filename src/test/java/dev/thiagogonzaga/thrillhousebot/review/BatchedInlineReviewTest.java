@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -1470,6 +1471,23 @@ class BatchedInlineReviewTest {
     assertFalse(failure.mayHaveLanded());
     assertEquals(1, failure.threadsLeft());
     assertEquals("comment failed", failure.getSuppressed()[0].getMessage());
+    verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /**
+   * A refused review whose body the comment fallback posts is a posted round: nothing fails, so the
+   * comments posted on their own are threads of that round and stay, tracked like any other.
+   */
+  @Test
+  void aRefusedReviewWhoseCommentFallbackPostedKeepsTheCommentsAsThatRoundsThreads() {
+    separateCommentThenReviewPostFails(422);
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    assertDoesNotThrow(() -> post(round));
+
+    verify(commentClient).createComment(any(), any(), any(), any(), eq(7), any());
     verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
     verify(reviewClient, never())
         .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
