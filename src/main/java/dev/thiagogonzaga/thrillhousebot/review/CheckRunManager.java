@@ -77,6 +77,20 @@ public class CheckRunManager {
         + " /review again.";
   }
 
+  /** FAILED check-run title when GitHub's rate limit stopped a read the review needed (#25). */
+  static final String GITHUB_RATE_LIMIT_CHECK_TITLE =
+      "Review failed: GitHub's rate limit stopped the review";
+
+  /**
+   * FAILED check-run summary for a GitHub throttle that outlasted the read retries: says the review
+   * stopped before its result was posted, and that a run once the limit resets is the way forward.
+   */
+  static String githubRateLimitCheckSummary() {
+    return "GitHub refused a read this review needed for its rate limit, and the retries ran out"
+        + " before the limit reset. The review stopped before its result was posted. Run /review"
+        + " again once GitHub's rate limit has reset.";
+  }
+
   private final GitHubCheckRunClient checkRunClient;
 
   @Inject

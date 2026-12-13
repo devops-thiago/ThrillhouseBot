@@ -28,10 +28,12 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededExcepti
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.review.ai.Throwables;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.WebApplicationException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -962,6 +964,9 @@ public class ReviewOrchestrator {
     } else if (contextWindow.isPresent()) {
       checkTitle = CheckRunManager.CONTEXT_WINDOW_CHECK_TITLE;
       checkSummary = CheckRunManager.contextWindowCheckSummary();
+    } else if (isGitHubThrottle(e)) {
+      checkTitle = CheckRunManager.GITHUB_RATE_LIMIT_CHECK_TITLE;
+      checkSummary = CheckRunManager.githubRateLimitCheckSummary();
     }
 
     if (checkRunId > 0) {
@@ -1008,6 +1013,17 @@ public class ReviewOrchestrator {
     var rejection = AiApiKeyRejectedException.findIn(e);
     var reason = rejection.isPresent() ? rejection.get().getMessage() : e.getMessage();
     return reason != null ? reason.substring(0, Math.min(reason.length(), 200)) : "Unknown error";
+  }
+
+  /**
+   * Whether GitHub's rate limit is what ended the review: a throttled call that its retries could
+   * not get past, anywhere in the failure's cause chain (#25).
+   */
+  static boolean isGitHubThrottle(RuntimeException e) {
+    return Throwables.findCause(e, WebApplicationException.class)
+        .flatMap(GitHubApiError::of)
+        .filter(GitHubApiError::isThrottled)
+        .isPresent();
   }
 
   /** Applies review completion fields to the in-memory session and persisted entity together. */
