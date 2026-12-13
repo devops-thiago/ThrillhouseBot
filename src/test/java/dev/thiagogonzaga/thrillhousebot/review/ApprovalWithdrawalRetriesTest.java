@@ -189,7 +189,8 @@ class ApprovalWithdrawalRetriesTest {
               mock(PrLabeler.class),
               config,
               BotIdentity.of(BOT),
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new WithdrawalTiming());
       when(authClient.getAuthHeader(77L, "r"))
           .thenAnswer(
               call -> {

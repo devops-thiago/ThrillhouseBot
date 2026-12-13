@@ -79,6 +79,18 @@ class BatchedInlineReviewTest {
   private PendingReviewGuard guard;
   private GitHubCommentClient commentClient;
 
+  /** The waits asked of the publisher's timing, which never sleeps here (#1767). */
+  private final List<Duration> waits = new ArrayList<>();
+
+  private final WithdrawalTiming timing =
+      new WithdrawalTiming() {
+        @Override
+        public boolean pause(Duration delay) {
+          waits.add(delay);
+          return true;
+        }
+      };
+
   @BeforeEach
   void setUp() {
     reviewClient = mock(GitHubReviewClient.class);
@@ -108,7 +120,6 @@ class BatchedInlineReviewTest {
     guard = new PendingReviewGuard(Duration.ofMillis(10));
     commentClient = mock(GitHubCommentClient.class);
     publisher = publisher(config);
-    publisher.recheckStrandedThreadsAfter(Duration.ZERO);
   }
 
   private ReviewPublisher publisher(ThrillhouseConfig publisherConfig) {
@@ -121,7 +132,8 @@ class BatchedInlineReviewTest {
         mock(PrLabeler.class),
         publisherConfig,
         BotIdentity.of("thrillhousebot[bot]"),
-        guard);
+        guard,
+        timing);
   }
 
   private static Finding finding(int line, String title) {
@@ -1195,9 +1207,15 @@ class BatchedInlineReviewTest {
   @Test
   void aWaitCutShortBeforeTheSecondReadDeletesNothing() {
     separateCommentThenReviewPostFails(500);
+    var interrupted =
+        new WithdrawalTiming() {
+          @Override
+          public boolean pause(Duration delay) {
+            return false;
+          }
+        };
     var stranded =
-        new StrandedThreads(
-            reviewClient, BotIdentity.of("thrillhousebot[bot]"), Duration.ofHours(1));
+        new StrandedThreads(reviewClient, BotIdentity.of("thrillhousebot[bot]"), interrupted);
     var request =
         new ReviewPublisher.PostReviewRequest(
             "Bearer tok",
@@ -1210,21 +1228,39 @@ class BatchedInlineReviewTest {
             false,
             List.of());
     var lost = ReviewPostException.ambiguous("review lost", null);
+    var comments = List.of(41L);
 
-    Thread.currentThread().interrupt();
-    try {
-      var failure =
-          assertThrows(
-              ReviewPostException.class, () -> stranded.settle(request, List.of(41L), lost));
+    var failure =
+        assertThrows(ReviewPostException.class, () -> stranded.settle(request, comments, lost));
 
-      assertEquals(1, failure.threadsLeft());
-      assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept");
-    } finally {
-      Thread.interrupted();
-    }
+    assertEquals(1, failure.threadsLeft());
     verify(reviewClient).listReviews(any(), any(), any(), any(), eq(7));
     verify(reviewClient, never())
         .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /** The case on installs that do not batch: every comment is posted on its own (#1767). */
+  @Test
+  void withBatchingOffALostReviewPostDeletesTheLoneCommentsWhenBothReadsMissIt() {
+    when(reviewConfig.batchedInlineReviewEnabled()).thenReturn(false);
+    when(reviewClient.createPullRequestComment(any(), any(), any(), any(), anyInt(), any()))
+        .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(41L, "c", FILE, 1))
+        .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(42L, "c", FILE, 2));
+    when(reviewClient.createReview(any(), any(), any(), any(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(Response.status(504).build()));
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"), finding(2, "Other"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    verify(reviewClient, never()).createPendingReview(any(), any(), any(), any(), anyInt(), any());
+    verify(reviewClient, times(2)).listReviews(any(), any(), any(), any(), eq(7));
+    verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(41L));
+    verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(42L));
+    assertEquals(0, failure.threadsLeft());
+    assertEquals(List.of(StrandedThreads.RECHECK_DELAY), waits);
   }
 
   @Test

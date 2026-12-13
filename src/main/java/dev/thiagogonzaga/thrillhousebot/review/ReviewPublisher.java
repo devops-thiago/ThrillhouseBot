@@ -78,7 +78,7 @@ public class ReviewPublisher {
   private final BotIdentity botIdentity;
   private final PendingReviewGuard pendingReviewGuard;
   private final ApprovalWithdrawals approvalWithdrawals;
-  private StrandedThreads strandedThreads;
+  private final StrandedThreads strandedThreads;
 
   /**
    * The summary comment the running round wrote, or found already holding its summary, by pull
@@ -101,7 +101,8 @@ public class ReviewPublisher {
       PrLabeler labeler,
       ThrillhouseConfig config,
       BotIdentity botIdentity,
-      PendingReviewGuard pendingReviewGuard) {
+      PendingReviewGuard pendingReviewGuard,
+      WithdrawalTiming timing) {
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
     this.reviewThreadService = reviewThreadService;
@@ -111,8 +112,7 @@ public class ReviewPublisher {
     this.botIdentity = botIdentity;
     this.pendingReviewGuard = pendingReviewGuard;
     this.approvalWithdrawals = new ApprovalWithdrawals(reviewClient, config, botIdentity);
-    this.strandedThreads =
-        new StrandedThreads(reviewClient, botIdentity, StrandedThreads.RECHECK_DELAY);
+    this.strandedThreads = new StrandedThreads(reviewClient, botIdentity, timing);
     this.inlineThreads =
         new InlineFindingThreads(
             reviewClient, reviewThreadService, suggestionFormatter, config, botIdentity);
@@ -1851,14 +1851,6 @@ public class ReviewPublisher {
             auth, owner, repo, prNumber, commitSha, Optional.empty()),
         result,
         lineResolver);
-  }
-
-  /**
-   * Sets how long {@link StrandedThreads} waits before it reads the reviews a second time after a
-   * lost review post (#1767), so a test need not wait {@link StrandedThreads#RECHECK_DELAY}.
-   */
-  void recheckStrandedThreadsAfter(java.time.Duration delay) {
-    strandedThreads = new StrandedThreads(reviewClient, botIdentity, delay);
   }
 
   /** {@link InlineFindingThreads#post}: the round's findings as threads on {@code target}. */

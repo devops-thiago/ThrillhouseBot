@@ -85,7 +85,8 @@ class PostedThreadCommentTest {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new WithdrawalTiming());
   }
 
   private static ReviewResult resultOf(Finding finding) {

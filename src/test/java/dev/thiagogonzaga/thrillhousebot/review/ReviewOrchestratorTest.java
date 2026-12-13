@@ -233,7 +233,8 @@ class ReviewOrchestratorTest {
             labeler,
             config,
             BOT_ID,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     verdictBuilder =
         new VerdictBuilder(summaryGenerator, followUpAnalyzer, BOT_ID, BlockingStrictness.BALANCED);
     var budgetPlanner =
@@ -13244,7 +13245,8 @@ class ReviewOrchestratorTest {
               labeler,
               config,
               BOT_ID,
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new WithdrawalTiming());
       var realOrchestrator = newOrchestrator();
 
       realOrchestrator.review(
@@ -13320,7 +13322,8 @@ class ReviewOrchestratorTest {
               labeler,
               config,
               BOT_ID,
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new WithdrawalTiming());
       orchestrator = newOrchestrator(new OutdatedOutputHider(config, visibility, BOT_ID));
       // VerdictBuilder always calls generate(SummaryRequest, SummaryInputs). The class setup stubs
       // that overload to an empty summary, which publishes no comment.

@@ -53,12 +53,14 @@ final class StrandedThreads {
 
   private final GitHubReviewClient reviewClient;
   private final BotIdentity botIdentity;
-  private final Duration recheckDelay;
+  private final WithdrawalTiming timing;
 
-  StrandedThreads(GitHubReviewClient reviewClient, BotIdentity botIdentity, Duration recheckDelay) {
+  /** {@code timing} waits {@link #RECHECK_DELAY} between the two reads. */
+  StrandedThreads(
+      GitHubReviewClient reviewClient, BotIdentity botIdentity, WithdrawalTiming timing) {
     this.reviewClient = reviewClient;
     this.botIdentity = botIdentity;
-    this.recheckDelay = recheckDelay;
+    this.timing = timing;
   }
 
   /**
@@ -86,7 +88,7 @@ final class StrandedThreads {
     if (landed(post, separateComments.size(), failure, where)) {
       return;
     }
-    if (!paused(recheckDelay)) {
+    if (!timing.pause(RECHECK_DELAY)) {
       Log.warnf(
           "The wait before reading the reviews on %s again was interrupted — leaving the %d inline"
               + " comment(s) posted on their own",
@@ -151,17 +153,6 @@ final class StrandedThreads {
     Log.infof(
         "The review on %s reads as posted after its post failed — treating it as posted", where);
     return true;
-  }
-
-  /** Waits {@code delay}; false when the wait was interrupted, with the interrupt kept. */
-  static boolean paused(Duration delay) {
-    try {
-      Thread.sleep(delay);
-      return true;
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      return false;
-    }
   }
 
   /**

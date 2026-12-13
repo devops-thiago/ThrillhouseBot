@@ -79,7 +79,8 @@ class ReviewPublisherAgentPromptTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
   }
 
   @Test
@@ -164,7 +165,8 @@ class ReviewPublisherAgentPromptTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     when(reviewClient.createPullRequestComment(any(), any(), any(), any(), eq(9), any()))
         .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(1L, "c", FILE, 1));
 

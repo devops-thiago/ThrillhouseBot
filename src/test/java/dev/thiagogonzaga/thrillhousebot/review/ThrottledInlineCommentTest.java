@@ -118,7 +118,8 @@ class ThrottledInlineCommentTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
   }
 
   /** GitHub throttles the first attempt only: the repeat is the same comment, on the same line. */

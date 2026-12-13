@@ -109,7 +109,8 @@ class RescuedFindingLostWriteTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
   }
 
   /**

@@ -220,7 +220,8 @@ class ModelSuppliedTextInLogLinesTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     var result =
         ReviewResult.builder(
                 List.of(

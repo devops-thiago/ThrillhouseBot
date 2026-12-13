@@ -95,7 +95,8 @@ class NotPostedInlineListTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new WithdrawalTiming());
 
   @BeforeEach
   void stubConfig() {
@@ -469,7 +470,8 @@ class NotPostedInlineListTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("acme-reviewer[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
 
     acme.postReview(
         new ReviewPublisher.PostReviewRequest(

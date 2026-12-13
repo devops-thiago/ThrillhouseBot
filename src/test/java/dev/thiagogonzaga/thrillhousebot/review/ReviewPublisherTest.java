@@ -94,7 +94,8 @@ class ReviewPublisherTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new WithdrawalTiming());
 
   @BeforeEach
   void stubReviewConfig() {
@@ -310,7 +311,8 @@ class ReviewPublisherTest {
             mock(PrLabeler.class),
             configWithGithubOnly(),
             BotIdentity.of("thrillhousebot"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     var firstReview =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -359,7 +361,8 @@ class ReviewPublisherTest {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new WithdrawalTiming());
   }
 
   @Test

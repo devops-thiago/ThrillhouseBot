@@ -158,7 +158,8 @@ class FollowUpDeltaSummaryTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     var changed = new DiffLineResolver(Map.of(), List.of(file));
 
     var notInTheDiff = new DiffLineResolver(Map.of(), List.of("another/File.java"));

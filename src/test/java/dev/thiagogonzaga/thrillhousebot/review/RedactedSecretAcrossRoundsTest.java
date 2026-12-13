@@ -262,7 +262,8 @@ class RedactedSecretAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     assertTrue(
         publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, true)).standsIn());
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);

@@ -346,7 +346,8 @@ final class BotNameCensus {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new WithdrawalTiming());
   }
 
   /** The one comment posted through {@code comments}, as GitHub gets it. */

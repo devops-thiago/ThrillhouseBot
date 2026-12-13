@@ -98,7 +98,8 @@ class FindingsManifestThreadTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
   }
 
   private static Finding finding(RiskLevel risk, Confidence confidence, String file, int line) {

@@ -606,7 +606,8 @@ final class BotNameReplies {
         mock(PrLabeler.class),
         publisherConfig(maxComments),
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new WithdrawalTiming());
   }
 
   /** A publisher for {@code identity} on {@code config} that posts no conversation comment. */
@@ -624,7 +625,8 @@ final class BotNameReplies {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new WithdrawalTiming());
   }
 
   /** The configuration of a publisher that opens at most {@code maxComments} inline threads. */

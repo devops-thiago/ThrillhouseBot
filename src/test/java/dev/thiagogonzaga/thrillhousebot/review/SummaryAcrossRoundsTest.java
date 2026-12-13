@@ -257,7 +257,8 @@ class SummaryAcrossRoundsTest {
           mock(PrLabeler.class),
           configWithWriteBudget(),
           BOT,
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new WithdrawalTiming());
 
   /** A test PR (one file, +4) is over these thresholds, so only the #933 guard can silence it. */
   private final VerdictBuilder nudgingBuilder =
@@ -883,7 +884,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     var earliest = scenario.priors().get(scenario.priors().size() - 1).findings().get(0);
     var inline =
         threads == Threads.EARLIER_THREADED
@@ -1073,7 +1075,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             ACME,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta";
     var stillOpen =
         List.of(
@@ -1160,7 +1163,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     var ctx = context(List.of(roundOne), List.of(), false, true, threads, PATCH);
     var result = builder.build(ctx, response(raisedOverRoundOne, statuses), CI_CLEAR, plan);
     assertEquals(
@@ -1234,7 +1238,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new WithdrawalTiming());
     posting.publishSummary(
         new ReviewPublisher.SummaryRequest(
             "auth",
@@ -1653,7 +1658,8 @@ class SummaryAcrossRoundsTest {
         mock(PrLabeler.class),
         config,
         BOT,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new WithdrawalTiming());
   }
 
   private String postedReviewBody(
@@ -2219,7 +2225,8 @@ class SummaryAcrossRoundsTest {
           mock(PrLabeler.class),
           configWithWriteBudget(),
           BOT,
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new WithdrawalTiming());
 
   private static final ReviewOrchestrator.ReviewRequest REQUEST =
       ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
