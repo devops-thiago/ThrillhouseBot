@@ -130,6 +130,11 @@ All notable changes to ThrillhouseBot.
   there cannot be told from an earlier one because the round could not list the reviews when it
   began, or if a comment cannot be deleted, the comments stay and the failure notice says that some
   may remain. Rounds that post through a pending review are unchanged.
+- **The log line for a round whose head GitHub does not compare as ahead reads for every status**
+  (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
+  diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
+  head to it as diverged, not ahead", and a comparison that carries no status says so instead of
+  leaving the word out. Only the log text changes.
 
 ### Errata
 

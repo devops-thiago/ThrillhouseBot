@@ -27,6 +27,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.CompareResponse;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -37,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.logging.Level;
 import org.junit.jupiter.api.Test;
 
 /** Which files changed since each prior round's head (#1319), from one comparison per head. */
@@ -289,6 +291,35 @@ class RoundFileChangesTest {
 
     assertEquals(FileChange.UNKNOWN, changes.since(0, "src/B.java"));
     assertEquals(FileChange.UNKNOWN, changes.since(1, "src/B.java"));
+  }
+
+  /**
+   * The line names GitHub's status as a word of its own (#1765): "the head is diverged it" read
+   * only for "behind". A comparison without a status says so instead of leaving the word out.
+   */
+  @Test
+  void theSkippedComparisonsLineReadsForEveryStatus() {
+    compares("wentback", new CompareResponse(1, List.of(file("src/A.java")), "behind"));
+    compares("forked", new CompareResponse(2, List.of(file("src/A.java")), "diverged"));
+    compares("nostatus", new CompareResponse(1, List.of(file("src/A.java"))));
+    compares("blank", new CompareResponse(1, List.of(file("src/A.java")), " "));
+
+    try (var log = CapturedLog.of(RoundFileChanges.class)) {
+      var changes = changes("wentback", "forked", "nostatus", "blank");
+      for (int round = 0; round < 4; round++) {
+        changes.since(round, "src/B.java");
+      }
+
+      assertEquals(
+          List.of(
+              "Not reading file changes since wentback: GitHub compares the head to it as behind,"
+                  + " not ahead",
+              "Not reading file changes since forked: GitHub compares the head to it as diverged,"
+                  + " not ahead",
+              "Not reading file changes since nostatus: GitHub's comparison carries no status",
+              "Not reading file changes since blank: GitHub's comparison carries no status"),
+          log.at(Level.INFO));
+    }
   }
 
   @Test
