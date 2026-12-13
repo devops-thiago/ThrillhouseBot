@@ -1673,6 +1673,10 @@ class LinkedIssueCriteriaTest {
       assertEquals(
           List.of(own), unmetRecorded(ISSUE_291, List.of(own), EXPIRY_422).replaced(), reference);
     }
+    // So is one opening the gap, with nothing before it.
+    var opening = "#291's criterion \"" + EXPIRY_422 + "\" is unmet.";
+    assertEquals(
+        List.of(opening), unmetRecorded(ISSUE_291, List.of(opening), EXPIRY_422).replaced());
   }
 
   @Test
