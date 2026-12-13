@@ -21,7 +21,7 @@ All notable changes to ThrillhouseBot.
 
 ### Fixed
 
-- **Description vs. Implementation lists a claim once** (#TBD): three shapes of one claim were
+- **Description vs. Implementation lists a claim once** (#1770): three shapes of one claim were
   listed twice. A gap without the `Linked issue #N:` opening now gives way to a linked issue
   criterion's line when everything it quotes is that criterion, whole or up to one of its clause
   breaks, and it names no other issue; a number such as `acme/other#291` is another repository's
