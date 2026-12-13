@@ -365,6 +365,80 @@ class FindingDeduplicatorTest {
   }
 
   @Test
+  void contentWordOverlapCountsNoFunctionWords() {
+    // #1771: two claims about different things, written in the same function words.
+    var first =
+        finding(
+            "medium",
+            "f",
+            1,
+            "Retry delay is fixed",
+            "It is so that the retry delay value is set as it was in the scheduler and is not read"
+                + " from the store at all.");
+    var second =
+        finding(
+            "medium",
+            "f",
+            3,
+            "Webhook host placeholder",
+            "It is so that the webhook host is set as it was in the sink builder and is not taken"
+                + " from the config at all.");
+    assertTrue(
+        FindingDeduplicator.contentOverlap(first, second)
+            >= FindingDeduplicator.CONTENT_OVERLAP_THRESHOLD);
+    assertTrue(
+        FindingDeduplicator.contentWordOverlap(first, second)
+            < FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD);
+    assertEquals(
+        1.0,
+        FindingDeduplicator.contentWordOverlap(
+            first, finding("low", "f", 2, first.title(), first.description())));
+    assertEquals(
+        0.0,
+        FindingDeduplicator.contentWordOverlap(
+            first, finding("low", "f", 2, "Retry delay", "It is the delay.")),
+        "too few content words to measure");
+
+    assertFalse(FindingDeduplicator.sharesContent(first, second));
+    assertTrue(FindingDeduplicator.sharesContent(first, first));
+  }
+
+  @Test
+  void sharesContentFallsBackToEveryTokenBelowTheContentWordsItNeeds() {
+    var open =
+        finding(
+            "medium",
+            "f",
+            10,
+            "Unused variable count",
+            "The variable count is assigned but it is never read anywhere in this function.");
+    var reworded =
+        finding(
+            "medium",
+            "f",
+            15,
+            "Variable count is never read",
+            "count is assigned here but it is never used afterwards.");
+    var other = finding("medium", "f", 12, "Loop bound off", "The range ends early.");
+
+    assertEquals(0.0, FindingDeduplicator.contentWordOverlap(reworded, open));
+    assertTrue(FindingDeduplicator.sharesContent(reworded, open), "8 of 11 tokens");
+    assertFalse(FindingDeduplicator.sharesContent(other, open), "both short, few tokens shared");
+
+    var longer =
+        finding(
+            "medium",
+            "f",
+            11,
+            "Unused variable count in the report builder",
+            "The variable count is assigned by the report builder but it is never read anywhere"
+                + " in this function, so the summary row prints a stale total.");
+    assertTrue(FindingDeduplicator.contentOverlap(reworded, longer) >= 0.45, "tokens agree");
+    assertFalse(FindingDeduplicator.sharesContent(reworded, longer), "one side too short");
+    assertFalse(FindingDeduplicator.sharesContent(longer, reworded));
+  }
+
+  @Test
   void contentOverlapDoesNotReadTheSharedUnverifiedNoteAsCommonSubstance() {
     // #885: a whole round on the verifier's fail-open path gives every finding the same note. It
     // says something about the round, not the defect, so two distinct claims must not look alike
