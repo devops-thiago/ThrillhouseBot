@@ -191,6 +191,56 @@ class CriterionTextTest {
     assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, CRITERIA), afterTheColon);
   }
 
+  /** ThrillhouseBot-test#284's criteria, the issue #301 is linked to. */
+  private static final List<String> REMINDERS =
+      List.of(
+          "The board lists every reminder due from today up to and including the configured"
+              + " look-ahead window (in days) of each clinic",
+          "Staff can snooze a reminder for 1 to 14 days; snooze requests longer than 14 days are"
+              + " rejected with a validation error",
+          "Uploads up to 1.5 MB are attached to a reminder, and larger ones are refused",
+          "A reminder over 1,500 characters is cut, and the cut is logged");
+
+  // #1770: ThrillhouseBot-test#301 quoted the snooze criterion up to its semicolon. A quote that
+  // opens one criterion and stops at that criterion's clause break states it, as one stopping
+  // between two words does.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '\0',
+      textBlock =
+          """
+          1 | "Staff can snooze a reminder for 1 to 14 days" — no changed file declares any snooze handling or validation.
+          1 | Staff can snooze a reminder for 1 to 14 days; — nothing validates the range
+          2 | "Uploads up to 1.5 MB are attached to a reminder" — no attachment handling
+          3 | "A reminder over 1,500 characters is cut" — nothing cuts it
+          -1 | "Uploads up to 1" — a quote cut inside a number
+          -1 | "A reminder over 1" — a quote cut inside a number
+          """)
+  void aQuoteEndingAtTheCriterionsClauseBreakStatesIt(int expected, String afterTheColon) {
+    assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, REMINDERS), afterTheColon);
+  }
+
+  // #1770: a gap without the "Linked issue #N:" opening states a criterion only by quoting it,
+  // whole or up to a word or clause break, and quoting nothing else; the word rule plays no part.
+  @Test
+  void quotedPassagesNameACriterionOnlyWhenEachIsThatCriterionOrItsOpening() {
+    var snooze = "Staff can snooze a reminder for 1 to 14 days";
+    var board = "The board lists every reminder due from today";
+    var bracket =
+        "The board lists every reminder due from today up to and including the configured"
+            + " look-ahead window (in days";
+
+    assertEquals(1, CriterionText.ofQuotes(List.of(REMINDERS.get(1)), REMINDERS));
+    assertEquals(1, CriterionText.ofQuotes(List.of(snooze, "**" + snooze + "**"), REMINDERS));
+    assertEquals(0, CriterionText.ofQuotes(List.of(board), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(snooze, board), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(snooze, "snooze"), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(), REMINDERS));
+    // A closing bracket is no clause break, and a cut that leaves most words is no quote of it.
+    assertEquals(-1, CriterionText.ofQuotes(List.of(bracket), REMINDERS));
+  }
+
   @Test
   void anOpeningSharedByTwoCriteriaNamesNeitherAndAWholeCriterionWithItsDashNamesTheLongest() {
     var uploads =

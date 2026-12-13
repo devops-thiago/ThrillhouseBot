@@ -21,6 +21,17 @@ All notable changes to ThrillhouseBot.
 
 ### Fixed
 
+- **Description vs. Implementation lists a claim once** (#TBD): three shapes of one claim were
+  listed twice. A gap that quotes a linked issue's criterion without opening with
+  `Linked issue #N:` now gives way to that criterion's line, as long as it quotes nothing else and
+  names no other issue. A `Linked issue #N:` gap that quotes a criterion only up to a clause break,
+  such as the semicolon in "for 1 to 14 days; longer requests are rejected", now counts as stating
+  that criterion. It gives way to the criterion's line and leaves when the criterion is judged
+  met. Two gaps where one says "unnotified" and the other "not notified" now collapse to the first
+  instead of reading as opposite claims. The ribbon's "Description gaps" count drops with them.
+  Gaps about different criteria, about another issue, or saying "sanitized" against "not
+  sanitized" stay apart as before.
+
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created

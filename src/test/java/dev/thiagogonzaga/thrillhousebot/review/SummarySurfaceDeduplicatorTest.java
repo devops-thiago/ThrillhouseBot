@@ -247,6 +247,65 @@ class SummarySurfaceDeduplicatorTest {
         surfaces.fileSummaries().get("src/A.java"));
   }
 
+  /**
+   * ThrillhouseBot-test#299's two gaps (#1770): one says "unnotified", the other "not notified".
+   */
+  private static final String UNNOTIFIED =
+      "Linked issue #288: \"organisers export a track's accepted talks and notify speakers\" —"
+          + " decide() notifies only the first accepted proposal's speaker, leaving other speakers"
+          + " of an accepted track unnotified.";
+
+  private static final String NOT_NOTIFIED =
+      "Linked issue #288: \"organisers ... notify speakers\" — decide() notifies only the first"
+          + " accepted proposal's speaker, so other speakers of an accepted track are not"
+          + " notified.";
+
+  @Test
+  void aWordWithANegatingPrefixAgreesWithItsNegatedFormSoTheTwoGapsAreOne() {
+    // Every word of the "not notified" gap is in the other, and only it negates: read on the
+    // negator alone the two assert opposite things. "unnotified" carries its negation inside the
+    // word, so they say the same thing, whichever comes first.
+    assertEquals(
+        List.of(UNNOTIFIED),
+        SummarySurfaceDeduplicator.collapse(List.of(UNNOTIFIED, NOT_NOTIFIED), Map.of(), List.of())
+            .descriptionGaps());
+    assertEquals(
+        List.of(NOT_NOTIFIED),
+        SummarySurfaceDeduplicator.collapse(List.of(NOT_NOTIFIED, UNNOTIFIED), Map.of(), List.of())
+            .descriptionGaps());
+  }
+
+  @Test
+  void aNegatingPrefixOnAnotherWordThanTheNegatedOneLeavesTheOppositeClaimsApart() {
+    var sanitized =
+        "The description says the uploaded file name is sanitized before it is written to disk"
+            + " by the unchecked writer.";
+    var notSanitized =
+        "The description says the uploaded file name is not sanitized before it is written to"
+            + " disk.";
+    var unsanitized =
+        "The description says the uploaded file name is unsanitized before it is written to"
+            + " disk by the writer.";
+
+    // "unchecked" is no negation of anything the negated side says: the two still contradict.
+    assertEquals(
+        List.of(sanitized, notSanitized),
+        SummarySurfaceDeduplicator.collapse(List.of(sanitized, notSanitized), Map.of(), List.of())
+            .descriptionGaps());
+    assertEquals(
+        List.of(notSanitized),
+        SummarySurfaceDeduplicator.collapse(List.of(notSanitized, unsanitized), Map.of(), List.of())
+            .descriptionGaps());
+    // "unsanitized" against "not sanitized": one claim, so a finding stating it takes the gap.
+    assertEquals(
+        List.of(),
+        SummarySurfaceDeduplicator.collapse(
+                List.of(unsanitized),
+                Map.of(),
+                List.of(finding("Uploaded file name is not sanitized before it is written")))
+            .descriptionGaps());
+  }
+
   @Test
   void oppositePolarityStillCollapsesWhenTheTwoAlsoDifferInSubstance() {
     // A description gap normally quotes the PR's affirmative promise while the finding reports the

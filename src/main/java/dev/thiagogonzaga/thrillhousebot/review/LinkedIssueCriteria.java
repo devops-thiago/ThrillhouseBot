@@ -30,7 +30,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -118,6 +120,9 @@ final class LinkedIssueCriteria {
 
   /** The section's line counting the criteria it left out. */
   private static final Pattern MORE_NOT_SHOWN = Pattern.compile("^- \\(\\d++ more not shown\\)$");
+
+  /** An issue referenced by its number: "#291". */
+  private static final Pattern ISSUE_REFERENCE = Pattern.compile("#\\d++");
 
   /** The task-list mark the section keeps before a criterion: "[ ] " or "[x] ". */
   private static final Pattern TASK_MARK = Pattern.compile("^\\[[ xX]]\\s*+");
@@ -404,10 +409,11 @@ final class LinkedIssueCriteria {
   }
 
   /**
-   * Whether {@code gap} states a criterion one of {@code records} stands for ({@link
-   * CriterionText#ofGap}): the summary call's own gap on it, which the prompt asks to shorten the
-   * criterion, or a line an earlier version posted for the verdict. A gap naming another issue than
-   * the linked one states none of its criteria.
+   * Whether {@code gap} states a criterion one of {@code records} stands for: the summary call's
+   * own gap on it, which the prompt asks to shorten the criterion, or a line an earlier version
+   * posted for the verdict ({@link CriterionText#ofGap}); or a gap that does not open with {@code
+   * Linked issue #N:} and quotes that criterion and nothing else ({@link CriterionText#ofQuotes},
+   * #1770). A gap naming another issue than the linked one states none of its criteria.
    *
    * @param linkedKeys the issues the section links
    * @param criteria the linked issue's criteria as the section lists them
@@ -417,18 +423,41 @@ final class LinkedIssueCriteria {
       List<ReviewResponse.CriterionVerdict> records,
       Set<String> linkedKeys,
       List<String> criteria) {
-    var linked = DescriptionGapCarryover.linkedIssueGap(gap);
-    if (linked == null || records.isEmpty() || pointsAtFinding(gap)) {
+    if (records.isEmpty() || pointsAtFinding(gap)) {
       return false;
     }
-    var named = DescriptionGapCarryover.issuesNamed(linked.group(1));
+    var linked = DescriptionGapCarryover.linkedIssueGap(gap);
+    var named =
+        linked == null
+            ? issuesReferenced(gap)
+            : DescriptionGapCarryover.issuesNamed(linked.group(1));
     if (!named.isEmpty() && !named.equals(linkedKeys)) {
       return false;
     }
-    var at = CriterionText.ofGap(linked.group(2), criteria);
+    var at =
+        linked == null
+            ? CriterionText.ofQuotes(quotedPassages(gap), criteria)
+            : CriterionText.ofGap(linked.group(2), criteria);
     return at >= 0
         && records.stream()
             .anyMatch(saved -> saved.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
+  }
+
+  /** The issues {@code text} references by number ({@code #291}), each once. */
+  private static Set<String> issuesReferenced(String text) {
+    return ISSUE_REFERENCE
+        .matcher(text)
+        .results()
+        .map(MatchResult::group)
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * What each passage {@code text} quotes holds ({@link #quotes}), curly quotes read as straight.
+   */
+  private static List<String> quotedPassages(String text) {
+    var folded = text.replace('“', '"').replace('”', '"').replace('‘', '\'').replace('’', '\'');
+    return quotes(folded).stream().map(passage -> passage.body(folded)).toList();
   }
 
   /**
