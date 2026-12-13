@@ -108,6 +108,7 @@ class BatchedInlineReviewTest {
     guard = new PendingReviewGuard(Duration.ofMillis(10));
     commentClient = mock(GitHubCommentClient.class);
     publisher = publisher(config);
+    publisher.recheckStrandedThreadsAfter(Duration.ZERO);
   }
 
   private ReviewPublisher publisher(ThrillhouseConfig publisherConfig) {
@@ -1130,6 +1131,100 @@ class BatchedInlineReviewTest {
         .deletePullRequestComment(any(), any(), eq("owner"), eq("repo"), eq(7), eq(41L));
     assertTrue(failure.mayHaveLanded());
     assertEquals(0, failure.threadsLeft());
+    // A lost write can show up late, so the comments go only after a second read misses it too.
+    verify(reviewClient, times(2)).listReviews(any(), any(), any(), any(), eq(7));
+  }
+
+  @Test
+  void aReviewThatShowsUpOnTheSecondReadCountsTheRoundAsPosted() {
+    separateCommentThenReviewPostFails(502);
+    var wrapper = new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(List.of(wrapper))
+        .thenReturn(
+            List.of(
+                wrapper,
+                new GitHubReviewClient.ReviewResponse(
+                    51L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT)));
+    var bug = finding(1, "Bug");
+
+    var posted =
+        publisher.postReview(
+            "Bearer tok",
+            "owner",
+            "repo",
+            7,
+            "sha",
+            result(ReviewState.REQUEST_CHANGES, bug),
+            new DiffLineResolver(Map.of(FILE, PATCH)));
+
+    assertEquals(ManifestThreads.PostedThreads.of(List.of(bug)), posted);
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  @Test
+  void aSecondReadThatFailsDeletesNothing() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(List.of())
+        .thenThrow(new RuntimeException("read timeout"));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertEquals(1, failure.threadsLeft());
+    assertEquals("read timeout", failure.getSuppressed()[0].getMessage());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  @Test
+  void aCommentAlreadyGoneCountsAsDeleted() {
+    separateCommentThenReviewPostFails(500);
+    doThrow(new WebApplicationException(Response.status(404).build()))
+        .when(reviewClient)
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertEquals(0, failure.threadsLeft());
+  }
+
+  @Test
+  void aWaitCutShortBeforeTheSecondReadDeletesNothing() {
+    separateCommentThenReviewPostFails(500);
+    var stranded =
+        new StrandedThreads(
+            reviewClient, BotIdentity.of("thrillhousebot[bot]"), Duration.ofHours(1));
+    var request =
+        new ReviewPublisher.PostReviewRequest(
+            "Bearer tok",
+            "owner",
+            "repo",
+            7,
+            "sha",
+            result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")),
+            new DiffLineResolver(Map.of(FILE, PATCH)),
+            false,
+            List.of());
+    var lost = ReviewPostException.ambiguous("review lost", null);
+
+    Thread.currentThread().interrupt();
+    try {
+      var failure =
+          assertThrows(
+              ReviewPostException.class, () -> stranded.settle(request, List.of(41L), lost));
+
+      assertEquals(1, failure.threadsLeft());
+      assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept");
+    } finally {
+      Thread.interrupted();
+    }
+    verify(reviewClient).listReviews(any(), any(), any(), any(), eq(7));
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
   }
 
   @Test
@@ -1177,7 +1272,7 @@ class BatchedInlineReviewTest {
   @Test
   void aCommentThatCannotBeDeletedIsCountedAndTheRoundStillFails() {
     separateCommentThenReviewPostFails(500);
-    doThrow(new RuntimeException("delete failed"))
+    doThrow(new WebApplicationException(Response.status(500).build()))
         .when(reviewClient)
         .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
 

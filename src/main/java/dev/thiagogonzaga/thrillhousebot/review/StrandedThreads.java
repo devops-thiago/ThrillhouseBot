@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import io.quarkus.logging.Log;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -28,28 +29,36 @@ import java.util.stream.Collectors;
  * later round reads its findings, so a comment it leaves keeps a finding marker nothing tracks.
  * {@link ReviewPublisher} owns the one instance.
  *
- * <p>Only a failure that may have landed the review (a timeout, a reset, a 5xx) is looked into. A
- * read of the pull request's reviews decides: when the bot's review for this round is there, the
- * round counts as posted, as the batched submit counts a review that reads as submitted; when it is
- * not, the comments are deleted by the ids their own posts returned, and the round still fails.
- * When the read fails, or the review was refused and its comment fallback failed too (that comment
- * may carry the body pointing at the threads), nothing is deleted and the failure says how many
- * comments may remain, for the failure notice. So too when a bot review on the head is found but
- * the reviews were not listed before the round began ({@code priorReviewsRead} false): that review
- * may be an earlier round's, so whether this one landed cannot be told. A delete that fails is
- * logged and counted the same way; it never changes the failure the round reports.
+ * <p>Only a failure that may have landed the review (a timeout, a reset, a 5xx) is looked into. Two
+ * reads of the pull request's reviews, {@link #RECHECK_DELAY} apart, decide, since a write whose
+ * answer was lost may show up late: when either finds the bot's review for this round, the round
+ * counts as posted, as the batched submit counts a review that reads as submitted; when both miss
+ * it, the comments are deleted by the ids their own posts returned (one already gone counts as
+ * deleted), and the round still fails. When a read fails or the wait is interrupted, or the review
+ * was refused and its comment fallback failed too (that comment may carry the body pointing at the
+ * threads), nothing is deleted and the failure says how many comments may remain, for the failure
+ * notice. So too when a bot review on the head is found but the reviews were not listed before the
+ * round began ({@code priorReviewsRead} false): that review may be an earlier round's, so whether
+ * this one landed cannot be told. A delete that fails is logged and counted the same way; it never
+ * changes the failure the round reports.
  */
 final class StrandedThreads {
 
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String REVIEW_PENDING = "PENDING";
+  private static final int NOT_FOUND = 404;
+
+  /** How long the second read of the reviews waits after the first finds none of this round. */
+  static final Duration RECHECK_DELAY = Duration.ofSeconds(3);
 
   private final GitHubReviewClient reviewClient;
   private final BotIdentity botIdentity;
+  private final Duration recheckDelay;
 
-  StrandedThreads(GitHubReviewClient reviewClient, BotIdentity botIdentity) {
+  StrandedThreads(GitHubReviewClient reviewClient, BotIdentity botIdentity, Duration recheckDelay) {
     this.reviewClient = reviewClient;
     this.botIdentity = botIdentity;
+    this.recheckDelay = recheckDelay;
   }
 
   /**
@@ -72,35 +81,19 @@ final class StrandedThreads {
           where, separateComments.size());
       throw failure.leavingThreads(separateComments.size());
     }
-    List<GitHubReviewClient.ReviewResponse> reviews;
-    try {
-      reviews =
-          reviewClient.listReviews(post.auth(), ACCEPT, post.owner(), post.repo(), post.prNumber());
-    } catch (RuntimeException readFailure) {
-      Log.warnf(
-          "Could not read the reviews on %s after the review post failed — leaving the %d inline"
-              + " comment(s) posted on their own, since the review may hold them",
-          where, separateComments.size());
-      var left = failure.leavingThreads(separateComments.size());
-      left.addSuppressed(readFailure);
-      throw left;
+    // A write whose answer was lost can take a moment to show up in the listing, so the comments go
+    // only when a second read, after a short wait, misses the review too.
+    if (landed(post, separateComments.size(), failure, where)) {
+      return;
     }
-    var earlier =
-        post.priorReviews().stream()
-            .map(GitHubReviewClient.ReviewResponse::id)
-            .collect(Collectors.toSet());
-    if (reviews.stream().anyMatch(review -> isThisRoundsReview(review, post, earlier))) {
-      if (!post.priorReviewsRead()) {
-        // #1767: with no earlier listing, the bot review found may be an earlier round's.
-        Log.warnf(
-            "A bot review with a body is on the head of %s, but the reviews were not listed before"
-                + " the round began, so it may be an earlier one — leaving the %d inline"
-                + " comment(s) posted on their own",
-            where, separateComments.size());
-        throw failure.leavingThreads(separateComments.size());
-      }
-      Log.infof(
-          "The review on %s reads as posted after its post failed — treating it as posted", where);
+    if (!paused(recheckDelay)) {
+      Log.warnf(
+          "The wait before reading the reviews on %s again was interrupted — leaving the %d inline"
+              + " comment(s) posted on their own",
+          where, separateComments.size());
+      throw failure.leavingThreads(separateComments.size());
+    }
+    if (landed(post, separateComments.size(), failure, where)) {
       return;
     }
     var left = 0;
@@ -114,6 +107,61 @@ final class StrandedThreads {
             + " their own",
         where, separateComments.size() - left, separateComments.size());
     throw failure.leavingThreads(left);
+  }
+
+  /**
+   * Whether one read of the pull request's reviews finds the review this round posted. Throws
+   * {@code failure}, with {@code separate} comments left, when the read fails or when a review
+   * found cannot be told from one posted before the round began.
+   */
+  private boolean landed(
+      ReviewPublisher.PostReviewRequest post,
+      int separate,
+      ReviewPostException failure,
+      String where) {
+    List<GitHubReviewClient.ReviewResponse> reviews;
+    try {
+      reviews =
+          reviewClient.listReviews(post.auth(), ACCEPT, post.owner(), post.repo(), post.prNumber());
+    } catch (RuntimeException readFailure) {
+      Log.warnf(
+          "Could not read the reviews on %s after the review post failed — leaving the %d inline"
+              + " comment(s) posted on their own, since the review may hold them",
+          where, separate);
+      var left = failure.leavingThreads(separate);
+      left.addSuppressed(readFailure);
+      throw left;
+    }
+    var earlier =
+        post.priorReviews().stream()
+            .map(GitHubReviewClient.ReviewResponse::id)
+            .collect(Collectors.toSet());
+    if (reviews.stream().noneMatch(review -> isThisRoundsReview(review, post, earlier))) {
+      return false;
+    }
+    if (!post.priorReviewsRead()) {
+      // #1767: with no earlier listing, the bot review found may be an earlier round's.
+      Log.warnf(
+          "A bot review with a body is on the head of %s, but the reviews were not listed before"
+              + " the round began, so it may be an earlier one — leaving the %d inline comment(s)"
+              + " posted on their own",
+          where, separate);
+      throw failure.leavingThreads(separate);
+    }
+    Log.infof(
+        "The review on %s reads as posted after its post failed — treating it as posted", where);
+    return true;
+  }
+
+  /** Waits {@code delay}; false when the wait was interrupted, with the interrupt kept. */
+  static boolean paused(Duration delay) {
+    try {
+      Thread.sleep(delay);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
   }
 
   /**
@@ -143,6 +191,12 @@ final class StrandedThreads {
           post.auth(), ACCEPT, post.owner(), post.repo(), post.prNumber(), commentId);
       return true;
     } catch (RuntimeException e) {
+      if (ReviewPublisher.webApplicationFailure(e)
+          .filter(gone -> gone.getResponse().getStatus() == NOT_FOUND)
+          .isPresent()) {
+        // Someone removed it already, which is what the delete was for.
+        return true;
+      }
       Log.warnf(
           e,
           "Could not delete inline comment %d on %s after the review post failed — it stays with"
