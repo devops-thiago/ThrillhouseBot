@@ -36,6 +36,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerifier;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -210,7 +211,7 @@ class FindingPipelineSecurityScanTest {
                 holder.add(
                     pipeline.run(
                         session,
-                        new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+                        PromptInputs.builder().diff("d").prContext("ctx").build(),
                         ctx,
                         plan,
                         new DiffLineResolver(Map.of()),
@@ -254,7 +255,7 @@ class FindingPipelineSecurityScanTest {
     var result =
         pipeline.run(
             session(),
-            new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+            PromptInputs.builder().diff("d").prContext("ctx").build(),
             context(List.of(dockerfile)),
             plan,
             new DiffLineResolver(Map.of(dockerfile.filename(), dockerfile.patch())),
@@ -278,7 +279,7 @@ class FindingPipelineSecurityScanTest {
     var result =
         pipeline.run(
             session,
-            new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+            PromptInputs.builder().diff("d").prContext("ctx").build(),
             context(List.of(secretFile, podFile)),
             plan,
             new DiffLineResolver(Map.of()),

@@ -37,8 +37,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -1537,7 +1537,14 @@ class VerdictBuilderTest {
     // through the real planner so the whole chain is covered, not only this lane in isolation.
     var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
     var real = new FileDiff("a.java", "modified", 1, 0, 1, "@@ -1,0 +1 @@\n+x");
-    var inputs = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var plan = unbudgetedPlanner().plan(List.of(patchless, real), inputs);
     var ctx = contextWithLineCapOmissions(0, List.of(patchless, real));
 
