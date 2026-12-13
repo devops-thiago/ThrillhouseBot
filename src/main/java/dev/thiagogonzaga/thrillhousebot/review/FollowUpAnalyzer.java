@@ -4304,12 +4304,10 @@ public class FollowUpAnalyzer {
    *       one page as the size limit never enforced 23 lines away (ThrillhouseBot-test#292). Either
    *       way, shared content is counted over content words ({@link #sharesWordsOrTitle}): a short
    *       description shares its function words with any long one, and that is how the cooldown
-   *       hardcoded to 300 seconds read as the placeholder webhook two lines up
-   *       (ThrillhouseBot-test#296, #1771). And a title that names a value the other finding never
-   *       names is about another value ({@link DefectIdentity#namesDifferentValues}), which keeps
-   *       the cooldown finding even when its description follows the webhook finding's own shape.
-   *       Two different MEDIUM or LOW findings inside the window that share enough content words
-   *       and name no such value are still taken for one.
+   *       hardcoded to 300 seconds, sharing 6 of its 21 content words (0.29), read as the
+   *       placeholder webhook two lines up (ThrillhouseBot-test#296, #1771). Two different MEDIUM
+   *       or LOW findings inside the window that share enough content words are still taken for
+   *       one.
    * </ul>
    *
    * <p>The cost is accepted and it is not bounded: a blocking-grade defect the model raises again
@@ -4324,7 +4322,6 @@ public class FollowUpAnalyzer {
       case MEDIUM, LOW ->
           isSameFinding(finding, prior)
               && sharesWordsOrTitle(finding, prior)
-              && !DefectIdentity.namesDifferentValues(finding, prior)
               && (Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
                   || DefectIdentity.sameDefect(finding, prior));
     };

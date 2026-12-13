@@ -31,7 +31,6 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** #961: a later finding replaces an earlier double-check item only when it is the same defect. */
@@ -351,56 +350,6 @@ class DefectIdentityTest {
     var names =
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> DefectIdentity.identifiers(title));
     assertEquals(originalIdentifiers(title), names);
-  }
-
-  @Test
-  void numbersAreValuesThatStandOnTheirOwn() {
-    assertEquals(
-        Set.of("300", "1.5", "64", "999", "3.20", "300000", "10"),
-        DefectIdentity.numbers(
-            "300s cooldown, 1.5x, 64KB, 0-based, page 1, -999 sentinel, alpine:3.20, v2, sha256,"
-                + " 300_000, n-1, len()-16, a[i]*12, 10."));
-    assertEquals(Set.of(), DefectIdentity.numbers(null));
-  }
-
-  /**
-   * One value written two ways is one value: digit-group separators ({@code 50,000} and {@code
-   * 50_000}) and a release named by its shorter form ({@code 0.13} of {@code 0.13.0}). Another
-   * value stays another, however many digits the two share ({@code 300} and {@code 300_000}).
-   */
-  @ParameterizedTest
-  @CsvSource(
-      delimiter = '|',
-      value = {
-        "Batch cap of 50,000 records is never enforced | BATCH_SIZE_HINT = 50_000 is unused. | false",
-        "Batch cap of 50_000 records is never enforced | The 50,000-line cap is not applied. | false",
-        "Image pins zig 0.13 while CI uses another | The Dockerfile installs zig 0.13.0 here. | false",
-        "Read timeout of 30s is too short for the registry | A 30 second timeout is used. | false",
-        "Batch cap of 50,000 records is never enforced | The limit is 300_000 records. | true",
-        "Cooldown is hardcoded to 300 seconds | The cooldown is 300_000 milliseconds. | true",
-        "Cooldown is hardcoded to 300 seconds | Release 1.300 changed it. | true"
-      })
-  void oneValueWrittenTwoWaysIsOneValue(String title, String description, boolean different) {
-    var raised = at("medium", "high", "main.rs", 29, title, "x");
-    var prior = at("medium", "high", "main.rs", 27, "Setting is not configurable", description);
-
-    assertEquals(different, DefectIdentity.namesDifferentValues(raised, prior));
-  }
-
-  @Test
-  void namesDifferentValuesWhenATitleNamesAValueTheOtherFindingNeverNames() {
-    var cooldown = at("medium", "high", "main.rs", 29, "Cooldown hardcoded to 300 seconds", "x");
-    var webhook = at("medium", "high", "main.rs", 27, "Webhook URL is a placeholder", "No value");
-    var restated = at("medium", "high", "main.rs", 31, "Cooldown is not tunable", "Literal 300.");
-    var untitled = at("medium", "high", "main.rs", 31, null, null);
-
-    assertTrue(DefectIdentity.namesDifferentValues(cooldown, webhook));
-    assertTrue(DefectIdentity.namesDifferentValues(webhook, cooldown), "either way round");
-    assertFalse(DefectIdentity.namesDifferentValues(cooldown, restated));
-    assertFalse(DefectIdentity.namesDifferentValues(restated, cooldown));
-    assertFalse(DefectIdentity.namesDifferentValues(webhook, restated), "no title names one");
-    assertTrue(DefectIdentity.namesDifferentValues(cooldown, untitled));
-    assertFalse(DefectIdentity.namesDifferentValues(untitled, webhook));
   }
 
   @Test

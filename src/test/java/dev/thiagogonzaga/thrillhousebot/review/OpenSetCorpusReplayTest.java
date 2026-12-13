@@ -650,7 +650,7 @@ class OpenSetCorpusReplayTest {
   private static final String COOLDOWN_TITLE =
       "Cooldown window is hardcoded to 300 seconds instead of being configurable";
 
-  /** The same title without the value, so only the description's words can tell the two apart. */
+  /** The same title without the value: the description's content words alone tell the two apart. */
   private static final String COOLDOWN_TITLE_WITHOUT_VALUE =
       "Cooldown window is hardcoded instead of being configurable";
 
@@ -681,10 +681,10 @@ class OpenSetCorpusReplayTest {
    * webhook domain…": two literals in one constructor block. Counted over every token, the short
    * cooldown description shares 17 of its 36 with the long webhook one, nearly all of them function
    * words ("the", "is", "so", "as"), so the tolerant test still pairs them. Counted over content
-   * words they share 6 of 20 or 21, under {@link
-   * FindingDeduplicator#CONTENT_WORD_OVERLAP_THRESHOLD}, with the value in the title or without it.
-   * Rated MEDIUM or LOW it was dropped as the thread's repeat, and no other finding on the pull
-   * request reports it.
+   * words they share 6 of 21, 0.29, under {@link
+   * FindingDeduplicator#CONTENT_WORD_OVERLAP_THRESHOLD} (6 of 20 with the value taken out of the
+   * title). Rated MEDIUM or LOW it was dropped as the thread's repeat, and no other finding on the
+   * pull request reports it.
    */
   @ParameterizedTest
   @CsvSource({
@@ -712,47 +712,11 @@ class OpenSetCorpusReplayTest {
     assertTrue(
         FindingDeduplicator.contentWordOverlap(raised, prior)
             < FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD);
-    assertEquals(valueInTitle, DefectIdentity.namesDifferentValues(raised, prior));
     assertFalse(FollowUpAnalyzer.isRepeat(raised, prior));
 
     var guarded = guardedBesideThread(pullRequest, prior, raised);
 
     assertEquals(List.of(raised), guarded.findings());
-  }
-
-  /**
-   * What the value adds over the content words: a cooldown finding whose long description follows
-   * the webhook finding's own shape (a literal in a constructor call, no setting read, no key
-   * documented, add a variable and document it) shares most of its content words with it, so the
-   * content words alone take it for the thread's repeat. Its title names the 300 the webhook
-   * finding never names, so it is kept.
-   */
-  @ParameterizedTest
-  @CsvSource({"medium", "low"})
-  void aParallelDescriptionIsKeptByTheValueItsTitleNames(String risk) throws IOException {
-    var webhook = finding(load(296), "rust/src/main.rs", 27, "Alerts are hardwired");
-    var parallel =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            "rust/src/main.rs",
-            29,
-            COOLDOWN_TITLE,
-            "The ingester is constructed with a literal cooldown: let ingester ="
-                + " Arc::new(Ingester::new(sink, history, cfg.threshold_c, 300));. The threshold"
-                + " comes from Config, but nothing in the diff reads a cooldown setting from"
-                + " configuration, and docs/CONFIG-RUST.md lists no cooldown key, so an operator"
-                + " has no way to tune how long a sensor stays silent after an alert. Per the PR"
-                + " description, settings are read from environment variables. Add a"
-                + " RAIL_COOLDOWN_SECS variable in rust/src/config.rs and use it here, and"
-                + " document it in docs/CONFIG-RUST.md.",
-            null,
-            null);
-    assertTrue(
-        FindingDeduplicator.contentWordOverlap(parallel, webhook)
-            >= FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD);
-    assertTrue(DefectIdentity.namesDifferentValues(parallel, webhook));
-    assertFalse(FollowUpAnalyzer.isRepeat(parallel, webhook));
   }
 
   /**
@@ -781,9 +745,8 @@ class OpenSetCorpusReplayTest {
 
   /**
    * The other direction, on the same thread: a MEDIUM or LOW copy of the webhook finding two lines
-   * down, reworded and naming no value the thread does not, is still its repeat and is dropped,
-   * whether the two quote their own lines or nothing. So is a reworded copy of the cooldown finding
-   * two lines below it that names the 300 too.
+   * down, reworded, is still its repeat and is dropped, whether the two quote their own lines or
+   * nothing. So is a reworded copy of the cooldown finding two lines below it.
    */
   @ParameterizedTest
   @CsvSource({"medium, false", "low, false", "medium, true", "low, true"})
@@ -824,6 +787,116 @@ class OpenSetCorpusReplayTest {
             null);
     assertTrue(FollowUpAnalyzer.isRepeat(cooldownAgain, cooldown));
     assertTrue(FollowUpAnalyzer.duplicatesOpenThread(cooldownAgain, cooldown));
+  }
+
+  /**
+   * A re-raise whose title adds a value to the open finding's, or drops one, over the same
+   * description, is the same finding: similar titles two lines apart and every content word in
+   * common. A value in one title alone is no second defect.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "HTTP client timeout is hardcoded to 30 seconds and cannot be configured"
+            + " | HTTP client timeout is hardcoded and cannot be configured",
+        "Error returned by the registry call is ignored at line 43"
+            + " | Error returned by the registry call is ignored",
+        "Server binds the hardcoded port 8080 instead of the configured one"
+            + " | Server binds a hardcoded port instead of the configured one",
+        "Expired session returns 500 instead of 401"
+            + " | Expired session returns the wrong status code"
+      })
+  void aReRaiseThatAddsOrDropsAValueInItsTitleIsStillARepeat(String withValue, String without) {
+    var description =
+        "The handler builds the registry client with a literal setting instead of reading it from"
+            + " Config, so an operator cannot change it per deployment, and the documented"
+            + " environment variable is never consulted by the service at startup.";
+    for (var risk : List.of("medium", "low")) {
+      var open =
+          new ReviewResponse.Finding(
+              risk, "high", "src/app.rs", 40, without, description, null, null);
+      var again =
+          new ReviewResponse.Finding(
+              risk, "high", "src/app.rs", 42, withValue, description, null, null);
+      assertTrue(FollowUpAnalyzer.isRepeat(again, open), risk + " " + withValue);
+      assertTrue(FollowUpAnalyzer.isRepeat(open, again), risk + " " + without);
+      assertTrue(FollowUpAnalyzer.duplicatesOpenThread(again, open), risk + " " + withValue);
+    }
+  }
+
+  /**
+   * The webhook finding on ThrillhouseBot-test#296 raised again two lines down with a value added
+   * to its title and its description unchanged is still dropped once a maintainer answered its
+   * thread, and once it was cleared from the conversation with its file unchanged.
+   */
+  @ParameterizedTest
+  @CsvSource({"medium", "low"})
+  void aReRaiseThatAddsAValueIsStillDroppedAfterAReplyAndAfterAClear(String risk)
+      throws IOException {
+    var pullRequest = load(296);
+    var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
+    var file = webhook.file();
+    var thread =
+        pullRequest.threads().stream()
+            .filter(t -> t.title().equals(webhook.title()))
+            .findFirst()
+            .orElseThrow();
+    var root =
+        new GitHubReviewClient.PullRequestComment(
+            thread.id(),
+            null,
+            file,
+            "**" + thread.title() + "**\n\n" + thread.marker(),
+            BOT_USER,
+            null);
+    var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
+    var reply =
+        new GitHubReviewClient.PullRequestComment(
+            9001L, thread.id(), file, "This is intended.", maintainer, "OWNER");
+    var clear =
+        IssueComments.of(
+            9002L,
+            "@thrillhousebot resolved `" + file + ":27` — " + webhook.title(),
+            maintainer,
+            "OWNER",
+            "2026-11-20T00:00:00Z");
+    var priorRounds = List.of(new ReviewResponse(List.of(webhook), List.of(), null));
+    var raised =
+        new ReviewResponse.Finding(
+            risk,
+            "high",
+            file,
+            29,
+            "Alerts are hardwired to a placeholder webhook domain on port 443 and cannot be"
+                + " configured",
+            webhook.description(),
+            null,
+            null);
+    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
+
+    var afterReply =
+        new FollowUpAnalyzer(MAPPER)
+            .dropRepliedDuplicates(
+                response,
+                ctx.priorAiResponseJsons(),
+                ctx.inlineComments(),
+                BOT,
+                KnownWriters.ALL,
+                ctx.lineResolver());
+    var afterClear =
+        FollowUpAnalyzer.withoutConversationCleared(
+            response,
+            priorRounds,
+            List.of(Instant.parse("2026-11-01T00:00:00Z")),
+            List.of(clear),
+            ctx.lineResolver(),
+            BOT,
+            KnownWriters.ALL);
+
+    assertEquals(List.of(), afterReply.findings(), risk + " after a reply");
+    assertEquals(List.of(), afterClear.findings(), risk + " after a clear");
   }
 
   private static ReviewResponse.Finding quoting(ReviewResponse.Finding finding, String line) {
@@ -1016,18 +1089,32 @@ class OpenSetCorpusReplayTest {
    */
   @ParameterizedTest
   @CsvSource({
-    "298, python/toollib/waitlist.py, 42, promote_next ignores, 34, position returns",
-    "303, zig/src/reading.zig, 17, parseLine silently accepts, 19, CRLF-terminated lines",
-    "292, go/manifest.go, 49, maxManifestRecords size limit, 26, Manifest fetch reads only"
+    "298, python/toollib/waitlist.py, 42, promote_next ignores, 34, position returns, true",
+    "303, zig/src/reading.zig, 17, parseLine silently accepts, 19, CRLF-terminated lines, false",
+    "292, go/manifest.go, 49, maxManifestRecords size limit, 26, Manifest fetch reads only, false"
   })
   void aBlockingFindingIsPostedBesideADifferentDefectThatSharesItsWording(
-      int number, String file, int line, String title, int laterLine, String laterTitle)
+      int number,
+      String file,
+      int line,
+      String title,
+      int laterLine,
+      String laterTitle,
+      boolean repeatAtMedium)
       throws IOException {
     var pullRequest = load(number);
     var earlier = finding(pullRequest, file, line, title);
     var later = finding(pullRequest, file, laterLine, laterTitle);
     assertTrue(FollowUpAnalyzer.isSameFinding(later, earlier));
     assertFalse(DefectIdentity.sameDefect(later, earlier));
+    // Rated MEDIUM or LOW, only #298's pair is still taken for one (0.50 of its content words).
+    // #303's shares 0.400, under the threshold (#1771); #292's is beyond the window.
+    for (var risk : List.of("medium", "low")) {
+      assertEquals(
+          repeatAtMedium,
+          FollowUpAnalyzer.isRepeat(regraded(later, risk, "high"), earlier),
+          number + " " + risk);
+    }
     var thread =
         pullRequest.threads().stream()
             .filter(t -> t.key().equals(OpenSetInvariants.key(file, line, earlier.title())))

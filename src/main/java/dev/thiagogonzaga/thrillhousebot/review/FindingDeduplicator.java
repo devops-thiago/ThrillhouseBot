@@ -128,11 +128,12 @@ public class FindingDeduplicator {
    * The share of content words a MEDIUM or LOW finding must have in common with an earlier one to
    * be dropped as its repeat on shared content ({@link FollowUpAnalyzer#isRepeat}, #1771). Lower
    * than {@link #CONTENT_OVERLAP_THRESHOLD}: function words, which every two findings share, no
-   * longer count on either side. On the corpus every pair the token overlap took for a repeat
-   * shares at least 0.40 of its content words, except the #296 cooldown and webhook findings, at
-   * 0.29.
+   * longer count on either side. On the corpus the true repeats the token overlap took share at
+   * least 0.423 of their content words (#303 {@code zig/Dockerfile:2}); the lowest pair it took,
+   * #303's two different defects on {@code zig/src/reading.zig:17} and {@code :19}, shares 0.400,
+   * and the #296 cooldown and webhook findings share 6 of 21, 0.29.
    */
-  static final double CONTENT_WORD_OVERLAP_THRESHOLD = 0.4;
+  static final double CONTENT_WORD_OVERLAP_THRESHOLD = 0.41;
 
   /**
    * {@link #contentOverlap} over content words only: the title and description read as {@link

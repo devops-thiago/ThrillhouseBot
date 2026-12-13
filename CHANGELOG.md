@@ -124,9 +124,8 @@ All notable changes to ThrillhouseBot.
   dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is
   hardcoded to 300 seconds instead of being configurable" was dropped as a repeat of "Alerts are
   hardwired to a placeholder webhook domain" two lines up, and no other finding reported it. The
-  words two such findings share are now counted without function words, and a finding whose title
-  names a value (two digits or more, or a decimal) the other finding never names is a new finding.
-  A reworded copy of an open finding is still dropped.
+  words two such findings share are now counted without function words. A reworded copy of an open
+  finding is still dropped.
 
 ### Errata
 

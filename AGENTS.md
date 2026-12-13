@@ -1100,22 +1100,16 @@ also posts a finding through the publisher and finds its thread from the stored 
     window is a judgement, not derived from data: the corpus census is the same at every
     window. Either way, shared content counts content words only
     (`FindingDeduplicator.contentWordOverlap`, the words `SummarySurfaceDeduplicator.claim`
-    keeps, at least `CONTENT_WORD_OVERLAP_THRESHOLD`, 0.40, of the shorter side), where
+    keeps, at least `CONTENT_WORD_OVERLAP_THRESHOLD`, 0.41, of the shorter side), where
     `isSameFinding` counts every token (#1771). A short description shares "the", "is", "so" and
-    "as" with any long one: "Cooldown window is hardcoded…" on #296 `rust/src/main.rs:29` shared
-    17 of its 36 tokens with the placeholder-webhook thread two lines up, and 6 of its 20 content
-    words. Every pair the token count took for a repeat on the corpus shares at least 0.40 of its
-    content words. A title that names a value the other finding's title and description never
-    name is another value too, and never a repeat (`DefectIdentity.namesDifferentValues`): that
-    keeps the cooldown finding when its description follows the webhook finding's own shape and
-    the content words alone would pair them. A value is two digits or more, or a decimal,
-    standing on its own: not a single digit ("page 1", "1-based", which a rewording spells
-    "first page"), not an operand (`n-1`); `50,000` and `50_000` are one value, and `0.13.0`
-    names `0.13`. A reworded copy keeps the value its title is about; one that drops it or
-    spells it out is posted, the safe direction. Known and left: two different MEDIUM or LOW
-    findings inside the window that share enough content words and name no such value are still
-    taken for one (#298 `:42`/`:34`, #303 `:17`/`:19` at their
-    posted grades), and so is the one blocking pair the tolerant test and the quoted line both take
+    "as" with any long one: "Cooldown window is hardcoded to 300 seconds…" on #296
+    `rust/src/main.rs:29` shared 17 of its 36 tokens with the placeholder-webhook thread two
+    lines up, and 6 of its 21 content words, 0.29. On the corpus the true repeats the token count
+    took share at least 0.423 of their content words (#303 `zig/Dockerfile:2`), and the one pair
+    that changed is #303 `zig/src/reading.zig:17`/`:19`, two different defects at 0.400, now two
+    findings at every grade. Known and left: two different MEDIUM or LOW findings inside the
+    window that share enough content words are still taken for one (#298 `:42`/`:34` at its
+    posted grade), and so is the one blocking pair the tolerant test and the quoted line both take
     for one: the two refund findings above, two lines apart, when both quote the same line (as
     on the base; without the quote, or beyond the window, both are posted).
     `sameDefect` alone, which pairs any
