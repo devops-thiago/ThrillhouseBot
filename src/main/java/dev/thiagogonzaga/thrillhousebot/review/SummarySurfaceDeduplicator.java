@@ -63,12 +63,10 @@ import java.util.stream.Stream;
  * side. Polarity does not gate that test in general: it holds a pair back only when the two say the
  * same things with opposite polarity — one negates, and every content word of one side is present
  * in the other, containment in either direction — because such a pair scores as a perfect match
- * while asserting opposite things. A word negated by its "un" prefix counts as negated when it
- * stands where the other side negates that word with a negator, between the same content words
- * ("track unnotified", "track are not notified"; #1770). Two texts that disagree on polarity but
- * each name something the other leaves out are still judged on their content. The overlap arm needs
- * {@value #MIN_OVERLAP_TOKENS} content words on the shorter side: below that the coefficient is
- * noise, and keeping both copies is the safe direction.
+ * while asserting opposite things. Two texts that disagree on polarity but each name something the
+ * other leaves out are still judged on their content. The overlap arm needs {@value
+ * #MIN_OVERLAP_TOKENS} content words on the shorter side: below that the coefficient is noise, and
+ * keeping both copies is the safe direction.
  */
 final class SummarySurfaceDeduplicator {
 
@@ -104,9 +102,6 @@ final class SummarySurfaceDeduplicator {
   private static final Set<String> NEGATIONS =
       Set.of("cannot", "neither", "never", "no", "non", "none", "nor", "not", "nothing", "without");
 
-  /** The prefix that negates the word it opens: "unnotified", "unhandled". */
-  private static final String NEGATING_PREFIX = "un";
-
   /**
    * A negation contracted onto its auxiliary, with the irregular stems of "can't", "won't",
    * "shan't" and "ain't" folded in. Content words are split on non-alphanumeric runs, which would
@@ -124,71 +119,22 @@ final class SummarySurfaceDeduplicator {
    * finding's description, which is long prose where the overlap coefficient would happily fire on
    * two different observations that merely discuss the same code (#639). The word set and phrase
    * set are derived once here and reused across every comparison the claim takes part in (#678).
-   * {@code spots} are where the text negates and where it says a word with {@value
-   * #NEGATING_PREFIX}, read once on the whole text, so a claim with its template wording taken out
-   * keeps them.
    */
   record Claim(
       List<String> words,
       boolean negated,
       boolean phraseOnly,
       Set<String> wordSet,
-      Set<String> phrases,
-      Spots spots) {
+      Set<String> phrases) {
+
+    Claim(List<String> words, boolean negated, boolean phraseOnly) {
+      this(
+          words, negated, phraseOnly, Set.copyOf(words), SummarySurfaceDeduplicator.phrases(words));
+    }
 
     /** A claim judged on both arms — a bullet, a walkthrough clause, or a finding title. */
-    Claim(List<String> words, boolean negated, Spots spots) {
-      this(
-          words,
-          negated,
-          false,
-          Set.copyOf(words),
-          SummarySurfaceDeduplicator.phrases(words),
-          spots);
-    }
-  }
-
-  /**
-   * The places of a text where a word is negated, each as the content word before it, the word and
-   * the content word after it (blank at either end of the text): {@code negated} for the word right
-   * after a negator, {@code prefixed} for a word with {@value #NEGATING_PREFIX} before it, the
-   * prefix taken off. "other speakers of an accepted track are not notified" and "leaving other
-   * speakers of an accepted track unnotified" both have "track notifi" with nothing after it.
-   */
-  record Spots(Set<String> negated, Set<String> prefixed) {
-
-    static final Spots NONE = new Spots(Set.of(), Set.of());
-
-    Spots {
-      negated = Set.copyOf(negated);
-      prefixed = Set.copyOf(prefixed);
-    }
-
-    /** {@code word} at {@code at} of {@code words}, with the content word on each side of it. */
-    static String spot(List<String> words, int at, String word) {
-      var before = at > 0 ? words.get(at - 1) : "";
-      var after = at + 1 < words.size() ? words.get(at + 1) : "";
-      return before + " " + word + " " + after;
-    }
-
-    /**
-     * The spots of {@code words}, given the position in it of the word after each negator ({@code
-     * words.size()} for a negator closing the text, which negates no word and lines up with
-     * nothing).
-     */
-    static Spots of(List<String> words, List<Integer> negatedAt) {
-      var negated = new HashSet<String>();
-      for (var at : negatedAt) {
-        negated.add(at < words.size() ? spot(words, at, words.get(at)) : spot(words, at, ""));
-      }
-      var prefixed = new HashSet<String>();
-      for (var at = 0; at < words.size(); at++) {
-        var word = words.get(at);
-        if (word.length() > NEGATING_PREFIX.length() && word.startsWith(NEGATING_PREFIX)) {
-          prefixed.add(spot(words, at, word.substring(NEGATING_PREFIX.length())));
-        }
-      }
-      return new Spots(negated, prefixed);
+    Claim(List<String> words, boolean negated) {
+      this(words, negated, false);
     }
   }
 
@@ -232,8 +178,7 @@ final class SummarySurfaceDeduplicator {
             description.negated(),
             true,
             description.wordSet(),
-            description.phrases(),
-            description.spots()));
+            description.phrases()));
   }
 
   /**
@@ -449,7 +394,7 @@ final class SummarySurfaceDeduplicator {
       }
     }
     phrases.addAll(phrases(segment));
-    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases, gap.spots());
+    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases);
   }
 
   /**
@@ -513,25 +458,13 @@ final class SummarySurfaceDeduplicator {
    * decisive here: two texts that each name something the other leaves out are still judged on
    * their content, so "the PR claims X, but the code cannot X" continues to collapse onto the
    * finding that reports X missing.
-   *
-   * <p>A word that carries its negation as a prefix can say what a negator says: "leaving other
-   * speakers of an accepted track unnotified" and "other speakers of an accepted track are not
-   * notified" (#1770). Which word a negator negates cannot be told from the words alone, so the two
-   * agree in polarity only when they line up word for word: every word a negator of the negated
-   * side negates is said with {@value #NEGATING_PREFIX} on the other side, between the same content
-   * words ({@link Spots}). Anywhere else ("the view is not registered twice" against "the view is
-   * registered twice and the listener is unregistered") the pair contradicts, as before: a gap
-   * listed twice is safer than two opposite claims made one.
    */
   private static boolean contradicts(Claim candidate, Claim claim) {
     if (candidate.negated() == claim.negated()) {
       return false;
     }
-    var negated = candidate.negated() ? candidate : claim;
-    var affirmative = candidate.negated() ? claim : candidate;
-    return !affirmative.spots().prefixed().containsAll(negated.spots().negated())
-        && (candidate.wordSet().containsAll(claim.wordSet())
-            || claim.wordSet().containsAll(candidate.wordSet()));
+    return candidate.wordSet().containsAll(claim.wordSet())
+        || claim.wordSet().containsAll(candidate.wordSet());
   }
 
   /** True when the claim contains one of the candidate's {@value #PHRASE_TOKENS}-word runs. */
@@ -571,21 +504,21 @@ final class SummarySurfaceDeduplicator {
    */
   static Claim claim(String text) {
     if (text == null) {
-      return new Claim(List.of(), false, Spots.NONE);
+      return new Claim(List.of(), false);
     }
     var words = new ArrayList<String>();
-    var negatedAt = new ArrayList<Integer>();
+    var negated = false;
     var expanded = CONTRACTED_NEGATION.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(" not ");
     for (String word : expanded.split("[^a-z0-9]+")) {
       if (NEGATIONS.contains(word)) {
-        negatedAt.add(words.size());
+        negated = true;
       } else if (word.length() > 1
           && !STOPWORDS.contains(word)
           && !Character.isDigit(word.charAt(0))) {
         words.add(stem(word));
       }
     }
-    return new Claim(words, !negatedAt.isEmpty(), Spots.of(words, negatedAt));
+    return new Claim(words, negated);
   }
 
   /**

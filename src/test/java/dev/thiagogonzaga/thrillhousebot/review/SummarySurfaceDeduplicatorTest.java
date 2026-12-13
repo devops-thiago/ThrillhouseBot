@@ -260,26 +260,27 @@ class SummarySurfaceDeduplicatorTest {
           + " accepted proposal's speaker, so other speakers of an accepted track are not"
           + " notified.";
 
+  /**
+   * A known limit (#1770): the two #299 gaps state one claim, one with "unnotified" and one with
+   * "not notified", and stay two bullets. Every word of the second is in the first and only the
+   * second negates, so they read as one statement with opposite polarity. Which word a negator
+   * negates cannot be told from the words, and reading an "un" word as a negation merged opposite
+   * claims ("staff accounts are not locked" against "staff accounts are locked and guest accounts
+   * are unlocked"); a gap listed twice is the safe direction.
+   */
   @Test
-  void aWordWithANegatingPrefixAgreesWithItsNegatedFormSoTheTwoGapsAreOne() {
-    // Every word of the "not notified" gap is in the other, and only it negates: read on the
-    // negator alone the two assert opposite things. "unnotified" carries its negation inside the
-    // word, so they say the same thing, whichever comes first.
+  void aWordWithANegatingPrefixAndItsNegatedFormStayTwoGaps() {
     assertEquals(
-        List.of(UNNOTIFIED),
+        List.of(UNNOTIFIED, NOT_NOTIFIED),
         SummarySurfaceDeduplicator.collapse(List.of(UNNOTIFIED, NOT_NOTIFIED), Map.of(), List.of())
-            .descriptionGaps());
-    assertEquals(
-        List.of(NOT_NOTIFIED),
-        SummarySurfaceDeduplicator.collapse(List.of(NOT_NOTIFIED, UNNOTIFIED), Map.of(), List.of())
             .descriptionGaps());
   }
 
-  // When the negated side holds the "un" word too, the negator negates that word, and the two
-  // assert opposite things whichever surface weighs them.
+  // A word with an "un" prefix is no negation: a "not" on one side and the "un" word on the other
+  // never make two opposite claims one, whichever surface weighs them (#1770).
   @ParameterizedTest
   @MethodSource("oppositeClaimsHoldingBothForms")
-  void aPrefixedWordBothSidesHoldLeavesOppositeClaimsApart(String said, String negated) {
+  void aPrefixedWordNeverMakesOppositeClaimsOne(String said, String negated) {
     assertEquals(
         List.of(said, negated),
         SummarySurfaceDeduplicator.collapse(List.of(said, negated), Map.of(), List.of())
@@ -321,7 +322,18 @@ class SummarySurfaceDeduplicatorTest {
         arguments(
             "Units are registered over HTTP and duplicates are unregistered nightly",
             "Units are not registered over HTTP nightly"),
-        // A negator closing the text negates no word, and "un" alone is no prefixed word.
+        arguments(
+            "Staff accounts are locked after logout and guest accounts are unlocked after logout",
+            "Staff accounts are not locked after logout"),
+        arguments(
+            "Admin sessions are locked on timeout while user sessions are unlocked on timeout",
+            "Admin sessions are not locked on timeout"),
+        arguments(
+            "The primary cache is loaded at startup and the secondary cache is unloaded at startup",
+            "The primary cache is not loaded at startup"),
+        arguments(
+            "The view is registered twice and the view is unregistered twice on close",
+            "The view is not registered twice on close"),
         arguments(
             "Expired holds are released by the nightly sweep job", "Expired holds released? No"),
         arguments(
@@ -331,37 +343,6 @@ class SummarySurfaceDeduplicatorTest {
             UNNOTIFIED,
             "Linked issue #288: decide() never notifies the first accepted proposal's speaker of"
                 + " an accepted track."));
-  }
-
-  @Test
-  void aNegatingPrefixOnAnotherWordThanTheNegatedOneLeavesTheOppositeClaimsApart() {
-    var sanitized =
-        "The description says the uploaded file name is sanitized before it is written to disk"
-            + " by the unchecked writer.";
-    var notSanitized =
-        "The description says the uploaded file name is not sanitized before it is written to"
-            + " disk.";
-    var unsanitized =
-        "The description says the uploaded file name is unsanitized before it is written to"
-            + " disk by the writer.";
-
-    // "unchecked" is no negation of anything the negated side says: the two still contradict.
-    assertEquals(
-        List.of(sanitized, notSanitized),
-        SummarySurfaceDeduplicator.collapse(List.of(sanitized, notSanitized), Map.of(), List.of())
-            .descriptionGaps());
-    assertEquals(
-        List.of(notSanitized),
-        SummarySurfaceDeduplicator.collapse(List.of(notSanitized, unsanitized), Map.of(), List.of())
-            .descriptionGaps());
-    // "unsanitized" against "not sanitized": one claim, so a finding stating it takes the gap.
-    assertEquals(
-        List.of(),
-        SummarySurfaceDeduplicator.collapse(
-                List.of(unsanitized),
-                Map.of(),
-                List.of(finding("Uploaded file name is not sanitized before it is written")))
-            .descriptionGaps());
   }
 
   @Test

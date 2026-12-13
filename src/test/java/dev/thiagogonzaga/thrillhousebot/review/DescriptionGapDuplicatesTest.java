@@ -16,7 +16,6 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.bullets;
-import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.holding;
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.issue;
 import static dev.thiagogonzaga.thrillhousebot.review.DescriptionSectionFixture.ribbonCount;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,12 +32,10 @@ import org.junit.jupiter.api.Test;
  * Two bullets of Description vs. Implementation become one only on identity: a gap that repeats a
  * record's issue and criterion word for word, a {@code Linked issue} gap quoting the criterion up
  * to a word or clause break, or a gap without that opening quoting only the whole criterion, and
- * the criterion a finding citing the issue takes the line of. Two gaps are one when the summary's
- * gap-to-gap rule finds the same claim in both, a word with an "un" prefix matching the same word
- * negated at the same place (#1770). Words a gap shares with a record's criterion, or a line of
- * code two bullets cite, never make them one: a gap, its evidence or a finding's bullet lost to a
- * wrong match is worse than a gap listed twice. The ribbon's "Description gaps N" counts the
- * bullets shown, whatever they are. Every round runs in the bot's order ({@link
+ * the criterion a finding citing the issue takes the line of. Words two bullets share, or a line of
+ * code both cite, never make them one: a gap, its evidence or a finding's bullet lost to a wrong
+ * match is worse than a gap listed twice. The ribbon's "Description gaps N" counts the bullets
+ * shown, whatever they are. Every round runs in the bot's order ({@link
  * DescriptionSectionFixture.Round}).
  */
 class DescriptionGapDuplicatesTest {
@@ -377,38 +374,6 @@ class DescriptionGapDuplicatesTest {
         after(List.of(SNOOZE_GAP))
             .next(List.of(), List.of(), ISSUE_284, "", List.of(unmet(SNOOZE, note)));
     assertEquals(expected, counted(carried), carried.posted());
-  }
-
-  /** ThrillhouseBot-test#288, the issue #299 is linked to. */
-  private static final String ISSUE_288 =
-      issue(
-              288,
-              "Conference talk proposal review service",
-              "Reviewers can submit a score for a proposal and the service reports the mean score"
-                  + " per proposal",
-              "The service returns the top N ranked proposals for a track",
-              "Proposals are imported from the CFP API across all result pages",
-              "A reviewer cannot score a proposal they authored; the attempt is rejected with a"
-                  + " conflict-of-interest error")
-          + "Issue body:\nReviewers score submitted talk proposals, the service ranks them per"
-          + " track, and organisers export a track's accepted talks and notify speakers.\n";
-
-  @Test
-  void theSummaryOf299ListsTheNotificationGapOnceWhenOneCopySaysUnnotified() {
-    var unnotified =
-        "Linked issue #288: \"organisers export a track's accepted talks and notify speakers\" —"
-            + " decide() notifies only the first accepted proposal's speaker, leaving other"
-            + " speakers of an accepted track unnotified.";
-    var notNotified =
-        "Linked issue #288: \"organisers ... notify speakers\" — decide() notifies only the first"
-            + " accepted proposal's speaker, so other speakers of an accepted track are not"
-            + " notified.";
-
-    var round =
-        Round.NONE.next(List.of(unnotified, notNotified), List.of(), ISSUE_288, "", List.of());
-
-    assertEquals(1, counted(round).size(), round.posted());
-    assertEquals(1, holding(counted(round), "unnotified"), round.posted());
   }
 
   @Test
