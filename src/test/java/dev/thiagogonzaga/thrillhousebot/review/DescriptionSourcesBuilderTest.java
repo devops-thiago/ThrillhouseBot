@@ -71,7 +71,7 @@ class DescriptionSourcesBuilderTest {
             List.of(),
             CheckedScope.NONE),
         built);
-    assertEquals(built, DescriptionSources.NONE);
+    assertEquals(DescriptionSources.NONE, built);
   }
 
   @Test
