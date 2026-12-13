@@ -343,6 +343,11 @@ public class ReviewOrchestrator {
     return moved ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), ctx) : "";
   }
 
+  /** Whether {@code sha} names a commit: a head GitHub or a request left out is null or blank. */
+  private static boolean namesCommit(String sha) {
+    return sha != null && !sha.isBlank();
+  }
+
   /**
    * Main entry point for reviewing a PR. Called from WebhookEvents for pull_request (opened,
    * synchronize) and /review triggers.
@@ -356,9 +361,15 @@ public class ReviewOrchestrator {
   @ActivateRequestContext
   public Optional<String> review(ReviewRequest request) {
     var startedAt = Instant.now();
+    // A request queued without a head, such as a /review, names none until it is read below
+    // (#1768): the line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
+    var namesHead = namesCommit(request.commitSha());
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
-        request.owner(), request.repo(), request.prNumber(), request.commitSha());
+        request.owner(),
+        request.repo(),
+        request.prNumber(),
+        namesHead ? request.commitSha() : "(manual)");
     var repository = request.owner() + "/" + request.repo();
     var auth = authClient.getAuthHeader(request.installationId(), request.repo());
 
@@ -387,6 +398,11 @@ public class ReviewOrchestrator {
               s.setPrTitle(resolved.prTitle());
               s.setCommitSha(resolved.commitSha());
             });
+      }
+      if (!namesHead && namesCommit(resolved.commitSha())) {
+        Log.infof(
+            "Reviewing %s/%s #%d at its head %s",
+            resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
       }
       // Tracked before the CI gate is read (#825): CI that completes during the model call
       // completes after that read, and its event must still find this pull request so a recheck

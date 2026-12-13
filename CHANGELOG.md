@@ -135,6 +135,11 @@ All notable changes to ThrillhouseBot.
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
   head to it as diverged, not ahead", and a comparison that carries no status says so instead of
   leaving the word out. Only the log text changes.
+- **A manual review's start line no longer ends in an empty sha** (#1768): a `/review`, or any
+  review queued without a head, logged "Starting review for … (sha: )", because the line is
+  written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
+  does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
+  that names its head logs the line it always did.
 
 ### Errata
 
