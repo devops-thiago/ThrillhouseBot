@@ -64,10 +64,11 @@ import java.util.stream.Stream;
  * same things with opposite polarity — one negates, and every content word of one side is present
  * in the other, containment in either direction — because such a pair scores as a perfect match
  * while asserting opposite things. A word negated by its "un" prefix counts as negated when the
- * other side negates that word with a negator ("unnotified", "not notified"; #1770). Two texts that
- * disagree on polarity but each name something the other leaves out are still judged on their
- * content. The overlap arm needs {@value #MIN_OVERLAP_TOKENS} content words on the shorter side:
- * below that the coefficient is noise, and keeping both copies is the safe direction.
+ * other side negates that word with a negator and does not hold the prefixed word itself
+ * ("unnotified", "not notified"; #1770). Two texts that disagree on polarity but each name
+ * something the other leaves out are still judged on their content. The overlap arm needs {@value
+ * #MIN_OVERLAP_TOKENS} content words on the shorter side: below that the coefficient is noise, and
+ * keeping both copies is the safe direction.
  */
 final class SummarySurfaceDeduplicator {
 
@@ -466,8 +467,10 @@ final class SummarySurfaceDeduplicator {
    * <p>A word that carries its negation as a prefix agrees with the negated side: "leaving other
    * speakers unnotified" says what "other speakers are not notified" says, though only the second
    * holds a negator (#1770). So when the side without a negator holds {@value #NEGATING_PREFIX}
-   * followed by a word the negated side holds, the two do not contradict, and are judged on their
-   * content.
+   * followed by a word the negated side holds, and the negated side does not hold that prefixed
+   * word itself, the two do not contradict, and are judged on their content. When it does ("the
+   * listener is not unregistered"), its negator may negate the prefixed word, and the pair still
+   * contradicts.
    */
   private static boolean contradicts(Claim candidate, Claim claim) {
     if (candidate.negated() == claim.negated()) {
@@ -482,13 +485,14 @@ final class SummarySurfaceDeduplicator {
 
   /**
    * Whether one of {@code words} is {@value #NEGATING_PREFIX} followed by one of {@code
-   * negatedWords}: the same word, negated in itself.
+   * negatedWords}, and {@code negatedWords} lack it: the same word, negated in itself.
    */
   private static boolean negatesByPrefix(Set<String> words, Set<String> negatedWords) {
     return words.stream()
         .anyMatch(
             word ->
                 word.startsWith(NEGATING_PREFIX)
+                    && !negatedWords.contains(word)
                     && negatedWords.contains(word.substring(NEGATING_PREFIX.length())));
   }
 

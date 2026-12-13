@@ -275,6 +275,43 @@ class SummarySurfaceDeduplicatorTest {
             .descriptionGaps());
   }
 
+  // When the negated side holds the "un" word too, the negator negates that word, and the two
+  // assert opposite things whichever surface weighs them.
+  @ParameterizedTest
+  @MethodSource("oppositeClaimsHoldingBothForms")
+  void aPrefixedWordBothSidesHoldLeavesOppositeClaimsApart(String said, String negated) {
+    assertEquals(
+        List.of(said, negated),
+        SummarySurfaceDeduplicator.collapse(List.of(said, negated), Map.of(), List.of())
+            .descriptionGaps());
+    assertEquals(
+        List.of(negated, said),
+        SummarySurfaceDeduplicator.collapse(List.of(negated, said), Map.of(), List.of())
+            .descriptionGaps());
+    assertFalse(SummarySurfaceDeduplicator.titlesRestate(said, negated));
+    assertFalse(SummarySurfaceDeduplicator.titlesRestate(negated, said));
+    assertFalse(SummarySurfaceDeduplicator.titlesStateOneClaim(said, negated));
+    assertFalse(SummarySurfaceDeduplicator.titlesStateOneClaim(negated, said));
+  }
+
+  static Stream<Arguments> oppositeClaimsHoldingBothForms() {
+    return Stream.of(
+        arguments(
+            "The listener is unregistered when the view is registered twice",
+            "The listener is not unregistered when the view is registered twice"),
+        arguments(
+            "The session lock is unlocked after the lock timeout expires on logout",
+            "The session lock is not unlocked after the lock timeout expires on logout"),
+        arguments(
+            "Users are unsubscribed from the digest they subscribed to on deletion",
+            "Users are not unsubscribed from the digest they subscribed to on deletion"),
+        arguments(
+            "Linked issue #288: the first speaker of a track is notified, other speakers stay"
+                + " unnotified.",
+            "Linked issue #288: the first speaker of a track is not notified, other speakers stay"
+                + " unnotified."));
+  }
+
   @Test
   void aNegatingPrefixOnAnotherWordThanTheNegatedOneLeavesTheOppositeClaimsApart() {
     var sanitized =
