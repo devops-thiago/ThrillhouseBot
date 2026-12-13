@@ -593,7 +593,7 @@ class ReviewResultTest {
         ReviewResult.TruncationDetail.builder().callFailedFileNames(List.of("failed.java")).build();
     assertFalse(detail.isEmpty());
     assertTrue(detail.hasFileGaps());
-    // The pre-#655 convenience constructor carries no call failures.
+    // A detail built with no call-failed file carries no call failures.
     assertEquals(
         List.of(),
         ReviewResult.TruncationDetail.builder()
