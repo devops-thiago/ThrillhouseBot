@@ -21,20 +21,17 @@ All notable changes to ThrillhouseBot.
 
 ### Fixed
 
-- **Description vs. Implementation lists a claim once** (#1770): three shapes of one claim were
-  listed twice. A gap without the `Linked issue #N:` opening now gives way to a linked issue
-  criterion's line when everything it quotes is the whole of that criterion and it names no other
-  issue; a number written right after a name, such as `acme/other#291` or `café#291`, is another
-  repository's issue. A gap quoting only part of a criterion, even its first clause, still stays,
-  since it may report a different defect. A `Linked issue #N:` gap that quotes a criterion up to a
-  clause break, such as the semicolon in "for 1 to 14 days; longer requests are rejected", now
-  counts as stating that criterion: it gives way to the criterion's line and leaves when the
-  criterion is judged met. Two gaps where one ends "… of an accepted track unnotified" and the
-  other "… of an accepted track are not notified" now collapse to the first instead of reading as
-  opposite claims: the "un" word has to stand where the "not" negates the same word, between the
-  same words. A "not" on any other word keeps the two apart. The ribbon's "Description gaps" count
-  drops with them. Gaps about different criteria, about another issue, or saying "sanitized"
-  against "not sanitized" stay apart as before.
+- **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
+  issue's criterion was listed beside that criterion's line in two shapes. A gap without the
+  `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it
+  quotes is the whole of that criterion and it names no other issue; a number written right after
+  a name, such as `acme/other#291` or `café#291`, is another repository's issue. A gap quoting
+  only part of a criterion, even its first clause, still stays, since it may report a different
+  defect. A `Linked issue #N:` gap that quotes a criterion up to a clause break, such as the
+  semicolon in "for 1 to 14 days; longer requests are rejected", now counts as stating that
+  criterion: it gives way to the criterion's line and leaves when the criterion is judged met. The
+  ribbon's "Description gaps" count drops with them. Gaps about different criteria or about
+  another issue stay apart as before.
 
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
