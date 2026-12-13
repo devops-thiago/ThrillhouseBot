@@ -770,151 +770,160 @@ public class ReviewPublisher {
           java.util.Objects.requireNonNullElse(provenance, InlineFindingThreads.NO_PROVENANCE);
     }
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        Function<Finding, String> basis,
-        boolean summaryListsDoubleCheck,
-        InlineComments inlineComments) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          basis,
-          summaryListsDoubleCheck,
-          inlineComments,
-          InlineFindingThreads.NO_PROVENANCE);
+    /**
+     * Starts a request for one pull request, named as GitHub names it: owner, repository, number.
+     * Four more components have no default: the token, the head commit, the round's result and the
+     * line resolver. Each is set by name, and {@link Builder#build} refuses a request that leaves
+     * one out.
+     *
+     * <p>Every other component starts as a caller with nothing more to report: no summary posted,
+     * so no review-suppressing skip can fire; no previous round, so nothing is named as closed; an
+     * empty follow-up delta section; no prior reviews, so the summary-only skip never fires and the
+     * review posts (#1144); no basis and no provenance; a summary that does not list the
+     * double-check items; and no inline comment needed. {@code basis} and {@code provenance} share
+     * a type, as {@code summaryPosted} and {@code summaryListsDoubleCheck} do, so each is set by
+     * name.
+     */
+    static Builder builder(String owner, String repo, int prNumber) {
+      return new Builder(owner, repo, prNumber);
     }
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        Function<Finding, String> basis) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          basis,
-          false);
+    /**
+     * A builder holding every component of this request, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    Builder toBuilder() {
+      return new Builder(owner, repo, prNumber)
+          .auth(auth)
+          .commitSha(commitSha)
+          .result(result)
+          .lineResolver(lineResolver)
+          .summaryPosted(summaryPosted)
+          .previousFindings(previousFindings)
+          .followUpDeltaSection(followUpDeltaSection)
+          .priorReviews(priorReviews)
+          .basis(basis)
+          .summaryListsDoubleCheck(summaryListsDoubleCheck)
+          .inlineComments(inlineComments)
+          .provenance(provenance);
     }
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        Function<Finding, String> basis,
-        boolean summaryListsDoubleCheck) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          basis,
-          summaryListsDoubleCheck,
-          InlineComments.NONE);
-    }
+    /**
+     * Builds a {@link PostReviewRequest} by component name; see {@link PostReviewRequest#builder}.
+     */
+    static final class Builder {
+      private final String owner;
+      private final String repo;
+      private final int prNumber;
+      private String auth;
+      private String commitSha;
+      private ReviewResult result;
+      private DiffLineResolver lineResolver;
+      private boolean summaryPosted;
+      private List<ReviewResponse.Finding> previousFindings = List.of();
+      private String followUpDeltaSection = "";
+      private List<GitHubReviewClient.ReviewResponse> priorReviews = List.of();
+      private Function<Finding, String> basis = InlineFindingThreads.NO_BASIS;
+      private boolean summaryListsDoubleCheck;
+      private InlineComments inlineComments = InlineComments.NONE;
+      private Function<Finding, String> provenance = InlineFindingThreads.NO_PROVENANCE;
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          InlineFindingThreads.NO_BASIS);
-    }
+      private Builder(String owner, String repo, int prNumber) {
+        this.owner = owner;
+        this.repo = repo;
+        this.prNumber = prNumber;
+      }
 
-    // Direct callers retain the default closed-finding report without opt-in enrichment. They
-    // carry no prior reviews, so the summary-only skip never fires for them and the review posts
-    // (#1144); the orchestrator, the one production caller, passes the reviews it fetched.
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          "",
-          List.of());
+      Builder auth(String auth) {
+        this.auth = auth;
+        return this;
+      }
+
+      Builder commitSha(String commitSha) {
+        this.commitSha = commitSha;
+        return this;
+      }
+
+      Builder result(ReviewResult result) {
+        this.result = result;
+        return this;
+      }
+
+      Builder lineResolver(DiffLineResolver lineResolver) {
+        this.lineResolver = lineResolver;
+        return this;
+      }
+
+      Builder summaryPosted(boolean summaryPosted) {
+        this.summaryPosted = summaryPosted;
+        return this;
+      }
+
+      Builder previousFindings(List<ReviewResponse.Finding> previousFindings) {
+        this.previousFindings = previousFindings;
+        return this;
+      }
+
+      /** A null section is read as an empty one, as the record reads it. */
+      Builder followUpDeltaSection(String followUpDeltaSection) {
+        this.followUpDeltaSection = followUpDeltaSection;
+        return this;
+      }
+
+      /** A null list is read as no prior review, as the record reads it. */
+      Builder priorReviews(List<GitHubReviewClient.ReviewResponse> priorReviews) {
+        this.priorReviews = priorReviews == null ? List.of() : List.copyOf(priorReviews);
+        return this;
+      }
+
+      /** A null function is read as no basis, as the record reads it. */
+      Builder basis(Function<Finding, String> basis) {
+        this.basis = basis;
+        return this;
+      }
+
+      Builder summaryListsDoubleCheck(boolean summaryListsDoubleCheck) {
+        this.summaryListsDoubleCheck = summaryListsDoubleCheck;
+        return this;
+      }
+
+      Builder inlineComments(InlineComments inlineComments) {
+        this.inlineComments = inlineComments;
+        return this;
+      }
+
+      /** A null function is read as no provenance, as the record reads it. */
+      Builder provenance(Function<Finding, String> provenance) {
+        this.provenance = provenance;
+        return this;
+      }
+
+      /**
+       * @throws IllegalStateException when the token, the head commit, the result or the line
+       *     resolver was never set
+       */
+      PostReviewRequest build() {
+        if (auth == null || commitSha == null || result == null || lineResolver == null) {
+          throw new IllegalStateException(
+              "a review post needs its token, its head commit, its result and its line resolver");
+        }
+        return new PostReviewRequest(
+            auth,
+            owner,
+            repo,
+            prNumber,
+            commitSha,
+            result,
+            lineResolver,
+            summaryPosted,
+            previousFindings,
+            followUpDeltaSection,
+            priorReviews,
+            basis,
+            summaryListsDoubleCheck,
+            inlineComments,
+            provenance);
+      }
     }
   }
 
@@ -932,8 +941,12 @@ public class ReviewPublisher {
       ReviewResult result,
       DiffLineResolver lineResolver) {
     return postReview(
-        new PostReviewRequest(
-            auth, owner, repo, prNumber, commitSha, result, lineResolver, false, List.of()));
+        PostReviewRequest.builder(owner, repo, prNumber)
+            .auth(auth)
+            .commitSha(commitSha)
+            .result(result)
+            .lineResolver(lineResolver)
+            .build());
   }
 
   /**

@@ -440,6 +440,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   `DiffBudgetPlanner.boundPreviousFindings`, `FindingPipeline.BatchPrompts.withDiff` and
   `withSummaryInstructions` copy through `toBuilder()`, and
   `PromptInputsBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `ReviewPublisher.PostReviewRequest.builder(owner, repo, prNumber)` (#1753) names the pull
+  request as GitHub does. The token, the head commit, the result and the line resolver have no
+  default, so each is set by name and `build()` throws when one was never set. `basis` and
+  `provenance` share a type, as `summaryPosted` and `summaryListsDoubleCheck` do, so each is set
+  by name; left unset they are `NO_BASIS`, `NO_PROVENANCE` and false.
+  `PostReviewRequestBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

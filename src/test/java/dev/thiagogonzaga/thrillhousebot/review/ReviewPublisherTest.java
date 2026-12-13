@@ -412,18 +412,12 @@ class ReviewPublisherTest {
   void aCustomLoginHoldsItsApprovalOnCiUnderItsOwnName(String login, String name) {
     publisherFor(BotIdentity.of(login))
         .postReview(
-            new ReviewPublisher.PostReviewRequest(
-                "auth",
-                "o",
-                "r",
-                1,
-                "sha2",
-                heldOnCi(),
-                new DiffLineResolver(Map.of()),
-                false,
-                List.of(),
-                "",
-                List.of()));
+            ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+                .auth("auth")
+                .commitSha("sha2")
+                .result(heldOnCi())
+                .lineResolver(new DiffLineResolver(Map.of()))
+                .build());
 
     var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient)
@@ -448,18 +442,12 @@ class ReviewPublisherTest {
 
     publisherFor(BotIdentity.of("acme-reviewer[bot]"))
         .postReview(
-            new ReviewPublisher.PostReviewRequest(
-                "auth",
-                "o",
-                "r",
-                1,
-                "sha2",
-                withFinding(ReviewState.COMMENT),
-                new DiffLineResolver(Map.of()),
-                false,
-                List.of(),
-                "",
-                List.of()));
+            ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+                .auth("auth")
+                .commitSha("sha2")
+                .result(withFinding(ReviewState.COMMENT))
+                .lineResolver(new DiffLineResolver(Map.of()))
+                .build());
 
     var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -1253,16 +1241,13 @@ class ReviewPublisherTest {
         otherThread,
         RESOLVED_FOLLOW_UP.previousStatuses());
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            RESOLVED_FOLLOW_UP,
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(THREADLESS_PREVIOUS)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(RESOLVED_FOLLOW_UP)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .previousFindings(List.of(THREADLESS_PREVIOUS))
+            .build());
 
     // Neither of #714's surfaces reaches this maintainer: no delta comment, no thread reply.
     assertTrue(delta.isEmpty());
@@ -1290,18 +1275,14 @@ class ReviewPublisherTest {
             anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
         .thenReturn(new GitHubReviewClient.ReviewResponse(2L, "", "APPROVE", "sha1", bot));
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha1",
-            SUPERSEDED_RESULT,
-            new DiffLineResolver(Map.of()),
-            true,
-            List.of(),
-            "",
-            List.of(prior)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha1")
+            .result(SUPERSEDED_RESULT)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .summaryPosted(true)
+            .priorReviews(List.of(prior))
+            .build());
 
     verify(reviewClient)
         .createReview(anyString(), anyString(), anyString(), anyString(), eq(1), any());
@@ -1319,18 +1300,14 @@ class ReviewPublisherTest {
             .summaryMarkdown("summary")
             .build();
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha1",
-            clean,
-            new DiffLineResolver(Map.of()),
-            true,
-            List.of(),
-            "",
-            List.of(prior)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha1")
+            .result(clean)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .summaryPosted(true)
+            .priorReviews(List.of(prior))
+            .build());
 
     verify(reviewClient, never())
         .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -1371,18 +1348,13 @@ class ReviewPublisherTest {
   private void post(
       String headSha, ReviewResult result, List<GitHubReviewClient.ReviewResponse> priorReviews) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            headSha,
-            result,
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            "",
-            priorReviews));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha(headSha)
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .priorReviews(priorReviews)
+            .build());
   }
 
   private void verifyDismissed(long reviewId, String headSha) {
@@ -1577,18 +1549,14 @@ class ReviewPublisherTest {
             .build();
 
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha2",
-            firstRoundHeldOnCi,
-            new DiffLineResolver(Map.of()),
-            true,
-            List.of(),
-            "",
-            List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN))));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha2")
+            .result(firstRoundHeldOnCi)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .summaryPosted(true)
+            .priorReviews(List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN)))
+            .build());
 
     verifyDismissed(1L, "sha2");
     verify(reviewClient, never())
@@ -1714,18 +1682,13 @@ class ReviewPublisherTest {
     var acme = publisherFor(BotIdentity.of("acme-reviewer[bot]"));
 
     acme.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha2",
-            heldOnCi(),
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            "",
-            List.of(review(1L, "APPROVED", "sha1", "acme-reviewer[bot]"))));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha2")
+            .result(heldOnCi())
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .priorReviews(List.of(review(1L, "APPROVED", "sha1", "acme-reviewer[bot]")))
+            .build());
     acme.withdrawApprovalsAfterPush(
         "auth", "o", "r", 1, "sha3", List.of(review(2L, "APPROVED", "sha2", "acme-reviewer[bot]")));
 
