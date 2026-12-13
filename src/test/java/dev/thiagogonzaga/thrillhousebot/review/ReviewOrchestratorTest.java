@@ -9249,6 +9249,36 @@ class ReviewOrchestratorTest {
       }
     }
 
+    /**
+     * A request whose commit is null is one that names no head, and a pull request GitHub returns
+     * without a head leaves none to name (#1768): the start line says "(manual)" and no second line
+     * is written with an empty commit.
+     */
+    @Test
+    void noHeadLineIsWrittenWhenThePullRequestCarriesNone() {
+      when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+      when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+          .thenReturn(
+              new GitHubPullRequestClient.PullRequestDetails(
+                  "add new API",
+                  "Adds a new API endpoint",
+                  null,
+                  new GitHubPullRequestClient.Ref("basesha5678", "main")));
+      // The review ends here: what it logs up to its check run is all this test reads.
+      when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
+          .thenThrow(new RuntimeException("no check run without a head"));
+
+      try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
+        assertEquals(Optional.empty(), orchestrator.review(manualRequest(null)));
+
+        assertEquals(
+            List.of("Starting review for owner/repo #7 (sha: (manual))"),
+            log.at(Level.INFO).stream()
+                .filter(line -> line.startsWith("Starting review") || line.startsWith("Reviewing"))
+                .toList());
+      }
+    }
+
     @Test
     void reviewShouldUpdateSessionWithResolvedTitleAndSha() {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
