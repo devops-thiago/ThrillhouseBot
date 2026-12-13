@@ -3157,37 +3157,23 @@ class PrSummaryGeneratorTest {
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
             .firstReview(true)
             .truncation(
-                new ReviewResult.TruncationDetail(
-                    List.of("a.java"),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    SummaryDegradation.NONE))
+                ReviewResult.TruncationDetail.builder().omittedFileNames(List.of("a.java")).build())
             .build();
     var degradedSummary =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
             .truncation(
-                new ReviewResult.TruncationDetail(
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    SummaryDegradation.SKIPPED_AT_CEILING))
+                ReviewResult.TruncationDetail.builder()
+                    .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+                    .build())
             .build();
     var failOpenVerifier =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
             .truncation(
-                new ReviewResult.TruncationDetail(
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    SummaryDegradation.NONE,
-                    new VerificationCoverage(1, 0)))
+                ReviewResult.TruncationDetail.builder()
+                    .verification(new VerificationCoverage(1, 0))
+                    .build())
             .build();
     var failingCiUnderWarn =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))

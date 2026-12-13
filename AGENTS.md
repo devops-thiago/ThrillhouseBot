@@ -428,6 +428,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   share a type, so each is set by name. `withRecords`, `withRound` and `withChecked` copy through
   `toBuilder()`, and `DescriptionSourcesBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is
   its copy check.
+  `ReviewResult.TruncationDetail.builder()` (#1754) takes no argument: a detail with nothing
+  uncovered is a value, `TruncationDetail.EMPTY`. Its first six components are lists of file
+  names, each one clause of the posted truncation note, so a file class is always set by name.
+  `TruncationDetailBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
