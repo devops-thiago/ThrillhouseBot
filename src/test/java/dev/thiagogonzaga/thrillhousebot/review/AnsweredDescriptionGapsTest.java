@@ -259,8 +259,10 @@ class AnsweredDescriptionGapsTest {
                 List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")))
             .build();
     var sources =
-        new PrSummaryGenerator.DescriptionSources("", Set.of())
-            .withRound(List.of(MEMBER_CALL_FINDING), ADDED_CODE);
+        PrSummaryGenerator.DescriptionSources.builder()
+            .previousFindings(List.of(MEMBER_CALL_FINDING))
+            .addedCode(ADDED_CODE)
+            .build();
 
     var generator = new PrSummaryGenerator(true);
     var before =
@@ -271,7 +273,7 @@ class AnsweredDescriptionGapsTest {
             List.of(),
             new CiFailureOverview.Overview(summary, ""),
             round,
-            new PrSummaryGenerator.DescriptionSources("", Set.of()));
+            PrSummaryGenerator.DescriptionSources.NONE);
     var rendered =
         generator.generate(
             1, 1, 0, List.of(), new CiFailureOverview.Overview(summary, ""), round, sources);

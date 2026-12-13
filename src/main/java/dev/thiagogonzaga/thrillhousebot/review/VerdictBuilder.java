@@ -658,35 +658,37 @@ public class VerdictBuilder {
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
             ciCitations,
             new PrSummaryGenerator.SummaryInputs(
-                new PrSummaryGenerator.DescriptionSources(
-                        claimText,
-                        // On the head the previous round reviewed, the findings it named stay named
-                        // while open (#1074): nothing the section is about has changed there.
+                PrSummaryGenerator.DescriptionSources.builder()
+                    .claimText(claimText)
+                    // On the head the previous round reviewed, the findings it named stay named
+                    // while open (#1074): nothing the section is about has changed there.
+                    .previouslyNamed(
                         ctx.previousRoundHeadUnchanged()
                             ? DescriptionGapCarryover.previousFindingReferences(
                                 ctx.conversationComments(), botIdentity)
-                            : Set.of(),
-                        linked.section(),
-                        linked.baseCode(),
-                        linked.verdicts())
-                    .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
+                            : Set.of())
+                    .linkedIssues(linked.section())
+                    .baseCode(linked.baseCode())
+                    .criterionVerdicts(linked.verdicts())
+                    .previousFindings(ctx.previousFindingsList())
+                    .addedCode(addedCode(ctx.files()))
                     // The criteria the rounds on this head leave unmet, as data: never read back
-                    // from
-                    // the posted comment. The response carries this round's own verdicts.
-                    .withRecords(
+                    // from the posted comment. The response carries this round's own verdicts.
+                    .records(
                         LinkedIssueRecords.standing(
                             aiResponse.linkedIssueCriteria(),
                             ctx.priorAiResponses(),
                             linked.section(),
                             linked.head()))
-                    .withChecked(
+                    .checked(
                         checkedScope(
                             ctx,
                             omitted,
                             verificationCoverage,
                             ciEvaluation,
                             linked,
-                            checkedInputs)),
+                            checkedInputs))
+                    .build(),
                 inputs.sessionUrl(),
                 inputs.commitSha(),
                 ""),
