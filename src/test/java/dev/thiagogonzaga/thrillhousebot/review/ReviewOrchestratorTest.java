@@ -21,6 +21,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -58,6 +59,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
@@ -166,6 +168,11 @@ class ReviewOrchestratorTest {
 
   /** The stored finding rows; a mock that has none, so every round moves as before #1319. */
   private final FindingStates findingStates = noStoredFindings();
+
+  /** Matches the reply threads read under the bot's identity. */
+  private static FollowUpAnalyzer.ReplyThreads threadsOfTheBot() {
+    return argThat(threads -> threads != null && BOT_ID.equals(threads.botIdentity()));
+  }
 
   /** Matches a summary request carrying these PR-level totals. */
   private static PrSummaryGenerator.SummaryRequest totals(
@@ -609,19 +616,11 @@ class ReviewOrchestratorTest {
     @Test
     void truncatedFollowUpBodyAppendsTruncationAfterUnresolved() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")),
-              List.of(),
-              7);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")))
+              .omittedFiles(7)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -641,19 +640,10 @@ class ReviewOrchestratorTest {
       // the maintainer sees why their decline was not honored, and how to keep it (F6).
       var note = DECLINE_NOTE;
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", note)),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", note)))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -674,19 +664,10 @@ class ReviewOrchestratorTest {
               + " @octocat said so <!-- x --> and `@Async` runs it."
               + " A second `@thrillhousebot declined` comment naming this finding is that reply.";
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", note)),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", note)))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -710,21 +691,12 @@ class ReviewOrchestratorTest {
       // status with a null note, and a non-unresolved status, must both be skipped — the body shows
       // the generic unresolved line with no extra note (F6).
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(
-                  new ReviewResult.PreviousFindingStatus(1, "unresolved", null),
-                  new ReviewResult.PreviousFindingStatus(2, "resolved", "fixed")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(
+                      new ReviewResult.PreviousFindingStatus(1, "unresolved", null),
+                      new ReviewResult.PreviousFindingStatus(2, "resolved", "fixed")))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -742,21 +714,12 @@ class ReviewOrchestratorTest {
       // own lead-in, which does not claim the reply was a decline; a plain model note does not.
       var weighed = RebuttalContradiction.unsettledReplyNote("The executor still runs it.", BOT_ID);
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(
-                  new ReviewResult.PreviousFindingStatus(1, "unresolved", weighed),
-                  new ReviewResult.PreviousFindingStatus(2, "unresolved", "model-only note")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(
+                      new ReviewResult.PreviousFindingStatus(1, "unresolved", weighed),
+                      new ReviewResult.PreviousFindingStatus(2, "unresolved", "model-only note")))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -779,21 +742,13 @@ class ReviewOrchestratorTest {
       var heldToTheDescription =
           RebuttalContradiction.unsettledReplyNote(ModelStatusScreen.DESCRIPTION_HELD_NOTE, BOT_ID);
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(
-                  new ReviewResult.PreviousFindingStatus(1, "unresolved", held),
-                  new ReviewResult.PreviousFindingStatus(2, "unresolved", heldToTheDescription)),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(
+                      new ReviewResult.PreviousFindingStatus(1, "unresolved", held),
+                      new ReviewResult.PreviousFindingStatus(
+                          2, "unresolved", heldToTheDescription)))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -833,19 +788,10 @@ class ReviewOrchestratorTest {
           RebuttalContradiction.unsettledReplyNote(
               "The handler still calls `run()` before\nthe `lock", BOT_ID);
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", weighed)),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", weighed)))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -871,19 +817,14 @@ class ReviewOrchestratorTest {
       // A COMMENT round whose single finding anchors inline builds an otherwise empty review body,
       // so the note is the only thing that can put a review on the PR here.
       var result =
-          new ReviewResult(
-              List.of(new Finding(RiskLevel.MEDIUM, "src/Main.java", 10, "t", "d", null, null)),
-              0,
-              0,
-              1,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", DECLINE_NOTE)),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(new Finding(RiskLevel.MEDIUM, "src/Main.java", 10, "t", "d", null, null)),
+                  ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", DECLINE_NOTE)))
+              .build();
 
       reviewPublisher.postReview(
           "auth",
@@ -916,19 +857,15 @@ class ReviewOrchestratorTest {
           .createPullRequestComment(
               anyString(), anyString(), anyString(), anyString(), anyInt(), any());
       var result =
-          new ReviewResult(
-              List.of(new Finding(RiskLevel.MEDIUM, "src/Gone.java", 10, "t", "d", null, null)),
-              0,
-              0,
-              1,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", DECLINE_NOTE)),
-              List.of(),
-              7);
+          ReviewResult.builder(
+                  List.of(new Finding(RiskLevel.MEDIUM, "src/Gone.java", 10, "t", "d", null, null)),
+                  ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", DECLINE_NOTE)))
+              .omittedFiles(7)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -949,19 +886,14 @@ class ReviewOrchestratorTest {
       // threadless finding (#712) has no thread to reply on at all. The review body is behind no
       // flag, so it names the closure next to the round's other previous-finding disclosures.
       var result =
-          new ReviewResult(
-              List.of(new Finding(RiskLevel.MEDIUM, "src/Main.java", 10, "t", "d", null, null)),
-              0,
-              0,
-              1,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(new Finding(RiskLevel.MEDIUM, "src/Main.java", 10, "t", "d", null, null)),
+                  ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -991,19 +923,10 @@ class ReviewOrchestratorTest {
       // bot already approved, the body is the surface that names the closure, so it is not skipped.
       var gone = new ReviewResponse.Finding("high", "src/Gone.java", 7, "Gone", "d", null, null);
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.APPROVE,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "superseded", "left the diff")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "superseded", "left the diff")))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -1044,19 +967,15 @@ class ReviewOrchestratorTest {
           .createPullRequestComment(
               anyString(), anyString(), anyString(), anyString(), anyInt(), any());
       var result =
-          new ReviewResult(
-              List.of(new Finding(RiskLevel.MEDIUM, "src/Gone.java", 10, "t", "d", null, null)),
-              0,
-              0,
-              1,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")),
-              List.of(),
-              7);
+          ReviewResult.builder(
+                  List.of(new Finding(RiskLevel.MEDIUM, "src/Gone.java", 10, "t", "d", null, null)),
+                  ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")))
+              .omittedFiles(7)
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -1090,21 +1009,13 @@ class ReviewOrchestratorTest {
       // states both: the unresolved sentence first, then what actually closed, then the coverage
       // banner (#737).
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(
-                  new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared"),
-                  new ReviewResult.PreviousFindingStatus(2, "unresolved", "still")),
-              List.of(),
-              7);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(
+                      new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared"),
+                      new ReviewResult.PreviousFindingStatus(2, "unresolved", "still")))
+              .omittedFiles(7)
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -1137,19 +1048,10 @@ class ReviewOrchestratorTest {
       // Nothing held the verdict back but the round still closed something: the names are all the
       // body carries, so it opens with them (#737).
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -1187,19 +1089,10 @@ class ReviewOrchestratorTest {
       // nothing about closures, so skipping the review would put the names on no surface at all —
       // the same default-install gap as before (#737).
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.APPROVE,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "cleared")))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -1230,21 +1123,16 @@ class ReviewOrchestratorTest {
       // unresolved note and a resolved finding's note are both left out, so a COMMENT round whose
       // finding anchored inline still posts no review body at all (#713).
       var result =
-          new ReviewResult(
-              List.of(new Finding(RiskLevel.MEDIUM, "src/Main.java", 10, "t", "d", null, null)),
-              0,
-              0,
-              1,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(
-                  new ReviewResult.PreviousFindingStatus(1, "unresolved", "still broken"),
-                  new ReviewResult.PreviousFindingStatus(2, "resolved", DECLINE_NOTE)),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(new Finding(RiskLevel.MEDIUM, "src/Main.java", 10, "t", "d", null, null)),
+                  ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .previousStatuses(
+                  List.of(
+                      new ReviewResult.PreviousFindingStatus(1, "unresolved", "still broken"),
+                      new ReviewResult.PreviousFindingStatus(2, "resolved", DECLINE_NOTE)))
+              .build();
 
       reviewPublisher.postReview(
           "auth",
@@ -1262,19 +1150,12 @@ class ReviewOrchestratorTest {
     @Test
     void truncatedFirstReviewBodyNowDisclosesPartialReview() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")),
-              List.of(),
-              7);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")))
+              .omittedFiles(7)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -1290,8 +1171,10 @@ class ReviewOrchestratorTest {
     @Test
     void truncationOnlyHeldFirstReviewStillPostsThePartialReviewBody() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 4);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .omittedFiles(4)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -1677,8 +1560,9 @@ class ReviewOrchestratorTest {
     @Test
     void checkSummaryForResultShouldUseZeroIssuesMessageWhenClean() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .firstReview(true)
+              .build();
 
       String summary = CheckSummaries.of(result);
 
@@ -1689,8 +1573,10 @@ class ReviewOrchestratorTest {
     @Test
     void checkSummaryForResultShouldDiscloseTruncationInsteadOfCelebrating() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 3);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .omittedFiles(3)
+              .build();
 
       String summary = CheckSummaries.of(result);
 
@@ -1703,8 +1589,11 @@ class ReviewOrchestratorTest {
     void checkSummaryForResultShouldDiscloseTruncationAlongsideACiHold() {
       var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", null));
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 2);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .offendingCiChecks(checks)
+              .omittedFiles(2)
+              .build();
 
       String summary = CheckSummaries.of(result);
 
@@ -1717,20 +1606,11 @@ class ReviewOrchestratorTest {
     void checkSummaryForResultShouldDiscloseUnreadableCiAlongsideAnOffendingCheck() {
       var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", null));
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              checks,
-              0,
-              true);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .offendingCiChecks(checks)
+              .ciUnreadable(true)
+              .build();
 
       String summary = CheckSummaries.of(result);
 
@@ -1749,37 +1629,20 @@ class ReviewOrchestratorTest {
               new ReviewResult.PreviousFindingStatus(3, "resolved", ""));
       var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", null));
       var ciHeld =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.REQUEST_CHANGES, false, "", open, checks, 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .previousStatuses(open)
+              .offendingCiChecks(checks)
+              .build();
       var unreadable =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.REQUEST_CHANGES,
-              false,
-              "",
-              open,
-              List.of(),
-              0,
-              true);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .previousStatuses(open)
+              .ciUnreadable(true)
+              .build();
       var truncated =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.REQUEST_CHANGES,
-              false,
-              "",
-              open,
-              List.of(),
-              4);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .previousStatuses(open)
+              .omittedFiles(4)
+              .build();
 
       for (var result : List.of(ciHeld, unreadable, truncated)) {
         var summary = CheckSummaries.of(result);
@@ -1792,19 +1655,10 @@ class ReviewOrchestratorTest {
     void checkSummaryForResultShouldOmitTheOpenCountWhenNothingEarlierIsOpen() {
       var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", null));
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "")),
-              checks,
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "")))
+              .offendingCiChecks(checks)
+              .build();
 
       var summary = CheckSummaries.of(result);
 
@@ -1814,19 +1668,13 @@ class ReviewOrchestratorTest {
     @Test
     void checkSummaryForResultShouldSummarizeFindingCountsWhenIssuesPresent() {
       var result =
-          new ReviewResult(
-              List.of(new Finding(RiskLevel.HIGH, "f", 1, "t", "d", null, null)),
-              0,
-              1,
-              0,
-              0,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(new Finding(RiskLevel.HIGH, "f", 1, "t", "d", null, null)),
+                  ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .highCount(1)
+              .highestRisk(RiskLevel.HIGH)
+              .firstReview(true)
+              .build();
 
       String summary = CheckSummaries.of(result);
 
@@ -1836,19 +1684,14 @@ class ReviewOrchestratorTest {
     @Test
     void checkSummaryForResultShouldDiscloseTruncationAlongsideFindingCounts() {
       var result =
-          new ReviewResult(
-              List.of(new Finding(RiskLevel.HIGH, "f", 1, "t", "d", null, null)),
-              0,
-              1,
-              0,
-              0,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              5);
+          ReviewResult.builder(
+                  List.of(new Finding(RiskLevel.HIGH, "f", 1, "t", "d", null, null)),
+                  ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .highCount(1)
+              .highestRisk(RiskLevel.HIGH)
+              .firstReview(true)
+              .omittedFiles(5)
+              .build();
 
       String summary = CheckSummaries.of(result);
 
@@ -1860,8 +1703,9 @@ class ReviewOrchestratorTest {
     @Test
     void checkTitleForResultShouldAppendCheckmarkWhenClean() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .firstReview(true)
+              .build();
 
       String title = VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED);
 
@@ -1871,8 +1715,10 @@ class ReviewOrchestratorTest {
     @Test
     void checkTitleForResultShouldNotCelebrateTruncatedButOtherwiseCleanReview() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 3);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .omittedFiles(3)
+              .build();
 
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
@@ -1904,8 +1750,10 @@ class ReviewOrchestratorTest {
     void shouldNotCelebrateWhenCiChecksAreOffendingDespiteNoFindings() {
       var offending = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), offending, 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .offendingCiChecks(offending)
+              .build();
 
       assertFalse(
           VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
@@ -1918,22 +1766,11 @@ class ReviewOrchestratorTest {
     void checkSummaryUsesNeutralCiWordingWhenRequiredSetUnknown() {
       var offending = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              offending,
-              0,
-              false,
-              false,
-              ReviewResult.TruncationDetail.EMPTY);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .offendingCiChecks(offending)
+              .requiredContextsKnown(false)
+              .build();
 
       String summary = CheckSummaries.of(result);
 
@@ -1985,18 +1822,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("stop early"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
@@ -2191,18 +2025,15 @@ class ReviewOrchestratorTest {
                                 "retries 3 times", "unmet", "other words"))));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var stored = ArgumentCaptor.forClass(String.class);
         verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
@@ -2278,18 +2109,15 @@ class ReviewOrchestratorTest {
                 new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                head,
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha(head)
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var stored = ArgumentCaptor.forClass(String.class);
         verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
@@ -2473,18 +2301,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var contextCaptor = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
         verify(verdictBuilder).build(any(), any(), any(), any(), contextCaptor.capture());
@@ -2534,18 +2359,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                body,
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription(body)
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var text = PromptSections.prContext("Test PR", body);
         var sources = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
@@ -2613,18 +2435,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("stop early"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
@@ -2672,18 +2491,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("AI service unavailable"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(session).setStatus(ReviewSession.STATUS_FAILED);
         verify(session)
@@ -2737,18 +2553,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("GitHub check run API error"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(checkRunClient, never())
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
@@ -2800,18 +2613,15 @@ class ReviewOrchestratorTest {
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(checkRunClient, times(2))
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), eq(1L), any());
@@ -2863,18 +2673,15 @@ class ReviewOrchestratorTest {
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -2934,18 +2741,15 @@ class ReviewOrchestratorTest {
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -2990,18 +2794,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("502 Bad Gateway"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(session).setStatus(ReviewSession.STATUS_FAILED);
         verify(commentClient)
@@ -3052,18 +2853,15 @@ class ReviewOrchestratorTest {
         doThrow(new RuntimeException("db down")).when(sessionPersistence).update(anyLong(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -3146,18 +2944,15 @@ class ReviewOrchestratorTest {
         var surfaced =
             orchestrator
                 .review(
-                    new ReviewOrchestrator.ReviewRequest(
-                        "owner",
-                        "repo",
-                        42,
-                        "abcdefgh",
-                        "Test PR",
-                        "",
-                        "base1234567",
-                        "main",
-                        123L,
-                        TestScopes.REPOSITORY_ID,
-                        false))
+                    ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                        .commitSha("abcdefgh")
+                        .prTitle("Test PR")
+                        .prDescription("")
+                        .baseSha("base1234567")
+                        .defaultBranch("main")
+                        .installationId(123L)
+                        .repositoryId(TestScopes.REPOSITORY_ID)
+                        .build())
                 .isPresent();
 
         assertTrue(surfaced);
@@ -3192,18 +2987,15 @@ class ReviewOrchestratorTest {
             .thenThrow(new RuntimeException("500 Server Error"));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -3262,18 +3054,15 @@ class ReviewOrchestratorTest {
             .thenReturn("## Summary\nEverything's coming up Thrillhouse! 🎉");
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(
@@ -3341,8 +3130,11 @@ class ReviewOrchestratorTest {
         when(labeler.fetchExistingLabels(anyString(), anyString(), anyString()))
             .thenReturn(List.of(new GitHubLabelClient.Label("bug", null, "ededed")));
         var summary =
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "looks good", "adds a thing", List.of(), List.of("bug", "docs"));
+            ReviewResponse.Summary.builder()
+                .overallAssessment("looks good")
+                .prPurpose("adds a thing")
+                .suggestedLabels(List.of("bug", "docs"))
+                .build();
         // #664: labels are a summary field, written by the summary call the review ends with.
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -3350,18 +3142,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var captor = ArgumentCaptor.forClass(PrLabeler.LabelRequest.class);
         verify(labeler).applyOrSuggest(captor.capture());
@@ -3405,25 +3194,24 @@ class ReviewOrchestratorTest {
         when(labeler.fetchExistingLabels(anyString(), anyString(), anyString()))
             .thenReturn(List.of());
         var summary =
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "looks good", "adds a thing", List.of(), List.of());
+            ReviewResponse.Summary.builder()
+                .overallAssessment("looks good")
+                .prPurpose("adds a thing")
+                .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
         doThrow(new RuntimeException("labeler boom")).when(labeler).applyOrSuggest(any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(
@@ -3485,24 +3273,23 @@ class ReviewOrchestratorTest {
         when(labeler.fetchExistingLabels(anyString(), anyString(), anyString()))
             .thenReturn(List.of());
         var summary =
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "looks good", "adds a thing", List.of(), List.of());
+            ReviewResponse.Summary.builder()
+                .overallAssessment("looks good")
+                .prPurpose("adds a thing")
+                .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient, times(1))
             .listReviews(anyString(), anyString(), anyString(), anyString(), anyInt());
@@ -3561,18 +3348,15 @@ class ReviewOrchestratorTest {
             .setAiResponseJson(anyString());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
         verify(sessionPersistence).update(eq(1L), updater.capture());
@@ -3626,18 +3410,15 @@ class ReviewOrchestratorTest {
                     List.of(),
                     null));
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createPullRequestComment(
@@ -3696,18 +3477,15 @@ class ReviewOrchestratorTest {
                     List.of(),
                     null));
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         var formatted = ArgumentCaptor.forClass(Finding.class);
         verify(suggestionFormatter, atLeastOnce())
@@ -3783,18 +3561,15 @@ class ReviewOrchestratorTest {
                     null));
 
         var request =
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false);
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build();
         assertThrows(StackOverflowError.class, () -> orchestrator.review(request));
 
         // The summary was written and the review was not posted.
@@ -3853,18 +3628,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -3931,7 +3703,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("Previous finding context");
         when(sessionPersistence.findAllPriorAiResponseJsons(
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
@@ -3952,18 +3724,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(commentClient, never())
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -3973,10 +3742,8 @@ class ReviewOrchestratorTest {
                 eq(List.of()),
                 eq(true),
                 any(),
-                any(),
+                threadsOfTheBot(),
                 eq(List.of(round1)),
-                eq(BOT_ID),
-                any(),
                 any(),
                 any());
         verify(followUpAnalyzer)
@@ -4060,18 +3827,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         // The round sends one review notification: verdict, delta and findings together.
         verify(commentClient, never())
@@ -4410,20 +4174,18 @@ class ReviewOrchestratorTest {
         when(followUpSummaryConfig.enabled()).thenThrow(new RuntimeException("config unavailable"));
       }
       orchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              forceSummary,
-              "main",
-              forceSummary));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .manualTrigger(forceSummary)
+              .baseRef("main")
+              .forceSummary(forceSummary)
+              .build());
       return session;
     }
 
@@ -4511,20 +4273,18 @@ class ReviewOrchestratorTest {
       when(aiReviewService.review(any(ReviewSession.class), any()))
           .thenReturn(new ReviewResponse(List.of(), List.of(), null));
       orchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              true,
-              "main",
-              true));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .manualTrigger(true)
+              .baseRef("main")
+              .forceSummary(true)
+              .build());
       return session;
     }
 
@@ -4599,18 +4359,15 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -4671,20 +4428,18 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "(manual summary)",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "main",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .baseRef("main")
+                .forceSummary(true)
+                .build());
 
         var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
         verify(commentClient)
@@ -4758,20 +4513,18 @@ class ReviewOrchestratorTest {
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "(manual summary)",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "main",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .baseRef("main")
+                .forceSummary(true)
+                .build());
 
         var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
         verify(reviewClient)
@@ -4849,20 +4602,18 @@ class ReviewOrchestratorTest {
         }
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "(manual summary)",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "main",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .baseRef("main")
+                .forceSummary(true)
+                .build());
 
         var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
         verify(reviewClient)
@@ -4927,18 +4678,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         // The round held back by CI already posted the summary, so this round rewrites that comment
         // with its own render instead of posting a second one (#868).
@@ -5015,18 +4763,15 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(aiReviewService).review(any(ReviewSession.class), any());
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
@@ -5156,18 +4901,15 @@ class ReviewOrchestratorTest {
                     null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
 
         verify(reviewClient)
             .createPullRequestComment(
@@ -5291,18 +5033,15 @@ class ReviewOrchestratorTest {
         var surfaced =
             orchestrator
                 .review(
-                    new ReviewOrchestrator.ReviewRequest(
-                        "owner",
-                        "repo",
-                        42,
-                        "abcdefgh",
-                        "Test PR",
-                        "",
-                        "base1234567",
-                        "main",
-                        123L,
-                        TestScopes.REPOSITORY_ID,
-                        false))
+                    ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                        .commitSha("abcdefgh")
+                        .prTitle("Test PR")
+                        .prDescription("")
+                        .baseSha("base1234567")
+                        .defaultBranch("main")
+                        .installationId(123L)
+                        .repositoryId(TestScopes.REPOSITORY_ID)
+                        .build())
                 .isPresent();
 
         assertFalse(surfaced);
@@ -5357,18 +5096,15 @@ class ReviewOrchestratorTest {
     }
 
     private static ReviewOrchestrator.ReviewRequest headRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     @Test
@@ -5715,18 +5451,15 @@ class ReviewOrchestratorTest {
   class ReviewFailureHandling {
 
     private ReviewOrchestrator.ReviewRequest reviewRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     @Test
@@ -6161,19 +5894,10 @@ class ReviewOrchestratorTest {
     @Test
     void shouldReturnSuccessConclusionForApprovedReview() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              RiskLevel.LOW,
-              ReviewState.APPROVE,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .highestRisk(RiskLevel.LOW)
+              .firstReview(true)
+              .build();
 
       String conclusion = result.checkRunConclusion();
 
@@ -6183,19 +5907,11 @@ class ReviewOrchestratorTest {
     @Test
     void shouldReturnFailureConclusionForRequestChangesReview() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              1,
-              0,
-              0,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .highCount(1)
+              .highestRisk(RiskLevel.HIGH)
+              .firstReview(true)
+              .build();
 
       assertEquals("failure", result.checkRunConclusion());
     }
@@ -6203,19 +5919,11 @@ class ReviewOrchestratorTest {
     @Test
     void shouldReturnNeutralConclusionForCommentReview() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              1,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .firstReview(true)
+              .build();
 
       assertEquals("neutral", result.checkRunConclusion());
     }
@@ -6225,19 +5933,14 @@ class ReviewOrchestratorTest {
   class PostInlineComments {
 
     private ReviewResult resultWithFinding(Finding finding, ReviewState state) {
-      return new ReviewResult(
-          List.of(finding),
-          finding.risk() == RiskLevel.CRITICAL ? 1 : 0,
-          finding.risk() == RiskLevel.HIGH ? 1 : 0,
-          finding.risk() == RiskLevel.MEDIUM ? 1 : 0,
-          finding.risk() == RiskLevel.LOW ? 1 : 0,
-          finding.risk(),
-          state,
-          true,
-          "",
-          List.of(),
-          List.of(),
-          0);
+      return ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(state))
+          .criticalCount(finding.risk() == RiskLevel.CRITICAL ? 1 : 0)
+          .highCount(finding.risk() == RiskLevel.HIGH ? 1 : 0)
+          .mediumCount(finding.risk() == RiskLevel.MEDIUM ? 1 : 0)
+          .lowCount(finding.risk() == RiskLevel.LOW ? 1 : 0)
+          .highestRisk(finding.risk())
+          .firstReview(true)
+          .build();
     }
 
     /**
@@ -6736,19 +6439,13 @@ class ReviewOrchestratorTest {
               null,
               null);
       var result =
-          new ReviewResult(
-              List.of(lowConfidence, mediumConfidence),
-              0,
-              0,
-              2,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(lowConfidence, mediumConfidence),
+                  ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(2)
+              .highestRisk(RiskLevel.MEDIUM)
+              .firstReview(true)
+              .build();
       var resolver =
           new DiffLineResolver(
               Map.of(
@@ -6933,19 +6630,13 @@ class ReviewOrchestratorTest {
               null,
               null);
       var result =
-          new ReviewResult(
-              List.of(lowConfidence, inline),
-              0,
-              0,
-              1,
-              1,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(lowConfidence, inline), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .lowCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .firstReview(true)
+              .build();
       var resolver =
           new DiffLineResolver(
               Map.of(
@@ -6979,19 +6670,11 @@ class ReviewOrchestratorTest {
       var first = new Finding(RiskLevel.MEDIUM, "src/A.java", 10, "One", "desc", null, null);
       var second = new Finding(RiskLevel.MEDIUM, "src/B.java", 20, "Two", "desc", null, null);
       var result =
-          new ReviewResult(
-              List.of(first, second),
-              0,
-              0,
-              2,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(first, second), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(2)
+              .highestRisk(RiskLevel.MEDIUM)
+              .firstReview(true)
+              .build();
       var resolver =
           new DiffLineResolver(
               Map.of(
@@ -7018,19 +6701,11 @@ class ReviewOrchestratorTest {
       var first = new Finding(RiskLevel.MEDIUM, "src/A.java", 10, "One", "desc one", null, null);
       var second = new Finding(RiskLevel.HIGH, "src/B.java", 20, "Two", "desc two", null, null);
       var result =
-          new ReviewResult(
-              List.of(first, second),
-              0,
-              0,
-              2,
-              0,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              false,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(first, second), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .mediumCount(2)
+              .highestRisk(RiskLevel.HIGH)
+              .build();
       var resolver =
           new DiffLineResolver(
               Map.of(
@@ -7092,19 +6767,12 @@ class ReviewOrchestratorTest {
       rejectFileLevelComments();
       var finding = new Finding(RiskLevel.MEDIUM, "missing.java", 10, "Bug", "desc", null, null);
       var result =
-          new ReviewResult(
-              List.of(finding),
-              0,
-              0,
-              1,
-              0,
-              RiskLevel.MEDIUM,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              6);
+          ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .mediumCount(1)
+              .highestRisk(RiskLevel.MEDIUM)
+              .firstReview(true)
+              .omittedFiles(6)
+              .build();
 
       reviewPublisher.postReview(
           "Bearer tok",
@@ -7140,19 +6808,15 @@ class ReviewOrchestratorTest {
       var nullDescription =
           new Finding(RiskLevel.LOW, "old.java", 30, "Unused import", null, null, null);
       var result =
-          new ReviewResult(
-              List.of(finding, blankDescription, nullDescription),
-              1,
-              1,
-              1,
-              0,
-              RiskLevel.CRITICAL,
-              ReviewState.REQUEST_CHANGES,
-              false, // follow-up: no summary comment is posted
-              "",
-              List.of(),
-              List.of(),
-              0);
+          // A follow-up (not a first review): no summary comment is posted.
+          ReviewResult.builder(
+                  List.of(finding, blankDescription, nullDescription),
+                  ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .criticalCount(1)
+              .highCount(1)
+              .mediumCount(1)
+              .highestRisk(RiskLevel.CRITICAL)
+              .build();
 
       reviewPublisher.postReview(
           "Bearer tok",
@@ -7196,19 +6860,12 @@ class ReviewOrchestratorTest {
               null,
               null);
       var result =
-          new ReviewResult(
-              List.of(anchored, floating),
-              1,
-              1,
-              0,
-              0,
-              RiskLevel.CRITICAL,
-              ReviewState.REQUEST_CHANGES,
-              false,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(anchored, floating), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .criticalCount(1)
+              .highCount(1)
+              .highestRisk(RiskLevel.CRITICAL)
+              .build();
 
       reviewPublisher.postReview(
           "Bearer tok",
@@ -7257,19 +6914,14 @@ class ReviewOrchestratorTest {
               null,
               null);
       var result =
-          new ReviewResult(
-              List.of(anchored, floating),
-              1,
-              1,
-              0,
-              0,
-              RiskLevel.CRITICAL,
-              ReviewState.REQUEST_CHANGES,
-              true, // first review: summary comment carries the Key Findings (brief, no
-              "",
-              List.of(),
-              List.of(),
-              0);
+          // A first review: the summary comment carries the Key Findings.
+          ReviewResult.builder(
+                  List.of(anchored, floating), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .criticalCount(1)
+              .highCount(1)
+              .highestRisk(RiskLevel.CRITICAL)
+              .firstReview(true)
+              .build();
 
       reviewPublisher.postReview(
           "Bearer tok",
@@ -7305,19 +6957,12 @@ class ReviewOrchestratorTest {
           new Finding(RiskLevel.LOW, "missing.java", 99, "Beyond top five", "d", null, null);
       findings.add(beyond);
       var result =
-          new ReviewResult(
-              findings,
-              0,
-              5,
-              0,
-              1,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .highCount(5)
+              .lowCount(1)
+              .highestRisk(RiskLevel.HIGH)
+              .firstReview(true)
+              .build();
 
       reviewPublisher.postReview(
           "Bearer tok",
@@ -7341,8 +6986,9 @@ class ReviewOrchestratorTest {
     @Test
     void shouldApproveCleanPrFromPostReview() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .firstReview(true)
+              .build();
 
       reviewPublisher.postReview("Bearer tok", "owner", "repo", 7, "sha", result, resolverFor());
 
@@ -7362,8 +7008,7 @@ class ReviewOrchestratorTest {
     @Test
     void shouldApproveCleanFollowUpWithCelebrationBody() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
 
       reviewPublisher.postReview("Bearer tok", "owner", "repo", 7, "sha", result, resolverFor());
 
@@ -7531,18 +7176,15 @@ class ReviewOrchestratorTest {
   class HandleReviewFailure {
 
     private ReviewOrchestrator.ReviewRequest reviewRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          "sha",
-          "title",
-          "",
-          "base",
-          "main",
-          99L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .commitSha("sha")
+          .prTitle("title")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(99L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     private ReviewSession reviewSession() {
@@ -7834,19 +7476,14 @@ class ReviewOrchestratorTest {
       session.id = 7L;
       session.setAiResponseJson("{\"findings\":[]}");
       var result =
-          new ReviewResult(
-              List.of(),
-              1,
-              2,
-              3,
-              4,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .criticalCount(1)
+              .highCount(2)
+              .mediumCount(3)
+              .lowCount(4)
+              .highestRisk(RiskLevel.HIGH)
+              .firstReview(true)
+              .build();
 
       orchestrator.applyReviewResult(session, result);
 
@@ -7873,8 +7510,9 @@ class ReviewOrchestratorTest {
       var session = new ReviewSession();
       session.id = 8L;
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .firstReview(true)
+              .build();
 
       orchestrator.applyReviewResult(session, result);
 
@@ -7896,8 +7534,9 @@ class ReviewOrchestratorTest {
       session.setDurationMs(500_000L);
       session.setErrorMessage("OpenAI REST API returned a response that could not be converted");
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .firstReview(true)
+              .build();
 
       orchestrator.applyReviewResult(session, result);
 
@@ -8398,19 +8037,10 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldPostCommentReviewWhenUnresolvedRemain() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -8424,19 +8054,10 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldRequestChangesWhenUnresolvedRemainBlocking() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.REQUEST_CHANGES,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -8449,19 +8070,11 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldSkipDuplicateCommentReviewOnFirstReviewWhenOnlyCiPending() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .offendingCiChecks(
+                  List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8474,19 +8087,13 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostUnresolvedCommentOnFirstReviewWhenSummaryPosted() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")),
-              List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")))
+              .offendingCiChecks(
+                  List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8502,8 +8109,10 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostTruncatedCommentOnFirstReviewWhenSummaryPosted() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 3);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .omittedFiles(3)
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8519,19 +8128,11 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostRequestChangesWhenSummaryPosted() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.REQUEST_CHANGES,
-              true,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .firstReview(true)
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8546,19 +8147,11 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostCiPendingCommentOnFirstReviewWhenSummaryDidNotPost() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .offendingCiChecks(
+                  List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -8572,19 +8165,10 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostCommentReviewOnFollowUpWhenCiPending() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(),
-              List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .offendingCiChecks(
+                  List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -8603,8 +8187,7 @@ class ReviewOrchestratorTest {
 
     private void postCleanFollowUp(List<GitHubReviewClient.ReviewResponse> priorReviews) {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
               "auth",
@@ -8691,19 +8274,10 @@ class ReviewOrchestratorTest {
       // A round held back from APPROVE is not the verdict the earlier approval stated, so it posts
       // and says why it does not approve, even over a bot approval of the same head (#1144).
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(),
-              List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .offendingCiChecks(
+                  List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8727,19 +8301,10 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostUnresolvedCommentReviewOnSummaryOnlyRerun() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")))
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8755,8 +8320,9 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostNoIssuesReviewOnSummaryTriggeredFirstReview() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .firstReview(true)
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8771,8 +8337,9 @@ class ReviewOrchestratorTest {
     @Test
     void postReviewShouldStillPostReviewOnSummaryOnlyRerunWhenTruncated() {
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), List.of(), 3);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .omittedFiles(3)
+              .build();
 
       reviewPublisher.postReview(
           new ReviewPublisher.PostReviewRequest(
@@ -8907,7 +8474,7 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -8952,7 +8519,7 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -8997,7 +8564,7 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -9006,7 +8573,7 @@ class ReviewOrchestratorTest {
 
         verify(followUpAnalyzer)
             .buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any());
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any());
       }
     }
 
@@ -9022,7 +8589,7 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -9041,7 +8608,7 @@ class ReviewOrchestratorTest {
                 argThat(req -> req.body().contains("ThrillhouseBot PR Summary")));
         verify(followUpAnalyzer)
             .buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any());
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any());
       }
     }
 
@@ -9082,7 +8649,7 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         // The silent drop: this round reports neither the finding nor a status for it.
         when(aiReviewService.review(any(ReviewSession.class), any()))
@@ -9146,7 +8713,7 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("previous context");
         when(reviewClient.listPullRequestComments(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
@@ -9207,7 +8774,7 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
         when(followUpAnalyzer.buildPreviousFindingsContext(
-                anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+                anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -9377,18 +8944,15 @@ class ReviewOrchestratorTest {
     }
 
     private ReviewOrchestrator.ReviewRequest followUpRequest() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
   }
 
@@ -9398,8 +8962,15 @@ class ReviewOrchestratorTest {
     private static final String AUTH = "auth";
 
     private ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner", "repo", 5, "sha", "t", "", "base", "main", 1L, TestScopes.REPOSITORY_ID, false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 5)
+          .commitSha("sha")
+          .prTitle("t")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(1L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     private GitHubReviewClient.PullRequestComment rootComment() {
@@ -9614,18 +9185,15 @@ class ReviewOrchestratorTest {
   class ResolveMissingPrDetailsIntegration {
 
     private ReviewOrchestrator.ReviewRequest manualRequest(String sha) {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          sha,
-          "(manual review)",
-          "",
-          "",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          true);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .commitSha(sha)
+          .prTitle("(manual review)")
+          .prDescription("")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .manualTrigger(true)
+          .build();
     }
 
     @Test
@@ -9662,6 +9230,53 @@ class ReviewOrchestratorTest {
         assertEquals(2, lifecycleBroadcasts().size());
         verify(checkRunClient, never())
             .createCheckRun(anyString(), anyString(), anyString(), anyString(), any());
+      }
+    }
+
+    /**
+     * The start line of a review that names its head is the one it always was (#1768). The token
+     * request fails here, so the line is the only thing the review does.
+     */
+    @Test
+    void theStartLineOfAReviewThatNamesItsHeadIsUnchanged() {
+      when(authClient.getAuthHeader(123L, "repo")).thenThrow(new RuntimeException("no token"));
+
+      try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
+        assertThrows(RuntimeException.class, () -> orchestrator.review(manualRequest("pushsha1")));
+
+        assertEquals(
+            List.of("Starting review for owner/repo #7 (sha: pushsha1)"), log.at(Level.INFO));
+      }
+    }
+
+    /**
+     * A request whose commit is null is one that names no head, and a pull request GitHub returns
+     * without a head, or with a head that carries no sha, leaves none to name (#1768): the start
+     * line says "(manual)" and no second line is written with an empty commit.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void noHeadLineIsWrittenWhenThePullRequestCarriesNone(boolean headWithoutSha) {
+      when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+      when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+          .thenReturn(
+              new GitHubPullRequestClient.PullRequestDetails(
+                  "add new API",
+                  "Adds a new API endpoint",
+                  headWithoutSha ? new GitHubPullRequestClient.Ref(null, "feature") : null,
+                  new GitHubPullRequestClient.Ref("basesha5678", "main")));
+      // The review ends here: what it logs up to its check run is all this test reads.
+      when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
+          .thenThrow(new RuntimeException("no check run without a head"));
+
+      try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
+        assertEquals(Optional.empty(), orchestrator.review(manualRequest(null)));
+
+        assertEquals(
+            List.of("Starting review for owner/repo #7 (sha: (manual))"),
+            log.at(Level.INFO).stream()
+                .filter(line -> line.startsWith("Starting review") || line.startsWith("Reviewing"))
+                .toList());
       }
     }
 
@@ -9710,7 +9325,19 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         // The request named no head: the review reports the one it read and reviewed.
-        assertEquals(Optional.of("headsha1234"), orchestrator.review(manualRequest("")));
+        try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
+          assertEquals(Optional.of("headsha1234"), orchestrator.review(manualRequest("")));
+
+          // The start line says the request named no head, and the next names the one read (#1768).
+          assertEquals(
+              List.of(
+                  "Starting review for owner/repo #7 (sha: (manual))",
+                  "Reviewing owner/repo #7 at its head headsha1234"),
+              log.at(Level.INFO).stream()
+                  .filter(
+                      line -> line.startsWith("Starting review") || line.startsWith("Reviewing"))
+                  .toList());
+        }
 
         verify(session).setPrTitle("add new API");
         verify(session).setCommitSha("headsha1234");
@@ -9766,18 +9393,14 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                7,
-                "",
-                "(manual review)",
-                "",
-                "",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+                .prTitle("(manual review)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .build());
 
         verify(checkRunClient)
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
@@ -9826,19 +9449,16 @@ class ReviewOrchestratorTest {
     }
 
     private ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          "abcdefgh",
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false,
-          "main");
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha("abcdefgh")
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .baseRef("main")
+          .build();
     }
 
     private static GitHubCheckRunClient.CheckRunsResponse buildCheck(
@@ -10112,8 +9732,10 @@ class ReviewOrchestratorTest {
               new ReviewResponse(
                   List.of(),
                   List.of(),
-                  new ReviewResponse.Summary(
-                      0, 0, 0, 0, 0, "Looks fine.", "Adds a cache.", List.of(), List.of())));
+                  ReviewResponse.Summary.builder()
+                      .overallAssessment("Looks fine.")
+                      .prPurpose("Adds a cache.")
+                      .build()));
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = sessionWithPublicId();
         mockedStatic
@@ -10412,23 +10034,21 @@ class ReviewOrchestratorTest {
                   "base64",
                   40));
       var described =
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              """
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription(
+                  """
               Criteria 1 and 2 shipped in 0.7.1:
 
               - The check run reports the open total with the new count separate: \
-              `VerdictBuilder.newFindingsSummary`.""",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main");
+              `VerdictBuilder.newFindingsSummary`.""")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
 
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = sessionWithPublicId();
@@ -10629,19 +10249,17 @@ class ReviewOrchestratorTest {
         assertTrue(
             orchestrator
                 .review(
-                    new ReviewOrchestrator.ReviewRequest(
-                        "owner",
-                        "repo",
-                        42,
-                        "abcdefgh",
-                        "Test PR",
-                        "",
-                        "base1234567",
-                        "main",
-                        123L,
-                        TestScopes.REPOSITORY_ID,
-                        true,
-                        "main"))
+                    ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                        .commitSha("abcdefgh")
+                        .prTitle("Test PR")
+                        .prDescription("")
+                        .baseSha("base1234567")
+                        .defaultBranch("main")
+                        .installationId(123L)
+                        .repositoryId(TestScopes.REPOSITORY_ID)
+                        .manualTrigger(true)
+                        .baseRef("main")
+                        .build())
                 .isPresent());
 
         verify(labelGate, never()).currentLabels(anyString(), anyString(), anyString(), anyInt());
@@ -10851,18 +10469,15 @@ class ReviewOrchestratorTest {
                     new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
                         1L, "build", "completed", "success", null))));
         var noBaseRef =
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false);
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build();
 
         orchestrator.review(noBaseRef);
 
@@ -11043,8 +10658,9 @@ class ReviewOrchestratorTest {
                   "failure"),
               new ReviewResult.CiCheck("unit tests (jdk 25)", "status", "pending", null));
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), offending, 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .offendingCiChecks(offending)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -11077,8 +10693,9 @@ class ReviewOrchestratorTest {
               .map(name -> new ReviewResult.CiCheck(name, "check-run", "failing", "failure"))
               .toList();
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), offending, 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .offendingCiChecks(offending)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -11098,19 +10715,11 @@ class ReviewOrchestratorTest {
               new ReviewResult.CiCheck("build", "check-run", "failing", "failure"),
               new ReviewResult.CiCheck("lint", "status", "pending", null));
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")),
-              offending,
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")))
+              .offendingCiChecks(offending)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -11143,19 +10752,10 @@ class ReviewOrchestratorTest {
       // and stays the lead-in.
       var offending = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "")),
-              offending,
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "")))
+              .offendingCiChecks(offending)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -11173,20 +10773,11 @@ class ReviewOrchestratorTest {
     @Test
     void shouldDiscloseUnreadableCiInTheFollowUpPostReviewBody() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")),
-              List.of(),
-              0,
-              true);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .previousStatuses(
+                  List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "")))
+              .ciUnreadable(true)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -11206,20 +10797,9 @@ class ReviewOrchestratorTest {
     @Test
     void shouldDiscloseUnreadableCiWithoutUnresolvedFindingsInTheFollowUpBody() {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(),
-              List.of(),
-              0,
-              true);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .ciUnreadable(true)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -11238,20 +10818,10 @@ class ReviewOrchestratorTest {
     void shouldDiscloseBothOffendingChecksAndUnreadableCiWhenHeldByEach() {
       var offending = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              null,
-              ReviewState.COMMENT,
-              false,
-              "",
-              List.of(),
-              offending,
-              0,
-              true);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .offendingCiChecks(offending)
+              .ciUnreadable(true)
+              .build();
 
       reviewPublisher.postReview("auth", "owner", "repo", 5, "sha", result, resolverFor());
 
@@ -11270,19 +10840,11 @@ class ReviewOrchestratorTest {
     @Test
     void shouldCoverCiCheckMethods() {
       var nullChecksResult =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              RiskLevel.LOW,
-              ReviewState.APPROVE,
-              true,
-              "",
-              List.of(),
-              null,
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .highestRisk(RiskLevel.LOW)
+              .firstReview(true)
+              .offendingCiChecks(null)
+              .build();
       assertTrue(nullChecksResult.offendingCiChecks().isEmpty());
       var failing = new ReviewResult.CiCheck("build", "check-run", "failing", "failure");
       var pending = new ReviewResult.CiCheck("lint", "status", "pending", "pending");
@@ -11358,18 +10920,15 @@ class ReviewOrchestratorTest {
     }
 
     private static ReviewOrchestrator.ReviewRequest requestFor(String sha) {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          sha,
-          "Test PR",
-          "",
-          "base1234567",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha(sha)
+          .prTitle("Test PR")
+          .prDescription("")
+          .baseSha("base1234567")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     private ReviewSession stubbedSession() {
@@ -11401,19 +10960,17 @@ class ReviewOrchestratorTest {
       when(followUpAnalyzer.parsePreviousResponses(any()))
           .thenAnswer(inv -> realAnalyzer.parsePreviousResponses(inv.getArgument(0)));
       when(followUpAnalyzer.buildPreviousFindingsContext(
-              anyList(), anyBoolean(), any(), any(), any(), eq(BOT_ID), any(), any(), any()))
+              anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
           .thenAnswer(
               inv ->
                   realAnalyzer.buildPreviousFindingsContext(
                       inv.getArgument(0),
                       inv.getArgument(1),
                       inv.getArgument(2),
-                      inv.getArgument(3),
+                      inv.<FollowUpAnalyzer.ReplyThreads>getArgument(3),
                       inv.getArgument(4),
                       inv.getArgument(5),
-                      inv.getArgument(6),
-                      inv.getArgument(7),
-                      inv.getArgument(8)));
+                      inv.getArgument(6)));
       // Run 1 finds one thing; the replacement finds nothing of its own — the #806 shape, where
       // the only run that posts is the quiet one.
       when(aiReviewService.review(any(ReviewSession.class), any()))
@@ -13252,18 +12809,15 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(response);
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
         return session;
       }
     }
@@ -13641,18 +13195,15 @@ class ReviewOrchestratorTest {
       var realOrchestrator = newOrchestrator();
 
       realOrchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              false));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .build());
 
       var postedSummary = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
       verify(commentClient)
@@ -13734,18 +13285,15 @@ class ReviewOrchestratorTest {
       var realOrchestrator = newOrchestrator();
 
       realOrchestrator.review(
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              42,
-              "abcdefgh",
-              "Test PR",
-              "",
-              "base1234567",
-              "main",
-              123L,
-              TestScopes.REPOSITORY_ID,
-              false));
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+              .commitSha("abcdefgh")
+              .prTitle("Test PR")
+              .prDescription("")
+              .baseSha("base1234567")
+              .defaultBranch("main")
+              .installationId(123L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .build());
 
       var postedComment =
           ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
@@ -13983,19 +13531,16 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(ai);
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
       }
     }
 
@@ -14080,18 +13625,15 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any())).thenReturn(response);
 
         orchestrator.review(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "abcdefgh",
-                "Test PR",
-                "",
-                "base1234567",
-                "main",
-                123L,
-                TestScopes.REPOSITORY_ID,
-                false));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build());
       }
     }
 

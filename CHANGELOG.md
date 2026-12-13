@@ -112,6 +112,23 @@ All notable changes to ThrillhouseBot.
   its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
   conversation with the reason on the next line. A decline that the re-check turned down still
   says to reply again, since a second reply ends that re-check.
+- **A finding on parsing or validation code no longer says its inputs "belong to this rule's
+  domain"** (#1707): the review call is asked to label an input it made up as "input not in the
+  diff", and to check that such an input belongs to the rule's expected domain. A finding joined
+  the two and posted "Inputs not in the diff that belong to this rule's domain", a rule its reader
+  never saw. Right after that label the clause now reads "that this code can receive", and the
+  prompt asks for the reason in the author's terms: who or what sends the input. The label itself
+  stays, and so does "domain" anywhere else.
+- **The log line for a round whose head GitHub does not compare as ahead reads for every status**
+  (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
+  diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
+  head to it as diverged, not ahead", and a comparison that carries no status says so instead of
+  leaving the word out. Only the log text changes.
+- **A manual review's start line no longer ends in an empty sha** (#1768): a `/review`, or any
+  review queued without a head, logged "Starting review for … (sha: )", because the line is
+  written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
+  does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
+  that names its head logs the line it always did.
 
 ### Errata
 

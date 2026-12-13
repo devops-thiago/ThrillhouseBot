@@ -272,8 +272,7 @@ class SummaryAcrossRoundsTest {
           List.of(new ReviewResult.CiCheck("test", "check-run", "failing", "failure")), false);
 
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   @Test
   void aReviewWithNoNewFindingsKeepsEveryStillOpenFindingInTheEditedSummary() {
@@ -1538,8 +1537,9 @@ class SummaryAcrossRoundsTest {
   }
 
   private static ReviewResult noFindings() {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+        .firstReview(true)
+        .build();
   }
 
   /** The same on the path where the round's new finding opens no thread and the body lists it. */
@@ -1711,21 +1711,13 @@ class SummaryAcrossRoundsTest {
             "int total = count * price;",
             "long total = (long) count * price;");
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Request changes.",
-            "Adds order totals. CI on this commit fails the check 'test' (failing test 'order"
-                + " total survives a large cart'), which no finding among the three verified above"
-                + " explains.",
-            List.of(),
-            List.of(),
-            List.of(),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Request changes.")
+            .prPurpose(
+                "Adds order totals. CI on this commit fails the check 'test' (failing test 'order"
+                    + " total survives a large cart'), which no finding among the three verified above"
+                    + " explains.")
+            .build();
     var round =
         new ReviewResponse(
             List.of(),
@@ -2230,8 +2222,15 @@ class SummaryAcrossRoundsTest {
           new PendingReviewGuard());
 
   private static final ReviewOrchestrator.ReviewRequest REQUEST =
-      new ReviewOrchestrator.ReviewRequest(
-          "o", "r", 1, "sha", "t", "", "base", "main", 9L, TestScopes.REPOSITORY_ID, false);
+      ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+          .commitSha("sha")
+          .prTitle("t")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(9L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
 
   /** Runs the post-review thread resolution for {@code result} over {@code threads}. */
   private void resolveThreads(
@@ -3158,31 +3157,18 @@ class SummaryAcrossRoundsTest {
     var roundPatches = patches;
     roundPatches.forEach(
         (path, patch) -> files.add(new FileDiff(path, "modified", 4, 0, 4, patch)));
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            reviewedDiff,
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            firstReview,
-            hasContext,
-            jsons.isEmpty() ? null : jsons.get(0),
-            threads,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(roundPatches),
-            null,
-            conversation,
-            List.of())
+    return ReviewContextLoader.ReviewContext.builder(
+            files, () -> new DiffLineResolver(roundPatches))
+        .diff(reviewedDiff)
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(firstReview)
+        .hasContext(hasContext)
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

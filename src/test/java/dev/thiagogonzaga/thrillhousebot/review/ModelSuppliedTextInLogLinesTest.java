@@ -186,8 +186,12 @@ class ModelSuppliedTextInLogLinesTest {
     return new ReviewResponse(
         List.of(findings),
         List.of(),
-        new ReviewResponse.Summary(
-            findings.length, 0, 0, findings.length, 0, "assessment", "purpose", List.of()));
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.length)
+            .medium(findings.length)
+            .overallAssessment("assessment")
+            .prPurpose("purpose")
+            .build());
   }
 
   /**
@@ -218,20 +222,16 @@ class ModelSuppliedTextInLogLinesTest {
             BotIdentity.of("thrillhousebot"),
             new PendingReviewGuard());
     var result =
-        new ReviewResult(
-            List.of(
-                new Finding(RiskLevel.HIGH, FORGED_PATH, 2, "title", "description", null, null)),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(
+                    new Finding(
+                        RiskLevel.HIGH, FORGED_PATH, 2, "title", "description", null, null)),
+                ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var resolver = new DiffLineResolver(Map.of(FORGED_PATH, "@@ -0,0 +1,3 @@\n+a\n+b\n+c\n"));
 
     var captured =

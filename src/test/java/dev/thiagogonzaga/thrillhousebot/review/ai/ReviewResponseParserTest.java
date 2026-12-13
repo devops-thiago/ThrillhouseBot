@@ -1094,19 +1094,20 @@ class ReviewResponseParserTest {
 
     assertTrue(response.findings().isEmpty());
     assertEquals(
-        new ReviewResponse.Summary(
-            3,
-            1,
-            1,
-            0,
-            1,
-            "One critical issue in the token check.",
-            "Validate webhook signatures before dispatch",
-            java.util.List.of("adds tests: no test changed"),
-            java.util.List.of("security"),
-            java.util.List.of(
-                new ReviewResponse.FileSummary("src/Webhook.java", "checks the HMAC")),
-            "graph TD; A-->B"),
+        ReviewResponse.Summary.builder()
+            .totalFindings(3)
+            .critical(1)
+            .high(1)
+            .low(1)
+            .overallAssessment("One critical issue in the token check.")
+            .prPurpose("Validate webhook signatures before dispatch")
+            .descriptionGaps(java.util.List.of("adds tests: no test changed"))
+            .suggestedLabels(java.util.List.of("security"))
+            .fileSummaries(
+                java.util.List.of(
+                    new ReviewResponse.FileSummary("src/Webhook.java", "checks the HMAC")))
+            .walkthroughDiagram("graph TD; A-->B")
+            .build(),
         response.summary());
   }
 

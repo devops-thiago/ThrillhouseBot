@@ -323,8 +323,16 @@ class ApprovalWithdrawalRetriesTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "o", "r", 1, sha, "title", "", "base", "main", 77L, 7L, false, "main");
+    return ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+        .commitSha(sha)
+        .prTitle("title")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(77L)
+        .repositoryId(7L)
+        .baseRef("main")
+        .build();
   }
 
   @Test
@@ -789,8 +797,17 @@ class ApprovalWithdrawalRetriesTest {
               return Reviews.notPosted();
             });
     world.dispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            "o", "r", 1, "shaA", "title", "", "base", "main", 77L, 7L, true, "main"));
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("shaA")
+            .prTitle("title")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(77L)
+            .repositoryId(7L)
+            .manualTrigger(true)
+            .baseRef("main")
+            .build());
     assertTrue(reviewing.await(5, TimeUnit.SECONDS));
     assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaA")));
 
@@ -875,8 +892,17 @@ class ApprovalWithdrawalRetriesTest {
               throw new StackOverflowError("simulated");
             });
     world.dispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            "o", "r", 1, "shaA", "title", "", "base", "main", 77L, 7L, true, "main"));
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("shaA")
+            .prTitle("title")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(77L)
+            .repositoryId(7L)
+            .manualTrigger(true)
+            .baseRef("main")
+            .build());
     assertTrue(reviewing.await(5, TimeUnit.SECONDS));
     assertTrue(world.dispatcher.dispatchApprovalWithdrawal(push("shaB")));
 

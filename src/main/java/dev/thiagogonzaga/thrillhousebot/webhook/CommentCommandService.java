@@ -353,20 +353,15 @@ public class CommentCommandService {
         num(ctx),
         ctx.login());
     reviewDispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            ctx.owner(),
-            ctx.repo(),
-            ctx.prNumber(),
-            "",
-            "(manual summary)",
-            "",
-            "",
-            ctx.defaultBranch(),
-            ctx.installationId(),
-            ctx.repositoryId(),
-            true,
-            "",
-            true));
+        ReviewOrchestrator.ReviewRequest.builder(ctx.owner(), ctx.repo(), ctx.prNumber())
+            .prTitle("(manual summary)")
+            .prDescription("")
+            .defaultBranch(ctx.defaultBranch())
+            .installationId(ctx.installationId())
+            .repositoryId(ctx.repositoryId())
+            .manualTrigger(true)
+            .forceSummary(true)
+            .build());
   }
 
   private void handleDescribe(CommandContext ctx, String auth) {

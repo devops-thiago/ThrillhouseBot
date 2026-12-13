@@ -285,10 +285,8 @@ class RetriedFollowUpRoundTest {
             ctx.previousFindingsList(),
             true,
             List.of(),
-            threads,
+            new FollowUpAnalyzer.ReplyThreads(threads, BOT, KnownWriters.ALL),
             List.of(roundOne),
-            BOT,
-            KnownWriters.ALL,
             Set.of(),
             FollowUpAnalyzer.openEarlierRoundFindings(
                 ctx.priorAiResponses(), ctx.lineResolver(), Map.of(), threads, BOT));
@@ -302,8 +300,7 @@ class RetriedFollowUpRoundTest {
             session,
             new AiReviewService.PromptInputs("diff", "ctx", "", "", "", previousFindings, ""),
             ctx,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build(),
             ctx.lineResolver(),
             ReviewEvidence.NONE);
 
@@ -377,8 +374,9 @@ class RetriedFollowUpRoundTest {
             session,
             new AiReviewService.PromptInputs("diff", "ctx", "", "", "", "", ""),
             ctx,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of("rust/src/huge.rs"), List.of(), true, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+                .omittedFiles(List.of("rust/src/huge.rs"))
+                .build(),
             ctx.lineResolver(),
             ReviewEvidence.NONE);
 
@@ -388,8 +386,7 @@ class RetriedFollowUpRoundTest {
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(), List.of(), List.of(), false, null, null, null, null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
   }
 
   /** The round as it is stored and read back: through its JSON, as the session history holds it. */
@@ -422,35 +419,17 @@ class RetriedFollowUpRoundTest {
     var patches = new java.util.HashMap<String, String>();
     files.forEach(file -> patches.put(file.filename(), file.patch()));
     var resolver = new DiffLineResolver(patches);
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        jsons,
-        priorRounds,
-        false,
-        true,
-        jsons.get(0),
-        threads,
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> resolver,
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        true,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> resolver)
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(true)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static List<String> titles(List<?> findings) {

@@ -144,18 +144,13 @@ public class DeferredReviews {
      * the pull request's title, description and base when it starts.
      */
     ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          prTitle,
-          null,
-          "",
-          defaultBranch,
-          installationId,
-          repositoryId,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder(owner, repo, prNumber)
+          .commitSha(commitSha)
+          .prTitle(prTitle)
+          .defaultBranch(defaultBranch)
+          .installationId(installationId)
+          .repositoryId(repositoryId)
+          .build();
     }
   }
 

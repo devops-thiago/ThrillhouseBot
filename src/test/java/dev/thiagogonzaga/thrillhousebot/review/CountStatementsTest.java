@@ -224,19 +224,18 @@ class CountStatementsTest {
     var gaps = List.of("The description says X.");
     var files = List.of(new ReviewResponse.FileSummary("a.java", "adds the cache"));
     var summary =
-        new ReviewResponse.Summary(
-            4,
-            0,
-            1,
-            3,
-            0,
-            "Looks solid. 4 findings need attention.",
-            "Adds a cache layer. It touches 6 files.",
-            gaps,
-            List.of("enhancement"),
-            files,
-            "flowchart TD",
-            List.of("G1: done"));
+        ReviewResponse.Summary.builder()
+            .totalFindings(4)
+            .high(1)
+            .medium(3)
+            .overallAssessment("Looks solid. 4 findings need attention.")
+            .prPurpose("Adds a cache layer. It touches 6 files.")
+            .descriptionGaps(gaps)
+            .suggestedLabels(List.of("enhancement"))
+            .fileSummaries(files)
+            .walkthroughDiagram("flowchart TD")
+            .addressedGaps(List.of("G1: done"))
+            .build();
 
     var screened = CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH);
 
@@ -255,7 +254,10 @@ class CountStatementsTest {
   @Test
   void aSummaryWithNoCountIsReturnedAsItIs() {
     var summary =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "Looks solid.", "Adds a cache.", List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Looks solid.")
+            .prPurpose("Adds a cache.")
+            .build();
 
     assertSame(summary, CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH));
     assertNull(CountStatements.screen(null, PurposeCuts.logged(), ENGLISH));
@@ -264,8 +266,10 @@ class CountStatementsTest {
   @Test
   void anAssessmentAloneWithACountIsScreened() {
     var summary =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, "Two findings remain.", "Adds a cache.", List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Two findings remain.")
+            .prPurpose("Adds a cache.")
+            .build();
 
     var screened = CountStatements.screen(summary, PurposeCuts.logged(), ENGLISH);
 

@@ -43,8 +43,12 @@ class VerifierRejectionMemoryTest {
     return new ReviewResponse(
         List.of(findings),
         List.of(),
-        new ReviewResponse.Summary(
-            findings.length, findings.length, 0, 0, 0, "assessment", "purpose", List.of()));
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.length)
+            .critical(findings.length)
+            .overallAssessment("assessment")
+            .prPurpose("purpose")
+            .build());
   }
 
   private static List<String> titlesOf(ReviewResponse response) {

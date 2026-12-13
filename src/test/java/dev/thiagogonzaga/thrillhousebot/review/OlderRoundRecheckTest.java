@@ -59,8 +59,7 @@ class OlderRoundRecheckTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private static final Map<String, String> PATCHES =
       Map.of(
@@ -158,33 +157,20 @@ class OlderRoundRecheckTest {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var files = new ArrayList<FileDiff>();
     PATCHES.forEach((path, patch) -> files.add(new FileDiff(path, "modified", 1, 0, 1, patch)));
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            true,
-            jsons.get(0),
-            threads(priorRounds),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
+    return ReviewContextLoader.ReviewContext.builder(
             files,
             () ->
                 new DiffLineResolver(
-                    PATCHES, PATCHES.keySet(), DiffLineResolver.HeadFiles.NONE, changes),
-            null,
-            conversation,
-            List.of())
+                    PATCHES, PATCHES.keySet(), DiffLineResolver.HeadFiles.NONE, changes))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads(priorRounds))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

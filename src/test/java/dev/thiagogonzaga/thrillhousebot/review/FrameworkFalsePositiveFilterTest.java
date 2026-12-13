@@ -76,8 +76,12 @@ class FrameworkFalsePositiveFilterTest {
     return new ReviewResponse(
         List.of(findings),
         List.of(),
-        new ReviewResponse.Summary(
-            findings.length, 0, 0, findings.length, 0, "assessment", "purpose", List.of()));
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.length)
+            .medium(findings.length)
+            .overallAssessment("assessment")
+            .prPurpose("purpose")
+            .build());
   }
 
   @ParameterizedTest

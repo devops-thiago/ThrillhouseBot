@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -210,109 +211,315 @@ public class ReviewContextLoader {
     }
 
     /**
-     * Back-compat constructor for callers that do not know when the prior rounds started. With no
-     * start time, no conversation directive drops a re-raised finding (#1430).
+     * Starts a context from the two components that have no value meaning "none": the pull
+     * request's changed files and the supplier of the line resolver, which a null would only fail
+     * on first use. Every other component starts as a pull request with no earlier round and
+     * nothing configured: no prior reviews, rounds or comments, no instructions, labels or
+     * settings, nothing carried from a superseded run and nothing to disclose.
      */
-    @SuppressWarnings("java:S107")
-    public ReviewContext(
+    public static Builder builder(
         List<GitHubPullRequestClient.FileDiff> files,
-        String diff,
-        String baseComparison,
-        int omittedFiles,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        List<String> priorAiResponseJsons,
-        List<ReviewResponse> priorAiResponses,
-        boolean isFirstVisibleReview,
-        boolean hasContext,
-        String previousAiResponseJson,
-        List<GitHubReviewClient.PullRequestComment> inlineComments,
-        String previousFindings,
-        InstructionsResolver.ResolvedInstructions instructions,
-        PathScopedInstructions pathInstructions,
-        List<GitHubLabelClient.Label> repoLabels,
-        String projectStack,
-        String linkedIssuesContext,
-        String configKeyContext,
-        String patchCoverage,
-        List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-        Supplier<DiffLineResolver> lineResolverSupplier,
-        PrTotals prTotals,
-        List<GitHubCommentClient.IssueComment> conversationComments,
-        List<String> unmatchedIgnoreGlobs,
-        SupersededFindingsCarryover.Carried carried,
-        String coverageArtifactRefusal,
-        boolean previousRoundHeadUnchanged,
-        VerifiedWriters verifiedWriters) {
-      this(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          unmatchedIgnoreGlobs,
-          carried,
-          coverageArtifactRefusal,
-          previousRoundHeadUnchanged,
-          verifiedWriters,
-          List.of(),
-          RepoSettings.EMPTY,
-          true,
-          CitedLocationResolver.RepositoryListing.NONE);
+        Supplier<DiffLineResolver> lineResolverSupplier) {
+      return new Builder(files, lineResolverSupplier);
+    }
+
+    /**
+     * A builder holding every component of this context, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder(files, lineResolverSupplier)
+          .diff(diff)
+          .baseComparison(baseComparison)
+          .omittedFiles(omittedFiles)
+          .priorReviews(priorReviews)
+          .priorAiResponseJsons(priorAiResponseJsons)
+          .priorAiResponses(priorAiResponses)
+          .firstVisibleReview(isFirstVisibleReview)
+          .hasContext(hasContext)
+          .previousAiResponseJson(previousAiResponseJson)
+          .inlineComments(inlineComments)
+          .previousFindings(previousFindings)
+          .instructions(instructions)
+          .pathInstructions(pathInstructions)
+          .repoLabels(repoLabels)
+          .projectStack(projectStack)
+          .linkedIssuesContext(linkedIssuesContext)
+          .configKeyContext(configKeyContext)
+          .patchCoverage(patchCoverage)
+          .reviewableFiles(reviewableFiles)
+          .prTotals(prTotals)
+          .conversationComments(conversationComments)
+          .unmatchedIgnoreGlobs(unmatchedIgnoreGlobs)
+          .carried(carried)
+          .coverageArtifactRefusal(coverageArtifactRefusal)
+          .previousRoundHeadUnchanged(previousRoundHeadUnchanged)
+          .verifiedWriters(verifiedWriters)
+          .priorRoundStarts(priorRoundStarts)
+          .repoSettings(repoSettings)
+          .inlineCommentsComplete(inlineCommentsComplete)
+          .repositoryListing(repositoryListing);
+    }
+
+    /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
+    public static final class Builder {
+      private List<GitHubPullRequestClient.FileDiff> files;
+      private String diff = "";
+      private String baseComparison = "";
+      private int omittedFiles;
+      private List<GitHubReviewClient.ReviewResponse> priorReviews = List.of();
+      private List<String> priorAiResponseJsons = List.of();
+      private List<ReviewResponse> priorAiResponses = List.of();
+      private boolean firstVisibleReview = true;
+      private boolean hasContext;
+      private String previousAiResponseJson;
+      private List<GitHubReviewClient.PullRequestComment> inlineComments = List.of();
+      private String previousFindings = "";
+      private InstructionsResolver.ResolvedInstructions instructions =
+          InstructionsResolver.ResolvedInstructions.EMPTY;
+      private PathScopedInstructions pathInstructions = PathScopedInstructions.NONE;
+      private List<GitHubLabelClient.Label> repoLabels = List.of();
+      private String projectStack = "";
+      private String linkedIssuesContext = "";
+      private String configKeyContext = "";
+      private String patchCoverage = "";
+      private List<GitHubPullRequestClient.FileDiff> reviewableFiles;
+      private Supplier<DiffLineResolver> lineResolverSupplier;
+      private PrTotals prTotals;
+      private List<GitHubCommentClient.IssueComment> conversationComments = List.of();
+      private List<String> unmatchedIgnoreGlobs = List.of();
+      private SupersededFindingsCarryover.Carried carried =
+          SupersededFindingsCarryover.Carried.NONE;
+      private String coverageArtifactRefusal = "";
+      private boolean previousRoundHeadUnchanged;
+      private VerifiedWriters verifiedWriters = VerifiedWriters.none();
+      private List<Instant> priorRoundStarts = List.of();
+      private RepoSettings repoSettings = RepoSettings.EMPTY;
+      private boolean inlineCommentsComplete = true;
+      private CitedLocationResolver.RepositoryListing repositoryListing =
+          CitedLocationResolver.RepositoryListing.NONE;
+
+      private Builder(
+          List<GitHubPullRequestClient.FileDiff> files,
+          Supplier<DiffLineResolver> lineResolverSupplier) {
+        files(files);
+        lineResolverSupplier(lineResolverSupplier);
+      }
+
+      public Builder files(List<GitHubPullRequestClient.FileDiff> files) {
+        this.files = List.copyOf(files);
+        return this;
+      }
+
+      public Builder diff(String diff) {
+        this.diff = diff;
+        return this;
+      }
+
+      public Builder baseComparison(String baseComparison) {
+        this.baseComparison = baseComparison;
+        return this;
+      }
+
+      public Builder omittedFiles(int omittedFiles) {
+        this.omittedFiles = omittedFiles;
+        return this;
+      }
+
+      public Builder priorReviews(List<GitHubReviewClient.ReviewResponse> priorReviews) {
+        this.priorReviews = List.copyOf(priorReviews);
+        return this;
+      }
+
+      public Builder priorAiResponseJsons(List<String> priorAiResponseJsons) {
+        this.priorAiResponseJsons = List.copyOf(priorAiResponseJsons);
+        return this;
+      }
+
+      public Builder priorAiResponses(List<ReviewResponse> priorAiResponses) {
+        this.priorAiResponses = List.copyOf(priorAiResponses);
+        return this;
+      }
+
+      /** A pull request with no earlier round is a first visible review, so this starts true. */
+      public Builder firstVisibleReview(boolean firstVisibleReview) {
+        this.firstVisibleReview = firstVisibleReview;
+        return this;
+      }
+
+      public Builder hasContext(boolean hasContext) {
+        this.hasContext = hasContext;
+        return this;
+      }
+
+      public Builder previousAiResponseJson(String previousAiResponseJson) {
+        this.previousAiResponseJson = previousAiResponseJson;
+        return this;
+      }
+
+      public Builder inlineComments(List<GitHubReviewClient.PullRequestComment> inlineComments) {
+        this.inlineComments = List.copyOf(inlineComments);
+        return this;
+      }
+
+      public Builder previousFindings(String previousFindings) {
+        this.previousFindings = previousFindings;
+        return this;
+      }
+
+      public Builder instructions(InstructionsResolver.ResolvedInstructions instructions) {
+        this.instructions = instructions;
+        return this;
+      }
+
+      public Builder pathInstructions(PathScopedInstructions pathInstructions) {
+        this.pathInstructions = pathInstructions;
+        return this;
+      }
+
+      public Builder repoLabels(List<GitHubLabelClient.Label> repoLabels) {
+        this.repoLabels = List.copyOf(repoLabels);
+        return this;
+      }
+
+      public Builder projectStack(String projectStack) {
+        this.projectStack = projectStack;
+        return this;
+      }
+
+      public Builder linkedIssuesContext(String linkedIssuesContext) {
+        this.linkedIssuesContext = linkedIssuesContext;
+        return this;
+      }
+
+      public Builder configKeyContext(String configKeyContext) {
+        this.configKeyContext = configKeyContext;
+        return this;
+      }
+
+      public Builder patchCoverage(String patchCoverage) {
+        this.patchCoverage = patchCoverage;
+        return this;
+      }
+
+      /**
+       * The files left after the ignore globs. Unset, every file given to the builder is
+       * reviewable.
+       */
+      public Builder reviewableFiles(List<GitHubPullRequestClient.FileDiff> reviewableFiles) {
+        this.reviewableFiles = List.copyOf(reviewableFiles);
+        return this;
+      }
+
+      public Builder lineResolverSupplier(Supplier<DiffLineResolver> lineResolverSupplier) {
+        this.lineResolverSupplier =
+            Objects.requireNonNull(lineResolverSupplier, "lineResolverSupplier");
+        return this;
+      }
+
+      /** Null, the default, when the totals could not be fetched. */
+      public Builder prTotals(PrTotals prTotals) {
+        this.prTotals = prTotals;
+        return this;
+      }
+
+      public Builder conversationComments(
+          List<GitHubCommentClient.IssueComment> conversationComments) {
+        this.conversationComments = List.copyOf(conversationComments);
+        return this;
+      }
+
+      public Builder unmatchedIgnoreGlobs(List<String> unmatchedIgnoreGlobs) {
+        this.unmatchedIgnoreGlobs = List.copyOf(unmatchedIgnoreGlobs);
+        return this;
+      }
+
+      public Builder carried(SupersededFindingsCarryover.Carried carried) {
+        this.carried = carried;
+        return this;
+      }
+
+      public Builder coverageArtifactRefusal(String coverageArtifactRefusal) {
+        this.coverageArtifactRefusal = coverageArtifactRefusal;
+        return this;
+      }
+
+      /** Unset, the head is not provably the one the previous round reviewed (#932). */
+      public Builder previousRoundHeadUnchanged(boolean previousRoundHeadUnchanged) {
+        this.previousRoundHeadUnchanged = previousRoundHeadUnchanged;
+        return this;
+      }
+
+      /**
+       * Unset, no comment author is confirmed, so no reply or directive closes or declines a
+       * finding.
+       */
+      public Builder verifiedWriters(VerifiedWriters verifiedWriters) {
+        this.verifiedWriters = verifiedWriters;
+        return this;
+      }
+
+      public Builder priorRoundStarts(List<Instant> priorRoundStarts) {
+        this.priorRoundStarts = Collections.unmodifiableList(new ArrayList<>(priorRoundStarts));
+        return this;
+      }
+
+      public Builder repoSettings(RepoSettings repoSettings) {
+        this.repoSettings = repoSettings;
+        return this;
+      }
+
+      /** Unset, the read of the inline comments is taken as complete. */
+      public Builder inlineCommentsComplete(boolean inlineCommentsComplete) {
+        this.inlineCommentsComplete = inlineCommentsComplete;
+        return this;
+      }
+
+      public Builder repositoryListing(CitedLocationResolver.RepositoryListing repositoryListing) {
+        this.repositoryListing = repositoryListing;
+        return this;
+      }
+
+      public ReviewContext build() {
+        return new ReviewContext(
+            files,
+            diff,
+            baseComparison,
+            omittedFiles,
+            priorReviews,
+            priorAiResponseJsons,
+            priorAiResponses,
+            firstVisibleReview,
+            hasContext,
+            previousAiResponseJson,
+            inlineComments,
+            previousFindings,
+            instructions,
+            pathInstructions,
+            repoLabels,
+            projectStack,
+            linkedIssuesContext,
+            configKeyContext,
+            patchCoverage,
+            reviewableFiles == null ? files : reviewableFiles,
+            lineResolverSupplier,
+            prTotals,
+            conversationComments,
+            unmatchedIgnoreGlobs,
+            carried,
+            coverageArtifactRefusal,
+            previousRoundHeadUnchanged,
+            verifiedWriters,
+            priorRoundStarts,
+            repoSettings,
+            inlineCommentsComplete,
+            repositoryListing);
+      }
     }
 
     /** This context with {@code writers} as the comment authors confirmed to hold write access. */
     public ReviewContext withVerifiedWriters(VerifiedWriters writers) {
-      return new ReviewContext(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          unmatchedIgnoreGlobs,
-          carried,
-          coverageArtifactRefusal,
-          previousRoundHeadUnchanged,
-          writers,
-          priorRoundStarts,
-          repoSettings,
-          inlineCommentsComplete,
-          repositoryListing);
+      return toBuilder().verifiedWriters(writers).build();
     }
 
     /**
@@ -326,344 +533,16 @@ public class ReviewContextLoader {
 
     /** This context with {@code language} as the configured review prose language (#1255). */
     public ReviewContext withReviewLanguage(String language) {
-      return new ReviewContext(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          unmatchedIgnoreGlobs,
-          carried,
-          coverageArtifactRefusal,
-          previousRoundHeadUnchanged,
-          verifiedWriters,
-          priorRoundStarts,
-          new RepoSettings(
-              repoSettings.ignoredFiles(),
-              repoSettings.pathInstructions(),
-              repoSettings.coverageArtifact(),
-              repoSettings.checkFailOn(),
-              repoSettings.source(),
-              language),
-          inlineCommentsComplete,
-          repositoryListing);
-    }
-
-    /**
-     * Back-compat constructor for callers that do not know the previous round's head. Defaults it
-     * to "not provably unchanged", which leaves the supersede pass exactly as it was — the guard
-     * only ever holds a finding open, so it must not fire on a head nobody compared (#932). It also
-     * carries no verified writer, so no reply or directive in its comments closes or declines
-     * anything until {@link #withVerifiedWriters} names who was confirmed.
-     */
-    @SuppressWarnings("java:S107")
-    public ReviewContext(
-        List<GitHubPullRequestClient.FileDiff> files,
-        String diff,
-        String baseComparison,
-        int omittedFiles,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        List<String> priorAiResponseJsons,
-        List<ReviewResponse> priorAiResponses,
-        boolean isFirstVisibleReview,
-        boolean hasContext,
-        String previousAiResponseJson,
-        List<GitHubReviewClient.PullRequestComment> inlineComments,
-        String previousFindings,
-        InstructionsResolver.ResolvedInstructions instructions,
-        PathScopedInstructions pathInstructions,
-        List<GitHubLabelClient.Label> repoLabels,
-        String projectStack,
-        String linkedIssuesContext,
-        String configKeyContext,
-        String patchCoverage,
-        List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-        Supplier<DiffLineResolver> lineResolverSupplier,
-        PrTotals prTotals,
-        List<GitHubCommentClient.IssueComment> conversationComments,
-        List<String> unmatchedIgnoreGlobs,
-        SupersededFindingsCarryover.Carried carried,
-        String coverageArtifactRefusal) {
-      this(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          unmatchedIgnoreGlobs,
-          carried,
-          coverageArtifactRefusal,
-          false,
-          VerifiedWriters.none());
-    }
-
-    /**
-     * Back-compat constructor for callers that carry no coverage-artifact refusal. Defaults it to
-     * empty, which reads as "the configured artifact was read, or none was configured" — the quiet
-     * direction, since a refusal nobody observed must never be disclosed (#813).
-     */
-    @SuppressWarnings("java:S107")
-    public ReviewContext(
-        List<GitHubPullRequestClient.FileDiff> files,
-        String diff,
-        String baseComparison,
-        int omittedFiles,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        List<String> priorAiResponseJsons,
-        List<ReviewResponse> priorAiResponses,
-        boolean isFirstVisibleReview,
-        boolean hasContext,
-        String previousAiResponseJson,
-        List<GitHubReviewClient.PullRequestComment> inlineComments,
-        String previousFindings,
-        InstructionsResolver.ResolvedInstructions instructions,
-        PathScopedInstructions pathInstructions,
-        List<GitHubLabelClient.Label> repoLabels,
-        String projectStack,
-        String linkedIssuesContext,
-        String configKeyContext,
-        String patchCoverage,
-        List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-        Supplier<DiffLineResolver> lineResolverSupplier,
-        PrTotals prTotals,
-        List<GitHubCommentClient.IssueComment> conversationComments,
-        List<String> unmatchedIgnoreGlobs,
-        SupersededFindingsCarryover.Carried carried) {
-      this(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          unmatchedIgnoreGlobs,
-          carried,
-          "");
-    }
-
-    /**
-     * Back-compat constructor for callers that carry nothing from a superseded run. Defaults it to
-     * {@link SupersededFindingsCarryover.Carried#NONE}, which reads as "no run of this pull request
-     * stood down for this one" — the quiet direction, since a carry-over nobody stashed must never
-     * be disclosed.
-     */
-    @SuppressWarnings("java:S107")
-    public ReviewContext(
-        List<GitHubPullRequestClient.FileDiff> files,
-        String diff,
-        String baseComparison,
-        int omittedFiles,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        List<String> priorAiResponseJsons,
-        List<ReviewResponse> priorAiResponses,
-        boolean isFirstVisibleReview,
-        boolean hasContext,
-        String previousAiResponseJson,
-        List<GitHubReviewClient.PullRequestComment> inlineComments,
-        String previousFindings,
-        InstructionsResolver.ResolvedInstructions instructions,
-        PathScopedInstructions pathInstructions,
-        List<GitHubLabelClient.Label> repoLabels,
-        String projectStack,
-        String linkedIssuesContext,
-        String configKeyContext,
-        String patchCoverage,
-        List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-        Supplier<DiffLineResolver> lineResolverSupplier,
-        PrTotals prTotals,
-        List<GitHubCommentClient.IssueComment> conversationComments,
-        List<String> unmatchedIgnoreGlobs) {
-      this(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          unmatchedIgnoreGlobs,
-          SupersededFindingsCarryover.Carried.NONE);
-    }
-
-    /**
-     * Back-compat constructor for callers that carry no unmatched-glob disclosure. Defaults it to
-     * empty, which reads as "every declared ignore glob matched something" — the quiet direction,
-     * since a disclosure nobody computed must never be invented.
-     */
-    @SuppressWarnings("java:S107")
-    public ReviewContext(
-        List<GitHubPullRequestClient.FileDiff> files,
-        String diff,
-        String baseComparison,
-        int omittedFiles,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        List<String> priorAiResponseJsons,
-        List<ReviewResponse> priorAiResponses,
-        boolean isFirstVisibleReview,
-        boolean hasContext,
-        String previousAiResponseJson,
-        List<GitHubReviewClient.PullRequestComment> inlineComments,
-        String previousFindings,
-        InstructionsResolver.ResolvedInstructions instructions,
-        PathScopedInstructions pathInstructions,
-        List<GitHubLabelClient.Label> repoLabels,
-        String projectStack,
-        String linkedIssuesContext,
-        String configKeyContext,
-        String patchCoverage,
-        List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-        Supplier<DiffLineResolver> lineResolverSupplier,
-        PrTotals prTotals,
-        List<GitHubCommentClient.IssueComment> conversationComments) {
-      this(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          conversationComments,
-          List.of());
-    }
-
-    /**
-     * Back-compat constructor for callers that carry no PR conversation comments. Defaults them to
-     * empty, which reads as "no maintainer cleared anything from the conversation" — the safe
-     * direction, since a missing list must never clear a hold.
-     */
-    @SuppressWarnings("java:S107")
-    public ReviewContext(
-        List<GitHubPullRequestClient.FileDiff> files,
-        String diff,
-        String baseComparison,
-        int omittedFiles,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        List<String> priorAiResponseJsons,
-        List<ReviewResponse> priorAiResponses,
-        boolean isFirstVisibleReview,
-        boolean hasContext,
-        String previousAiResponseJson,
-        List<GitHubReviewClient.PullRequestComment> inlineComments,
-        String previousFindings,
-        InstructionsResolver.ResolvedInstructions instructions,
-        PathScopedInstructions pathInstructions,
-        List<GitHubLabelClient.Label> repoLabels,
-        String projectStack,
-        String linkedIssuesContext,
-        String configKeyContext,
-        String patchCoverage,
-        List<GitHubPullRequestClient.FileDiff> reviewableFiles,
-        Supplier<DiffLineResolver> lineResolverSupplier,
-        PrTotals prTotals) {
-      this(
-          files,
-          diff,
-          baseComparison,
-          omittedFiles,
-          priorReviews,
-          priorAiResponseJsons,
-          priorAiResponses,
-          isFirstVisibleReview,
-          hasContext,
-          previousAiResponseJson,
-          inlineComments,
-          previousFindings,
-          instructions,
-          pathInstructions,
-          repoLabels,
-          projectStack,
-          linkedIssuesContext,
-          configKeyContext,
-          patchCoverage,
-          reviewableFiles,
-          lineResolverSupplier,
-          prTotals,
-          List.of());
+      return toBuilder()
+          .repoSettings(
+              new RepoSettings(
+                  repoSettings.ignoredFiles(),
+                  repoSettings.pathInstructions(),
+                  repoSettings.coverageArtifact(),
+                  repoSettings.checkFailOn(),
+                  repoSettings.source(),
+                  language))
+          .build();
     }
 
     /**
@@ -896,10 +775,8 @@ public class ReviewContextLoader {
                     previousFindingsSource,
                     previousResponsePersisted,
                     priorReviews,
-                    inlineComments,
+                    new FollowUpAnalyzer.ReplyThreads(inlineComments, botIdentity, verifiedWriters),
                     answeredEarlier,
-                    botIdentity,
-                    verifiedWriters,
                     settledPreviousIds,
                     openEarlier)
                 + earlierListed
@@ -922,42 +799,42 @@ public class ReviewContextLoader {
 
     return warnWhenPriorRoundsUnreadable(
         req,
-        new ReviewContext(
-            files,
-            diffResult.text(),
-            baseComparisonResult.text(),
-            omittedFiles,
-            priorReviews,
-            priorAiResponseJsons,
-            priorAiResponses,
-            isFirstVisibleReview,
-            hasContext,
-            previousAiResponseJson,
-            inlineComments,
-            previousFindings,
-            instructions,
-            pathInstructions,
-            repoLabels,
-            projectStack,
-            linkedIssuesContext,
-            configKeyContext,
-            patchCoverage.section(),
-            reviewableFiles,
-            lineResolverSupplier,
-            prTotals,
-            conversationComments,
-            unmatchedIgnoreGlobs,
-            carried,
-            patchCoverage.artifactRefusal(),
-            headUnchanged(
-                previousRoundHeadSha(
-                    priorCommitShas, priorAiResponseJsons.size(), previousRoundIndex),
-                req.commitSha()),
-            verifiedWriters,
-            priorRoundStarts,
-            repoSettings,
-            inlineCommentsRead.complete(),
-            repositoryListing));
+        ReviewContext.builder(files, lineResolverSupplier)
+            .diff(diffResult.text())
+            .baseComparison(baseComparisonResult.text())
+            .omittedFiles(omittedFiles)
+            .priorReviews(priorReviews)
+            .priorAiResponseJsons(priorAiResponseJsons)
+            .priorAiResponses(priorAiResponses)
+            .firstVisibleReview(isFirstVisibleReview)
+            .hasContext(hasContext)
+            .previousAiResponseJson(previousAiResponseJson)
+            .inlineComments(inlineComments)
+            .previousFindings(previousFindings)
+            .instructions(instructions)
+            .pathInstructions(pathInstructions)
+            .repoLabels(repoLabels)
+            .projectStack(projectStack)
+            .linkedIssuesContext(linkedIssuesContext)
+            .configKeyContext(configKeyContext)
+            .patchCoverage(patchCoverage.section())
+            .reviewableFiles(reviewableFiles)
+            .prTotals(prTotals)
+            .conversationComments(conversationComments)
+            .unmatchedIgnoreGlobs(unmatchedIgnoreGlobs)
+            .carried(carried)
+            .coverageArtifactRefusal(patchCoverage.artifactRefusal())
+            .previousRoundHeadUnchanged(
+                headUnchanged(
+                    previousRoundHeadSha(
+                        priorCommitShas, priorAiResponseJsons.size(), previousRoundIndex),
+                    req.commitSha()))
+            .verifiedWriters(verifiedWriters)
+            .priorRoundStarts(priorRoundStarts)
+            .repoSettings(repoSettings)
+            .inlineCommentsComplete(inlineCommentsRead.complete())
+            .repositoryListing(repositoryListing)
+            .build());
   }
 
   /**
@@ -1065,20 +942,13 @@ public class ReviewContextLoader {
       return req;
     }
     var pr = prClient.getPullRequest(auth, ACCEPT, req.owner(), req.repo(), req.prNumber());
-    return new ReviewOrchestrator.ReviewRequest(
-        req.owner(),
-        req.repo(),
-        req.prNumber(),
-        namesHead ? req.commitSha() : headOf(pr),
-        pr.title() != null ? pr.title() : req.prTitle(),
-        pr.body() != null ? pr.body() : "",
-        pr.base() != null ? pr.base().sha() : "",
-        req.defaultBranch(),
-        req.installationId(),
-        req.repositoryId(),
-        req.isManualTrigger(),
-        pr.base() != null ? pr.base().ref() : "",
-        req.forceSummary());
+    return req.toBuilder()
+        .commitSha(namesHead ? req.commitSha() : headOf(pr))
+        .prTitle(pr.title() != null ? pr.title() : req.prTitle())
+        .prDescription(pr.body() != null ? pr.body() : "")
+        .baseSha(pr.base() != null ? pr.base().sha() : "")
+        .baseRef(pr.base() != null ? pr.base().ref() : "")
+        .build();
   }
 
   private static String headOf(GitHubPullRequestClient.PullRequestDetails pr) {

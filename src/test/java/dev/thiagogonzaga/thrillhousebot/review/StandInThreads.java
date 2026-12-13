@@ -65,8 +65,7 @@ final class StandInThreads {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   static final String NOTE = SecurityScan.STAND_IN_NOTE;
 
@@ -430,31 +429,17 @@ final class StandInThreads {
               .toList();
       var resolver = new DiffLineResolver(patches, paths, headFiles, changes);
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  reviewedDiff,
-                  "",
-                  0,
-                  List.of(),
-                  jsons,
-                  priorRounds,
-                  false,
-                  true,
-                  jsons.get(0),
-                  List.copyOf(comments),
-                  "",
-                  new InstructionsResolver.ResolvedInstructions("", ""),
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> resolver,
-                  null,
-                  List.copyOf(conversation),
-                  List.of())
+          ReviewContextLoader.ReviewContext.builder(files, () -> resolver)
+              .diff(reviewedDiff)
+              .priorAiResponseJsons(jsons)
+              .priorAiResponses(priorRounds)
+              .firstVisibleReview(false)
+              .hasContext(true)
+              .previousAiResponseJson(jsons.get(0))
+              .inlineComments(List.copyOf(comments))
+              .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+              .conversationComments(List.copyOf(conversation))
+              .build()
               .withVerifiedWriters(writers);
       return ReviewContexts.withInlineCommentsRead(
           ctx, inlineRead.apply(new InlineComments(comments, true)));

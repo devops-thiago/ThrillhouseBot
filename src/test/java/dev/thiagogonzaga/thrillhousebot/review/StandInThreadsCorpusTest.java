@@ -66,8 +66,7 @@ class StandInThreadsCorpusTest {
   private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private static final String BY_ID = "closed by its id";
   private static final String BY_BACKSTOP = "closed by the backstop";
@@ -282,31 +281,15 @@ class StandInThreadsCorpusTest {
     paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, patches.get(path))));
     DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
     var resolver = new DiffLineResolver(patches, paths, DiffLineResolver.HeadFiles.NONE, unchanged);
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            true,
-            jsons.get(0),
-            threads,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> resolver,
-            null,
-            List.of(),
-            List.of())
+    return ReviewContextLoader.ReviewContext.builder(files, () -> resolver)
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

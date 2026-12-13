@@ -469,8 +469,14 @@ class ReviewDispatcherTest {
   @Test
   void shouldDispatchManualReviewWithEmptySha() {
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner", "repo", 3, "", "(manual)", "", "", "main", 1L, TestScopes.REPOSITORY_ID, true);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 3)
+            .prTitle("(manual)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .build();
 
     dispatcher.dispatch(req);
 
@@ -811,18 +817,14 @@ class ReviewDispatcherTest {
   @Test
   void shouldNotRecordCompletionForManualReview() {
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "repo",
-            14,
-            "",
-            "(manual)",
-            "",
-            "",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            true);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 14)
+            .prTitle("(manual)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .build();
     when(orchestrator.review(req)).thenAnswer(Reviews::posted);
 
     dispatcher.dispatch(req);
@@ -908,18 +910,14 @@ class ReviewDispatcherTest {
     var started = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     var manualReq =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "repo",
-            18,
-            "",
-            "(manual)",
-            "",
-            "",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            true);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 18)
+            .prTitle("(manual)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .build();
     doAnswer(
             invocation -> {
               started.countDown();
@@ -930,18 +928,14 @@ class ReviewDispatcherTest {
         .review(any(ReviewOrchestrator.ReviewRequest.class));
 
     dispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "repo",
-            18,
-            "",
-            "(manual)",
-            "",
-            "",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            true));
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 18)
+            .prTitle("(manual)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .build());
     assertTrue(started.await(2, TimeUnit.SECONDS));
     dispatcher.dispatch(manualReq);
     release.countDown();
@@ -1638,18 +1632,14 @@ class ReviewDispatcherTest {
     deferred.defer(reviewRequest("owner", "repo", 7, "sha1"), Long.MAX_VALUE);
 
     dispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "repo",
-            7,
-            "",
-            "(manual)",
-            "",
-            "",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            true));
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+            .prTitle("(manual)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .build());
     assertFalse(deferred.isEmpty());
 
     dispatcher.dispatch(reviewRequest("owner", "repo", 7, "sha2"));
@@ -1692,18 +1682,15 @@ class ReviewDispatcherTest {
     var release = new CountDownLatch(1);
     blockReviewUntil(started, release);
     var otherRepository =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "other",
-            1,
-            "sha",
-            "title",
-            "",
-            "base",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID + 1,
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "other", 1)
+            .commitSha("sha")
+            .prTitle("title")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID + 1)
+            .build();
 
     limited.dispatch(reviewRequest("owner", "repo", 1, "sha1"));
     limited.dispatch(manualRequest(2));
@@ -2182,18 +2169,14 @@ class ReviewDispatcherTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest manualRequest(int prNumber) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        "",
-        "(manual review)",
-        "",
-        "",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        true);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .prTitle("(manual review)")
+        .prDescription("")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .manualTrigger(true)
+        .build();
   }
 
   /**
@@ -2203,7 +2186,12 @@ class ReviewDispatcherTest {
    */
   private static ReviewOrchestrator.ReviewRequest reviewRequest(
       String owner, String repo, int prNumber, String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        owner, repo, prNumber, sha, "title", null, "", "main", 1L, TestScopes.REPOSITORY_ID, false);
+    return ReviewOrchestrator.ReviewRequest.builder(owner, repo, prNumber)
+        .commitSha(sha)
+        .prTitle("title")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 }

@@ -85,24 +85,21 @@ class ReviewPublisherPromptLabelTest {
   }
 
   private static ReviewResult result(boolean firstReview, String summary) {
-    return new ReviewResult(
-        List.of(LEAKED),
-        0,
-        1,
-        0,
-        0,
-        RiskLevel.HIGH,
-        ReviewState.REQUEST_CHANGES,
-        firstReview,
-        summary,
-        List.of(
-            new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed"),
-            new ReviewResult.PreviousFindingStatus(
-                2,
-                "unresolved",
-                RebuttalContradiction.NOTE_LEAD_IN + " the reply says one caller (dimension 9).")),
-        List.of(),
-        0);
+    return ReviewResult.builder(
+            List.of(LEAKED), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+        .highCount(1)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(firstReview)
+        .summaryMarkdown(summary)
+        .previousStatuses(
+            List.of(
+                new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed"),
+                new ReviewResult.PreviousFindingStatus(
+                    2,
+                    "unresolved",
+                    RebuttalContradiction.NOTE_LEAD_IN
+                        + " the reply says one caller (dimension 9).")))
+        .build();
   }
 
   /** Every string argument any GitHub write received. */

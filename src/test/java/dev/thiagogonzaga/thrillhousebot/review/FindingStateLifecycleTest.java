@@ -413,24 +413,25 @@ class FindingStateLifecycleTest {
 
   private static ReviewResult result(
       List<Finding> findings, List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        statuses,
-        List.of(),
-        0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .build();
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String head) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner", "repo", PR, head, "t", "b", "base", "main", 31L, 310L, false, "main", false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", PR)
+        .commitSha(head)
+        .prTitle("t")
+        .prDescription("b")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(31L)
+        .repositoryId(310L)
+        .baseRef("main")
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(

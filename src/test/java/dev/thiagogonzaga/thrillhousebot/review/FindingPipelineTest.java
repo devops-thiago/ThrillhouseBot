@@ -227,29 +227,13 @@ class FindingPipelineTest {
       List<FileDiff> reviewableFiles,
       ReviewContextLoader.PrTotals prTotals,
       List<ReviewResponse> priorAiResponses) {
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "raw legacy diff",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            priorAiResponses,
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            reviewableFiles,
-            () -> new DiffLineResolver(Map.of()),
-            prTotals)
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .diff("raw legacy diff")
+        .priorAiResponses(priorAiResponses)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(reviewableFiles)
+        .prTotals(prTotals)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -258,15 +242,9 @@ class FindingPipelineTest {
   }
 
   private static DiffBudgetPlanner.BudgetPlan multiBatchPlan(List<String> omittedByName) {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(batch("a.java"), batch("b.java")),
-        omittedByName,
-        List.of(),
-        true,
-        null,
-        null,
-        null,
-        null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+        .omittedFiles(omittedByName)
+        .build();
   }
 
   @Test
@@ -373,7 +351,13 @@ class FindingPipelineTest {
         .thenReturn(
             new ReviewResponse(List.of(finding("b.java", "B")), List.of(batchTwoStatus), null));
 
-    var summary = new ReviewResponse.Summary(2, 0, 0, 2, 0, "looks ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(2)
+            .medium(2)
+            .overallAssessment("looks ok")
+            .prPurpose("does things")
+            .build();
     var summaryStatuses = List.of(new ReviewResponse.PreviousFindingStatus(9, "resolved", "no"));
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), summaryStatuses, summary));
@@ -423,7 +407,13 @@ class FindingPipelineTest {
     when(budgetPlanner.perCallInputBudget()).thenReturn(35_008);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -474,7 +464,13 @@ class FindingPipelineTest {
     when(budgetPlanner.perCallInputBudget()).thenReturn(35_008);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -524,30 +520,16 @@ class FindingPipelineTest {
       List<ReviewResponse> priorRounds,
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment>
           conversationComments) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "raw legacy diff",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            priorRounds,
-            false,
-            true,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            conversationComments)
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("raw legacy diff")
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")))
+        .conversationComments(conversationComments)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -576,7 +558,12 @@ class FindingPipelineTest {
                     doubleCheckFinding("src/A.java", 12, "Reworded message drops the 30s floor"),
                     finding("src/B.java", "Unrelated defect elsewhere")),
                 List.of(),
-                new ReviewResponse.Summary(2, 0, 0, 2, 0, "ok", "does things", List.of())));
+                ReviewResponse.Summary.builder()
+                    .totalFindings(2)
+                    .medium(2)
+                    .overallAssessment("ok")
+                    .prPurpose("does things")
+                    .build()));
 
     var result =
         pipeline.run(
@@ -601,7 +588,10 @@ class FindingPipelineTest {
             new ReviewResponse(
                 List.of(),
                 List.of(),
-                new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "does things", List.of())));
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("ok")
+                    .prPurpose("does things")
+                    .build()));
     when(modelRouter.route(ctx.reviewableFiles())).thenReturn(Optional.of("cheap"));
 
     pipeline.run(
@@ -642,7 +632,10 @@ class FindingPipelineTest {
             new ReviewResponse(
                 List.of(),
                 List.of(),
-                new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "does things", List.of())));
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("ok")
+                    .prPurpose("does things")
+                    .build()));
     var stepDown = new ReasoningStepDown(true, true);
     when(tokenLedger.reasoningStepDown(42L)).thenReturn(stepDown);
 
@@ -766,7 +759,12 @@ class FindingPipelineTest {
             new ReviewResponse(
                 List.of(confident),
                 List.of(),
-                new ReviewResponse.Summary(1, 1, 0, 0, 0, "ok", "does things", List.of())));
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .critical(1)
+                    .overallAssessment("ok")
+                    .prPurpose("does things")
+                    .build()));
 
     var result =
         pipeline.run(
@@ -861,7 +859,13 @@ class FindingPipelineTest {
         .thenThrow(new AiResponseTruncatedException("finish_reason=length"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -898,7 +902,13 @@ class FindingPipelineTest {
                 "Provider rejected the request for exceeding the model's context window", null));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -989,7 +999,13 @@ class FindingPipelineTest {
                 null));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -1042,7 +1058,13 @@ class FindingPipelineTest {
             new AiResponseTruncatedException("finish_reason=length", partialBatchBody(), false));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(4, 0, 0, 4, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(4)
+            .medium(4)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -1097,7 +1119,13 @@ class FindingPipelineTest {
                 "finish_reason=length", "{\"findings\":[{\"risk\":\"hi", false));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -1130,7 +1158,13 @@ class FindingPipelineTest {
             new AiResponseTruncatedException("finish_reason=length", partialBatchBody(), false));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(4, 0, 0, 4, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(4)
+            .medium(4)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -1285,15 +1319,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
     var summary =
-        new ReviewResponse.Summary(
-            17,
-            1,
-            16,
-            0,
-            0,
-            "17 findings remain open.",
-            "Adds a cache layer. One medium finding remains.",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(17)
+            .critical(1)
+            .high(16)
+            .overallAssessment("17 findings remain open.")
+            .prPurpose("Adds a cache layer. One medium finding remains.")
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -1323,8 +1355,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length", null, true));
 
@@ -1355,8 +1388,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
 
@@ -1422,8 +1456,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiReviewException("AI review timed out after PT5M", 1, null));
 
@@ -1539,7 +1574,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenThrow(cyclic);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -1604,7 +1645,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenThrow(failure);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -1643,7 +1690,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
 
-    var summary = new ReviewResponse.Summary(2, 0, 0, 2, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(2)
+            .medium(2)
+            .overallAssessment("ok")
+            .prPurpose("does things")
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -1906,9 +1959,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("clipped.java")), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("clipped.java")), true).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -1927,9 +1978,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -1958,8 +2007,9 @@ class FindingPipelineTest {
 
   private static DiffBudgetPlanner.BudgetPlan singleBatchPlan(
       DiffBudgetPlanner.DiffBatch batch, List<String> omittedByName) {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(batch), omittedByName, List.of(), true, null, null, null, null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(batch), true)
+        .omittedFiles(omittedByName)
+        .build();
   }
 
   /**
@@ -2033,17 +2083,10 @@ class FindingPipelineTest {
             List.of(app),
             null);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/App.java")),
-            List.of("vendor/bundle.js" + injected),
-            List.of(),
-            List.of("assets/logo.png" + injected),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("src/App.java")), true)
+            .omittedFiles(List.of("vendor/bundle.js" + injected))
+            .patchlessFiles(List.of("assets/logo.png" + injected))
+            .build();
 
     var diff = captureBudgetedReviewDiff(session, ctx, plan);
 
@@ -2076,17 +2119,11 @@ class FindingPipelineTest {
             new FileDiff(
                 "src/a" + injected + "/Tiny.java", "modified", 3, 1, 4, "@@ -1 +1 @@\n+x\n"));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/a" + injected + "/Tiny.java")),
-            List.of("vendor/bundle.js" + injected),
-            List.of(),
-            List.of("assets/logo.png" + injected),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(batch("src/a" + injected + "/Tiny.java")), true)
+            .omittedFiles(List.of("vendor/bundle.js" + injected))
+            .patchlessFiles(List.of("assets/logo.png" + injected))
+            .build();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -2123,17 +2160,9 @@ class FindingPipelineTest {
     var app = new FileDiff("src/App.java", "modified", 3, 0, 3, "@@ -1 +1 @@\n+x\n");
     var ctx = reviewContext(List.of(app), List.of(app), null);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/App.java")),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("src/App.java")), true)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
 
     var diff = captureBudgetedReviewDiff(session, ctx, plan);
 
@@ -2154,17 +2183,10 @@ class FindingPipelineTest {
     var ctx = reviewContext(List.of(app, logo), List.of(app, logo), null);
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("src/App.java"), batch("src/App.java")),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(batch("src/App.java"), batch("src/App.java")), true)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
@@ -2233,35 +2255,14 @@ class FindingPipelineTest {
       List<ReviewResponse> priorRounds,
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
     var patches = files.stream().collect(Collectors.toMap(FileDiff::filename, FileDiff::patch));
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        diff,
-        "",
-        0,
-        List.of(),
-        List.of(),
-        priorRounds,
-        true,
-        false,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(patches),
-        null,
-        conversation,
-        List.of(),
-        carried,
-        "",
-        false,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(patches))
+        .diff(diff)
+        .priorAiResponses(priorRounds)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .carried(carried)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static final String STANDS_UNCHANGED =
@@ -2311,8 +2312,9 @@ class FindingPipelineTest {
             session,
             new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", ""),
             ctx,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+                .omittedFiles(List.of("a.java", "b.java"))
+                .build(),
             new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
             ReviewEvidence.NONE);
     verify(aiReviewService, never()).review(any(), any());
@@ -3204,23 +3206,15 @@ class FindingPipelineTest {
       var rest = batchOfWhole(files.subList(1, 3));
       return switch (this) {
         case WHOLE_DIFF_CALL ->
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(batchOfWhole(files)), List.of(), List.of(), false, null, null, null, null);
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(batchOfWhole(files)), false).build();
         case ONE_BUDGETED_CALL -> singleBatchPlan(batchOfWhole(files), List.of());
         case SEVERAL_CALLS, FAILED_CALL ->
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(a, rest), List.of(), List.of(), true, null, null, null, null);
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(a, rest), true).build();
         case OVER_BUDGET -> singleBatchPlan(a, List.of("b.java", "c.java"));
         case NO_CALL ->
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(),
-                List.of("a.java", "b.java", "c.java"),
-                List.of(),
-                true,
-                null,
-                null,
-                null,
-                null);
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+                .omittedFiles(List.of("a.java", "b.java", "c.java"))
+                .build();
       };
     }
   }
@@ -3370,17 +3364,9 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
@@ -3504,9 +3490,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("Dockerfile")), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("Dockerfile")), true).build();
     var raised =
         new ReviewResponse.Finding(
             "medium",
@@ -3557,9 +3541,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("Dockerfile")), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("Dockerfile")), true).build();
     var raised =
         new ReviewResponse.Finding(
             "medium",
@@ -3599,9 +3581,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     when(aiReviewService.review(eq(session), any()))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
 
@@ -3678,7 +3658,12 @@ class FindingPipelineTest {
     when(aiReviewService.review(eq(session), any()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length", body, false));
     var summary =
-        new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "from the summary call", List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("from the summary call")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -3712,12 +3697,23 @@ class FindingPipelineTest {
     var kept = finding("a.java", "kept by the verifier");
     var dropped = finding("a.java", "dropped by the verifier");
     var reviewSummary =
-        new ReviewResponse.Summary(2, 0, 0, 2, 0, "unverified", "review call", List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(2)
+            .medium(2)
+            .overallAssessment("unverified")
+            .prPurpose("review call")
+            .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(kept, dropped), List.of(), reviewSummary));
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenReturn(new ReviewResponse(List.of(kept), List.of(), reviewSummary));
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "fine", "summary call", List.of());
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("fine")
+            .prPurpose("summary call")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -3822,10 +3818,12 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java"))
+            .build();
     lenient().when(budgetPlanner.callCapLeavesNoSummaryCall()).thenReturn(true);
-    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "n/a", "big change", List.of());
+    var summary =
+        ReviewResponse.Summary.builder().overallAssessment("n/a").prPurpose("big change").build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -3847,9 +3845,7 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     when(aiReviewService.review(eq(session), any()))
         .thenThrow(
             new AiResponseTruncatedException("finish_reason=length", partialBatchBody(), false));
@@ -4039,8 +4035,9 @@ class FindingPipelineTest {
             new FileDiff("b.java", "modified", 2, 0, 2, "@@ -1 +1 @@\n+y\n"));
     var batch = new DiffBudgetPlanner.DiffBatch("### a.java\n### b.java\n", batchFiles, 10);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch), List.of(), List.of("a.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch), true)
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
             new ReviewResponse(
@@ -4068,15 +4065,9 @@ class FindingPipelineTest {
                     any()))
         .thenReturn(Map.of(1, "a.java"));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java"), batch("b.java")),
-            List.of(),
-            List.of("a.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
             new ReviewResponse(List.of(), List.of(keyed(1, "resolved", "looks fixed")), null));
@@ -4193,15 +4184,9 @@ class FindingPipelineTest {
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("pom.xml")),
-            List.of(),
-            clipped ? List.of("pom.xml") : List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("pom.xml")), true)
+            .clippedFiles(clipped ? List.of("pom.xml") : List.of())
+            .build();
 
     var result =
         pipeline.run(
@@ -4240,15 +4225,8 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("pom.xml"), batch("CHANGELOG.md")),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("pom.xml"), batch("CHANGELOG.md")), true)
+            .build();
 
     var result =
         pipeline.run(
@@ -4359,17 +4337,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            batched
-                ? List.of(batch("pom.xml"), batch("src/main/java/Foo.java"))
-                : List.of(batch("pom.xml")),
-            List.of(),
-            clipped ? List.of("pom.xml") : List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                batched
+                    ? List.of(batch("pom.xml"), batch("src/main/java/Foo.java"))
+                    : List.of(batch("pom.xml")),
+                true)
+            .clippedFiles(clipped ? List.of("pom.xml") : List.of())
+            .build();
 
     var result =
         pipeline.run(
@@ -4581,15 +4555,9 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java"), batch("b.java")),
-            List.of(),
-            List.of("a.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(1_000_000);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -4623,15 +4591,10 @@ class FindingPipelineTest {
             null);
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java"), batch("b.java")),
-            List.of("z.java"),
-            List.of("a.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java"), batch("b.java")), true)
+            .omittedFiles(List.of("z.java"))
+            .clippedFiles(List.of("a.java"))
+            .build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(1_000_000);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5095,7 +5058,8 @@ class FindingPipelineTest {
     var template = new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", "");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "does things", List.of());
+    var summary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("does things").build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
 
@@ -5142,9 +5106,14 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs("raw legacy diff", "ctx", "base", "s", "t", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java", "b.java"), List.of(), true, null, null, null, null);
-    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "too large", "unknown", List.of());
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java", "b.java"))
+            .build();
+    var summary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("too large")
+            .prPurpose("unknown")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
@@ -5172,9 +5141,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     var template =
         new AiReviewService.PromptInputs("(no changes detected)", "ctx", "base", "s", "t", "", "");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5361,9 +5328,7 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var docs = batchAdding("README.md", "| `X_KEY` | the key | `1` |");
     var code = batchAdding("src/main/java/app/Plain.java", "  var total = a + b;");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(docs, code), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(docs, code), true).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5452,9 +5417,7 @@ class FindingPipelineTest {
     var template =
         new AiReviewService.PromptInputs(
             "raw legacy diff", "ctx", "base", "s", "t", "", "", "", "ASSEMBLED_PROMPT");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch("a.java")), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5479,17 +5442,12 @@ class FindingPipelineTest {
     var ctx = reviewContext();
     var template = new AiReviewService.PromptInputs("", "ctx", "", "stack", "tests", "", "");
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(
-                batchAdding("src/main/java/app/Trigger.java", REGEX_ADDITION),
-                batchAdding("src/main/java/app/Plain.java", "  var total = a + b;")),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(
+                    batchAdding("src/main/java/app/Trigger.java", REGEX_ADDITION),
+                    batchAdding("src/main/java/app/Plain.java", "  var total = a + b;")),
+                true)
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
@@ -5805,7 +5763,12 @@ class FindingPipelineTest {
             new ReviewResponse(
                 List.of(),
                 List.of(),
-                new ReviewResponse.Summary(1, 0, 1, 0, 0, "a", "p", List.of())));
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .high(1)
+                    .overallAssessment("a")
+                    .prPurpose("p")
+                    .build()));
     // The real validator's response to a quote that is not in the window under review.
     when(quoteValidator.validate(any(), any()))
         .thenAnswer(inv -> withoutSuggestions(inv.getArgument(0)));
@@ -5994,7 +5957,11 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-    var silent = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a marketplace.", List.of());
+    var silent =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a marketplace.")
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), silent));
@@ -6041,7 +6008,10 @@ class FindingPipelineTest {
       when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
           .thenReturn(new ReviewResponse(List.of(), List.of(), null));
       var silent =
-          new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a marketplace.", List.of());
+          ReviewResponse.Summary.builder()
+              .overallAssessment("ok")
+              .prPurpose("Adds a marketplace.")
+              .build();
       when(aiReviewService.summarize(eq(session), any()))
           .thenReturn(new ReviewResponse(List.of(), List.of(), silent));
 
@@ -6068,19 +6038,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var resolves =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "p",
-            List.of("Linked issue #1: expire listings past a TTL — not implemented."),
-            List.of(),
-            List.of(),
-            null,
-            List.of("G1: store.py now rejects a ninth listing"));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("p")
+            .descriptionGaps(
+                List.of("Linked issue #1: expire listings past a TTL — not implemented."))
+            .addressedGaps(List.of("G1: store.py now rejects a ninth listing"))
+            .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), resolves));
@@ -6155,52 +6119,44 @@ class FindingPipelineTest {
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var misquote = "The PR description claims 'the README moves to docs/RUST-VEV10.md unchanged'.";
     var answer =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "p",
-            List.of(misquote),
-            List.of(),
-            List.of(),
-            null,
-            List.of("G1: the test file covers it"));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("p")
+            .descriptionGaps(List.of(misquote))
+            .addressedGaps(List.of("G1: the test file covers it"))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
     var listed = contextAfterASummaryListing(CARRIED_GAP);
     var sameHead =
-        new ReviewContextLoader.ReviewContext(
-            listed.files(),
-            listed.diff(),
-            listed.baseComparison(),
-            listed.omittedFiles(),
-            listed.priorReviews(),
-            listed.priorAiResponseJsons(),
-            listed.priorAiResponses(),
-            listed.isFirstVisibleReview(),
-            listed.hasContext(),
-            listed.previousAiResponseJson(),
-            listed.inlineComments(),
-            listed.previousFindings(),
-            listed.instructions(),
-            listed.pathInstructions(),
-            listed.repoLabels(),
-            listed.projectStack(),
-            listed.linkedIssuesContext(),
-            listed.configKeyContext(),
-            listed.patchCoverage(),
-            listed.reviewableFiles(),
-            listed.lineResolverSupplier(),
-            listed.prTotals(),
-            listed.conversationComments(),
-            listed.unmatchedIgnoreGlobs(),
-            listed.carried(),
-            listed.coverageArtifactRefusal(),
-            true,
-            KnownWriters.ALL);
+        ReviewContextLoader.ReviewContext.builder(listed.files(), listed.lineResolverSupplier())
+            .diff(listed.diff())
+            .baseComparison(listed.baseComparison())
+            .omittedFiles(listed.omittedFiles())
+            .priorReviews(listed.priorReviews())
+            .priorAiResponseJsons(listed.priorAiResponseJsons())
+            .priorAiResponses(listed.priorAiResponses())
+            .firstVisibleReview(listed.isFirstVisibleReview())
+            .hasContext(listed.hasContext())
+            .previousAiResponseJson(listed.previousAiResponseJson())
+            .inlineComments(listed.inlineComments())
+            .previousFindings(listed.previousFindings())
+            .instructions(listed.instructions())
+            .pathInstructions(listed.pathInstructions())
+            .repoLabels(listed.repoLabels())
+            .projectStack(listed.projectStack())
+            .linkedIssuesContext(listed.linkedIssuesContext())
+            .configKeyContext(listed.configKeyContext())
+            .patchCoverage(listed.patchCoverage())
+            .reviewableFiles(listed.reviewableFiles())
+            .prTotals(listed.prTotals())
+            .conversationComments(listed.conversationComments())
+            .unmatchedIgnoreGlobs(listed.unmatchedIgnoreGlobs())
+            .carried(listed.carried())
+            .coverageArtifactRefusal(listed.coverageArtifactRefusal())
+            .previousRoundHeadUnchanged(true)
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
     var inputs =
         new AiReviewService.PromptInputs(
             "d",
@@ -6233,48 +6189,23 @@ class FindingPipelineTest {
         new ReviewResponse(
             List.of(finding("a.java", "A")),
             List.of(),
-            new ReviewResponse.Summary(
-                1,
-                0,
-                0,
-                1,
-                0,
-                null,
-                "Adds a cache layer.",
-                List.of(),
-                List.of(),
-                List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
-                null,
-                List.of()));
-    return new ReviewContextLoader.ReviewContext(
-        List.of(),
-        "raw legacy diff",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(prior),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        true,
-        KnownWriters.ALL);
+            ReviewResponse.Summary.builder()
+                .totalFindings(1)
+                .medium(1)
+                .prPurpose("Adds a cache layer.")
+                .fileSummaries(List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")))
+                .build());
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("raw legacy diff")
+        .priorAiResponses(List.of(prior))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(List.of(new FileDiff("a.java", "modified", 3, 0, 3, "")))
+        .previousRoundHeadUnchanged(true)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   @Test
@@ -6286,21 +6217,14 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var answer =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds a dashboard. Tracks THRILLHOUSEBOT-122.",
-            List.of(),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary("src/Dashboard.tsx", "renders the dashboard"),
-                new ReviewResponse.FileSummary("react/src/main.tsx", "placeholder")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a dashboard. Tracks THRILLHOUSEBOT-122.")
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary("src/Dashboard.tsx", "renders the dashboard"),
+                    new ReviewResponse.FileSummary("react/src/main.tsx", "placeholder")))
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
     var files =
@@ -6309,35 +6233,32 @@ class FindingPipelineTest {
             new FileDiff("react/src/main.tsx", "added", 3, 0, 3, "+y"));
     var listed = litigatedContext(List.of(), List.of());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-            files,
-            listed.diff(),
-            listed.baseComparison(),
-            listed.omittedFiles(),
-            listed.priorReviews(),
-            listed.priorAiResponseJsons(),
-            listed.priorAiResponses(),
-            listed.isFirstVisibleReview(),
-            listed.hasContext(),
-            listed.previousAiResponseJson(),
-            listed.inlineComments(),
-            listed.previousFindings(),
-            listed.instructions(),
-            listed.pathInstructions(),
-            listed.repoLabels(),
-            listed.projectStack(),
-            listed.linkedIssuesContext(),
-            listed.configKeyContext(),
-            listed.patchCoverage(),
-            files,
-            listed.lineResolverSupplier(),
-            listed.prTotals(),
-            listed.conversationComments(),
-            listed.unmatchedIgnoreGlobs(),
-            listed.carried(),
-            listed.coverageArtifactRefusal(),
-            false,
-            KnownWriters.ALL);
+        ReviewContextLoader.ReviewContext.builder(files, listed.lineResolverSupplier())
+            .diff(listed.diff())
+            .baseComparison(listed.baseComparison())
+            .omittedFiles(listed.omittedFiles())
+            .priorReviews(listed.priorReviews())
+            .priorAiResponseJsons(listed.priorAiResponseJsons())
+            .priorAiResponses(listed.priorAiResponses())
+            .firstVisibleReview(listed.isFirstVisibleReview())
+            .hasContext(listed.hasContext())
+            .previousAiResponseJson(listed.previousAiResponseJson())
+            .inlineComments(listed.inlineComments())
+            .previousFindings(listed.previousFindings())
+            .instructions(listed.instructions())
+            .pathInstructions(listed.pathInstructions())
+            .repoLabels(listed.repoLabels())
+            .projectStack(listed.projectStack())
+            .linkedIssuesContext(listed.linkedIssuesContext())
+            .configKeyContext(listed.configKeyContext())
+            .patchCoverage(listed.patchCoverage())
+            .prTotals(listed.prTotals())
+            .conversationComments(listed.conversationComments())
+            .unmatchedIgnoreGlobs(listed.unmatchedIgnoreGlobs())
+            .carried(listed.carried())
+            .coverageArtifactRefusal(listed.coverageArtifactRefusal())
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
 
     var result =
         pipeline.run(
@@ -6363,21 +6284,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), null));
     var answer =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
             // #1090: and one introducing a page no changed file or line holds is cut too.
-            "Adds a dashboard in react/Dashboard.tsx. It also moves the README to"
-                + " docs/REACT-VIV.md. It adds a settings page.",
-            List.of(),
-            List.of(),
-            List.of(),
-            null,
-            List.of());
+            .prPurpose(
+                "Adds a dashboard in react/Dashboard.tsx. It also moves the README to"
+                    + " docs/REACT-VIV.md. It adds a settings page.")
+            .build();
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
     var files =
@@ -6386,35 +6299,32 @@ class FindingPipelineTest {
             new FileDiff("docs/REACT-V17.md", "renamed", 0, 0, 0, null, "README.md"));
     var listed = litigatedContext(List.of(), List.of());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-            files,
-            listed.diff(),
-            listed.baseComparison(),
-            listed.omittedFiles(),
-            listed.priorReviews(),
-            listed.priorAiResponseJsons(),
-            listed.priorAiResponses(),
-            listed.isFirstVisibleReview(),
-            listed.hasContext(),
-            listed.previousAiResponseJson(),
-            listed.inlineComments(),
-            listed.previousFindings(),
-            listed.instructions(),
-            listed.pathInstructions(),
-            listed.repoLabels(),
-            listed.projectStack(),
-            listed.linkedIssuesContext(),
-            listed.configKeyContext(),
-            listed.patchCoverage(),
-            files,
-            listed.lineResolverSupplier(),
-            listed.prTotals(),
-            listed.conversationComments(),
-            listed.unmatchedIgnoreGlobs(),
-            listed.carried(),
-            listed.coverageArtifactRefusal(),
-            false,
-            KnownWriters.ALL);
+        ReviewContextLoader.ReviewContext.builder(files, listed.lineResolverSupplier())
+            .diff(listed.diff())
+            .baseComparison(listed.baseComparison())
+            .omittedFiles(listed.omittedFiles())
+            .priorReviews(listed.priorReviews())
+            .priorAiResponseJsons(listed.priorAiResponseJsons())
+            .priorAiResponses(listed.priorAiResponses())
+            .firstVisibleReview(listed.isFirstVisibleReview())
+            .hasContext(listed.hasContext())
+            .previousAiResponseJson(listed.previousAiResponseJson())
+            .inlineComments(listed.inlineComments())
+            .previousFindings(listed.previousFindings())
+            .instructions(listed.instructions())
+            .pathInstructions(listed.pathInstructions())
+            .repoLabels(listed.repoLabels())
+            .projectStack(listed.projectStack())
+            .linkedIssuesContext(listed.linkedIssuesContext())
+            .configKeyContext(listed.configKeyContext())
+            .patchCoverage(listed.patchCoverage())
+            .prTotals(listed.prTotals())
+            .conversationComments(listed.conversationComments())
+            .unmatchedIgnoreGlobs(listed.unmatchedIgnoreGlobs())
+            .carried(listed.carried())
+            .coverageArtifactRefusal(listed.coverageArtifactRefusal())
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
     var prClient = mock(GitHubPullRequestClient.class);
     when(prClient.getTree(any(), any(), any(), any(), any(), any()))
         .thenReturn(
@@ -6571,53 +6481,27 @@ class FindingPipelineTest {
   private static ReviewContextLoader.ReviewContext sameHeadContext(
       ReviewResponse.Summary prior, List<FileDiff> files) {
     var priorRound = new ReviewResponse(List.of(finding("a.java", "Old")), List.of(), prior);
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(priorRound),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        true,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(List.of(priorRound))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(true)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static final ReviewResponse.Summary PRIOR_OVERVIEW =
-      new ReviewResponse.Summary(
-          1,
-          0,
-          0,
-          1,
-          0,
-          "ok",
-          "Adds a row cache in front of the store.",
-          List.of(),
-          List.of(),
-          List.of(
-              new ReviewResponse.FileSummary("a.java", "caches rows"),
-              new ReviewResponse.FileSummary("b.java", "evicts stale rows")),
-          null,
-          List.of());
+      ReviewResponse.Summary.builder()
+          .totalFindings(1)
+          .medium(1)
+          .overallAssessment("ok")
+          .prPurpose("Adds a row cache in front of the store.")
+          .fileSummaries(
+              List.of(
+                  new ReviewResponse.FileSummary("a.java", "caches rows"),
+                  new ReviewResponse.FileSummary("b.java", "evicts stale rows")))
+          .build();
 
   private ReviewResponse.Summary summaryAfterTheScreen(ReviewResponse.Summary answer) {
     var session =
@@ -6645,21 +6529,14 @@ class FindingPipelineTest {
     // leaves no overview, so the previous round's is carried whole.
     var emptied =
         summaryAfterTheScreen(
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                "ok",
-                "Closes THRILLHOUSEBOT-9.",
-                List.of(),
-                List.of(),
-                List.of(
-                    new ReviewResponse.FileSummary("a.java", "placeholder"),
-                    new ReviewResponse.FileSummary("b.java", "TBD")),
-                null,
-                List.of()));
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("Closes THRILLHOUSEBOT-9.")
+                .fileSummaries(
+                    List.of(
+                        new ReviewResponse.FileSummary("a.java", "placeholder"),
+                        new ReviewResponse.FileSummary("b.java", "TBD")))
+                .build());
 
     assertEquals(PRIOR_OVERVIEW.prPurpose(), emptied.prPurpose());
     assertEquals(PRIOR_OVERVIEW.fileSummaries(), emptied.fileSummaries());
@@ -6669,19 +6546,12 @@ class FindingPipelineTest {
   void anAnswerWhosePurposeTheScreenEmptiesTakesThePreviousPurposeOnTheSameHead() {
     var partial =
         summaryAfterTheScreen(
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                "ok",
-                "Closes THRILLHOUSEBOT-9.",
-                List.of(),
-                List.of(),
-                List.of(new ReviewResponse.FileSummary("a.java", "renders the row table")),
-                null,
-                List.of()));
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("Closes THRILLHOUSEBOT-9.")
+                .fileSummaries(
+                    List.of(new ReviewResponse.FileSummary("a.java", "renders the row table")))
+                .build());
 
     assertEquals(PRIOR_OVERVIEW.prPurpose(), partial.prPurpose());
     assertEquals(
@@ -6721,7 +6591,12 @@ class FindingPipelineTest {
   }
 
   private static ReviewResponse.Summary summaryWithPurpose(String purpose) {
-    return new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", purpose, List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .medium(1)
+        .overallAssessment("ok")
+        .prPurpose(purpose)
+        .build();
   }
 
   /**
@@ -6796,8 +6671,7 @@ class FindingPipelineTest {
             session,
             new AiReviewService.PromptInputs("d", "ctx", "base", "stack", "tests", "", ""),
             reviewContext(),
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null),
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build(),
             new DiffLineResolver(Map.of()),
             ReviewEvidence.NONE);
 
@@ -6907,19 +6781,15 @@ class FindingPipelineTest {
     var summaryVerification = mock(SummaryVerificationService.class);
     when(summaryVerification.enabled()).thenReturn(true);
     var answer =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            0,
-            1,
-            0,
-            "ok",
-            "Adds a row cache in front of the store. It sorts the rows.",
-            List.of(),
-            List.of(),
-            List.of(new ReviewResponse.FileSummary("a.java", "caches and sorts rows")),
-            "flowchart TD\n  A --> B",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("Adds a row cache in front of the store. It sorts the rows.")
+            .fileSummaries(
+                List.of(new ReviewResponse.FileSummary("a.java", "caches and sorts rows")))
+            .walkthroughDiagram("flowchart TD\n  A --> B")
+            .build();
     var cachesRows = new ReviewResponse.FileSummary("a.java", "caches rows");
     var evicts = new ReviewResponse.FileSummary("b.java", "evicts stale rows");
     var checkedSummary = ArgumentCaptor.forClass(ReviewResponse.Summary.class);
@@ -6931,19 +6801,7 @@ class FindingPipelineTest {
               List<ReviewResponse.FileSummary> sent = inv.getArgument(2);
               earlier.addAll(sent);
               return new SummaryVerificationService.Verified(
-                  new ReviewResponse.Summary(
-                      s.totalFindings(),
-                      s.critical(),
-                      s.high(),
-                      s.medium(),
-                      s.low(),
-                      s.overallAssessment(),
-                      s.prPurpose(),
-                      s.descriptionGaps(),
-                      s.suggestedLabels(),
-                      List.of(),
-                      null,
-                      s.addressedGaps()),
+                  s.toBuilder().fileSummaries(List.of()).walkthroughDiagram(null).build(),
                   List.of(cachesRows, evicts),
                   List.of(cachesRows));
             });
@@ -6954,19 +6812,14 @@ class FindingPipelineTest {
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
     var prior =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            0,
-            1,
-            0,
-            "ok",
-            "Adds a row cache.",
-            List.of(),
-            List.of(),
-            List.of(cachesRows, evicts),
-            "flowchart TD\n  P --> Q",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("Adds a row cache.")
+            .fileSummaries(List.of(cachesRows, evicts))
+            .walkthroughDiagram("flowchart TD\n  P --> Q")
+            .build();
 
     var result =
         pipelineWith(summaryVerification)
@@ -7082,22 +6935,21 @@ class FindingPipelineTest {
             ? List.<ReviewResponse.FileSummary>of()
             : List.of(new ReviewResponse.FileSummary(row.path(), row.earlier()));
     var prior =
-        new ReviewResponse.Summary(
-            1, 0, 0, 1, 0, "ok", ROW_CUT_PURPOSE, List.of(), List.of(), earlier, null, List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose(ROW_CUT_PURPOSE)
+            .fileSummaries(earlier)
+            .build();
     var answer =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            0,
-            1,
-            0,
-            "ok",
-            ROW_CUT_PURPOSE,
-            List.of(),
-            List.of(),
-            List.of(new ReviewResponse.FileSummary(row.path(), row.cut())),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose(ROW_CUT_PURPOSE)
+            .fileSummaries(List.of(new ReviewResponse.FileSummary(row.path(), row.cut())))
+            .build();
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Same head", "sha");
     when(aiReviewService.review(eq(session), any()))
@@ -7235,52 +7087,40 @@ class FindingPipelineTest {
   @Test
   void withoutRefilledKeepsEveryCutAndChangesNothingWhenNothingWasCut() {
     var checked =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            0,
-            1,
-            0,
-            "ok",
-            "Sorts the rows.",
-            List.of(),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary("a.java", "sorts rows"),
-                new ReviewResponse.FileSummary("c.java", "reads rows")),
-            "flowchart TD\n  A --> B",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("Sorts the rows.")
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary("a.java", "sorts rows"),
+                    new ReviewResponse.FileSummary("c.java", "reads rows")))
+            .walkthroughDiagram("flowchart TD\n  A --> B")
+            .build();
     var verified =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            0,
-            1,
-            0,
-            "ok",
-            null,
-            List.of(),
-            List.of(),
-            List.of(new ReviewResponse.FileSummary("c.java", "reads rows")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .fileSummaries(List.of(new ReviewResponse.FileSummary("c.java", "reads rows")))
+            .build();
     var filled =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            0,
-            1,
-            0,
-            "ok",
-            "Adds a row cache.",
-            List.of("gap"),
-            List.of("cache"),
-            List.of(
-                new ReviewResponse.FileSummary("c.java", "reads rows"),
-                new ReviewResponse.FileSummary("a.java", "caches rows"),
-                new ReviewResponse.FileSummary("b.java", "evicts")),
-            "flowchart TD\n  P --> Q",
-            List.of("G1"));
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("Adds a row cache.")
+            .descriptionGaps(List.of("gap"))
+            .suggestedLabels(List.of("cache"))
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary("c.java", "reads rows"),
+                    new ReviewResponse.FileSummary("a.java", "caches rows"),
+                    new ReviewResponse.FileSummary("b.java", "evicts")))
+            .walkthroughDiagram("flowchart TD\n  P --> Q")
+            .addressedGaps(List.of("G1"))
+            .build();
 
     var kept = FindingPipeline.withoutRefilled(checked, verified, filled);
 
@@ -7299,39 +7139,38 @@ class FindingPipelineTest {
     var partly =
         FindingPipeline.withoutRefilled(
             checked,
-            new ReviewResponse.Summary(
-                1,
-                0,
-                0,
-                1,
-                0,
-                "ok",
-                "Sorts.",
-                List.of(),
-                List.of(),
-                List.of(),
-                "flowchart TD\n  A --> B",
-                List.of()),
+            ReviewResponse.Summary.builder()
+                .totalFindings(1)
+                .medium(1)
+                .overallAssessment("ok")
+                .prPurpose("Sorts.")
+                .walkthroughDiagram("flowchart TD\n  A --> B")
+                .build(),
             filled);
     assertEquals("Adds a row cache.", partly.prPurpose());
     assertEquals("flowchart TD\n  P --> Q", partly.walkthroughDiagram());
     // Nothing to cut when the answer had no purpose or diagram to begin with.
-    var bare =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, "ok", " ", List.of(), List.of(), List.of(), null, List.of());
+    var bare = ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(" ").build();
     var none =
         FindingPipeline.withoutRefilled(
             bare,
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(), " ", List.of()),
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .walkthroughDiagram(" ")
+                .build(),
             filled);
     assertEquals("Adds a row cache.", none.prPurpose());
     assertEquals("flowchart TD\n  P --> Q", none.walkthroughDiagram());
   }
 
   private static ReviewResponse.Summary rowsOnly(ReviewResponse.FileSummary... rows) {
-    return new ReviewResponse.Summary(
-        1, 0, 0, 1, 0, "ok", "p", List.of(), List.of(), List.of(rows), null, List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .medium(1)
+        .overallAssessment("ok")
+        .prPurpose("p")
+        .fileSummaries(List.of(rows))
+        .build();
   }
 
   /**

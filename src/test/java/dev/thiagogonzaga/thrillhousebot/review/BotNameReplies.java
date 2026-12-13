@@ -522,50 +522,32 @@ final class BotNameReplies {
       List<Finding> findings,
       List<ReviewResult.PreviousFindingStatus> statuses,
       List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        0,
-        findings.isEmpty() ? 0 : 1,
-        findings.isEmpty() ? 0 : 1,
-        0,
-        findings.isEmpty() ? null : RiskLevel.HIGH,
-        new ReviewResult.Verdict(
-            findings.isEmpty() ? ReviewState.COMMENT : ReviewState.REQUEST_CHANGES,
-            false,
-            ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "",
-        statuses,
-        List.of(),
-        0,
-        false,
-        true,
-        null,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                findings.isEmpty() ? ReviewState.COMMENT : ReviewState.REQUEST_CHANGES,
+                false,
+                ReviewResult.CheckRunSettings.DEFAULT))
+        .highCount(findings.isEmpty() ? 0 : 1)
+        .mediumCount(findings.isEmpty() ? 0 : 1)
+        .highestRisk(findings.isEmpty() ? null : RiskLevel.HIGH)
+        .previousStatuses(statuses)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   /** A round with no finding whose approval a pending check holds back. */
   private static ReviewResult heldOnCi() {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        false,
-        "",
-        List.of(),
-        List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-        0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .offendingCiChecks(List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+        .build();
   }
 
   /** A round with no finding whose approval a CI status that could not be read holds back. */
   private static ReviewResult unreadableCi() {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), List.of(), 0, true);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .ciUnreadable(true)
+        .build();
   }
 
   /** A thread's root comment by {@code login}, which names a finding. */

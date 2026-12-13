@@ -265,7 +265,14 @@ class AutoReviewSlotsStepOutTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner", "repo", 42, sha, "title", "", "base", "main", 1L, TestScopes.REPOSITORY_ID, false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+        .commitSha(sha)
+        .prTitle("title")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 }

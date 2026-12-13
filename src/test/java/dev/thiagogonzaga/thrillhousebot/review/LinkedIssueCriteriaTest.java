@@ -768,29 +768,15 @@ class LinkedIssueCriteriaTest {
             + " waitlist — a review pass flags that the code keeps them in place.";
     assertTrue(DescriptionGapScreen.creditsReview(credited));
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "The issue's 'declines two offers' rule is not honored.",
-            List.of(credited));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("The issue's 'declines two offers' rule is not honored.")
+            .descriptionGaps(List.of(credited))
+            .build();
 
     var rendered =
         new PrSummaryGenerator(false)
@@ -1137,19 +1123,12 @@ class LinkedIssueCriteriaTest {
             null,
             null);
     var result =
-        new ReviewResult(
-            List.of(linkedLimit, persistence),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(linkedLimit, persistence),
+                ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .build();
     // No claim text: every description finding is named, so the pointed one must be held back.
     var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_267);
 
@@ -1160,7 +1139,12 @@ class LinkedIssueCriteriaTest {
             0,
             List.of(),
             new CiFailureOverview.Overview(
-                new ReviewResponse.Summary(1, 0, 1, 0, 0, "ok", "Adds a refill queue.", List.of()),
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .high(1)
+                    .overallAssessment("ok")
+                    .prPurpose("Adds a refill queue.")
+                    .build(),
                 ""),
             result,
             sources);
@@ -1200,19 +1184,9 @@ class LinkedIssueCriteriaTest {
     var bot = BotIdentity.of("thrillhousebot[bot]");
     assertEquals(List.of(), DescriptionGapCarryover.previousGaps(conversation, bot));
     var fixed =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
     var round2 =
         generator.generate(
             16,
@@ -1222,8 +1196,10 @@ class LinkedIssueCriteriaTest {
             new CiFailureOverview.Overview(
                 DescriptionGapCarryover.of(conversation, bot, ISSUE_267)
                     .apply(
-                        new ReviewResponse.Summary(
-                            0, 0, 0, 0, 0, "ok", "Adds a queue.", List.of())),
+                        ReviewResponse.Summary.builder()
+                            .overallAssessment("ok")
+                            .prPurpose("Adds a queue.")
+                            .build()),
                 ""),
             fixed,
             sources);
@@ -1769,33 +1745,19 @@ class LinkedIssueCriteriaTest {
     // #1200, end to end: go #292's verdicts reach the rendered section; a gap the summary call
     // carried for a criterion the review now judges met leaves it.
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
     var sweep =
         "Holds that pass their expiry are released by a periodic sweep and the lane capacity is"
             + " freed";
     var carried = "Linked issue #281: " + sweep + " — no changed file runs a sweep.";
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds a Go lane allocator. Issue #281 is linked as the feature ticket.",
-            List.of(carried));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a Go lane allocator. Issue #281 is linked as the feature ticket.")
+            .descriptionGaps(List.of(carried))
+            .build();
 
     var verdicts =
         List.of(

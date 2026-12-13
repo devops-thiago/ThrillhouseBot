@@ -426,29 +426,28 @@ class SecurityScanTest {
     var ignored = added("vendor/lib/.env", "T=" + token);
     var ctx = context(List.of(), List.of());
     var withIgnored =
-        new ReviewContextLoader.ReviewContext(
-                List.of(ignored),
-                ctx.diff(),
-                ctx.baseComparison(),
-                ctx.omittedFiles(),
-                ctx.priorReviews(),
-                ctx.priorAiResponseJsons(),
-                ctx.priorAiResponses(),
-                ctx.isFirstVisibleReview(),
-                ctx.hasContext(),
-                ctx.previousAiResponseJson(),
-                ctx.inlineComments(),
-                ctx.previousFindings(),
-                ctx.instructions(),
-                ctx.pathInstructions(),
-                ctx.repoLabels(),
-                ctx.projectStack(),
-                ctx.linkedIssuesContext(),
-                ctx.configKeyContext(),
-                ctx.patchCoverage(),
-                List.of(),
-                ctx.lineResolverSupplier(),
-                ctx.prTotals())
+        ReviewContextLoader.ReviewContext.builder(List.of(ignored), ctx.lineResolverSupplier())
+            .diff(ctx.diff())
+            .baseComparison(ctx.baseComparison())
+            .omittedFiles(ctx.omittedFiles())
+            .priorReviews(ctx.priorReviews())
+            .priorAiResponseJsons(ctx.priorAiResponseJsons())
+            .priorAiResponses(ctx.priorAiResponses())
+            .firstVisibleReview(ctx.isFirstVisibleReview())
+            .hasContext(ctx.hasContext())
+            .previousAiResponseJson(ctx.previousAiResponseJson())
+            .inlineComments(ctx.inlineComments())
+            .previousFindings(ctx.previousFindings())
+            .instructions(ctx.instructions())
+            .pathInstructions(ctx.pathInstructions())
+            .repoLabels(ctx.repoLabels())
+            .projectStack(ctx.projectStack())
+            .linkedIssuesContext(ctx.linkedIssuesContext())
+            .configKeyContext(ctx.configKeyContext())
+            .patchCoverage(ctx.patchCoverage())
+            .reviewableFiles(List.of())
+            .prTotals(ctx.prTotals())
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     assertTrue(scan(true, false).merge(response(), withIgnored, BOT).findings().isEmpty());
   }
@@ -1869,29 +1868,15 @@ class SecurityScanTest {
       List<GitHubReviewClient.PullRequestComment> threads) {
     var patches = new HashMap<String, String>();
     files.forEach(file -> patches.put(file.filename(), file.patch()));
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            List.of("{}", "{}"),
-            rounds,
-            false,
-            true,
-            "{}",
-            threads,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(patches),
-            null)
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(patches))
+        .priorAiResponseJsons(List.of("{}", "{}"))
+        .priorAiResponses(rounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson("{}")
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -2384,18 +2369,14 @@ class SecurityScanTest {
   void aSummaryThatReachesTheMergeIsScrubbedToo() {
     var key = fake.googleApiKey();
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Adds " + key,
-            "Purpose " + key,
-            List.of("gap " + key),
-            List.of("security"),
-            List.of(new ReviewResponse.FileSummary("a.env", "sets " + key)),
-            "flowchart TD\n  A[" + key + "]");
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Adds " + key)
+            .prPurpose("Purpose " + key)
+            .descriptionGaps(List.of("gap " + key))
+            .suggestedLabels(List.of("security"))
+            .fileSummaries(List.of(new ReviewResponse.FileSummary("a.env", "sets " + key)))
+            .walkthroughDiagram("flowchart TD\n  A[" + key + "]")
+            .build();
     var merged =
         merge(
             scan(true, false),
@@ -3168,29 +3149,13 @@ class SecurityScanTest {
 
   private static ReviewContextLoader.ReviewContext context(
       List<FileDiff> reviewable, List<ReviewResponse> priorNewestFirst) {
-    return new ReviewContextLoader.ReviewContext(
-            reviewable,
-            "",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            priorNewestFirst,
-            priorNewestFirst.isEmpty(),
-            !priorNewestFirst.isEmpty(),
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            reviewable,
-            () -> new DiffLineResolver(Map.of()),
-            null)
+    return ReviewContextLoader.ReviewContext.builder(
+            reviewable, () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(priorNewestFirst)
+        .firstVisibleReview(priorNewestFirst.isEmpty())
+        .hasContext(!priorNewestFirst.isEmpty())
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

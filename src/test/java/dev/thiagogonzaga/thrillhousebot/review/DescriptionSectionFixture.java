@@ -52,8 +52,12 @@ final class DescriptionSectionFixture {
 
   /** A summary whose only content is its description gaps and its walkthrough rows. */
   static ReviewResponse.Summary summary(List<String> gaps, List<ReviewResponse.FileSummary> rows) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "ok", "Adds a small service.", gaps, List.of(), rows);
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("ok")
+        .prPurpose("Adds a small service.")
+        .descriptionGaps(gaps)
+        .fileSummaries(rows)
+        .build();
   }
 
   /** The summary comment for {@code gaps} and {@code findings}, held to {@code sources}. */
@@ -68,19 +72,10 @@ final class DescriptionSectionFixture {
       List<Finding> findings,
       PrSummaryGenerator.DescriptionSources sources) {
     var round =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            findings.size(),
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(findings.size())
+            .highestRisk(RiskLevel.MEDIUM)
+            .build();
     return new PrSummaryGenerator(false)
         .generate(4, 50, 0, List.of(), new CiFailureOverview.Overview(summary, ""), round, sources);
   }

@@ -1571,45 +1571,23 @@ class ConfigKeyContextResolverTest {
             new ReviewDiffFormatter(List.of(), 5000),
             ReviewDimensionRouter.disabled());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                files,
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                configKeyContext,
-                "",
-                files,
-                () -> new DiffLineResolver(Map.of()),
-                null)
+        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .configKeyContext(configKeyContext)
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "o",
-            "r",
-            1,
-            "headsha",
-            "title",
-            "body",
-            "basesha",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            false,
-            "main",
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("headsha")
+            .prTitle("title")
+            .prDescription("body")
+            .baseSha("basesha")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .baseRef("main")
+            .build();
     return assembler.assemble(ctx, req);
   }
 }

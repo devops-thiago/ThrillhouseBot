@@ -64,7 +64,10 @@ class InventedArtifactsTest {
           + " /export writes a per-rack CSV manifest.";
 
   private static ReviewResponse.Summary summary(String purpose, String assessment) {
-    return new ReviewResponse.Summary(0, 0, 0, 0, 0, assessment, purpose, List.of());
+    return ReviewResponse.Summary.builder()
+        .overallAssessment(assessment)
+        .prPurpose(purpose)
+        .build();
   }
 
   @Test

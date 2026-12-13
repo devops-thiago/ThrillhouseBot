@@ -89,19 +89,12 @@ class PostedThreadCommentTest {
   }
 
   private static ReviewResult resultOf(Finding finding) {
-    return new ReviewResult(
-        List.of(finding),
-        0,
-        1,
-        0,
-        0,
-        RiskLevel.HIGH,
-        ReviewState.REQUEST_CHANGES,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(
+            List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+        .highCount(1)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(true)
+        .build();
   }
 
   /** The comments posted for {@code finding}, each attempt in order. */

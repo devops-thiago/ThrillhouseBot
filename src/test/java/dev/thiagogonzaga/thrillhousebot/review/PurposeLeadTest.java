@@ -517,15 +517,10 @@ class PurposeLeadTest {
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
     var file = new FileDiff("zig/src/main.zig", "modified", 3, 0, 3, "@@ -1 +1 @@\n+x\n");
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
-        List.of(),
-        List.of(),
-        true,
-        null,
-        null,
-        null,
-        null);
+    return DiffBudgetPlanner.BudgetPlan.builder(
+            List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
+            true)
+        .build();
   }
 
   private static List<FileDiff> files(String... paths) {
@@ -535,7 +530,10 @@ class PurposeLeadTest {
   }
 
   private static ReviewResponse.Summary answer(String purpose) {
-    return new ReviewResponse.Summary(0, 0, 0, 0, 0, "Looks fine.", purpose, List.of());
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("Looks fine.")
+        .prPurpose(purpose)
+        .build();
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {
@@ -545,72 +543,24 @@ class PurposeLeadTest {
   /** A context over {@code files}; {@code sameHead} when the previous round reviewed this head. */
   private static ReviewContextLoader.ReviewContext context(
       List<FileDiff> files, List<ReviewResponse> priorRounds, boolean sameHead) {
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        priorRounds,
-        priorRounds.isEmpty(),
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        sameHead,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(priorRounds.isEmpty())
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(sameHead)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   /** A first-round context over {@code files} for a review in {@code language}. */
   private static ReviewContextLoader.ReviewContext context(List<FileDiff> files, String language) {
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(),
-        true,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        false,
-        KnownWriters.ALL,
-        List.of(),
-        new RepoSettings(List.of(), List.of(), "", null, "none", language),
-        true,
-        CitedLocationResolver.RepositoryListing.NONE);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .verifiedWriters(KnownWriters.ALL)
+        .repoSettings(new RepoSettings(List.of(), List.of(), "", null, "none", language))
+        .build();
   }
 
   /** The summary comment a round with {@code summary} and no findings posts. */

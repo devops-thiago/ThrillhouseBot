@@ -2125,20 +2125,17 @@ public class SecurityScan {
     if (summary == null) {
       return null;
     }
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        scrubber.scrub(summary.overallAssessment()),
-        scrubber.scrub(summary.prPurpose()),
-        summary.descriptionGaps().stream().map(scrubber::scrub).toList(),
-        summary.suggestedLabels(),
-        summary.fileSummaries().stream()
-            .map(f -> new ReviewResponse.FileSummary(f.path(), scrubber.scrub(f.summary())))
-            .toList(),
-        scrubber.scrub(summary.walkthroughDiagram()));
+    return summary.toBuilder()
+        .overallAssessment(scrubber.scrub(summary.overallAssessment()))
+        .prPurpose(scrubber.scrub(summary.prPurpose()))
+        .descriptionGaps(summary.descriptionGaps().stream().map(scrubber::scrub).toList())
+        .fileSummaries(
+            summary.fileSummaries().stream()
+                .map(f -> new ReviewResponse.FileSummary(f.path(), scrubber.scrub(f.summary())))
+                .toList())
+        .walkthroughDiagram(scrubber.scrub(summary.walkthroughDiagram()))
+        .addressedGaps(List.of())
+        .build();
   }
 
   /**

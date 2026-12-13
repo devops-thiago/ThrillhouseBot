@@ -130,29 +130,14 @@ class ReviewEvidenceTest {
 
   private static ReviewContextLoader.ReviewContext context(
       List<FileDiff> files, String patchCoverage) {
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "diff",
-            "base",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "stack",
-            "",
-            "",
-            patchCoverage,
-            files,
-            () -> new DiffLineResolver(Map.of()),
-            new ReviewContextLoader.PrTotals(1, 1, 1))
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .baseComparison("base")
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .projectStack("stack")
+        .patchCoverage(patchCoverage)
+        .prTotals(new ReviewContextLoader.PrTotals(1, 1, 1))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

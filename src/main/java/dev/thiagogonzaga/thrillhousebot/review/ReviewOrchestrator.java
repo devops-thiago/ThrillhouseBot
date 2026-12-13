@@ -140,70 +140,139 @@ public class ReviewOrchestrator {
     }
 
     /**
-     * Back-compat convenience for callers that carry the base ref but never force the summary — the
-     * automatic {@code pull_request} path and tests. Defaults {@code forceSummary} to {@code
-     * false}.
+     * Starts a request for one pull request, named as GitHub names it: owner, repository, number.
+     * Three more components have no default: the installation id, the repository id and the default
+     * branch. Each is set by name, so the two ids have no order to get wrong, and {@link
+     * Builder#build} refuses a request that leaves one out. Every stored row of the review is
+     * scoped by the two ids (#1220), and nothing reads the default branch later for a request that
+     * came without it; a caller that does not know it says so with an empty one.
+     *
+     * <p>Every other component starts as "not known yet": an empty head, title and base, which
+     * {@link ReviewContextLoader#resolveMissingPrDetails} fills, a description the request does not
+     * carry ({@code null}), an automatic trigger and no forced summary.
      */
-    public ReviewRequest(
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        String prTitle,
-        String prDescription,
-        String baseSha,
-        String defaultBranch,
-        long installationId,
-        long repositoryId,
-        boolean isManualTrigger,
-        String baseRef) {
-      this(
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          prTitle,
-          prDescription,
-          baseSha,
-          defaultBranch,
-          installationId,
-          repositoryId,
-          isManualTrigger,
-          baseRef,
-          false);
+    public static Builder builder(String owner, String repo, int prNumber) {
+      return new Builder(owner, repo, prNumber);
     }
 
     /**
-     * Back-compat convenience for callers that don't yet carry the base ref — the manual /review
-     * entry points (filled in later by {@link ReviewContextLoader#resolveMissingPrDetails}) and
-     * tests. Defaults {@code baseRef} to empty and {@code forceSummary} to {@code false}, so the CI
-     * resolver gates on all checks until known.
+     * A builder holding every component of this request, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
      */
-    public ReviewRequest(
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        String prTitle,
-        String prDescription,
-        String baseSha,
-        String defaultBranch,
-        long installationId,
-        long repositoryId,
-        boolean isManualTrigger) {
-      this(
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          prTitle,
-          prDescription,
-          baseSha,
-          defaultBranch,
-          installationId,
-          repositoryId,
-          isManualTrigger,
-          "");
+    public Builder toBuilder() {
+      return new Builder(owner, repo, prNumber)
+          .commitSha(commitSha)
+          .prTitle(prTitle)
+          .prDescription(prDescription)
+          .baseSha(baseSha)
+          .defaultBranch(defaultBranch)
+          .installationId(installationId)
+          .repositoryId(repositoryId)
+          .manualTrigger(isManualTrigger)
+          .baseRef(baseRef)
+          .forceSummary(forceSummary);
+    }
+
+    /** Builds a {@link ReviewRequest} by component name; see {@link ReviewRequest#builder}. */
+    public static final class Builder {
+      private final String owner;
+      private final String repo;
+      private final int prNumber;
+      private String commitSha = "";
+      private String prTitle = "";
+      private String prDescription;
+      private String baseSha = "";
+      private String defaultBranch;
+      private boolean defaultBranchSet;
+      private Long installationId;
+      private Long repositoryId;
+      private boolean manualTrigger;
+      private String baseRef = "";
+      private boolean forceSummary;
+
+      private Builder(String owner, String repo, int prNumber) {
+        this.owner = owner;
+        this.repo = repo;
+        this.prNumber = prNumber;
+      }
+
+      public Builder commitSha(String commitSha) {
+        this.commitSha = commitSha;
+        return this;
+      }
+
+      public Builder prTitle(String prTitle) {
+        this.prTitle = prTitle;
+        return this;
+      }
+
+      /** Null, the default, when the request does not carry the description. */
+      public Builder prDescription(String prDescription) {
+        this.prDescription = prDescription;
+        return this;
+      }
+
+      public Builder baseSha(String baseSha) {
+        this.baseSha = baseSha;
+        return this;
+      }
+
+      public Builder defaultBranch(String defaultBranch) {
+        this.defaultBranch = defaultBranch;
+        this.defaultBranchSet = true;
+        return this;
+      }
+
+      public Builder installationId(long installationId) {
+        this.installationId = installationId;
+        return this;
+      }
+
+      public Builder repositoryId(long repositoryId) {
+        this.repositoryId = repositoryId;
+        return this;
+      }
+
+      public Builder manualTrigger(boolean manualTrigger) {
+        this.manualTrigger = manualTrigger;
+        return this;
+      }
+
+      public Builder baseRef(String baseRef) {
+        this.baseRef = baseRef;
+        return this;
+      }
+
+      public Builder forceSummary(boolean forceSummary) {
+        this.forceSummary = forceSummary;
+        return this;
+      }
+
+      /**
+       * @throws IllegalStateException when the installation id, the repository id or the default
+       *     branch was never set
+       */
+      public ReviewRequest build() {
+        if (installationId == null || repositoryId == null || !defaultBranchSet) {
+          throw new IllegalStateException(
+              "a review request needs its installation id, its repository id and its default"
+                  + " branch");
+        }
+        return new ReviewRequest(
+            owner,
+            repo,
+            prNumber,
+            commitSha,
+            prTitle,
+            prDescription,
+            baseSha,
+            defaultBranch,
+            installationId,
+            repositoryId,
+            manualTrigger,
+            baseRef,
+            forceSummary);
+      }
     }
   }
 
@@ -274,6 +343,11 @@ public class ReviewOrchestrator {
     return moved ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), ctx) : "";
   }
 
+  /** Whether {@code sha} names a commit: a head GitHub or a request left out is null or blank. */
+  private static boolean namesCommit(String sha) {
+    return sha != null && !sha.isBlank();
+  }
+
   /**
    * Main entry point for reviewing a PR. Called from WebhookEvents for pull_request (opened,
    * synchronize) and /review triggers.
@@ -287,9 +361,15 @@ public class ReviewOrchestrator {
   @ActivateRequestContext
   public Optional<String> review(ReviewRequest request) {
     var startedAt = Instant.now();
+    // A request queued without a head, such as a /review, names none until it is read below
+    // (#1768): the line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
+    var namesHead = namesCommit(request.commitSha());
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
-        request.owner(), request.repo(), request.prNumber(), request.commitSha());
+        request.owner(),
+        request.repo(),
+        request.prNumber(),
+        namesHead ? request.commitSha() : "(manual)");
     var repository = request.owner() + "/" + request.repo();
     var auth = authClient.getAuthHeader(request.installationId(), request.repo());
 
@@ -318,6 +398,11 @@ public class ReviewOrchestrator {
               s.setPrTitle(resolved.prTitle());
               s.setCommitSha(resolved.commitSha());
             });
+      }
+      if (!namesHead && namesCommit(resolved.commitSha())) {
+        Log.infof(
+            "Reviewing %s/%s #%d at its head %s",
+            resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
       }
       // Tracked before the CI gate is read (#825): CI that completes during the model call
       // completes after that read, and its event must still find this pull request so a recheck

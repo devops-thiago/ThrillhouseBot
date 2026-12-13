@@ -175,18 +175,13 @@ class HeldReviewRuledOutTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(int prNumber, String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        sha,
-        "title",
-        null,
-        "",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .commitSha(sha)
+        .prTitle("title")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 
   /** What {@code WebhookEvents} does for an event that is itself skipped. */
@@ -352,18 +347,14 @@ class HeldReviewRuledOutTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest manual() {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        2,
-        "",
-        "(manual review)",
-        "",
-        "",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        true);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 2)
+        .prTitle("(manual review)")
+        .prDescription("")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .manualTrigger(true)
+        .build();
   }
 
   /**
@@ -466,18 +457,13 @@ class HeldReviewRuledOutTest {
     var underTheNewName = new ReviewDispatcher.PerPrState();
     var old = request(2, "sha2");
     var renamed =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "renamed",
-            2,
-            "sha2",
-            "title",
-            null,
-            "",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "renamed", 2)
+            .commitSha("sha2")
+            .prTitle("title")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
     underTheOldName.onDispatchHeld(old, SpanContext.getInvalid());
     underTheNewName.onDispatchHeld(renamed, SpanContext.getInvalid());
     dispatcher.seedState(new ReviewDispatcher.PrKey("owner", "repo", 2), underTheOldName);
@@ -504,18 +490,14 @@ class HeldReviewRuledOutTest {
     var finish = aReviewHoldsTheOnlySlot();
     var held = aHeldReviewWaitsForTheSlot(entryGivenUp);
     var manual =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "renamed",
-            2,
-            "",
-            "(manual review)",
-            "",
-            "",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            true);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "renamed", 2)
+            .prTitle("(manual review)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .build();
     when(orchestrator.review(manual)).thenReturn(Optional.of("SHA2"));
 
     dispatcher.dispatch(manual);

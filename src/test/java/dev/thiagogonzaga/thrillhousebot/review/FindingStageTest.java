@@ -49,8 +49,7 @@ class FindingStageTest {
   private final ReviewEvidence evidence = mock(ReviewEvidence.class);
   private final ReviewResponse raw = response(finding("raw"));
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   @Test
   void theStartingContextHasNoEvidenceAndNoCandidates() {

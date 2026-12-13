@@ -99,23 +99,15 @@ class FollowUpReviewNoiseTest {
       List<ReviewResult.CiCheck> checks,
       int omitted,
       ReviewResult.TruncationDetail truncation) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        findings.isEmpty() ? null : RiskLevel.MEDIUM,
-        state,
-        false,
-        "summary",
-        statuses,
-        checks,
-        omitted,
-        false,
-        true,
-        truncation,
-        0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(state))
+        .mediumCount(findings.size())
+        .highestRisk(findings.isEmpty() ? null : RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .offendingCiChecks(checks)
+        .omittedFiles(omitted)
+        .truncation(truncation)
+        .build();
   }
 
   private static List<ReviewResult.PreviousFindingStatus> resolved() {

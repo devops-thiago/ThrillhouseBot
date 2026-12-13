@@ -171,7 +171,7 @@ class UntrustedTextBoundTest {
     assertNull(new ReviewResponse.PreviousFindingStatus(1, "resolved", null).note());
     assertNull(new ReviewResponse.FileSummary("a.java", null).summary());
     assertNull(new ReviewResponse.CriterionVerdict(null, "met", null).criterion());
-    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, null);
+    var summary = ReviewResponse.Summary.builder().descriptionGaps(null).build();
     assertNull(summary.overallAssessment());
     assertNull(summary.prPurpose());
     assertNull(summary.walkthroughDiagram());
@@ -284,7 +284,12 @@ class UntrustedTextBoundTest {
     for (var label : List.of("(G1)", " (G1) ", "G1", " G1 and G2 ")) {
       var gap = "The cap a" + runsJoinedBy(label, 40) + " is missing.";
       var gaps =
-          new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "p", List.of(gap)).descriptionGaps();
+          ReviewResponse.Summary.builder()
+              .overallAssessment("ok")
+              .prPurpose("p")
+              .descriptionGaps(List.of(gap))
+              .build()
+              .descriptionGaps();
       assertEquals(1, gaps.size(), label);
       assertEquals(CombiningMarks.MAX_RUN, longestRun(gaps.get(0)), label + " -> " + gaps);
     }
@@ -297,21 +302,14 @@ class UntrustedTextBoundTest {
                 5,
                 0,
                 List.of(),
-                new ReviewResponse.Summary(
-                    0, 0, 0, 0, 0, "ok", "Adds retries.", List.of(), List.of(), List.of(), diagram),
-                new ReviewResult(
-                    List.of(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    null,
-                    ReviewState.APPROVE,
-                    true,
-                    "",
-                    List.of(),
-                    List.of(),
-                    0));
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("ok")
+                    .prPurpose("Adds retries.")
+                    .walkthroughDiagram(diagram)
+                    .build(),
+                ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                    .firstReview(true)
+                    .build());
     assertTrue(summary.contains("```mermaid\nsequenceDiagram"), summary);
     assertEquals(CombiningMarks.MAX_RUN, longestRun(summary));
   }

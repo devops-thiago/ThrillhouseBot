@@ -237,45 +237,21 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              title,
-              body,
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle(title)
+              .prDescription(body)
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req).prContext();
     }
   }
@@ -316,45 +292,21 @@ class ReviewPromptAssemblerTest {
           new ReviewPromptAssembler(
               config, labeler, new ReviewDiffFormatter(List.of(), 5000), router);
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  docsOnly,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  docsOnly,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(docsOnly, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "t",
-              "",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("t")
+              .prDescription("")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -462,46 +414,25 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .instructions(
                   new InstructionsResolver.ResolvedInstructions(
-                      "Prefer small diffs.", ".github/thrillhousebot.md"),
-                  PathScopedInstructions.resolve(settings, List.of(filename)),
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+                      "Prefer small diffs.", ".github/thrillhousebot.md"))
+              .pathInstructions(PathScopedInstructions.resolve(settings, List.of(filename)))
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -584,46 +515,26 @@ class ReviewPromptAssemblerTest {
                       "payments/**", "Money is in integer cents; flag floating-point arithmetic.")),
               ".github/thrillhousebot.yml");
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .instructions(
                   new InstructionsResolver.ResolvedInstructions(
-                      "Prefer small diffs.", ".github/thrillhousebot.md"),
-                  PathScopedInstructions.resolve(scoped, List.of(filename)),
-                  labels,
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+                      "Prefer small diffs.", ".github/thrillhousebot.md"))
+              .pathInstructions(PathScopedInstructions.resolve(scoped, List.of(filename)))
+              .repoLabels(labels)
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -695,45 +606,22 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  patchCoverage,
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .patchCoverage(patchCoverage)
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -844,45 +732,21 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(
           ctx,
           req,
@@ -1111,45 +975,22 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  bugFixIssueText,
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .linkedIssuesContext(bugFixIssueText)
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              prBody,
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription(prBody)
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(
           ctx, req, new ReviewPromptAssembler.TrailingContext("", "", linkedIssues, ""));
     }
@@ -1265,83 +1106,32 @@ class ReviewPromptAssemblerTest {
 
     /** A minimal context whose review language is the constructor default. */
     private static ReviewContextLoader.ReviewContext baseContext() {
-      return new ReviewContextLoader.ReviewContext(
-          List.of(),
-          "diff",
-          "",
-          0,
-          List.of(),
-          List.of(),
-          List.of(),
-          true,
-          false,
-          null,
-          List.of(),
-          "",
-          InstructionsResolver.ResolvedInstructions.EMPTY,
-          PathScopedInstructions.NONE,
-          List.of(),
-          "",
-          "",
-          "",
-          "",
-          List.of(),
-          () -> new DiffLineResolver(Map.of()),
-          null);
+      return ReviewContextLoader.ReviewContext.builder(
+              List.of(), () -> new DiffLineResolver(Map.of()))
+          .diff("diff")
+          .build();
     }
 
     /** A minimal context whose configured review language is {@code language}. */
     private static ReviewContextLoader.ReviewContext baseContext(String language) {
-      return new ReviewContextLoader.ReviewContext(
-          List.of(),
-          "diff",
-          "",
-          0,
-          List.of(),
-          List.of(),
-          List.of(),
-          true,
-          false,
-          null,
-          List.of(),
-          "",
-          InstructionsResolver.ResolvedInstructions.EMPTY,
-          PathScopedInstructions.NONE,
-          List.of(),
-          "",
-          "",
-          "",
-          "",
-          List.of(),
-          () -> new DiffLineResolver(Map.of()),
-          null,
-          List.of(),
-          List.of(),
-          SupersededFindingsCarryover.Carried.NONE,
-          "",
-          false,
-          VerifiedWriters.none(),
-          List.of(),
-          new RepoSettings(List.of(), List.of(), "", null, "none", language),
-          true,
-          CitedLocationResolver.RepositoryListing.NONE);
+      return ReviewContextLoader.ReviewContext.builder(
+              List.of(), () -> new DiffLineResolver(Map.of()))
+          .diff("diff")
+          .repoSettings(new RepoSettings(List.of(), List.of(), "", null, "none", language))
+          .build();
     }
 
     private static ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "o",
-          "r",
-          1,
-          "headsha",
-          "title",
-          "body",
-          "basesha",
-          "main",
-          1L,
-          TestScopes.REPOSITORY_ID,
-          false,
-          "main",
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+          .commitSha("headsha")
+          .prTitle("title")
+          .prDescription("body")
+          .baseSha("basesha")
+          .defaultBranch("main")
+          .installationId(1L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .baseRef("main")
+          .build();
     }
   }
 }

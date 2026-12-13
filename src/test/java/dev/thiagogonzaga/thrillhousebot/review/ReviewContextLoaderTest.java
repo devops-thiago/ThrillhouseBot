@@ -385,20 +385,17 @@ class ReviewContextLoaderTest {
   class LoadWithTokenBudgeting {
 
     private static ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          1,
-          "headsha1",
-          "Title",
-          "body",
-          "basesha1",
-          "main",
-          99L,
-          TestScopes.REPOSITORY_ID,
-          true,
-          "main",
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+          .commitSha("headsha1")
+          .prTitle("Title")
+          .prDescription("body")
+          .baseSha("basesha1")
+          .defaultBranch("main")
+          .installationId(99L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .manualTrigger(true)
+          .baseRef("main")
+          .build();
     }
 
     private void stubCommonLoadDeps(List<GitHubPullRequestClient.FileDiff> files) {
@@ -1129,18 +1126,15 @@ class ReviewContextLoaderTest {
     }
 
     private ReviewOrchestrator.ReviewRequest request(String commitSha) {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          42,
-          commitSha,
-          "Title",
-          "",
-          "base-sha",
-          "main",
-          9L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+          .commitSha(commitSha)
+          .prTitle("Title")
+          .prDescription("")
+          .baseSha("base-sha")
+          .defaultBranch("main")
+          .installationId(9L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     private ReviewSession session() {
@@ -1317,19 +1311,16 @@ class ReviewContextLoaderTest {
     }
 
     private ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          1,
-          "headsha1",
-          "Title",
-          "body",
-          "basesha1",
-          "main",
-          99L,
-          TestScopes.REPOSITORY_ID,
-          false,
-          "main");
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+          .commitSha("headsha1")
+          .prTitle("Title")
+          .prDescription("body")
+          .baseSha("basesha1")
+          .defaultBranch("main")
+          .installationId(99L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .baseRef("main")
+          .build();
     }
 
     private void stubLoad(List<String> priorJsons) {
@@ -1630,19 +1621,16 @@ class ReviewContextLoaderTest {
           realAnalyzerLoader()
               .load(
                   "auth",
-                  new ReviewOrchestrator.ReviewRequest(
-                      "owner",
-                      "repo",
-                      1,
-                      "headsha1",
-                      Pr1647Fixture.PR_TITLE,
-                      Pr1647Fixture.body(Pr1647Fixture.FIXED),
-                      "basesha1",
-                      "main",
-                      99L,
-                      TestScopes.REPOSITORY_ID,
-                      false,
-                      "main"),
+                  ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+                      .commitSha("headsha1")
+                      .prTitle(Pr1647Fixture.PR_TITLE)
+                      .prDescription(Pr1647Fixture.body(Pr1647Fixture.FIXED))
+                      .baseSha("basesha1")
+                      .defaultBranch("main")
+                      .installationId(99L)
+                      .repositoryId(TestScopes.REPOSITORY_ID)
+                      .baseRef("main")
+                      .build(),
                   session)
               .previousFindings();
 
@@ -1777,18 +1765,15 @@ class ReviewContextLoaderTest {
   class ResolveMissingPrDetails {
 
     private ReviewOrchestrator.ReviewRequest manualRequest(String sha) {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          sha,
-          "(manual review)",
-          "",
-          "",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          true);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .commitSha(sha)
+          .prTitle("(manual review)")
+          .prDescription("")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .manualTrigger(true)
+          .build();
     }
 
     @Test
@@ -1822,18 +1807,13 @@ class ReviewContextLoaderTest {
 
     /** A review a limit held back, as {@link DeferredReviews} hands it out. */
     private ReviewOrchestrator.ReviewRequest heldRequest(String sha) {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          sha,
-          "old title",
-          null,
-          "",
-          "main",
-          123L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .commitSha(sha)
+          .prTitle("old title")
+          .defaultBranch("main")
+          .installationId(123L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
     }
 
     @Test
@@ -2146,18 +2126,15 @@ class ReviewContextLoaderTest {
 
       var stack =
           loader.resolveProjectStack(
-              new ReviewOrchestrator.ReviewRequest(
-                  "owner",
-                  "repo",
-                  1,
-                  "sha",
-                  "title",
-                  "",
-                  "base",
-                  "main",
-                  123L,
-                  TestScopes.REPOSITORY_ID,
-                  false));
+              ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+                  .commitSha("sha")
+                  .prTitle("title")
+                  .prDescription("")
+                  .baseSha("base")
+                  .defaultBranch("main")
+                  .installationId(123L)
+                  .repositoryId(TestScopes.REPOSITORY_ID)
+                  .build());
 
       assertEquals("", stack);
     }
@@ -2172,18 +2149,15 @@ class ReviewContextLoaderTest {
   class ResolveConfigKeyContext {
 
     private static final ReviewOrchestrator.ReviewRequest REQUEST =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "repo",
-            1,
-            "headsha",
-            "title",
-            "",
-            "base",
-            "main",
-            123L,
-            TestScopes.REPOSITORY_ID,
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+            .commitSha("headsha")
+            .prTitle("title")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(123L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
 
     private static final ReviewDiffFormatter.IgnoreGlobs GLOBS =
         ReviewDiffFormatter.IgnoreGlobs.compile(List.of("config/"));
@@ -2216,20 +2190,17 @@ class ReviewContextLoaderTest {
   class DedupeHotPathLoad {
 
     private static ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          1,
-          "headsha1",
-          "Title",
-          "body",
-          "basesha1",
-          "main",
-          99L,
-          TestScopes.REPOSITORY_ID,
-          true,
-          "main",
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+          .commitSha("headsha1")
+          .prTitle("Title")
+          .prDescription("body")
+          .baseSha("basesha1")
+          .defaultBranch("main")
+          .installationId(99L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .manualTrigger(true)
+          .baseRef("main")
+          .build();
     }
 
     private void stubLoad(List<GitHubPullRequestClient.FileDiff> files, List<String> priorJsons) {
@@ -2360,9 +2331,7 @@ class ReviewContextLoaderTest {
               anyList(),
               anyBoolean(),
               any(),
-              any(),
-              any(),
-              any(BotIdentity.class),
+              any(FollowUpAnalyzer.ReplyThreads.class),
               any(),
               any(),
               any()))
@@ -2388,12 +2357,10 @@ class ReviewContextLoaderTest {
               eq(parsed.get(0).findings()),
               eq(true),
               any(),
-              any(),
+              any(FollowUpAnalyzer.ReplyThreads.class),
               // U is numbered for a status, as no comparison says whether b.java changed, so the
               // rounds the answered list is read from leave it out (#1701).
               eq(List.of(parsed.get(1).withFindings(List.of()))),
-              any(BotIdentity.class),
-              any(),
               any(),
               any());
     }
@@ -2448,20 +2415,17 @@ class ReviewContextLoaderTest {
             + "[{\"id\":1,\"status\":\"unresolved\",\"note\":\"still there\"}],\"summary\":null}";
 
     private static ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          1,
-          "headsha1",
-          "Title",
-          "body",
-          "basesha1",
-          "main",
-          99L,
-          TestScopes.REPOSITORY_ID,
-          true,
-          "main",
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+          .commitSha("headsha1")
+          .prTitle("Title")
+          .prDescription("body")
+          .baseSha("basesha1")
+          .defaultBranch("main")
+          .installationId(99L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .manualTrigger(true)
+          .baseRef("main")
+          .build();
     }
 
     private ReviewContextLoader realAnalyzerLoader() {
@@ -2693,73 +2657,18 @@ class ReviewContextLoaderTest {
   void nullRepoSettingsDefaultToEmptySettings() {
     var priorStart = java.time.Instant.parse("2026-01-01T00:00:00Z");
     var withStarts =
-        new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            List.of(),
-            SupersededFindingsCarryover.Carried.NONE,
-            "",
-            false,
-            VerifiedWriters.none(),
-            List.of(priorStart),
-            null,
-            true,
-            CitedLocationResolver.RepositoryListing.NONE);
+        ReviewContextLoader.ReviewContext.builder(List.of(), () -> new DiffLineResolver(Map.of()))
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .priorRoundStarts(List.of(priorStart))
+            .build();
     assertEquals(RepoSettings.EMPTY, withStarts.repoSettings());
     assertNull(withStarts.repoCheckFailOn());
     assertTrue(withStarts.inlineCommentsComplete());
 
     var withoutCheckFailOn =
-        new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            List.of(),
-            SupersededFindingsCarryover.Carried.NONE,
-            "",
-            false,
-            VerifiedWriters.none());
+        ReviewContextLoader.ReviewContext.builder(List.of(), () -> new DiffLineResolver(Map.of()))
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .build();
     assertNull(withoutCheckFailOn.repoCheckFailOn());
     assertTrue(withoutCheckFailOn.inlineCommentsComplete());
   }

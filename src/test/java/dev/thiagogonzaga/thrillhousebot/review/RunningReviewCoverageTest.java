@@ -51,18 +51,14 @@ class RunningReviewCoverageTest {
   private final RunningReviewCoverage coverage =
       new RunningReviewCoverage(authClient, prClient, commentClient);
   private final ReviewOrchestrator.ReviewRequest req =
-      new ReviewOrchestrator.ReviewRequest(
-          "owner",
-          "repo",
-          7,
-          "",
-          "(manual review)",
-          "",
-          "",
-          "main",
-          3L,
-          TestScopes.REPOSITORY_ID,
-          true);
+      ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+          .prTitle("(manual review)")
+          .prDescription("")
+          .defaultBranch("main")
+          .installationId(3L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .manualTrigger(true)
+          .build();
 
   @BeforeEach
   void setUp() {
@@ -136,20 +132,15 @@ class RunningReviewCoverageTest {
   @Test
   void shouldTellAReplacedSummaryCommandThatItWasNotRunAndNameThatCommand() {
     var summary =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "repo",
-            7,
-            "",
-            "(manual summary)",
-            "",
-            "",
-            "main",
-            3L,
-            TestScopes.REPOSITORY_ID,
-            true,
-            "",
-            true);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+            .prTitle("(manual summary)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(3L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .forceSummary(true)
+            .build();
 
     coverage.notifyPosted(summary, "abc1234def");
 
