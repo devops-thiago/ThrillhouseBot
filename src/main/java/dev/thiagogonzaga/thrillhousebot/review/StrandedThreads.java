@@ -1,0 +1,146 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import io.quarkus.logging.Log;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Settles the inline comments a round posted on their own, outside a pending review, when the
+ * review post that should follow them fails (#1767). A failed round is stored as failed and no
+ * later round reads its findings, so a comment it leaves keeps a finding marker nothing tracks.
+ * {@link ReviewPublisher} owns the one instance.
+ *
+ * <p>Only a failure that may have landed the review (a timeout, a reset, a 5xx) is looked into. A
+ * read of the pull request's reviews decides: when the bot's review for this round is there, the
+ * round counts as posted, as the batched submit counts a review that reads as submitted; when it is
+ * not, the comments are deleted by the ids their own posts returned, and the round still fails.
+ * When the read fails, or the review was refused and its comment fallback failed too (that comment
+ * may carry the body pointing at the threads), nothing is deleted and the failure says how many
+ * comments may remain, for the failure notice. A delete that fails is logged and counted the same
+ * way; it never changes the failure the round reports.
+ */
+final class StrandedThreads {
+
+  private static final String ACCEPT = "application/vnd.github+json";
+  private static final String REVIEW_PENDING = "PENDING";
+
+  private final GitHubReviewClient reviewClient;
+  private final BotIdentity botIdentity;
+
+  StrandedThreads(GitHubReviewClient reviewClient, BotIdentity botIdentity) {
+    this.reviewClient = reviewClient;
+    this.botIdentity = botIdentity;
+  }
+
+  /**
+   * Returns when the review reads as posted despite {@code failure}; otherwise deletes or keeps
+   * {@code separateComments} as the class comment says and throws {@code failure}, carrying how
+   * many of them may remain.
+   */
+  void settle(
+      ReviewPublisher.PostReviewRequest post,
+      List<Long> separateComments,
+      ReviewPostException failure) {
+    if (separateComments.isEmpty()) {
+      throw failure;
+    }
+    var where = post.owner() + "/" + post.repo() + " #" + post.prNumber();
+    if (!failure.mayHaveLanded()) {
+      Log.warnf(
+          "The review post on %s failed after %d inline comment(s) were posted on their own, and"
+              + " its comment fallback may have landed — leaving the comments in place",
+          where, separateComments.size());
+      throw failure.leavingThreads(separateComments.size());
+    }
+    List<GitHubReviewClient.ReviewResponse> reviews;
+    try {
+      reviews =
+          reviewClient.listReviews(post.auth(), ACCEPT, post.owner(), post.repo(), post.prNumber());
+    } catch (RuntimeException readFailure) {
+      Log.warnf(
+          readFailure,
+          "Could not read the reviews on %s after the review post failed — leaving the %d inline"
+              + " comment(s) posted on their own, since the review may hold them",
+          where,
+          separateComments.size());
+      var left = failure.leavingThreads(separateComments.size());
+      left.addSuppressed(readFailure);
+      throw left;
+    }
+    var earlier =
+        post.priorReviews().stream()
+            .map(GitHubReviewClient.ReviewResponse::id)
+            .collect(Collectors.toSet());
+    if (reviews.stream().anyMatch(review -> isThisRoundsReview(review, post, earlier))) {
+      Log.infof(
+          "The review on %s reads as posted after its post failed — treating it as posted", where);
+      return;
+    }
+    var left = 0;
+    for (var commentId : separateComments) {
+      if (!deleted(post, commentId, where)) {
+        left++;
+      }
+    }
+    Log.infof(
+        "The review post on %s did not land — deleted %d of the %d inline comment(s) posted on"
+            + " their own",
+        where, separateComments.size() - left, separateComments.size());
+    throw failure.leavingThreads(left);
+  }
+
+  /**
+   * Whether {@code review} can be the one this round posted: the bot's, submitted, on the round's
+   * head, with a body, and not among the reviews the round listed before it began. The review
+   * GitHub makes around each comment posted on its own has an empty body. The body is not compared
+   * with the one sent: a carried notice, the length cap and the read-side cleanup all change it,
+   * and a review taken for this one by mistake only keeps comments, while one missed would delete
+   * the threads of a review that landed.
+   */
+  private boolean isThisRoundsReview(
+      GitHubReviewClient.ReviewResponse review,
+      ReviewPublisher.PostReviewRequest post,
+      Set<Long> earlier) {
+    return review.user() != null
+        && botIdentity.matches(review.user().login())
+        && !REVIEW_PENDING.equals(review.state())
+        && post.commitSha().equals(review.commitId())
+        && review.body() != null
+        && !review.body().isBlank()
+        && !earlier.contains(review.id());
+  }
+
+  private boolean deleted(ReviewPublisher.PostReviewRequest post, long commentId, String where) {
+    try {
+      reviewClient.deletePullRequestComment(
+          post.auth(), ACCEPT, post.owner(), post.repo(), post.prNumber(), commentId);
+      return true;
+    } catch (RuntimeException e) {
+      Log.warnf(
+          e,
+          "Could not delete inline comment %d on %s after the review post failed — it stays with"
+              + " no review behind it",
+          commentId,
+          where);
+      return false;
+    }
+  }
+}

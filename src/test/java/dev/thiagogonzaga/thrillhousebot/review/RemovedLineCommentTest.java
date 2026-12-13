@@ -356,6 +356,12 @@ class RemovedLineCommentTest {
     }
 
     @Override
+    public void deletePullRequestCommentOnce(
+        String auth, String accept, String owner, String repo, long commentId) {
+      throw new UnsupportedOperationException("not part of this seam");
+    }
+
+    @Override
     public ReviewResponse dismissReviewOnce(
         String auth,
         String accept,

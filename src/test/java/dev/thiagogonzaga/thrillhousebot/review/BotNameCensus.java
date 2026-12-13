@@ -330,7 +330,8 @@ final class BotNameCensus {
   /** The notice the publisher posts when a review fails. */
   static String failureNotice(BotIdentity identity) {
     var comments = mock(GitHubCommentClient.class);
-    publisher(configFor(identity, true), identity, comments).postFailureNotice("auth", "o", "r", 1);
+    publisher(configFor(identity, true), identity, comments)
+        .postFailureNotice("auth", "o", "r", 1, 0);
     return posted(comments);
   }
 

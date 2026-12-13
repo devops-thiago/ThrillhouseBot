@@ -78,6 +78,7 @@ public class ReviewPublisher {
   private final BotIdentity botIdentity;
   private final PendingReviewGuard pendingReviewGuard;
   private final ApprovalWithdrawals approvalWithdrawals;
+  private final StrandedThreads strandedThreads;
 
   /**
    * The summary comment the running round wrote, or found already holding its summary, by pull
@@ -110,6 +111,7 @@ public class ReviewPublisher {
     this.botIdentity = botIdentity;
     this.pendingReviewGuard = pendingReviewGuard;
     this.approvalWithdrawals = new ApprovalWithdrawals(reviewClient, config, botIdentity);
+    this.strandedThreads = new StrandedThreads(reviewClient, botIdentity);
     this.inlineThreads =
         new InlineFindingThreads(
             reviewClient, reviewThreadService, suggestionFormatter, config, botIdentity);
@@ -647,8 +649,11 @@ public class ReviewPublisher {
    * surfaced. Best-effort: a failure to post it is logged, not propagated. The retry it advises
    * mentions the bot as this installation's {@linkplain BotIdentity#primaryMention() primary
    * mention}, which is a name the bot answers to, written for a code span as /help writes it.
+   * {@code threadsLeft} is how many inline comments the failed round posted on their own that may
+   * still be on the pull request (#1767); the notice says so when there are any, since no later
+   * round reads a failed round's findings.
    */
-  void postFailureNotice(String auth, String owner, String repo, int prNumber) {
+  void postFailureNotice(String auth, String owner, String repo, int prNumber, int threadsLeft) {
     postFailureNoticeComment(
         auth,
         owner,
@@ -657,7 +662,21 @@ public class ReviewPublisher {
         OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(botIdentity))
             + "\n\nThe review service encountered an error. Please reply with `/review` or `@"
             + MarkdownSafe.inlineCode(botIdentity.primaryMention())
-            + " review` to retry.");
+            + " review` to retry."
+            + threadsLeftNote(threadsLeft));
+  }
+
+  private static String threadsLeftNote(int threadsLeft) {
+    if (threadsLeft <= 0) {
+      return "";
+    }
+    return threadsLeft == 1
+        ? "\n\nAn inline comment this attempt posted may still be on the pull request. Later"
+            + " reviews do not track it, so resolve it by hand once it is dealt with."
+        : "\n\n"
+            + threadsLeft
+            + " inline comments this attempt posted may still be on the pull request. Later"
+            + " reviews do not track them, so resolve them by hand once they are dealt with.";
   }
 
   /**
@@ -1093,13 +1112,19 @@ public class ReviewPublisher {
           : ManifestThreads.PostedThreads.NONE;
     }
     if (!bodyParts.isEmpty()) {
-      createReviewWithFallback(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          new GitHubReviewClient.CreateReviewRequest(
-              commitSha, String.join("\n\n", bodyParts), event, List.of()));
+      try {
+        createReviewWithFallback(
+            auth,
+            owner,
+            repo,
+            prNumber,
+            new GitHubReviewClient.CreateReviewRequest(
+                commitSha, String.join("\n\n", bodyParts), event, List.of()));
+      } catch (ReviewPostException failure) {
+        // #1767: the comments posted on their own outlive a failed post; returns only when the
+        // review reads as posted.
+        strandedThreads.settle(post, inline.separateComments(), failure);
+      }
     }
     return ManifestThreads.PostedThreads.of(inline.threaded());
   }
@@ -2089,7 +2114,7 @@ public class ReviewPublisher {
     // where that attempt's review may well have landed, so posting the body again would duplicate
     // it while asserting a refusal the code cannot support; those propagate as before.
     if (anyAmbiguous) {
-      throw new ReviewPostException(
+      throw ReviewPostException.ambiguous(
           "GitHub review rejected for " + owner + "/" + repo + " #" + prNumber, rejection);
     }
     postReviewBodyAsComment(auth, owner, repo, prNumber, req.body(), rejection);

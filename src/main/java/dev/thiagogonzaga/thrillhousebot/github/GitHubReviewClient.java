@@ -670,6 +670,35 @@ public interface GitHubReviewClient {
         });
   }
 
+  /**
+   * One HTTP attempt at deleting a review comment. Callers want {@link #deletePullRequestComment}
+   * instead.
+   */
+  @DELETE
+  @Path("/repos/{owner}/{repo}/pulls/comments/{commentId}")
+  void deletePullRequestCommentOnce(
+      @HeaderParam("Authorization") String auth,
+      @HeaderParam("Accept") String accept,
+      @PathParam("owner") String owner,
+      @PathParam("repo") String repo,
+      @PathParam("commentId") long commentId);
+
+  /**
+   * Deletes a pull request review comment, with the throttle backoff described on {@link
+   * GitHubWriteRetry}. {@code pullNumber} only names the pull request in the log; the route takes
+   * the comment id alone.
+   */
+  default void deletePullRequestComment(
+      String auth, String accept, String owner, String repo, int pullNumber, long commentId) {
+    GitHubWriteRetry.DEFAULT.call(
+        "delete comment " + commentId + " on " + owner + "/" + repo + " #" + pullNumber,
+        auth,
+        credential -> {
+          deletePullRequestCommentOnce(credential, accept, owner, repo, commentId);
+          return null;
+        });
+  }
+
   /** One HTTP attempt at dismissing a review. Callers want {@link #dismissReview} instead. */
   @PUT
   @Path("/repos/{owner}/{repo}/pulls/{pullNumber}/reviews/{reviewId}/dismissals")

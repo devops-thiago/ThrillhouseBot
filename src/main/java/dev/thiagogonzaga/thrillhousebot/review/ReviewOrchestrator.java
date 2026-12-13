@@ -972,7 +972,8 @@ public class ReviewOrchestrator {
     } else if (contextWindow.isPresent()) {
       reviewPublisher.postContextWindowFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
     } else {
-      reviewPublisher.postFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
+      reviewPublisher.postFailureNotice(
+          auth, req.owner(), req.repo(), req.prNumber(), ReviewPostException.threadsLeftIn(e));
     }
 
     try {
