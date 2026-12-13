@@ -126,8 +126,10 @@ All notable changes to ThrillhouseBot.
   hardwired to a placeholder webhook domain" two lines up, and no other finding reported it. When
   both findings have at least eight content words, the words they share are now counted without
   English function words. When both are shorter, all their words count, as before. When only one is
-  shorter, the new finding is posted. A reworded copy of an open finding is still dropped. With
-  `review.language: pt-BR`, Portuguese function words still count as shared content.
+  shorter, the new finding is posted unless its title is like the open one's within three lines, so
+  a much shorter rewording of an open finding may now be posted as a second finding. A reworded copy
+  with at least eight content words is still dropped. With `review.language: pt-BR`, Portuguese
+  function words still count as shared content.
 
 ### Errata
 
