@@ -84,9 +84,6 @@ class StrandedThreads {
       ReviewPublisher.PostReviewRequest post,
       List<Long> separateComments,
       ReviewPostException failure) {
-    if (separateComments.isEmpty()) {
-      throw failure;
-    }
     var where = post.owner() + "/" + post.repo() + " #" + post.prNumber();
     if (!failure.mayHaveLanded()) {
       Log.warnf(

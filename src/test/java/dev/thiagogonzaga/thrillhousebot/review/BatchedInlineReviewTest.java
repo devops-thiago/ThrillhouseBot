@@ -1494,13 +1494,18 @@ class BatchedInlineReviewTest {
   }
 
   /**
-   * A lost review post with no comment posted on its own has nothing to settle and reads nothing.
+   * A round with no inline comment posts its findings in the review body alone, so a lost post of
+   * it has no comment to settle and reads nothing.
    */
   @Test
-  void aLostReviewPostWithNoCommentPostedOnItsOwnReadsNothing() {
+  void aLostReviewPostWithNoInlineCommentReadsNothing() {
     separateCommentThenReviewPostFails(500);
 
-    var round = result(ReviewState.COMMENT);
+    // A file the pull request does not change: the finding goes into the review body.
+    var round =
+        result(
+            ReviewState.REQUEST_CHANGES,
+            new Finding(RiskLevel.HIGH, "Other.java", 1, "Bug", "desc", null, null));
     var failure = assertThrows(ReviewPostException.class, () -> post(round));
 
     assertTrue(failure.mayHaveLanded());
