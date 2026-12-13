@@ -139,16 +139,47 @@ public class FindingDeduplicator {
    * {@link #contentOverlap} over content words only: the title and description read as {@link
    * SummarySurfaceDeduplicator#claim} reads them, without stop words, negators, numbers and single
    * characters, and with crude stems. A short description shares "the", "is", "so" and "as" with
-   * any long one, which the token overlap counts as shared substance (#1771).
+   * any long one, which the token overlap counts as shared substance (#1771). 0.0 when either side
+   * has fewer than {@link #MIN_CONTENT_TOKENS} content words, too few to measure.
    */
   static double contentWordOverlap(ReviewResponse.Finding a, ReviewResponse.Finding b) {
-    Set<String> wordsA = SummarySurfaceDeduplicator.claim(combinedText(a)).wordSet();
-    Set<String> wordsB = SummarySurfaceDeduplicator.claim(combinedText(b)).wordSet();
-    if (Math.min(wordsA.size(), wordsB.size()) < MIN_CONTENT_TOKENS) {
-      return 0.0;
+    Set<String> wordsA = contentWords(a);
+    Set<String> wordsB = contentWords(b);
+    return measurable(wordsA, wordsB) ? coefficient(wordsA, wordsB) : 0.0;
+  }
+
+  /**
+   * Whether two findings share enough content to be one claim reworded, for a drop ({@link
+   * FollowUpAnalyzer#isRepeat}): {@link #CONTENT_WORD_OVERLAP_THRESHOLD} of their content words.
+   * When either has too few content words to measure, the share of every token decides, at {@link
+   * #CONTENT_OVERLAP_THRESHOLD}: "Unused variable count" reworded as "Variable count is never read"
+   * has seven content words and is still that finding.
+   *
+   * <p>The stop words are English only. A finding written in Portuguese ({@code review.language:
+   * pt-BR}) keeps its function words ("que", "com", "como", "para") as content words, so two
+   * different Portuguese findings that share their phrasing still read as one.
+   */
+  static boolean sharesContent(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    Set<String> wordsA = contentWords(a);
+    Set<String> wordsB = contentWords(b);
+    if (!measurable(wordsA, wordsB)) {
+      return contentOverlap(a, b) >= CONTENT_OVERLAP_THRESHOLD;
     }
-    long shared = wordsA.stream().filter(wordsB::contains).count();
-    return (double) shared / Math.min(wordsA.size(), wordsB.size());
+    return coefficient(wordsA, wordsB) >= CONTENT_WORD_OVERLAP_THRESHOLD;
+  }
+
+  private static Set<String> contentWords(ReviewResponse.Finding f) {
+    return SummarySurfaceDeduplicator.claim(combinedText(f)).wordSet();
+  }
+
+  private static boolean measurable(Set<String> words, Set<String> otherWords) {
+    return Math.min(words.size(), otherWords.size()) >= MIN_CONTENT_TOKENS;
+  }
+
+  /** Shared words over the shorter side's count. */
+  private static double coefficient(Set<String> words, Set<String> otherWords) {
+    long shared = words.stream().filter(otherWords::contains).count();
+    return (double) shared / Math.min(words.size(), otherWords.size());
   }
 
   /**

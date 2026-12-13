@@ -124,8 +124,9 @@ All notable changes to ThrillhouseBot.
   dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is
   hardcoded to 300 seconds instead of being configurable" was dropped as a repeat of "Alerts are
   hardwired to a placeholder webhook domain" two lines up, and no other finding reported it. The
-  words two such findings share are now counted without function words. A reworded copy of an open
-  finding is still dropped.
+  words two such findings share are now counted without English function words. A reworded copy of
+  an open finding is still dropped, and so is a short one, judged by all its words as before. With
+  `review.language: pt-BR`, Portuguese function words still count as shared content.
 
 ### Errata
 

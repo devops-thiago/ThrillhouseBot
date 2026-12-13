@@ -836,46 +836,96 @@ class OpenSetCorpusReplayTest {
       throws IOException {
     var pullRequest = load(296);
     var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
-    var file = webhook.file();
     var thread =
         pullRequest.threads().stream()
             .filter(t -> t.title().equals(webhook.title()))
             .findFirst()
             .orElseThrow();
-    var root =
-        new GitHubReviewClient.PullRequestComment(
-            thread.id(),
-            null,
-            file,
-            "**" + thread.title() + "**\n\n" + thread.marker(),
-            BOT_USER,
-            null);
-    var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
-    var reply =
-        new GitHubReviewClient.PullRequestComment(
-            9001L, thread.id(), file, "This is intended.", maintainer, "OWNER");
-    var clear =
-        IssueComments.of(
-            9002L,
-            "@thrillhousebot resolved `" + file + ":27` — " + webhook.title(),
-            maintainer,
-            "OWNER",
-            "2026-11-20T00:00:00Z");
-    var priorRounds = List.of(new ReviewResponse(List.of(webhook), List.of(), null));
     var raised =
         new ReviewResponse.Finding(
             risk,
             "high",
-            file,
+            webhook.file(),
             29,
             "Alerts are hardwired to a placeholder webhook domain on port 443 and cannot be"
                 + " configured",
             webhook.description(),
             null,
             null);
+
+    var kept = keptAfterAReplyAndAfterAClear(webhook, thread.id(), thread.marker(), raised);
+
+    assertEquals(List.of(List.of(), List.of()), kept, risk);
+  }
+
+  /**
+   * A short reworded copy of a short open finding, five lines down (#1771). Neither has the {@value
+   * FindingDeduplicator#MIN_CONTENT_TOKENS} content words a content-word share needs, so the share
+   * of every token decides, as it did before: 8 of 11, and the copy is the open finding's repeat on
+   * its thread, after a maintainer's reply and after a clear.
+   */
+  @ParameterizedTest
+  @CsvSource({"medium", "low"})
+  void aShortRewordedCopyIsStillARepeatByItsTokens(String risk) {
+    var file = "src/stats.py";
+    var open =
+        new ReviewResponse.Finding(
+            risk,
+            "high",
+            file,
+            10,
+            "Unused variable count",
+            "The variable count is assigned but it is never read anywhere in this function.",
+            null,
+            null);
+    var again =
+        new ReviewResponse.Finding(
+            risk,
+            "high",
+            file,
+            15,
+            "Variable count is never read",
+            "count is assigned here but it is never used afterwards.",
+            null,
+            null);
+    assertEquals(0.0, FindingDeduplicator.contentWordOverlap(again, open), "too few to measure");
+    assertTrue(FollowUpAnalyzer.isRepeat(again, open));
+    assertTrue(FollowUpAnalyzer.duplicatesOpenThread(again, open));
+    var marker =
+        "<!-- thrillhousebot:finding=1 key="
+            + SuggestionFormatter.findingKey(file, open.line(), open.title())
+            + " -->";
+
+    var kept = keptAfterAReplyAndAfterAClear(open, 4242L, marker, again);
+
+    assertEquals(List.of(List.of(), List.of()), kept, risk);
+  }
+
+  /**
+   * What is kept of {@code raised} with {@code prior} open on the thread {@code threadId}: once a
+   * maintainer answered the thread, and once {@code prior} was cleared from the conversation with
+   * its file unchanged.
+   */
+  private static List<List<ReviewResponse.Finding>> keptAfterAReplyAndAfterAClear(
+      ReviewResponse.Finding prior, long threadId, String marker, ReviewResponse.Finding raised) {
+    var file = prior.file();
+    var root =
+        new GitHubReviewClient.PullRequestComment(
+            threadId, null, file, "**" + prior.title() + "**\n\n" + marker, BOT_USER, null);
+    var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
+    var reply =
+        new GitHubReviewClient.PullRequestComment(
+            9001L, threadId, file, "This is intended.", maintainer, "OWNER");
+    var clear =
+        IssueComments.of(
+            9002L,
+            "@thrillhousebot resolved `" + file + ":" + prior.line() + "` — " + prior.title(),
+            maintainer,
+            "OWNER",
+            "2026-11-20T00:00:00Z");
+    var priorRounds = List.of(new ReviewResponse(List.of(prior), List.of(), null));
     var response = new ReviewResponse(List.of(raised), List.of(), null);
     var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
-
     var afterReply =
         new FollowUpAnalyzer(MAPPER)
             .dropRepliedDuplicates(
@@ -894,9 +944,7 @@ class OpenSetCorpusReplayTest {
             ctx.lineResolver(),
             BOT,
             KnownWriters.ALL);
-
-    assertEquals(List.of(), afterReply.findings(), risk + " after a reply");
-    assertEquals(List.of(), afterClear.findings(), risk + " after a clear");
+    return List.of(afterReply.findings(), afterClear.findings());
   }
 
   private static ReviewResponse.Finding quoting(ReviewResponse.Finding finding, String line) {

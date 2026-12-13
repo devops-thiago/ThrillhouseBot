@@ -4330,15 +4330,14 @@ public class FollowUpAnalyzer {
   /**
    * The resemblance a MEDIUM or LOW drop takes beyond {@link #isSameFinding}'s vetoes: a similar
    * title within {@link #DUPLICATE_LINE_TOLERANCE} lines, as there, or enough shared content words
-   * ({@link FindingDeduplicator#contentWordOverlap}) where {@link #isSameFinding} counts every
-   * token (#1771). The token count stays for the passes that only list or recall a finding; a drop
-   * is the one that cannot be seen.
+   * ({@link FindingDeduplicator#sharesContent}) where {@link #isSameFinding} counts every token
+   * (#1771), falling back to every token when either finding has too few content words. The token
+   * count stays for the passes that only list or recall a finding; a drop is the one that cannot be
+   * seen.
    */
   private static boolean sharesWordsOrTitle(
       ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
-    return similarTitleNearby(finding, prior)
-        || FindingDeduplicator.contentWordOverlap(finding, prior)
-            >= FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD;
+    return similarTitleNearby(finding, prior) || FindingDeduplicator.sharesContent(finding, prior);
   }
 
   /**

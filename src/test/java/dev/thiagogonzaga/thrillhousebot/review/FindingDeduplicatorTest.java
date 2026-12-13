@@ -398,6 +398,38 @@ class FindingDeduplicatorTest {
         FindingDeduplicator.contentWordOverlap(
             first, finding("low", "f", 2, "Retry delay", "It is the delay.")),
         "too few content words to measure");
+
+    assertFalse(FindingDeduplicator.sharesContent(first, second));
+    assertTrue(FindingDeduplicator.sharesContent(first, first));
+  }
+
+  @Test
+  void sharesContentFallsBackToEveryTokenBelowTheContentWordsItNeeds() {
+    var open =
+        finding(
+            "medium",
+            "f",
+            10,
+            "Unused variable count",
+            "The variable count is assigned but it is never read anywhere in this function.");
+    var reworded =
+        finding(
+            "medium",
+            "f",
+            15,
+            "Variable count is never read",
+            "count is assigned here but it is never used afterwards.");
+    var other =
+        finding(
+            "medium",
+            "f",
+            12,
+            "Loop bound off",
+            "range stops one short of len, skipping the final row of results.");
+
+    assertEquals(0.0, FindingDeduplicator.contentWordOverlap(reworded, open));
+    assertTrue(FindingDeduplicator.sharesContent(reworded, open), "8 of 11 tokens");
+    assertFalse(FindingDeduplicator.sharesContent(other, open));
   }
 
   @Test

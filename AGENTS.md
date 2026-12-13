@@ -1107,8 +1107,14 @@ also posts a finding through the publisher and finds its thread from the stored 
     lines up, and 6 of its 21 content words, 0.29. On the corpus the true repeats the token count
     took share at least 0.423 of their content words (#303 `zig/Dockerfile:2`), and the one pair
     that changed is #303 `zig/src/reading.zig:17`/`:19`, two different defects at 0.400, now two
-    findings at every grade. Known and left: two different MEDIUM or LOW findings inside the
-    window that share enough content words are still taken for one (#298 `:42`/`:34` at its
+    findings at every grade. When either finding has fewer than `MIN_CONTENT_TOKENS` (eight)
+    content words, the share of every token decides, as before (`FindingDeduplicator.sharesContent`):
+    "Unused variable count" reworded as "Variable count is never read" is still its repeat. The
+    stop words are English only (`SummarySurfaceDeduplicator.claim`): with `review.language:
+    pt-BR`, "que", "com", "como" and "para" count as content words, so two different Portuguese
+    findings written in the same phrasing are still taken for one. Known and left: two different
+    MEDIUM or LOW findings inside the window that share enough content words are still taken for
+    one (#298 `:42`/`:34` at its
     posted grade), and so is the one blocking pair the tolerant test and the quoted line both take
     for one: the two refund findings above, two lines apart, when both quote the same line (as
     on the base; without the quote, or beyond the window, both are posted).
