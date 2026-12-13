@@ -76,11 +76,9 @@ final class StrandedThreads {
           reviewClient.listReviews(post.auth(), ACCEPT, post.owner(), post.repo(), post.prNumber());
     } catch (RuntimeException readFailure) {
       Log.warnf(
-          readFailure,
           "Could not read the reviews on %s after the review post failed — leaving the %d inline"
               + " comment(s) posted on their own, since the review may hold them",
-          where,
-          separateComments.size());
+          where, separateComments.size());
       var left = failure.leavingThreads(separateComments.size());
       left.addSuppressed(readFailure);
       throw left;
@@ -113,7 +111,9 @@ final class StrandedThreads {
    * GitHub makes around each comment posted on its own has an empty body. The body is not compared
    * with the one sent: a carried notice, the length cap and the read-side cleanup all change it,
    * and a review taken for this one by mistake only keeps comments, while one missed would delete
-   * the threads of a review that landed.
+   * the threads of a review that landed. Known limit: when the round could not list the reviews
+   * before it began, {@code priorReviews} is empty, and an earlier bot review on the same head with
+   * a body reads as this round's, so the round counts as posted.
    */
   private boolean isThisRoundsReview(
       GitHubReviewClient.ReviewResponse review,

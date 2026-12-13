@@ -20,10 +20,12 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.Throwables;
 /**
  * GitHub rejected a pull request review submission.
  *
- * <p>{@link #mayHaveLanded} is set when the post failed without a definite refusal (a timeout, a
- * reset, a 5xx), so the review may exist after all. {@link #threadsLeft} counts the inline comments
- * the round posted on their own that may still be on the pull request with no review behind them
- * (#1767), for the failure notice to mention.
+ * <p>{@link #mayHaveLanded} is set when a review create ({@code
+ * ReviewPublisher.createReviewRoutes}) failed without a definite refusal (a timeout, a reset, a
+ * 5xx), so the review may exist after all. Other throws, such as a batched submit whose state could
+ * not be read, leave it unset. {@link #threadsLeft} counts the inline comments the round posted on
+ * their own that may still be on the pull request with no review behind them (#1767), for the
+ * failure notice to mention.
  */
 public class ReviewPostException extends RuntimeException {
 

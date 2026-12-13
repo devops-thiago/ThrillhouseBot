@@ -1231,6 +1231,24 @@ class BatchedInlineReviewTest {
     verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(41L));
   }
 
+  /**
+   * Known limit: with no earlier listing to tell them apart, an earlier bot review on this head
+   * reads as this round's, which keeps the comments rather than risking a landed review's threads.
+   */
+  @Test
+  void withNoEarlierListingAnEarlierBotReviewOnThisHeadReadsAsThisRoundsReview() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(
+                new GitHubReviewClient.ReviewResponse(10L, "earlier", "COMMENTED", "sha", BOT)));
+
+    post(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
+
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
   @Test
   void aRefusedReviewWhoseCommentFallbackFailedLeavesTheCommentsAndSaysSo() {
     separateCommentThenReviewPostFails(422);
