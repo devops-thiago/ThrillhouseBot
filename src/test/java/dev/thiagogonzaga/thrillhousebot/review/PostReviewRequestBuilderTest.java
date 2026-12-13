@@ -108,20 +108,17 @@ class PostReviewRequestBuilderTest {
 
   @Test
   void aRequestWithoutItsTokenHeadResultOrResolverIsRefused() {
-    var start = PostReviewRequest.builder("owner", "repo", 7);
+    var nothingSet = PostReviewRequest.builder("owner", "repo", 7);
+    var noToken = required("owner", "repo", 7).auth(null);
+    var noHead = required("owner", "repo", 7).commitSha(null);
+    var noResult = required("owner", "repo", 7).result(null);
+    var noResolver = required("owner", "repo", 7).lineResolver(null);
 
-    assertThrows(IllegalStateException.class, start::build);
-    assertThrows(
-        IllegalStateException.class,
-        () -> start.auth("auth").commitSha("sha").result(RESULT).build());
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            PostReviewRequest.builder("owner", "repo", 7)
-                .commitSha("sha")
-                .result(RESULT)
-                .lineResolver(RESOLVER)
-                .build());
+    assertThrows(IllegalStateException.class, nothingSet::build);
+    assertThrows(IllegalStateException.class, noToken::build);
+    assertThrows(IllegalStateException.class, noHead::build);
+    assertThrows(IllegalStateException.class, noResult::build);
+    assertThrows(IllegalStateException.class, noResolver::build);
   }
 
   @Test
