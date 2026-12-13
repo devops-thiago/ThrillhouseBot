@@ -446,11 +446,11 @@ final class LinkedIssueCriteria {
 
   /**
    * The issues {@code text} references by number, each once: {@code #291} when the text opens with
-   * it or a blank or a bracket stands before it. After a letter or a digit of any script, or one of
-   * {@value #REPOSITORY_MARKS} ({@code acme/other#291}, {@code café#291}), the number is another
-   * repository's issue, kept with the character before it so it is never one of the linked keys.
-   * Each reference is read once, with the one character before it, so the work is linear in the
-   * text whatever runs of names it holds.
+   * it or a blank or a bracket stands before it. After a letter or a digit of any script, a
+   * combining mark, or one of {@value #REPOSITORY_MARKS} ({@code acme/other#291}, {@code
+   * café#291}), the number is another repository's issue, kept with the character before it so it
+   * is never one of the linked keys. Each reference is read once, with the one character before it,
+   * so the work is linear in the text whatever runs of names it holds.
    */
   private static Set<String> issuesReferenced(String text) {
     var issues = new HashSet<String>();
@@ -459,11 +459,25 @@ final class LinkedIssueCriteria {
       var at = reference.start();
       var before = at > 0 ? text.codePointBefore(at) : ' ';
       issues.add(
-          Character.isLetterOrDigit(before) || REPOSITORY_MARKS.indexOf(before) >= 0
+          namesARepository(before)
               ? Character.toString(before) + reference.group()
               : reference.group());
     }
     return issues;
+  }
+
+  /**
+   * Whether {@code codePoint}, right before a number sign, ties the number to a repository's name:
+   * a letter or a digit of any script, a combining mark that ends one (the accent of "café" written
+   * after its "e"), or one of {@value #REPOSITORY_MARKS}.
+   */
+  private static boolean namesARepository(int codePoint) {
+    var type = Character.getType(codePoint);
+    return Character.isLetterOrDigit(codePoint)
+        || type == Character.NON_SPACING_MARK
+        || type == Character.COMBINING_SPACING_MARK
+        || type == Character.ENCLOSING_MARK
+        || REPOSITORY_MARKS.indexOf(codePoint) >= 0;
   }
 
   /**

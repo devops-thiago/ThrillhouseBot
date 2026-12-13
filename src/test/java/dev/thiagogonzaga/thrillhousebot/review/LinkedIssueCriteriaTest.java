@@ -1660,6 +1660,10 @@ class LinkedIssueCriteriaTest {
             "acme/#291",
             "other_#291",
             "café#291",
+            // The same name with its accent written as a combining mark after the "e".
+            "cafe\u0301#291",
+            "x\u20dd#291",
+            "\u0915\u0903#291",
             "acme/other.repo#291",
             "issue.#291",
             "the -#291")) {
