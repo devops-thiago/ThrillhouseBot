@@ -22,15 +22,18 @@ All notable changes to ThrillhouseBot.
 ### Fixed
 
 - **Description vs. Implementation lists a claim once** (#TBD): three shapes of one claim were
-  listed twice. A gap that quotes a linked issue's criterion without opening with
-  `Linked issue #N:` now gives way to that criterion's line, as long as it quotes nothing else and
-  names no other issue. A `Linked issue #N:` gap that quotes a criterion only up to a clause break,
-  such as the semicolon in "for 1 to 14 days; longer requests are rejected", now counts as stating
-  that criterion. It gives way to the criterion's line and leaves when the criterion is judged
-  met. Two gaps where one says "unnotified" and the other "not notified" now collapse to the first
-  instead of reading as opposite claims. The ribbon's "Description gaps" count drops with them.
-  Gaps about different criteria, about another issue, or saying "sanitized" against "not
-  sanitized" stay apart as before.
+  listed twice. A gap without the `Linked issue #N:` opening now gives way to a linked issue
+  criterion's line when everything it quotes is that criterion, whole or up to one of its clause
+  breaks, and it names no other issue; a number such as `acme/other#291` is another repository's
+  issue. A gap quoting only a few opening words of a criterion, such as "Units can be registered
+  over HTTP", still stays, since it may report a different defect. A `Linked issue #N:` gap that
+  quotes a criterion up to a clause break, such as the semicolon in "for 1 to 14 days; longer
+  requests are rejected", now counts as stating that criterion: it gives way to the criterion's
+  line and leaves when the criterion is judged met. Two gaps where one says "unnotified" and the
+  other "not notified" now collapse to the first instead of reading as opposite claims, unless the
+  "not" side also says "unnotified". The ribbon's "Description gaps" count drops with them. Gaps
+  about different criteria, about another issue, or saying "sanitized" against "not sanitized"
+  stay apart as before.
 
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
