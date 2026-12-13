@@ -1191,6 +1191,44 @@ class BatchedInlineReviewTest {
         .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
   }
 
+  /**
+   * A listing cut at its size limit may have left this round's review out: past 6,000 reviews with
+   * no {@code Link} header, the forward walk stops at page 60, and the review is on page 61.
+   */
+  @Test
+  void aListingCutAtItsLimitThatMissesTheReviewDeletesNothing() {
+    separateCommentThenReviewPostFails(500);
+    var someone = new GitHubReviewClient.ReviewResponse.User("someone");
+    var perPage = GitHubReviewClient.REVIEWS_PER_PAGE;
+    when(reviewClient.listReviews(any(), any(), any(), any(), anyInt())).thenCallRealMethod();
+    when(reviewClient.lastReviewPage(any(), any(), any(), any(), anyInt()))
+        .thenThrow(new jakarta.ws.rs.ProcessingException("no Link header"));
+    when(reviewClient.listReviewsPage(any(), any(), any(), any(), eq(7), eq(perPage), anyInt()))
+        .thenAnswer(
+            call -> {
+              int page = call.getArgument(6);
+              if (page > 60) {
+                return List.of(
+                    new GitHubReviewClient.ReviewResponse(
+                        900_000L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT));
+              }
+              return LongStream.range(0, perPage)
+                  .mapToObj(
+                      i ->
+                          new GitHubReviewClient.ReviewResponse(
+                              page * 1_000L + i, "looks fine", "COMMENTED", "sha", someone))
+                  .toList();
+            });
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertEquals(1, failure.threadsLeft());
+    assertEquals(0, failure.getSuppressed().length, "the listings were read, not lost");
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
   @Test
   void aCommentAlreadyGoneCountsAsDeleted() {
     separateCommentThenReviewPostFails(500);

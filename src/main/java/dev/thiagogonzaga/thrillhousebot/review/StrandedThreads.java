@@ -42,8 +42,10 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  * threads), nothing is deleted and the failure says how many comments may remain, for the failure
  * notice. So too when a bot review on the head is found but the reviews were not listed before the
  * round began ({@code priorReviewsRead} false): that review may be an earlier round's, so whether
- * this one landed cannot be told. A delete that fails is logged and counted the same way; it never
- * changes the failure the round reports.
+ * this one landed cannot be told. So too when a read that misses it returns a listing at its size
+ * limit ({@link ReviewListing#MAX_LISTED_REVIEWS}): past that many reviews the listing may stop
+ * short of the newest, this round's among them. A delete that fails is logged and counted the same
+ * way; it never changes the failure the round reports.
  */
 @ApplicationScoped
 class StrandedThreads {
@@ -120,8 +122,10 @@ class StrandedThreads {
 
   /**
    * Whether one read of the pull request's reviews finds the review this round posted. Throws
-   * {@code failure}, with {@code separate} comments left, when the read fails or when a review
-   * found cannot be told from one posted before the round began.
+   * {@code failure}, with {@code separate} comments left, when the read fails, when a review found
+   * cannot be told from one posted before the round began, or when none is found in a listing cut
+   * at its size limit ({@link ReviewListing#MAX_LISTED_REVIEWS}), which may have stopped short of
+   * it.
    */
   private boolean landed(
       ReviewPublisher.PostReviewRequest post,
@@ -146,6 +150,14 @@ class StrandedThreads {
             .map(GitHubReviewClient.ReviewResponse::id)
             .collect(Collectors.toSet());
     if (reviews.stream().noneMatch(review -> isThisRoundsReview(review, post, earlier))) {
+      if (reviews.size() >= ReviewListing.MAX_LISTED_REVIEWS) {
+        // A listing at its size limit may have stopped short of the newest reviews.
+        Log.warnf(
+            "The reviews on %s were listed up to the listing's limit of %d, so this round's review"
+                + " may lie past them — leaving the %d inline comment(s) posted on their own",
+            where, ReviewListing.MAX_LISTED_REVIEWS, separate);
+        throw failure.leavingThreads(separate);
+      }
       return false;
     }
     if (!post.priorReviewsRead()) {
