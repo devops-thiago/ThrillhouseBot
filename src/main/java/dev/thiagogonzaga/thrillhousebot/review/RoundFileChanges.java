@@ -193,9 +193,11 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
       var comparison = prClient.compareCommits(auth, ACCEPT, owner, repo, base, head);
       var status = comparison.status();
       if (!"ahead".equals(status) && !"identical".equals(status)) {
-        Log.infof(
-            "Not reading file changes since %s: the head is %s it, not ahead",
-            LogSafe.oneLine(base), LogSafe.oneLine(status));
+        var reason =
+            status == null || status.isBlank()
+                ? "GitHub's comparison carries no status"
+                : "GitHub compares the head to it as " + LogSafe.oneLine(status) + ", not ahead";
+        Log.infof("Not reading file changes since %s: %s", LogSafe.oneLine(base), reason);
         return Optional.empty();
       }
       if (comparison.files().size() >= MAX_LISTED_FILES) {
