@@ -1103,8 +1103,9 @@ also posts a finding through the publisher and finds its thread from the stored 
     #1771): "Cooldown window is hardcoded to 300 seconds" is not the placeholder-webhook thread
     two lines up on #296 `rust/src/main.rs`, whose long description shares most of its words. A
     value is two digits or more, or a decimal, standing on its own: not a single digit ("page 1",
-    "1-based", which a rewording spells "first page"), not an operand (`n-1`). A reworded copy
-    keeps the value its title is about; one that drops it is posted, the safe direction. Known
+    "1-based", which a rewording spells "first page"), not an operand (`n-1`); `50,000` and
+    `50_000` are one value, and `0.13.0` names `0.13`. A reworded copy keeps the value its title
+    is about; one that drops it or spells it out is posted, the safe direction. Known
     and left: two different MEDIUM or LOW findings inside the window that share enough wording
     and name no such value are still taken for one (#298 `:42`/`:34`, #303 `:17`/`:19` at their
     posted grades), and so is the one blocking pair the tolerant test and the quoted line both take

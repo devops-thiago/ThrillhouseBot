@@ -689,6 +689,30 @@ class OpenSetCorpusReplayTest {
   }
 
   /**
+   * The whole round on ThrillhouseBot-test#296 (#1771): the cooldown finding raised after its
+   * newest round is listed as new at {@code rust/src/main.rs:29}, and the webhook thread at {@code
+   * :27} stays listed, open since an earlier review.
+   */
+  @Test
+  void pr296sReplayListsTheCooldownFindingAsNewBesideTheOpenWebhookThread() throws IOException {
+    var pullRequest = load(296);
+    var rounds = new ArrayList<>(pullRequest.rounds());
+    rounds.add(new ReviewResponse(List.of(cooldown("medium", null)), List.of(), null));
+
+    var replayed = replayRound(new PullRequest(rounds, pullRequest.threads()), rounds.size() - 1);
+
+    var mainRs =
+        replayed.manifest().stream().filter(e -> e.file().equals("rust/src/main.rs")).toList();
+    var webhook = mainRs.stream().filter(e -> e.line() == 27).toList();
+    var cooldown = mainRs.stream().filter(e -> e.line() == 29).toList();
+    assertEquals(1, webhook.size(), locations(mainRs).toString());
+    assertTrue(webhook.get(0).carried(), "the webhook thread is open since an earlier review");
+    assertEquals(1, cooldown.size(), locations(mainRs).toString());
+    assertFalse(cooldown.get(0).carried(), "the cooldown finding is new");
+    assertEquals(1, count(replayed.delta(), "- **New findings this round:** "), replayed.delta());
+  }
+
+  /**
    * The other direction, on the same thread: a MEDIUM or LOW copy of the webhook finding two lines
    * down, reworded and naming no value the thread does not, is still its repeat and is dropped,
    * whether the two quote their own lines or nothing. So is a reworded copy of the cooldown finding
