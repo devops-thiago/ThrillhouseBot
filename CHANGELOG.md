@@ -24,8 +24,9 @@ All notable changes to ThrillhouseBot.
 - **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
   issue's criterion was listed beside that criterion's line in two shapes. A gap without the
   `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it
-  quotes is the whole of that criterion and it names no other issue; a number written right after
-  a name, such as `acme/other#291` or `café#291`, is another repository's issue. A gap quoting
+  quotes is the whole of that criterion and it names no other issue by a `#number`; a number
+  written right after a name, such as `acme/other#291` or `café#291`, is another repository's
+  issue. Issues named by a bare number or a URL are not read. A gap quoting
   only part of a criterion, even its first clause, still stays, since it may report a different
   defect. A `Linked issue #N:` gap that quotes a criterion up to a clause break, such as the
   semicolon in "for 1 to 14 days; longer requests are rejected", now counts as stating that
