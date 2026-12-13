@@ -21,6 +21,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -58,6 +59,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
@@ -9231,6 +9233,22 @@ class ReviewOrchestratorTest {
       }
     }
 
+    /**
+     * The start line of a review that names its head is the one it always was (#1768). The token
+     * request fails here, so the line is the only thing the review does.
+     */
+    @Test
+    void theStartLineOfAReviewThatNamesItsHeadIsUnchanged() {
+      when(authClient.getAuthHeader(123L, "repo")).thenThrow(new RuntimeException("no token"));
+
+      try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
+        assertThrows(RuntimeException.class, () -> orchestrator.review(manualRequest("pushsha1")));
+
+        assertEquals(
+            List.of("Starting review for owner/repo #7 (sha: pushsha1)"), log.at(Level.INFO));
+      }
+    }
+
     @Test
     void reviewShouldUpdateSessionWithResolvedTitleAndSha() {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
@@ -9276,7 +9294,19 @@ class ReviewOrchestratorTest {
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
 
         // The request named no head: the review reports the one it read and reviewed.
-        assertEquals(Optional.of("headsha1234"), orchestrator.review(manualRequest("")));
+        try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
+          assertEquals(Optional.of("headsha1234"), orchestrator.review(manualRequest("")));
+
+          // The start line says the request named no head, and the next names the one read (#1768).
+          assertEquals(
+              List.of(
+                  "Starting review for owner/repo #7 (sha: (manual))",
+                  "Reviewing owner/repo #7 at its head headsha1234"),
+              log.at(Level.INFO).stream()
+                  .filter(
+                      line -> line.startsWith("Starting review") || line.startsWith("Reviewing"))
+                  .toList());
+        }
 
         verify(session).setPrTitle("add new API");
         verify(session).setCommitSha("headsha1234");
