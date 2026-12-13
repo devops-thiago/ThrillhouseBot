@@ -55,7 +55,7 @@ class TruncationDetailBuilderTest {
             VerificationCoverage.EMPTY,
             Map.of()),
         built);
-    assertEquals(built, TruncationDetail.EMPTY);
+    assertEquals(TruncationDetail.EMPTY, built);
   }
 
   @Test
