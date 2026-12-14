@@ -327,6 +327,9 @@ class SummarySurfaceDeduplicatorTest {
             "Staff accounts are locked after logout and guest accounts are unlocked after logout",
             "Staff accounts are not locked after logout"),
         arguments(
+            "Guest accounts are unlocked after logout",
+            "Staff accounts are not locked and guest accounts are unlocked after logout"),
+        arguments(
             "Admin sessions are locked on timeout while user sessions are unlocked on timeout",
             "Admin sessions are not locked on timeout"),
         arguments(
