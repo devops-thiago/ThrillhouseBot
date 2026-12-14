@@ -37,18 +37,25 @@ import java.util.TreeSet;
 public class ScopeBackfillStore {
 
   /**
-   * The latest session of the row's pull request (same name and number) stored at or before it is
-   * one filled with the scope ({@code ?1}, {@code ?2}): one exists, and no session of the pull
-   * request outside the scope lies between it and the row. {@code ?3} is the name; the row is
-   * {@code r}, its pull request number {@code %1$s} and its time {@code r.createdAt}.
+   * The row's pull request (same name and number, {@code ?3} and {@code r.prNumber}) has a session
+   * filled with the scope ({@code ?1}, {@code ?2}) stored at or before the row, and no session
+   * outside the scope, unscoped included, stored at or before it.
    */
-  private static final String LATEST_SESSION_FILLED =
+  private static final String PULL_REQUEST_ONLY_IN_SCOPE =
       " and exists (select 1 from ReviewSession s where s.installationId = ?1"
-          + " and s.repositoryId = ?2 and lower(s.repository) = ?3 and s.prNumber = r.%1$s"
-          + " and s.timestamp <= r.createdAt and not exists (select 1 from ReviewSession u"
-          + " where lower(u.repository) = ?3 and u.prNumber = r.%1$s"
-          + " and (u.repositoryId is null or u.repositoryId <> ?2)"
-          + " and u.timestamp > s.timestamp and u.timestamp <= r.createdAt))";
+          + " and s.repositoryId = ?2 and lower(s.repository) = ?3 and s.prNumber = r.prNumber"
+          + " and s.timestamp <= r.createdAt) and not exists (select 1 from ReviewSession u"
+          + " where lower(u.repository) = ?3 and u.prNumber = r.prNumber"
+          + " and (u.repositoryId is null or u.repositoryId <> ?2) and u.timestamp <= r.createdAt)";
+
+  /** {@link #PULL_REQUEST_ONLY_IN_SCOPE} for a learning, whose number is {@code sourcePrNumber}. */
+  private static final String SOURCE_PULL_REQUEST_ONLY_IN_SCOPE =
+      " and exists (select 1 from ReviewSession s where s.installationId = ?1"
+          + " and s.repositoryId = ?2 and lower(s.repository) = ?3"
+          + " and s.prNumber = r.sourcePrNumber and s.timestamp <= r.createdAt)"
+          + " and not exists (select 1 from ReviewSession u where lower(u.repository) = ?3"
+          + " and u.prNumber = r.sourcePrNumber"
+          + " and (u.repositoryId is null or u.repositoryId <> ?2) and u.timestamp <= r.createdAt)";
 
   private final ReviewSessionRepository sessions;
   private final PausedPrRepository pauses;
@@ -103,10 +110,13 @@ public class ScopeBackfillStore {
    *
    * <p>A session is filled when the commit it reviewed is one of {@code verifiedCommits}, the
    * commits found in the matched repository. Feedback and learnings name only a pull request
-   * number, which an earlier repository of the same name also used, so each is filled when the
-   * latest session of its pull request stored at or before it is filled with this scope. With no
-   * such session, or a later one still unscoped, it stays hidden. A learning already names its
-   * installation, so it is filled only when that matches too.
+   * number, which an earlier repository of the same name may also have used, so each is filled only
+   * when every session of its pull request stored at or before it is filled with this scope, and
+   * there is at least one. A session of that number still unscoped (one of a deleted repository, or
+   * one whose commit was not found or not yet looked up) or scoped elsewhere hides it. That also
+   * hides a genuine row whose pull request number an earlier repository of the name used; hidden is
+   * the side chosen, since learnings feed later reviews. A learning already names its installation,
+   * so it is filled only when that matches too.
    *
    * <p>A legacy pause whose pull request is already paused under the scope is removed rather than
    * duplicated. Pauses follow the name alone: they hold no content and no time, the dashboard does
@@ -159,7 +169,7 @@ public class ScopeBackfillStore {
                 "update FindingFeedback r set r.installationId = ?1, r.repositoryId = ?2"
                     + " where r.installationId is null and lower(r.repository) = ?3"
                     + " and r.createdAt >= ?4"
-                    + LATEST_SESSION_FILLED.formatted("prNumber"),
+                    + PULL_REQUEST_ONLY_IN_SCOPE,
                 name,
                 scope,
                 since)
@@ -169,7 +179,7 @@ public class ScopeBackfillStore {
                 "update ReviewLearning r set r.repositoryId = ?2"
                     + " where r.repositoryId is null and r.installationId = ?1"
                     + " and lower(r.repository) = ?3 and r.createdAt >= ?4"
-                    + LATEST_SESSION_FILLED.formatted("sourcePrNumber"),
+                    + SOURCE_PULL_REQUEST_ONLY_IN_SCOPE,
                 name,
                 scope,
                 since)

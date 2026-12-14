@@ -2469,8 +2469,8 @@ before #1220 are filled at startup by `dashboard/ScopeBackfill`; one it cannot m
 ids and is never read, except a legacy pause, which `PrPauseService` honors by its exact name.
 A matched name is not proof that a row belongs to the repository (a rename or a transfer keeps
 its creation date), so a session is filled only when `ScopeBackfillCommits` finds its reviewed
-commit in that repository, and feedback and learnings follow the latest session of their pull
-request; never fill a legacy row on the name and dates alone. The
+commit in that repository, and feedback and learnings only when every earlier session of their
+pull request was filled for it; never fill a legacy row on the name and dates alone. The
 startup maintenance passes (`InterruptedSessionReconciler`, `SessionCostBackfill`) read every
 session by design. The repository configuration caches are keyed by installation too.
 

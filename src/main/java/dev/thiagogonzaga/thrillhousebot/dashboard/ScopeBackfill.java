@@ -54,9 +54,9 @@ import org.slf4j.LoggerFactory;
  * repository created years ago and renamed to the name a deleted one had would pass it. So a review
  * session is filled only when the commit it reviewed is found in the matched repository ({@link
  * ScopeBackfillCommits}, which also bounds the lookups per start). Feedback and learnings name no
- * session, only the pull request number; one is filled when the latest session of that pull request
- * stored at or before it is one filled for the same repository, and stays hidden otherwise. A
- * legacy pause still follows the name alone ({@link ScopeBackfillStore#apply}).
+ * session, only the pull request number; one is filled when every session of that pull request
+ * stored at or before it is filled for the same repository, and stays hidden otherwise. A legacy
+ * pause still follows the name alone ({@link ScopeBackfillStore#apply}).
  *
  * <p>Fails closed. When the installations cannot be listed nothing is written, and an installation
  * whose repositories cannot be listed matches nothing; the next start tries again, since unfilled

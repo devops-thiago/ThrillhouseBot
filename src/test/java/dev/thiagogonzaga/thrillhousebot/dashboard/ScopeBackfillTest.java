@@ -292,34 +292,45 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   }
 
   @Test
-  void feedbackAndLearningsFollowTheLatestSessionOfTheirPullRequest() throws Exception {
-    // A deleted acme/app reviewed its pull request 5 first; the repository that took the name
-    // later has a pull request 5 of its own.
-    legacySession("acme/app", DELETED_SHA, 5, Instant.parse("2025-01-01T00:00:00Z"));
-    legacyFeedback("acme/app", 5, Instant.parse("2025-01-02T00:00:00Z"));
-    legacyLearning(10L, "acme/app", 5, Instant.parse("2025-01-02T00:00:00Z"));
-    legacySession("acme/app", SHA, 5, Instant.parse("2025-06-01T00:00:00Z"));
-    legacyFeedback("acme/app", 5, Instant.parse("2025-06-02T00:00:00Z"));
-    legacyLearning(10L, "acme/app", 5, Instant.parse("2025-06-02T00:00:00Z"));
-    // No session of pull request 6 at all, and pull request 7's only one is after the feedback.
-    legacyFeedback("acme/app", 6, Instant.parse("2025-06-02T00:00:00Z"));
-    legacyFeedback("acme/app", 7, Instant.parse("2025-06-02T00:00:00Z"));
-    legacySession("acme/app", SHA, 7, Instant.parse("2025-06-03T00:00:00Z"));
-    // Pull request 8's latest session before the feedback did not verify.
-    legacySession("acme/app", SHA, 8, Instant.parse("2025-06-01T00:00:00Z"));
-    legacySession("acme/app", DELETED_SHA, 8, Instant.parse("2025-06-01T12:00:00Z"));
-    legacyFeedback("acme/app", 8, Instant.parse("2025-06-02T00:00:00Z"));
+  void feedbackAfterAnotherRepositorysSessionOfThePullRequestStaysHidden() throws Exception {
+    // The deleted acme/app reviewed pull request 9; the repository now named acme/app has a
+    // session of its own pull request 9 stored before the deleted one's feedback and learning.
+    legacySession("acme/app", DELETED_SHA, 9, Instant.parse("2025-01-01T00:00:00Z"));
+    legacySession("acme/app", SHA, 9, Instant.parse("2025-01-02T00:00:00Z"));
+    legacyFeedback("acme/app", 9, Instant.parse("2025-01-03T00:00:00Z"));
+    legacyLearning(10L, "acme/app", 9, Instant.parse("2025-01-03T00:00:00Z"));
 
-    assertEquals(new ScopeBackfill.Result(1, 0, 5), backfill.backfill());
-    assertEquals(
-        1,
-        FindingFeedback.count(
-            "repositoryId = 100 and createdAt = ?1", Instant.parse("2025-06-02T00:00:00Z")));
-    assertEquals(4, FindingFeedback.count("installationId is null"));
-    assertEquals(
-        1,
-        ReviewLearning.count(
-            "repositoryId = 100 and createdAt = ?1", Instant.parse("2025-06-02T00:00:00Z")));
+    assertEquals(new ScopeBackfill.Result(1, 0, 1), backfill.backfill());
+    assertEquals(1, FindingFeedback.count("installationId is null"));
+    assertEquals(1, ReviewLearning.count("repositoryId is null"));
+  }
+
+  @Test
+  void feedbackAndLearningsNeedEveryEarlierSessionOfTheirPullRequestFilled() throws Exception {
+    var t = Instant.parse("2025-06-01T00:00:00Z");
+    // Pull request 4 has only sessions of this repository: its feedback and learning are filled.
+    legacySession("acme/app", SHA, 4, t);
+    legacyFeedback("acme/app", 4, t.plusSeconds(60));
+    legacyLearning(10L, "acme/app", 4, t.plusSeconds(60));
+    // A deleted acme/app also used number 5: its rows and this repository's stay hidden.
+    legacySession("acme/app", DELETED_SHA, 5, t.minusSeconds(86_400));
+    legacyFeedback("acme/app", 5, t.minusSeconds(3_600));
+    legacySession("acme/app", SHA, 5, t);
+    legacyFeedback("acme/app", 5, t.plusSeconds(60));
+    legacyLearning(10L, "acme/app", 5, t.plusSeconds(60));
+    // No session of pull request 6 at all, and pull request 7's only one is after the feedback.
+    legacyFeedback("acme/app", 6, t.plusSeconds(60));
+    legacyFeedback("acme/app", 7, t.plusSeconds(60));
+    legacySession("acme/app", SHA, 7, t.plusSeconds(120));
+    // Pull request 8's later session did not verify.
+    legacySession("acme/app", SHA, 8, t);
+    legacySession("acme/app", DELETED_SHA, 8, t.plusSeconds(30));
+    legacyFeedback("acme/app", 8, t.plusSeconds(60));
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 6), backfill.backfill());
+    assertEquals(1, FindingFeedback.count("repositoryId = 100 and prNumber = 4"));
+    assertEquals(5, FindingFeedback.count("installationId is null"));
+    assertEquals(1, ReviewLearning.count("repositoryId = 100 and sourcePrNumber = 4"));
     assertEquals(1, ReviewLearning.count("repositoryId is null"));
   }
 
@@ -583,7 +594,7 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
                 + " (nextval('review_learning_seq'), true, 'm', ?1, ?2, ?3,"
                 + " 'convention', ?4, ?5, 'u', 't')")
         .setParameter(1, at)
-        .setParameter(2, "key-" + installationId + repository + at)
+        .setParameter(2, "key-" + installationId + repository + prNumber + at)
         .setParameter(3, installationId)
         .setParameter(4, repository)
         .setParameter(5, prNumber)

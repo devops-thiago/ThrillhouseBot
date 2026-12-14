@@ -172,8 +172,8 @@ All notable changes to ThrillhouseBot.
   than it. A repository renamed or transferred to the name of a deleted one keeps its creation
   date, so it could take the deleted repository's stored reviews and show them on its dashboard.
   A review session is now filled only when the commit it reviewed is found in the matched
-  repository, and feedback and learnings only when the latest session of their pull request was;
-  everything else stays hidden. Each start looks up at most 500 commits, in a random order, logs
+  repository, and feedback and learnings only when every earlier session of their pull request
+  was; everything else stays hidden. Each start looks up at most 500 commits, in a random order, logs
   how many it found, and leaves the rest and any failed lookup to a later start. Legacy pauses
   still follow the name. Rows an earlier version already filled are not looked at again.
 

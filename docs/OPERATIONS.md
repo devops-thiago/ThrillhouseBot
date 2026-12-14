@@ -352,8 +352,8 @@ matched repository was created: they belong to an earlier repository of the same
 name that was deleted. A name is not proof on its own, since a repository renamed
 or transferred to a deleted one's name keeps its creation date, so a review
 session is filled only when the commit it reviewed is found in the matched
-repository, and feedback and learnings only when the latest session of their pull
-request was. Each start looks up at most 500 distinct commits, in a random order,
+repository, and feedback and learnings only when every earlier session of their
+pull request was. Each start looks up at most 500 distinct commits, in a random order,
 and logs `Scope backfill: looked up N reviewed commit(s): F found, A absent, E
 failed; L left for the next start`; the rest are looked up on later starts. A
 session whose commit cannot be found stays hidden. A pause it cannot match is
