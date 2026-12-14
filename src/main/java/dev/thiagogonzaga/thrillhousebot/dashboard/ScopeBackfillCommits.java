@@ -144,7 +144,7 @@ public class ScopeBackfillCommits {
       this.deadline = deadline;
     }
 
-    void record(Lookup lookup, Outcome outcome) {
+    void tally(Lookup lookup, Outcome outcome) {
       switch (outcome) {
         case PRESENT -> {
           present.add(lookup);
@@ -202,7 +202,7 @@ public class ScopeBackfillCommits {
             order.size() - run.looked());
         break;
       }
-      run.record(lookup, lookUp(lookup, lookups.get(lookup)));
+      run.tally(lookup, lookUp(lookup, lookups.get(lookup)));
     }
     return new Checked(run.present, run.absent, run.failed, order.size() - run.looked());
   }
