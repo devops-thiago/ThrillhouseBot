@@ -4677,6 +4677,11 @@ class ReviewOrchestratorTest {
         assertTrue(posted.contains("Possible NPE"), posted);
         assertEquals(!summaryFails, posted.contains("in the PR summary"), posted);
         assertEquals(summaryFails, posted.contains("listed here"), posted);
+        // #1799: a summary that was not written is said so on the pull request, not only logged.
+        assertEquals(
+            summaryFails,
+            posted.contains(ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE.strip()),
+            posted);
       }
     }
 

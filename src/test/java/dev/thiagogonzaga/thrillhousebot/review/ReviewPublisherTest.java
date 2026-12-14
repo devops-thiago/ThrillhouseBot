@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -40,6 +42,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.webhook.TriggerDetector;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
@@ -1085,6 +1088,108 @@ class ReviewPublisherTest {
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
     assertEquals(posted("summary"), body.getValue().body());
+  }
+
+  /**
+   * #1799: a 5xx or a timeout does not say the edit failed to land, and the comment it was editing
+   * is still on the pull request. Posting the summary again would leave two summaries.
+   */
+  @ParameterizedTest
+  @MethodSource("editFailuresThatLeaveTheComment")
+  void anEditGitHubFailedWithoutRefusingItPostsNoSecondSummary(RuntimeException failure) {
+    existingComments(IssueComments.of(5L, posted("round one"), BOT));
+    when(commentClient.updateComment(
+            anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
+        .thenThrow(failure);
+
+    var thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                publisher.publishSummary(
+                    SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false)));
+
+    assertSame(failure, thrown);
+    verify(commentClient, never())
+        .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+  }
+
+  static Stream<RuntimeException> editFailuresThatLeaveTheComment() {
+    return Stream.of(
+        new WebApplicationException(Response.status(500).build()),
+        new WebApplicationException(
+            Response.status(500).entity("{\"message\":\"Server Error\"}").build()),
+        new WebApplicationException(502),
+        new WebApplicationException(503),
+        new WebApplicationException(504),
+        new ProcessingException("timed out"));
+  }
+
+  /** A refusal of the edit itself still gets the summary posted fresh, as before #1799. */
+  @ParameterizedTest
+  @ValueSource(ints = {403, 410, 422})
+  void anEditGitHubRefusedStillFallsBackToANewSummary(int status) {
+    existingComments(IssueComments.of(5L, posted("round one"), BOT));
+    when(commentClient.updateComment(
+            anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
+        .thenThrow(new WebApplicationException(status));
+
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
+
+    verify(commentClient).createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), any());
+  }
+
+  /**
+   * #1799: the round whose summary write failed says so in its review, whichever body it posts,
+   * since the summary comment on the pull request still describes another head.
+   */
+  @Test
+  void aReviewWhoseSummaryWasNotUpdatedSaysSo() {
+    var approve =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
+    var comment =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
+
+    for (var round : List.of(approve, comment)) {
+      publisher.postReview(
+          ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+              .auth("auth")
+              .commitSha("sha")
+              .result(round)
+              .lineResolver(new DiffLineResolver(Map.of(), Set.of()))
+              .summaryNotUpdated(true)
+              .build());
+    }
+
+    var bodies = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient, times(2))
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), bodies.capture());
+    for (var review : bodies.getAllValues()) {
+      assertTrue(
+          review.body().contains(ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE.strip()),
+          review.body());
+    }
+  }
+
+  @Test
+  void aReviewWhoseSummaryWasWrittenSaysNothingAboutIt() {
+    publisher.postReview(
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(
+                ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                    .build())
+            .lineResolver(new DiffLineResolver(Map.of(), Set.of()))
+            .build());
+
+    var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    assertFalse(body.getValue().body().contains("summary comment was not updated"));
   }
 
   @Test

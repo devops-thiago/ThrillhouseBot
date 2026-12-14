@@ -21,6 +21,16 @@ All notable changes to ThrillhouseBot.
 
 ### Fixed
 
+- **A short GitHub outage no longer leaves the summary describing an older head** (#1799): one
+  503 on the read that finds the summary comment made the round drop its summary, and the pull
+  request could merge with a summary of the commit before. Reads, GraphQL queries, the thread
+  resolve and minimize mutations, and the summary edit are now repeated on a 502, 503, 504 or a 500
+  with no body, up to four attempts with waits that honour `Retry-After` and count against
+  `GITHUB_WRITE_RETRY_BUDGET`, which now covers the whole review round. Posts that create a
+  comment, a review or an inline comment are still not repeated on a 5xx, since they may have
+  landed. A summary edit that still fails no longer posts a second summary comment, and the review
+  of that round says the summary comment was not updated for its head. Reads made while a webhook
+  delivery is handled keep a single attempt.
 - **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
   issue's criterion was listed beside that criterion's line in two shapes. A gap without the
   `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it

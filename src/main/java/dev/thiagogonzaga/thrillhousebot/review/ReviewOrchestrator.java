@@ -594,6 +594,7 @@ public class ReviewOrchestrator {
                                     .provenance(finding, linkedIssues, ctx.reviewLanguage())
                             : finding -> "")
                     .priorReviewsRead(ctx.priorReviewsRead())
+                    .summaryNotUpdated(summary.writeFailed())
                     .build());
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
@@ -843,8 +844,9 @@ public class ReviewOrchestrator {
    * FAILED check for a review that would otherwise post.
    *
    * @return what the write left on the pull request (see {@link ReviewPublisher.SummaryOutcome});
-   *     {@link ReviewPublisher.SummaryOutcome#NONE} on a swallowed failure, so neither the
-   *     summary-only review skip nor the review body relies on a summary that is not on the PR
+   *     {@link ReviewPublisher.SummaryOutcome#FAILED} on a swallowed failure, so neither the
+   *     summary-only review skip nor the review body relies on a summary that is not on the PR, and
+   *     the review says the summary comment was not updated for this head (#1799)
    */
   private ReviewPublisher.SummaryOutcome publishSummaryBestEffort(
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
@@ -863,7 +865,7 @@ public class ReviewOrchestrator {
           req.owner(),
           req.repo(),
           req.prNumber());
-      return ReviewPublisher.SummaryOutcome.NONE;
+      return ReviewPublisher.SummaryOutcome.FAILED;
     }
   }
 

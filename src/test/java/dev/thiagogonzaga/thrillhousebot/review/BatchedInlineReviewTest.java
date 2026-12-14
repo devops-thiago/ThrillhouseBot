@@ -1389,6 +1389,7 @@ class BatchedInlineReviewTest {
         false,
         InlineComments.NONE,
         InlineFindingThreads.NO_PROVENANCE,
+        false,
         false);
   }
 

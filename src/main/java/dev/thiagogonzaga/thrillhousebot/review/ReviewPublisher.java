@@ -51,6 +51,14 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 @ApplicationScoped
 public class ReviewPublisher {
 
+  /**
+   * What a review says when the round's summary write failed (#1799): the summary comment on the
+   * pull request is an earlier round's, or missing, and nothing else on the pull request says so.
+   */
+  static final String SUMMARY_NOT_UPDATED_NOTICE =
+      "> ⚠️ **The summary comment was not updated for this head.** GitHub did not accept the write,"
+          + " so its counts and lists may be missing or out of date.\n\n";
+
   private static final String FOUND = " found ";
   private static final String REVIEW_CHANGES_REQUESTED = "CHANGES_REQUESTED";
   private static final String ACCEPT = "application/vnd.github+json";
@@ -177,11 +185,22 @@ public class ReviewPublisher {
    *     of the round that is routed to "Things to double-check" listed there. An edit in place sets
    *     it too, although it does not stand in for the outcome. It is unset when an earlier finding
    *     raised again at a lower severity is listed at its earlier one instead
+   * @param writeFailed whether the round had a summary to write and GitHub did not take it, so the
+   *     summary comment on the pull request does not describe this head (#1799). Unset for a round
+   *     with no summary to write
    */
-  record SummaryOutcome(boolean standsIn, boolean listsDoubleCheck) {
+  record SummaryOutcome(boolean standsIn, boolean listsDoubleCheck, boolean writeFailed) {
 
-    /** No summary comment was written for the round. */
+    /** No summary comment was written for the round, and none was to be. */
     static final SummaryOutcome NONE = new SummaryOutcome(false, false);
+
+    /** The round's summary write failed: like {@link #NONE}, but the review says so. */
+    static final SummaryOutcome FAILED = new SummaryOutcome(false, false, true);
+
+    /** A write that left the comment on the pull request, or none that was due. */
+    SummaryOutcome(boolean standsIn, boolean listsDoubleCheck) {
+      this(standsIn, listsDoubleCheck, false);
+    }
   }
 
   /**
@@ -529,10 +548,13 @@ public class ReviewPublisher {
    * nothing. When several carry the marker (a summary re-posted by an older version, or by the
    * fallback below), the newest is the one edited. An unchanged body is not rewritten, so a round
    * that renders the same summary spends no write. A new comment is posted when no summary is found
-   * (a maintainer deleted it), or when the edit fails: a failed edit must not cost the pull request
-   * its current summary, so the round posts it fresh and logs why. The edit goes through the same
-   * paced, retried, budgeted write path as every other comment, so a failure reaching here is one
-   * that path already gave up on.
+   * (a maintainer deleted it), or when GitHub refuses the edit with a 4xx (the comment went between
+   * the read and the edit): a refused edit must not cost the pull request its current summary, so
+   * the round posts it fresh and logs why. An edit that fails with a 5xx or no answer is rethrown
+   * instead (#1799): the comment is still there, and a new one would leave two summaries; the
+   * orchestrator then has the review say the summary was not updated. The edit goes through the
+   * same paced, retried, budgeted write path as every other comment, repeated on a gateway failure
+   * too, so a failure reaching here is one that path already gave up on.
    *
    * <p>Two rounds never edit the comment at once: the dispatcher runs a pull request's reviews one
    * at a time, and a run whose head moved while it ran stands down before its first write (#806),
@@ -552,16 +574,23 @@ public class ReviewPublisher {
       return;
     }
     var comment = existing.get();
-    summaryOfRound.put(summaryKey(owner, repo, prNumber), comment.id());
+    var key = summaryKey(owner, repo, prNumber);
     if (request.body().equals(comment.rawBody())) {
       Log.debugf(
           "Summary comment %d on %s/%s #%d is already current — not editing it",
           comment.id(), owner, repo, prNumber);
+      summaryOfRound.put(key, comment.id());
       return;
     }
     try {
       commentClient.updateComment(auth, ACCEPT, owner, repo, comment.id(), request);
-    } catch (RuntimeException e) {
+    } catch (WebApplicationException e) {
+      if (!refusedEdit(e)) {
+        // #1799: a 5xx, after the retry gave up on it, says nothing about the comment, which is
+        // still on the pull request. A new one would leave the pull request two summaries. A
+        // failure with no answer at all (a timeout) is not caught here, for the same reason.
+        throw e;
+      }
       Log.warnf(
           e,
           "Failed to edit summary comment %d on %s/%s #%d — posting the current summary as a new"
@@ -570,9 +599,20 @@ public class ReviewPublisher {
           owner,
           repo,
           prNumber);
-      summaryOfRound.remove(summaryKey(owner, repo, prNumber));
       createSummaryComment(auth, owner, repo, prNumber, request);
+      return;
     }
+    // Kept only once the edit landed: a round whose edit failed holds no comment to correct.
+    summaryOfRound.put(key, comment.id());
+  }
+
+  /**
+   * Whether GitHub answered the edit with a refusal of its own, a 4xx such as the 404 of a comment
+   * a maintainer deleted, which is when the summary is posted fresh. A 5xx is not one: the comment
+   * may well be there, edited or not. A client exception carries no status below 400.
+   */
+  private static boolean refusedEdit(WebApplicationException failure) {
+    return failure.getResponse().getStatus() < 500;
   }
 
   /**
@@ -768,6 +808,9 @@ public class ReviewPublisher {
    *     still-open list links its rows to (#1436), and whether that read is complete
    * @param priorReviewsRead false when that fetch failed, so {@code priorReviews} cannot tell a
    *     review posted before this round from one this round posted (#1767)
+   * @param summaryNotUpdated true when this round's summary write failed ({@link
+   *     SummaryOutcome#writeFailed()}), so the review body says the summary comment does not
+   *     describe this head (#1799)
    */
   record PostReviewRequest(
       String auth,
@@ -785,7 +828,8 @@ public class ReviewPublisher {
       boolean summaryListsDoubleCheck,
       InlineComments inlineComments,
       Function<Finding, String> provenance,
-      boolean priorReviewsRead) {
+      boolean priorReviewsRead,
+      boolean summaryNotUpdated) {
     PostReviewRequest {
       followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
       priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
@@ -830,7 +874,8 @@ public class ReviewPublisher {
           .summaryListsDoubleCheck(summaryListsDoubleCheck)
           .inlineComments(inlineComments)
           .provenance(provenance)
-          .priorReviewsRead(priorReviewsRead);
+          .priorReviewsRead(priorReviewsRead)
+          .summaryNotUpdated(summaryNotUpdated);
     }
 
     /**
@@ -853,6 +898,7 @@ public class ReviewPublisher {
       private InlineComments inlineComments = InlineComments.NONE;
       private Function<Finding, String> provenance = InlineFindingThreads.NO_PROVENANCE;
       private boolean priorReviewsRead = true;
+      private boolean summaryNotUpdated;
 
       private Builder(String owner, String repo, int prNumber) {
         this.owner = owner;
@@ -933,6 +979,12 @@ public class ReviewPublisher {
         return this;
       }
 
+      /** Whether the round's summary write failed; false unless set. */
+      Builder summaryNotUpdated(boolean summaryNotUpdated) {
+        this.summaryNotUpdated = summaryNotUpdated;
+        return this;
+      }
+
       /**
        * @throws IllegalStateException when the token, the head commit, the result or the line
        *     resolver was never set
@@ -958,7 +1010,8 @@ public class ReviewPublisher {
             summaryListsDoubleCheck,
             inlineComments,
             provenance,
-            priorReviewsRead);
+            priorReviewsRead,
+            summaryNotUpdated);
       }
     }
   }
@@ -1300,10 +1353,10 @@ public class ReviewPublisher {
             : "";
     // A round held because an earlier stored round could not be read has nothing else to say why
     // it did not approve, and a follow-up posts no new summary comment to carry the banner.
-    return ReadBackMarkers.markedAsStatus(
-        result.priorRoundsUnreadable()
-            ? truncation + ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE
-            : truncation);
+    var priorRounds =
+        result.priorRoundsUnreadable() ? ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE : "";
+    var summary = post.summaryNotUpdated() ? SUMMARY_NOT_UPDATED_NOTICE : "";
+    return ReadBackMarkers.markedAsStatus(truncation + priorRounds + summary);
   }
 
   /**

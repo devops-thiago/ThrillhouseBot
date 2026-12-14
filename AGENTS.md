@@ -1668,15 +1668,21 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   attempt. A timeout is not repeated.
 - **A write whose answer is lost may be posted again (known limit, not fixed).** A timeout, a
   reset or a 5xx after GitHub applied the write looks like a write that never happened. The
-  publisher's fallbacks then post again without looking for the first: a failed summary edit posts
-  a new summary (`ReviewPublisher.upsertSummaryComment`), and a failed inline comment is posted
-  again without its suggestion and then as a file-level thread
+  publisher's fallbacks then post again without looking for the first: a failed inline comment is
+  posted again without its suggestion and then as a file-level thread
   (`InlineFindingThreads.postFindingCommentRoutes`, `postFileLevelComment`). A check run whose
   creation answer is lost is never concluded (`ReviewOrchestrator.review` keeps no id, and
   `handleReviewFailure` updates only a known one). The review submit is the exception: it reads
   the review's state back. So is a review post that follows
   inline comments posted one by one: it reads the pull request's reviews back (`StrandedThreads`,
-  #1767).
+  #1767). So is the summary edit (#1799): `ReviewPublisher.upsertSummaryComment` posts a new
+  summary only when GitHub refuses the edit with a 4xx (a deleted comment); a 5xx or a timeout,
+  after the repeats, is rethrown and posts nothing, since the comment is still there.
+  `ReviewOrchestrator.publishSummaryBestEffort` then returns `SummaryOutcome.FAILED` (`standsIn`
+  and `listsDoubleCheck` false, as `NONE`, so the review posts and its suppression is unchanged),
+  and the review body carries `ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE`
+  (`PostReviewRequest.summaryNotUpdated`, in `reviewNotice`, which every review body takes). The
+  round then holds no summary in `summaryOfRound`, so `correctManifest` edits nothing.
 - **Where hub4j has no method, `GitHubAppConnector` covers it** and its Javadoc links the upstream
   issue: the redirect of an artifact or job-log download is handed back, never followed
   (hub4j/github-api#2351), and a user token's installation repository listing is sent to the user
