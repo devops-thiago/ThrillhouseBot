@@ -128,14 +128,14 @@ final class GitHubIdempotentRetry {
     if (error.isEmpty() || !GitHubWriteBudget.serverErrorWaitsAllowed()) {
       return Optional.empty();
     }
+    // A server error's body is a gateway's short page, and it is read once per failure anyway.
+    var diagnostics = error.get().diagnostics();
     if (attempt >= GitHubWriteRetry.MAX_ATTEMPTS) {
-      if (log.isWarnEnabled()) {
-        log.warn(
-            "GitHub still failing {} after {} attempts — not repeated again. {}",
-            operation,
-            GitHubWriteRetry.MAX_ATTEMPTS,
-            error.get().diagnostics());
-      }
+      log.warn(
+          "GitHub still failing {} after {} attempts — not repeated again. {}",
+          operation,
+          GitHubWriteRetry.MAX_ATTEMPTS,
+          diagnostics);
       return Optional.empty();
     }
     var delay = retryAfter(failure).orElseGet(() -> FALLBACK_DELAY.multipliedBy(attempt));
@@ -143,23 +143,19 @@ final class GitHubIdempotentRetry {
       delay = GitHubWriteRetry.MAX_DELAY_PER_ATTEMPT;
     }
     if (!GitHubWriteBudget.admits(operation, delay)) {
-      if (log.isWarnEnabled()) {
-        log.warn(
-            "GitHub failed {} after the review's retry budget was spent — not repeated. {}",
-            operation,
-            error.get().diagnostics());
-      }
+      log.warn(
+          "GitHub failed {} after the review's retry budget was spent — not repeated. {}",
+          operation,
+          diagnostics);
       return Optional.empty();
     }
-    if (log.isWarnEnabled()) {
-      log.warn(
-          "GitHub failed {} with a server error — repeating in {}s (attempt {} of {}). {}",
-          operation,
-          delay.toSeconds(),
-          attempt + 1,
-          GitHubWriteRetry.MAX_ATTEMPTS,
-          error.get().diagnostics());
-    }
+    log.warn(
+        "GitHub failed {} with a server error — repeating in {}s (attempt {} of {}). {}",
+        operation,
+        delay.toSeconds(),
+        attempt + 1,
+        GitHubWriteRetry.MAX_ATTEMPTS,
+        diagnostics);
     return Optional.of(delay);
   }
 

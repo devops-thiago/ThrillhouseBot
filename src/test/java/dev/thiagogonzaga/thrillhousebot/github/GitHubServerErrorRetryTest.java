@@ -122,10 +122,11 @@ class GitHubServerErrorRetryTest {
     var calls = new AtomicInteger();
     var answer = failure(500, "{\"message\":\"Server Error\"}");
 
+    var failingCall = failing(calls, 1, answer);
     var thrown =
         assertThrows(
             WebApplicationException.class,
-            () -> reads.retrying("comments of o/r #1", "auth", failing(calls, 1, answer)));
+            () -> reads.retrying("comments of o/r #1", "auth", failingCall));
 
     assertSame(answer, thrown);
     assertEquals(1, calls.get());
@@ -138,10 +139,11 @@ class GitHubServerErrorRetryTest {
     var calls = new AtomicInteger();
     var refusal = failure(status, "{\"message\":\"Not Found\"}");
 
+    var failingCall = failing(calls, 1, refusal);
     var thrown =
         assertThrows(
             WebApplicationException.class,
-            () -> reads.retrying("comments of o/r #1", "auth", failing(calls, 1, refusal)));
+            () -> reads.retrying("comments of o/r #1", "auth", failingCall));
 
     assertSame(refusal, thrown);
     assertEquals(1, calls.get());
@@ -190,10 +192,11 @@ class GitHubServerErrorRetryTest {
     var calls = new AtomicInteger();
     var outage = failure(503, null);
 
+    var failingCall = failing(calls, 10, outage);
     var thrown =
         assertThrows(
             WebApplicationException.class,
-            () -> reads.retrying("comments of o/r #1", "auth", failing(calls, 10, outage)));
+            () -> reads.retrying("comments of o/r #1", "auth", failingCall));
 
     assertSame(outage, thrown);
     assertEquals(GitHubWriteRetry.MAX_ATTEMPTS, calls.get());
@@ -213,9 +216,10 @@ class GitHubServerErrorRetryTest {
         "o/r #1",
         Duration.ofSeconds(6),
         () -> {
+          var failingCall = failing(calls, 10, outage);
           assertThrows(
               WebApplicationException.class,
-              () -> reads.retrying("comments of o/r #1", "auth", failing(calls, 10, outage)));
+              () -> reads.retrying("comments of o/r #1", "auth", failingCall));
           exhausted.add(GitHubWriteBudget.exhausted());
         });
 
@@ -235,20 +239,18 @@ class GitHubServerErrorRetryTest {
         Duration.ofSeconds(5),
         () -> {
           reads.retrying("comments of o/r #1", "auth", failing(calls, 1, failure(503, null)));
+          var failingCall =
+              failing(
+                  writeCalls,
+                  10,
+                  failure(
+                      403,
+                      "{\"message\":\"You have exceeded a secondary rate limit.\"}",
+                      "Retry-After",
+                      "1"));
           assertThrows(
               WebApplicationException.class,
-              () ->
-                  writes.call(
-                      "a comment on o/r #1",
-                      "auth",
-                      failing(
-                          writeCalls,
-                          10,
-                          failure(
-                              403,
-                              "{\"message\":\"You have exceeded a secondary rate limit.\"}",
-                              "Retry-After",
-                              "1"))));
+              () -> writes.call("a comment on o/r #1", "auth", failingCall));
         });
 
     // One ledger for the round: what the read waited is what the write can no longer wait.
@@ -261,11 +263,12 @@ class GitHubServerErrorRetryTest {
     var calls = new AtomicInteger();
     var outage = failure(503, null);
 
+    var failingCall = failing(calls, 10, outage);
     GitHubWriteBudget.withoutServerErrorWaits(
         () ->
             assertThrows(
                 WebApplicationException.class,
-                () -> reads.retrying("labels of o/r#1", "auth", failing(calls, 10, outage))));
+                () -> reads.retrying("labels of o/r#1", "auth", failingCall)));
 
     assertEquals(1, calls.get());
     assertEquals(List.of(), slept);
@@ -455,10 +458,11 @@ class GitHubServerErrorRetryTest {
     var calls = new AtomicInteger();
     var outage = failure(status, null, "Retry-After", "0");
 
+    var failingCall = failing(calls, 1, outage);
     var thrown =
         assertThrows(
             WebApplicationException.class,
-            () -> writes.call("a comment on o/r #1", "auth", failing(calls, 1, outage)));
+            () -> writes.call("a comment on o/r #1", "auth", failingCall));
 
     // The comment may exist: a repeat could post it twice.
     assertSame(outage, thrown);
@@ -477,10 +481,11 @@ class GitHubServerErrorRetryTest {
             credentials);
     var outage = failure(503, null);
 
+    var failingCall = failing(calls, 10, outage);
     var thrown =
         assertThrows(
             WebApplicationException.class,
-            () -> interrupting.retrying("comments of o/r #1", "auth", failing(calls, 10, outage)));
+            () -> interrupting.retrying("comments of o/r #1", "auth", failingCall));
 
     assertSame(outage, thrown);
     assertEquals(1, calls.get());
@@ -499,12 +504,11 @@ class GitHubServerErrorRetryTest {
             Instant::now);
     var outage = failure(503, null);
 
+    var failingCall = failing(calls, 10, outage);
     var thrown =
         assertThrows(
             WebApplicationException.class,
-            () ->
-                interrupting.callIdempotent(
-                    "an edit of comment 5 on o/r", "auth", failing(calls, 10, outage)));
+            () -> interrupting.callIdempotent("an edit of comment 5 on o/r", "auth", failingCall));
 
     assertSame(outage, thrown);
     assertEquals(1, calls.get());
@@ -552,11 +556,10 @@ class GitHubServerErrorRetryTest {
               anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
           .thenThrow(outage(503));
 
+      var request = new GitHubCommentClient.CreateCommentRequest("b");
       assertThrows(
           WebApplicationException.class,
-          () ->
-              client.createComment(
-                  "auth", "json", "o", "r", 1, new GitHubCommentClient.CreateCommentRequest("b")));
+          () -> client.createComment("auth", "json", "o", "r", 1, request));
       verify(client, times(1))
           .createCommentOnce(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
     }

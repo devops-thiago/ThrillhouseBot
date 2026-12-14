@@ -291,18 +291,14 @@ class ReviewThreadServiceTest {
     var outage = new WebApplicationException(503);
     when(graphQLClient.executeOnce(anyString(), any())).thenThrow(outage);
 
+    var comment =
+        new GitHubReviewClient.CreatePullRequestCommentRequest(
+            "sha", "body", "src/A.java", 12, "RIGHT", 10, "RIGHT");
+
     var thrown =
         assertThrows(
             WebApplicationException.class,
-            () ->
-                service.addPendingReviewThread(
-                    "auth",
-                    "owner",
-                    "repo",
-                    7,
-                    "PRR_9",
-                    new GitHubReviewClient.CreatePullRequestCommentRequest(
-                        "sha", "body", "src/A.java", 12, "RIGHT", 10, "RIGHT")));
+            () -> service.addPendingReviewThread("auth", "owner", "repo", 7, "PRR_9", comment));
 
     assertSame(outage, thrown);
     verify(graphQLClient, times(1)).executeOnce(anyString(), any());

@@ -58,8 +58,11 @@ public class ReviewPublisher {
    * of each, and nothing else on the pull request says so.
    */
   static final String SUMMARY_NOT_UPDATED_NOTICE =
-      "> ⚠️ **The summary comment could not be updated for this head.** Its counts and lists may"
-          + " be missing or out of date.\n\n";
+      """
+      > ⚠️ **The summary comment could not be updated for this head.** Its counts and lists may \
+      be missing or out of date.
+
+      """;
 
   private static final String FOUND = " found ";
   private static final String REVIEW_CHANGES_REQUESTED = "CHANGES_REQUESTED";

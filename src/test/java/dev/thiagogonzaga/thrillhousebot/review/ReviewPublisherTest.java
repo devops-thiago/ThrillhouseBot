@@ -1103,12 +1103,9 @@ class ReviewPublisherTest {
             anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
         .thenThrow(failure);
 
-    var thrown =
-        assertThrows(
-            RuntimeException.class,
-            () ->
-                publisher.publishSummary(
-                    SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false)));
+    var summary = SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false);
+
+    var thrown = assertThrows(RuntimeException.class, () -> publisher.publishSummary(summary));
 
     assertSame(failure, thrown);
     verify(commentClient, never())
@@ -1204,6 +1201,15 @@ class ReviewPublisherTest {
                       + " lists may be missing or out of date."),
           review.body());
     }
+  }
+
+  /** The notice is one line, and ends a paragraph like the other notices it is joined with. */
+  @Test
+  void theSummaryNoticeIsOneLineEndingItsParagraph() {
+    assertEquals(
+        "> ⚠️ **The summary comment could not be updated for this head.** Its counts and lists may"
+            + " be missing or out of date.\n\n",
+        ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE);
   }
 
   @Test

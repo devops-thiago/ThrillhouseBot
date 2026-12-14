@@ -308,7 +308,11 @@ class GitHubPullRequestReadsTest {
     var attempts = new java.util.concurrent.atomic.AtomicInteger();
     stub.on(
         "GET " + ROOT + "/pulls/7",
-        exchange -> (attempts.incrementAndGet() == 1 ? unavailable : pull).to(exchange));
+        exchange -> {
+          // The first request draws the failure; each one after it is answered.
+          var answer = attempts.incrementAndGet() == 1 ? unavailable : pull;
+          answer.to(exchange);
+        });
 
     assertEquals("T", reads.getPullRequest(AUTH, JSON, "o", "r", 7).title());
     assertEquals(2, attempts.get());
@@ -321,7 +325,11 @@ class GitHubPullRequestReadsTest {
     var attempts = new java.util.concurrent.atomic.AtomicInteger();
     stub.on(
         "GET " + ROOT + "/issues/42",
-        exchange -> (attempts.incrementAndGet() == 1 ? badGateway : issue).to(exchange));
+        exchange -> {
+          // The first request draws the failure; each one after it is answered.
+          var answer = attempts.incrementAndGet() == 1 ? badGateway : issue;
+          answer.to(exchange);
+        });
 
     assertEquals(
         List.of(new GitHubLabelClient.Label("java", null, "0f0")),
