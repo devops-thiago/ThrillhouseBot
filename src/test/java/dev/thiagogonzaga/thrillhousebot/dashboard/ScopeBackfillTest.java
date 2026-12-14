@@ -293,26 +293,50 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   }
 
   @Test
-  void aFoundOrAbsentCommitResetsTheFailuresInARow() throws Exception {
-    for (var c : List.of('1', '2', '3', '4', '5', '6', '7', '8')) {
+  void anAbsentCommitResetsTheFailuresInARow() throws Exception {
+    assertEquals(9, lookupsWithAnAnswerAfterFourFailures(false));
+  }
+
+  @Test
+  void aFoundCommitResetsTheFailuresInARow() throws Exception {
+    assertEquals(9, lookupsWithAnAnswerAfterFourFailures(true));
+  }
+
+  /**
+   * Nine pairs: four lookups fail (the first on a permission 403, which is a failure, not a
+   * throttle), the fifth is answered (found or absent), and the last four fail. Never five failures
+   * in a row, so all nine are looked up; returns how many were.
+   */
+  private int lookupsWithAnAnswerAfterFourFailures(boolean found) throws Exception {
+    for (var c : List.of('1', '2', '3', '4', '5', '6', '7', '8', '9')) {
       legacySession("acme/app", sha(c), 1, Instant.now());
     }
-    // Four failures, one answer, four failures: never five in a row, so all nine are looked up.
     var answers = new AtomicInteger();
     doAnswer(
             call -> {
-              if (answers.incrementAndGet() == 5) {
+              var answer = answers.incrementAndGet();
+              if (answer == 1) {
+                throw new WebApplicationException(
+                    Response.status(403)
+                        .header("x-ratelimit-remaining", "4321")
+                        .entity(
+                            "{\"message\":\"Resource not accessible by integration\","
+                                + "\"status\":\"403\"}")
+                        .build());
+              }
+              if (answer == 5) {
+                if (found) {
+                  return new GitCommit(call.getArgument(4), null);
+                }
                 throw new NotFoundException();
               }
               throw new WebApplicationException(503);
             })
         .when(gitData)
         .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
-    legacySession("acme/app", SHA, 2, Instant.now());
 
-    backfill.backfill();
-    verify(gitData, times(9))
-        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+    assertEquals(new ScopeBackfill.Result(1, 0, found ? 1 : 0), backfill.backfill());
+    return answers.get();
   }
 
   @Test
