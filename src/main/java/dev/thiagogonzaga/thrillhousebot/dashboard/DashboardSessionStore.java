@@ -280,17 +280,6 @@ public class DashboardSessionStore {
    * tombstones it. Never call on an event-loop thread.
    */
   public Optional<DashboardSession> findSession(String sessionId) {
-    if (sessionId == null || sessionId.isBlank() || sessionId.length() > MAX_TOKEN_LENGTH) {
-      return Optional.empty();
-    }
-    if (!cipher.hasKey()) {
-      if (warnedNoKey.compareAndSet(false, true)) {
-        Log.warn(
-            "DASHBOARD_SESSION_KEY is not configured or not valid, so no dashboard session can be"
-                + " read; every lookup answers no session");
-      }
-      return Optional.empty();
-    }
     var loaded = loadFromDatabase(sessionId);
     if (loaded == null) {
       return Optional.empty();
@@ -300,10 +289,22 @@ public class DashboardSessionStore {
 
   /**
    * Reads the session of {@code sessionId} from the database and refreshes or tombstones its live
-   * entry; null when the row is missing, expired or unreadable. Shared by {@link #findSession} and
-   * {@link #trackLive}.
+   * entry; null without touching the database when the id is null, blank or longer than {@link
+   * #MAX_TOKEN_LENGTH}, or when no valid key is configured, and null when the row is missing,
+   * expired or unreadable. Shared by {@link #findSession} and {@link #trackLive}.
    */
   private Loaded loadFromDatabase(String sessionId) {
+    if (sessionId == null || sessionId.isBlank() || sessionId.length() > MAX_TOKEN_LENGTH) {
+      return null;
+    }
+    if (!cipher.hasKey()) {
+      if (warnedNoKey.compareAndSet(false, true)) {
+        Log.warn(
+            "DASHBOARD_SESSION_KEY is not configured or not valid, so no dashboard session can be"
+                + " read; every lookup answers no session");
+      }
+      return null;
+    }
     var sessionHash = hashOf(sessionId);
     var readNanos = nanoClock.getAsLong();
     var row = storeCall(() -> sessions.find(sessionHash));

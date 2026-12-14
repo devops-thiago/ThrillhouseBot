@@ -219,6 +219,24 @@ class DashboardSessionStoreMemoryTest {
   }
 
   @Test
+  void trackLiveRefusesNullBlankOversizedAndMissingKeyWithoutTouchingTheDatabase() {
+    setUpStore();
+    var store = store();
+
+    assertFalse(store.trackLive(null));
+    assertFalse(store.trackLive("   "));
+    assertFalse(store.trackLive("x".repeat(DashboardSessionStore.MAX_TOKEN_LENGTH + 1)));
+    assertEquals(0, store.liveCount());
+
+    cipher = new SessionCipher(java.util.Optional.empty());
+    var keylessStore = store();
+    assertFalse(keylessStore.trackLive("valid-session-id"));
+    assertEquals(0, keylessStore.liveCount());
+
+    verify(sessions, never()).find(any());
+  }
+
+  @Test
   void findSessionNeverCreatesAnEntry() {
     setUpStore();
     var store = store();
