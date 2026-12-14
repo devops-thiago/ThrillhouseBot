@@ -21,7 +21,6 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
@@ -2287,7 +2286,8 @@ public class ReviewPublisher {
         if (clearedByDirective(status)) {
           replyOnClearedThread(auth, req, rootCommentId);
         }
-        if (resolveUnlessRefused(auth, req, thread, refused)) {
+        if (ThreadResolution.resolveUnlessRefused(
+            reviewThreadService, auth, req, thread, refused)) {
           resolved++;
         }
       }
@@ -2300,33 +2300,6 @@ public class ReviewPublisher {
       Log.warn("Failed to resolve addressed review threads (continuing)", e);
     }
     return refused;
-  }
-
-  /** Resolves one thread; a refusal is logged with GitHub's reason and costs only that thread. */
-  private boolean resolveUnlessRefused(
-      String auth,
-      ReviewOrchestrator.ReviewRequest req,
-      ReviewThreadService.ThreadRef thread,
-      List<String> refused) {
-    var threadId = thread.id();
-    try {
-      return reviewThreadService.resolve(auth, threadId);
-    } catch (GitHubGraphQLException e) {
-      if (thread.visibleRootId() != null) {
-        refused.add(thread.visibleRootId());
-      }
-      Log.warnf(
-          "GitHub refused to resolve review thread %s on %s/%s #%d: %s%s",
-          threadId,
-          req.owner(),
-          req.repo(),
-          req.prNumber(),
-          e.refusal(),
-          e.isNotPermitted()
-              ? " (the App needs " + ReviewThreadService.RESOLVE_PERMISSION + ")"
-              : "");
-      return false;
-    }
   }
 
   /**
