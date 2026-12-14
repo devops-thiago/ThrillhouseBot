@@ -261,18 +261,19 @@ class SummarySurfaceDeduplicatorTest {
           + " notified.";
 
   /**
-   * A known limit (#1773): the two #299 gaps state one claim, one with "unnotified" and one with
-   * "not notified", and stay two bullets. Every word of the second is in the first and only the
-   * second negates, so they read as one statement with opposite polarity. Which word a negator
-   * negates cannot be told from the words, and reading an "un" word as a negation merged opposite
-   * claims ("staff accounts are not locked" against "staff accounts are locked and guest accounts
-   * are unlocked"); a gap listed twice is the safe direction.
+   * The two #299 gaps state one claim, one with "unnotified" and one with "not notified" (#1773).
+   * The first never writes "notified" and the second never writes "unnotified", so the "not" is on
+   * the word the "un" stands for and the pair is listed once, whichever comes first.
    */
   @Test
-  void aWordWithANegatingPrefixAndItsNegatedFormStayTwoGaps() {
+  void aWordWithANegatingPrefixAndItsNegatedFormAreListedOnce() {
     assertEquals(
-        List.of(UNNOTIFIED, NOT_NOTIFIED),
+        List.of(UNNOTIFIED),
         SummarySurfaceDeduplicator.collapse(List.of(UNNOTIFIED, NOT_NOTIFIED), Map.of(), List.of())
+            .descriptionGaps());
+    assertEquals(
+        List.of(NOT_NOTIFIED),
+        SummarySurfaceDeduplicator.collapse(List.of(NOT_NOTIFIED, UNNOTIFIED), Map.of(), List.of())
             .descriptionGaps());
   }
 
@@ -328,6 +329,10 @@ class SummarySurfaceDeduplicatorTest {
         arguments(
             "Admin sessions are locked on timeout while user sessions are unlocked on timeout",
             "Admin sessions are not locked on timeout"),
+        arguments(
+            "Staff accounts are locked after logout and guest accounts are unlocked after logout",
+            "Staff accounts are not locked after logout and guest accounts are locked after"
+                + " logout"),
         arguments(
             "The primary cache is loaded at startup and the secondary cache is unloaded at startup",
             "The primary cache is not loaded at startup"),

@@ -21,6 +21,7 @@ All notable changes to ThrillhouseBot.
 
 ### Fixed
 
+- **Description vs. Implementation lists a claim once when one gap says "unX" and the other "not X"** (#1773): "other speakers stay unnotified" and "other speakers are not notified" were two bullets, since one side negates and the other does not. They now collapse when the "un" side never writes the plain word and the "not" side never writes the "un" word, read as written; a pair with both forms on one side, such as "staff accounts are locked and guest accounts are unlocked" against "staff accounts are not locked", stays two claims.
 - **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
   issue's criterion was listed beside that criterion's line in two shapes. A gap without the
   `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it

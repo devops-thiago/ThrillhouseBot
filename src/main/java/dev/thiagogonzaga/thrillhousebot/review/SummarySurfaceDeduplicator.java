@@ -110,6 +110,11 @@ final class SummarySurfaceDeduplicator {
    * "not" before the split restores the polarity, and swallowing the irregular stems keeps "wo" and
    * "ca" from becoming content words of their own.
    */
+  private static final String NEGATING_PREFIX = "un";
+
+  /** Shortest "un" word read as a prefixed form: "un" and a base of three letters or more. */
+  private static final int UN_PREFIXED_MIN_LENGTH = 5;
+
   private static final Pattern CONTRACTED_NEGATION =
       Pattern.compile("(?:ca|wo|sha|ai)?n['\u2019]t\\b");
 
@@ -119,22 +124,30 @@ final class SummarySurfaceDeduplicator {
    * finding's description, which is long prose where the overlap coefficient would happily fire on
    * two different observations that merely discuss the same code (#639). The word set and phrase
    * set are derived once here and reused across every comparison the claim takes part in (#678).
+   * {@code forms} are the lowercased words exactly as written, which {@link #contradicts} reads to
+   * tell an "un" word from the plain word it negates (#1773).
    */
   record Claim(
       List<String> words,
       boolean negated,
       boolean phraseOnly,
       Set<String> wordSet,
-      Set<String> phrases) {
+      Set<String> phrases,
+      Set<String> forms) {
 
-    Claim(List<String> words, boolean negated, boolean phraseOnly) {
+    Claim(List<String> words, boolean negated, boolean phraseOnly, Set<String> forms) {
       this(
-          words, negated, phraseOnly, Set.copyOf(words), SummarySurfaceDeduplicator.phrases(words));
+          words,
+          negated,
+          phraseOnly,
+          Set.copyOf(words),
+          SummarySurfaceDeduplicator.phrases(words),
+          forms);
     }
 
     /** A claim judged on both arms — a bullet, a walkthrough clause, or a finding title. */
-    Claim(List<String> words, boolean negated) {
-      this(words, negated, false);
+    Claim(List<String> words, boolean negated, Set<String> forms) {
+      this(words, negated, false, forms);
     }
   }
 
@@ -178,7 +191,8 @@ final class SummarySurfaceDeduplicator {
             description.negated(),
             true,
             description.wordSet(),
-            description.phrases()));
+            description.phrases(),
+            description.forms()));
   }
 
   /**
@@ -394,7 +408,7 @@ final class SummarySurfaceDeduplicator {
       }
     }
     phrases.addAll(phrases(segment));
-    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases);
+    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases, gap.forms());
   }
 
   /**
@@ -463,8 +477,40 @@ final class SummarySurfaceDeduplicator {
     if (candidate.negated() == claim.negated()) {
       return false;
     }
-    return candidate.wordSet().containsAll(claim.wordSet())
-        || claim.wordSet().containsAll(candidate.wordSet());
+    var oneIsTheOther =
+        candidate.wordSet().containsAll(claim.wordSet())
+            || claim.wordSet().containsAll(candidate.wordSet());
+    return oneIsTheOther
+        && !(candidate.negated()
+            ? statesTheNegationWithAPrefix(claim, candidate)
+            : statesTheNegationWithAPrefix(candidate, claim));
+  }
+
+  /**
+   * True when {@code plain} says with an "un" word what {@code negated} says with "not" and the
+   * plain word: "other speakers stay unnotified" against "other speakers are not notified" (#1773).
+   * Which word a "not" negates cannot be read from the words, so the pair counts as one claim only
+   * where the plain side never uses the plain word itself and the negated side never uses the "un"
+   * word: "staff accounts are locked and guest accounts are unlocked" holds "locked" beside
+   * "unlocked", so "staff accounts are not locked" is one of its two clauses turned around, not a
+   * second wording of it. A pair this does not clear stays a contradiction, which keeps both
+   * copies, the safe direction.
+   */
+  private static boolean statesTheNegationWithAPrefix(Claim plain, Claim negated) {
+    var prefixed =
+        plain.forms().stream()
+            .filter(
+                form ->
+                    form.length() >= UN_PREFIXED_MIN_LENGTH
+                        && form.startsWith(NEGATING_PREFIX)
+                        && negated.forms().contains(form.substring(NEGATING_PREFIX.length())))
+            .toList();
+    return !prefixed.isEmpty()
+        && prefixed.stream()
+            .allMatch(
+                form ->
+                    !plain.forms().contains(form.substring(NEGATING_PREFIX.length()))
+                        && !negated.forms().contains(form));
   }
 
   /** True when the claim contains one of the candidate's {@value #PHRASE_TOKENS}-word runs. */
@@ -504,12 +550,14 @@ final class SummarySurfaceDeduplicator {
    */
   static Claim claim(String text) {
     if (text == null) {
-      return new Claim(List.of(), false);
+      return new Claim(List.of(), false, Set.of());
     }
     var words = new ArrayList<String>();
+    var forms = new HashSet<String>();
     var negated = false;
     var expanded = CONTRACTED_NEGATION.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(" not ");
     for (String word : expanded.split("[^a-z0-9]+")) {
+      forms.add(word);
       if (NEGATIONS.contains(word)) {
         negated = true;
       } else if (word.length() > 1
@@ -518,7 +566,7 @@ final class SummarySurfaceDeduplicator {
         words.add(stem(word));
       }
     }
-    return new Claim(words, negated);
+    return new Claim(words, negated, Set.copyOf(forms));
   }
 
   /**
