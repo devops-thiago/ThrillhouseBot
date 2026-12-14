@@ -4,6 +4,17 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+### Breaking changes
+
+Check these before you upgrade an existing installation:
+
+- **The bot does not start with dashboard OAuth on and no `DASHBOARD_SESSION_KEY`** (#23): the
+  dashboard's sign-ins moved into the database encrypted with that key, so it is required at boot
+  whenever `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set. Generate one with
+  `openssl rand -base64 32` and set it before you upgrade (`scripts/GenEnv.java` now writes a new
+  one into the `.env` it generates); rotating it later signs every user out
+  at their next request.
+
 ### Added
 
 - **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
@@ -18,6 +29,25 @@ All notable changes to ThrillhouseBot.
   (including those held by CI gating) stay as before. Repositories can also override this in
   `.github/thrillhousebot.yml` under `review.check-fail-on` (read from the default branch so a PR
   cannot loosen it for itself).
+
+- **Dashboard login sessions survive a restart and are shared through PostgreSQL** (#23): the
+  sessions and the single-use WebSocket tickets moved from memory to two tables, so a restart keeps
+  logins and a request or socket can land on any replica sharing the database. A session row holds
+  the SHA-256 of its opaque id, the GitHub token AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`,
+  the login, avatar URL and display name in clear, and the creation and expiry times; a ticket row
+  holds the SHA-256 of the ticket and the session id encrypted the same way, with its expiry. Every
+  REST lookup reads the database, so a logout on any replica ends access at once. Only a live
+  WebSocket handshake records a session in the replica's memory, and that record holds no token and
+  no raw id; the store re-checks its recorded sessions against the database every 5 seconds in
+  batched queries (500 sessions each), so a logout on another replica stops live events within about
+  5 seconds, and a re-check that has not answered for 30 seconds stops them until it does; the
+  events sent during the pause are not replayed, so reload the page to see them. A row whose value
+  cannot be decrypted (wrong or rotated key) reads as signed out until it expires; rotate the key on
+  every replica together. Every store statement — reads, deletes and inserts — carries a 5-second
+  client-side timeout, which bounds a slow or locked database; the commit itself and a dropped
+  network connection are bounded only by a JDBC socket timeout, which is not set. WebSocket tickets
+  are single-use across replicas. Expired rows are purged every 15 minutes. Running more than one
+  replica is still not supported (the other state stays in memory).
 
 ### Fixed
 

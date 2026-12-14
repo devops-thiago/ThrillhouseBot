@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.NewCookie;
@@ -30,9 +31,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,17 +88,36 @@ public class AuthResource {
 
   private final HttpClient httpClient;
 
+  /** How often logout's store-failure warning may be logged. */
+  static final Duration STORE_FAILURE_WARNING_INTERVAL = Duration.ofSeconds(30);
+
+  /** Logout's store-failure warning, rate-limited so an outage does not flood the log. */
+  private final WarningRateLimit storeFailureWarning;
+
+  @Inject
   public AuthResource(
       ThrillhouseConfig config,
       ObjectMapper mapper,
       DashboardAccessChecker accessChecker,
       DashboardSessionStore sessionStore,
       HttpClient httpClient) {
+    this(config, mapper, accessChecker, sessionStore, httpClient, System::nanoTime);
+  }
+
+  /** Visible for tests: the logout warning's rate limit on a controlled monotonic clock. */
+  AuthResource(
+      ThrillhouseConfig config,
+      ObjectMapper mapper,
+      DashboardAccessChecker accessChecker,
+      DashboardSessionStore sessionStore,
+      HttpClient httpClient,
+      LongSupplier nanoClock) {
     this.config = config;
     this.mapper = mapper;
     this.accessChecker = accessChecker;
     this.sessionStore = sessionStore;
     this.httpClient = httpClient;
+    this.storeFailureWarning = new WarningRateLimit(STORE_FAILURE_WARNING_INTERVAL, nanoClock);
   }
 
   @GET
@@ -305,14 +327,29 @@ public class AuthResource {
 
   /**
    * The access check of an existing session, with the login's own token. A token GitHub rejects
-   * (expired or revoked) ends the session and answers 401, so the dashboard asks the user to sign
-   * in again.
+   * (expired or revoked) ends the session through {@link DashboardSessionStore#endRejected} and
+   * answers 401, so the dashboard asks the user to sign in again — never the store-failure 503,
+   * because the token is dead whatever the database did. When the row cannot be deleted at that
+   * moment:
+   *
+   * <ul>
+   *   <li>access is refused on every path that saw the rejection: REST answers 401, and the socket
+   *       closes at its access re-check;
+   *   <li>on the same replica, the session's other sockets stop receiving events at once;
+   *   <li>the row stays until a later check of that session deletes it, or until it expires and is
+   *       purged. There is no automatic retry;
+   *   <li>another replica learns of the rejection only when its own cached answer from GitHub
+   *       expires: within {@link DashboardAccessChecker#SCOPE_CACHE_TTL} (5 min), or, while GitHub
+   *       cannot be reached, up to {@link DashboardAccessChecker#STALE_SCOPE_LIMIT} (30 min) after
+   *       GitHub last answered plus one {@link DashboardAccessChecker#RETRY_AFTER_ERROR} (1 min),
+   *       so 31 min at most. That is the same bound as for detecting a revoked token at all.
+   * </ul>
    */
   private Optional<Response.ResponseBuilder> sessionDenial(
       String sessionId, DashboardSessionStore.DashboardSession session) {
     var decision = accessChecker.checkAccess(session.login(), session.accessToken());
     if (decision == DashboardAccessChecker.AccessDecision.TOKEN_REJECTED) {
-      sessionStore.invalidate(sessionId);
+      sessionStore.endRejected(sessionId);
     }
     return denialResponse(decision);
   }
@@ -365,13 +402,58 @@ public class AuthResource {
         .build();
   }
 
+  /**
+   * Ends the session: the row is deleted, the GitHub token is revoked (best effort) and the cookie
+   * is cleared. The store is always invalidated, even when reading it for the token failed, and
+   * when either call fails the answer is the store-failure 503 ({@link
+   * DashboardSessionStoreExceptionMapper#serviceUnavailable()}) plus the cleared cookie, so the
+   * browser forgets the session whatever the database did. Residual cases: when the database was
+   * down during logout, the row stays valid until it expires and the GitHub token is not revoked,
+   * and a live connection already open for that session, such as another tab, keeps receiving
+   * events once the database answers, until the session expires or that tab reloads. The browser no
+   * longer has the cookie (see docs/SECURITY_MODEL.md).
+   */
   @POST
   @Path("/logout")
   public Response logout(@CookieParam(COOKIE_SESSION) String sessionId) {
-    sessionStore
-        .findSession(sessionId)
-        .ifPresent(session -> revokeGitHubToken(session.accessToken()));
-    sessionStore.invalidate(sessionId);
+    DashboardSessionStoreException storeFailure = null;
+    var lookupFailed = false;
+    var deleteFailed = false;
+    try {
+      sessionStore
+          .findSession(sessionId)
+          .ifPresent(session -> revokeGitHubToken(session.accessToken()));
+    } catch (DashboardSessionStoreException e) {
+      storeFailure = e;
+      lookupFailed = true;
+    }
+    try {
+      sessionStore.invalidate(sessionId);
+    } catch (DashboardSessionStoreException e) {
+      deleteFailed = true;
+      if (storeFailure != null) {
+        storeFailure.addSuppressed(e);
+      } else {
+        storeFailure = e;
+      }
+    }
+    if (storeFailure != null) {
+      // No session id in the warning, and no exception message (a JDBC message can carry bound
+      // values); the full throwable goes to DEBUG only.
+      var row =
+          deleteFailed ? "the session row stays valid until it expires" : "the row was deleted";
+      var token =
+          lookupFailed
+              ? "the GitHub token was not revoked"
+              : "the GitHub token was revoked if the session existed";
+      if (storeFailureWarning.allow()) {
+        log.warn("Logout could not reach the dashboard session store; {}, and {}", row, token);
+      }
+      log.debug("Logout could not reach the dashboard session store.", storeFailure);
+      return DashboardSessionStoreExceptionMapper.serviceUnavailable()
+          .cookie(clearedSessionCookie())
+          .build();
+    }
     return Response.noContent().cookie(clearedSessionCookie()).build();
   }
 

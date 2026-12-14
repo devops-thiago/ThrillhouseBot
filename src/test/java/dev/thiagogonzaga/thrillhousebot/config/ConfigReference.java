@@ -102,6 +102,7 @@ final class ConfigReference {
           "GITHUB_WEBHOOK_SECRET",
           "GITHUB_CLIENT_ID",
           "GITHUB_CLIENT_SECRET",
+          "DASHBOARD_SESSION_KEY",
           "DASHBOARD_URL",
           "DATABASE_URL",
           "REVIEW_CI_GATING",
