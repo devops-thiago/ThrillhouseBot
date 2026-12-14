@@ -138,7 +138,10 @@ class SummaryCallTest {
     verify(aiReviewService, never()).summarize(any(), any());
   }
 
-  /** At the spend ceiling the summary call is not made, and the plan says why. */
+  /**
+   * At the spend ceiling the summary call is not made, the notice is not built, and the plan says
+   * why.
+   */
   @Test
   void atTheSpendCeilingTheSummaryCallIsNotMade() {
     var session = session();
@@ -154,11 +157,41 @@ class SummaryCallTest {
                 ReviewContexts.empty("en"),
                 plan,
                 PathMentions.NONE,
-                "");
+                SummaryCallTest::notBuilt);
 
     assertEquals(SummaryDegradation.SKIPPED_AT_CEILING, plan.summaryDegradation());
     assertEquals(1, result.findings().size());
     verify(aiReviewService, never()).summarize(any(), any());
+  }
+
+  /** The notice is the summary check's material: with the check off it is never built. */
+  @Test
+  void withTheSummaryCheckOffTheWithheldNoticeIsNotBuilt() {
+    var session = session();
+    var written =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("Adds a cache.").build();
+    when(aiReviewService.summarize(eq(session), any()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), written));
+    when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
+
+    var result =
+        summaryCall()
+            .withSummary(
+                session,
+                oneFinding(),
+                inputs(),
+                ReviewContexts.empty("en"),
+                plan(),
+                PathMentions.NONE,
+                SummaryCallTest::notBuilt);
+
+    assertEquals(1, result.findings().size());
+    verify(aiReviewService).summarize(eq(session), any());
+  }
+
+  /** A withheld notice for a path that must not read it. */
+  private static String notBuilt() {
+    throw new AssertionError("the withheld-material notice was built");
   }
 
   /**
@@ -188,7 +221,7 @@ class SummaryCallTest {
             ReviewContexts.empty("en"),
             plan(),
             PathMentions.NONE,
-            "## Changed files omitted from AI review\n- big.bin\n\n");
+            () -> "## Changed files omitted from AI review\n- big.bin\n\n");
 
     var material = ArgumentCaptor.forClass(SummaryVerificationService.Material.class);
     verify(verification).verify(eq(42L), any(), anyList(), material.capture());

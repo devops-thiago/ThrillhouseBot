@@ -43,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -170,7 +171,7 @@ public class SummaryCall {
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       PathMentions mentions,
-      String withheldNotice) {
+      Supplier<String> withheldNotice) {
     var carry = carryFor(ctx, promptInputs);
     if (tokenLedger.ceilingReached(ledgerSessionId(session))) {
       return countsOnlySummary(session, refined, plan, ctx, "skipping the summary call", carry);
@@ -330,12 +331,12 @@ public class SummaryCall {
       PromptInputs inputs,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
-      String withheldNotice) {
+      Supplier<String> withheldNotice) {
     var budget = budgetPlanner.perCallInputBudget();
     var diff =
         plan.budgeted()
             ? Stream.concat(
-                    Stream.of(changeScopeSummary(ctx) + withheldNotice),
+                    Stream.of(changeScopeSummary(ctx) + withheldNotice.get()),
                     plan.batches().stream().map(DiffBudgetPlanner.DiffBatch::text))
                 .toList()
             : List.of(Objects.requireNonNullElse(ctx.diff(), ""));

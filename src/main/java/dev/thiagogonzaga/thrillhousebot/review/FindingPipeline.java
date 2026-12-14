@@ -649,7 +649,8 @@ public class FindingPipeline {
   /**
    * The summary step every lane ends with: {@link SummaryCall#withSummary}, given the {@linkplain
    * #withheldMaterialNotice withheld-material notice} the review calls carried so the opt-in
-   * summary check reads the same disclosure they did.
+   * summary check reads the same disclosure they did. Handed over unbuilt: it is built where the
+   * check reads it, as it was when the check was here, and not at all with the check off.
    */
   private ReviewResponse withSummary(
       ReviewSession session,
@@ -659,7 +660,13 @@ public class FindingPipeline {
       DiffBudgetPlanner.BudgetPlan plan,
       PathMentions mentions) {
     return summaryCall.withSummary(
-        session, refined, promptInputs, ctx, plan, mentions, withheldMaterialNotice(ctx, plan));
+        session,
+        refined,
+        promptInputs,
+        ctx,
+        plan,
+        mentions,
+        () -> withheldMaterialNotice(ctx, plan));
   }
 
   /**
