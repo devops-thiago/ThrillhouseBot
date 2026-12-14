@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -44,11 +45,13 @@ import jakarta.persistence.EntityManager;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -273,6 +276,74 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
     verify(gitData, times(3))
         .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
     assertEquals(0, ReviewSession.count("installationId is null"));
+  }
+
+  @Test
+  void lookupsStopAfterFiveFailuresInARow() throws Exception {
+    for (var c : List.of('1', '2', '3', '4', '5', '6', '7', '8')) {
+      legacySession("acme/app", sha(c), 1, Instant.now());
+      doThrow(new WebApplicationException(503))
+          .when(gitData)
+          .getCommit("Bearer acme", ACCEPT, "acme", "app", sha(c));
+    }
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 0), backfill.backfill());
+    verify(gitData, times(5))
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+  }
+
+  @Test
+  void aFoundOrAbsentCommitResetsTheFailuresInARow() throws Exception {
+    for (var c : List.of('1', '2', '3', '4', '5', '6', '7', '8')) {
+      legacySession("acme/app", sha(c), 1, Instant.now());
+    }
+    // Four failures, one answer, four failures: never five in a row, so all nine are looked up.
+    var answers = new AtomicInteger();
+    doAnswer(
+            call -> {
+              if (answers.incrementAndGet() == 5) {
+                throw new NotFoundException();
+              }
+              throw new WebApplicationException(503);
+            })
+        .when(gitData)
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+    legacySession("acme/app", SHA, 2, Instant.now());
+
+    backfill.backfill();
+    verify(gitData, times(9))
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+  }
+
+  @Test
+  void aThrottledLookupStopsTheRest() throws Exception {
+    for (var c : List.of('1', '2', '3')) {
+      legacySession("acme/app", sha(c), 1, Instant.now());
+      doThrow(new WebApplicationException(Response.status(429).build()))
+          .when(gitData)
+          .getCommit("Bearer acme", ACCEPT, "acme", "app", sha(c));
+    }
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 0), backfill.backfill());
+    verify(gitData, times(1))
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+  }
+
+  @Test
+  void lookupsStopOnceTheirTimeBudgetIsSpent() throws Exception {
+    for (var c : List.of('1', '2', '3')) {
+      legacySession("acme/app", sha(c), 1, Instant.now());
+      present("Bearer acme", "acme", "app", sha(c));
+    }
+    var start = Instant.parse("2026-01-01T00:00:00Z");
+    var clock = mock(Clock.class);
+    when(clock.instant()).thenReturn(start, start, start.plusSeconds(61));
+    backfill = backfill(ScopeBackfillCommits.MAX_LOOKUPS_PER_START, clock);
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 1), backfill.backfill());
+    verify(gitData, times(1))
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+    assertEquals(2, ReviewSession.count("installationId is null"));
   }
 
   @Test
@@ -524,12 +595,17 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   }
 
   private ScopeBackfill backfill(int maxLookups) {
+    return backfill(maxLookups, Clock.systemUTC());
+  }
+
+  private ScopeBackfill backfill(int maxLookups, Clock clock) {
+    var random = new Random(7);
     return new ScopeBackfill(
         store,
         authClient,
         tokenReads,
         installationClient,
-        new ScopeBackfillCommits(gitData, maxLookups, new Random(7)));
+        new ScopeBackfillCommits(gitData, maxLookups, () -> random, clock));
   }
 
   private static String sha(char digit) {

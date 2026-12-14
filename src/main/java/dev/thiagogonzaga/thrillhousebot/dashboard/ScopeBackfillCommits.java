@@ -15,15 +15,21 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
+import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -35,8 +41,8 @@ import org.slf4j.LoggerFactory;
  * The evidence {@link ScopeBackfill} asks for before it gives a legacy review session a repository:
  * the commit the session reviewed exists in that repository. A name and a creation date cannot tell
  * a repository from a deleted one whose name it took later, by a rename or a transfer, since GitHub
- * keeps a repository's creation date through both. A commit of the deleted repository is not in the
- * one that took its name.
+ * keeps a repository's creation date through both. A repository that took the name does not, as a
+ * rule, hold the deleted one's commits.
  *
  * <p>Each distinct pair of repository and commit is looked up once, against the repository's
  * current name with the installation token that listed it. Only a commit GitHub returns under the
@@ -44,21 +50,30 @@ import org.slf4j.LoggerFactory;
  * leave the session unscoped, so the next start looks again.
  *
  * <p>At most {@value #MAX_LOOKUPS_PER_START} lookups run per start; the rest wait for a later one.
- * Nothing records a commit found absent, so the pairs are taken in a new random order on every
- * start: a fixed order would spend the whole allowance on the same absent commits each time and
- * never reach the pairs behind them.
+ * Nothing records a commit found absent, so every start spends its allowance again on the absent
+ * pairs it draws; the allowance is kept small for that reason. The pairs are taken in a new random
+ * order on every start: a fixed order would spend the whole allowance on the same absent commits
+ * each time and never reach the pairs behind them.
  *
- * <p>A limit stated rather than closed: GitHub serves a commit of any repository in a fork network
- * under the name of every other member, including a member deleted since. A session of a deleted
- * repository therefore still verifies against a repository of its fork network that took its name.
- * The code of such a commit is readable through GitHub to that repository's readers at the same
- * address; the stored review of it is the part they gain.
+ * <p>The lookups run one after another on the startup thread, so they also stop early: at once when
+ * GitHub throttles one, after {@value #MAX_FAILURES_IN_A_ROW} failures in a row, and once {@link
+ * #TIME_BUDGET} has passed since the first. What they leave waits for the next start, and the stop
+ * is logged with how many pairs were left.
+ *
+ * <p>The evidence is the commit's presence, so a repository that shares that commit history counts
+ * as holding it.
  */
 @ApplicationScoped
 public class ScopeBackfillCommits {
 
   /** GitHub calls one start may spend on commit lookups, across every installation. */
-  static final int MAX_LOOKUPS_PER_START = 500;
+  static final int MAX_LOOKUPS_PER_START = 100;
+
+  /** Failed lookups in a row after which the rest wait for the next start. */
+  static final int MAX_FAILURES_IN_A_ROW = 5;
+
+  /** How long the lookups of one start may run before the rest wait for the next start. */
+  static final Duration TIME_BUDGET = Duration.ofSeconds(60);
 
   private static final Logger log = LoggerFactory.getLogger(ScopeBackfillCommits.class);
   private static final String ACCEPT = "application/vnd.github+json";
@@ -66,17 +81,20 @@ public class ScopeBackfillCommits {
 
   private final GitHubGitDataClient client;
   private final int maxLookups;
-  private final RandomGenerator random;
+  private final Supplier<RandomGenerator> random;
+  private final Clock clock;
 
   @Inject
   public ScopeBackfillCommits(@RestClient GitHubGitDataClient client) {
-    this(client, MAX_LOOKUPS_PER_START, RandomGenerator.getDefault());
+    this(client, MAX_LOOKUPS_PER_START, ThreadLocalRandom::current, Clock.systemUTC());
   }
 
-  ScopeBackfillCommits(GitHubGitDataClient client, int maxLookups, RandomGenerator random) {
+  ScopeBackfillCommits(
+      GitHubGitDataClient client, int maxLookups, Supplier<RandomGenerator> random, Clock clock) {
     this.client = client;
     this.maxLookups = maxLookups;
     this.random = random;
+    this.clock = clock;
   }
 
   /** A commit to look for in the repository with this id. */
@@ -108,7 +126,55 @@ public class ScopeBackfillCommits {
   private enum Outcome {
     PRESENT,
     ABSENT,
-    FAILED
+    FAILED,
+    THROTTLED
+  }
+
+  /** The tally of one start's lookups, and whether they must stop before the next one. */
+  private static final class Run {
+    private final Set<Lookup> present = new HashSet<>();
+    private final Instant deadline;
+    private int absent;
+    private int failed;
+    private int failedInARow;
+    private boolean throttled;
+
+    Run(Instant deadline) {
+      this.deadline = deadline;
+    }
+
+    void record(Lookup lookup, Outcome outcome) {
+      switch (outcome) {
+        case PRESENT -> {
+          present.add(lookup);
+          failedInARow = 0;
+        }
+        case ABSENT -> {
+          absent++;
+          failedInARow = 0;
+        }
+        default -> {
+          failed++;
+          failedInARow++;
+          throttled |= outcome == Outcome.THROTTLED;
+        }
+      }
+    }
+
+    /** Why the lookups stop before {@code now}'s, or {@code null} to go on. */
+    String stop(Instant now) {
+      if (throttled) {
+        return "GitHub is throttling them";
+      }
+      if (failedInARow >= MAX_FAILURES_IN_A_ROW) {
+        return failedInARow + " failed in a row";
+      }
+      return now.isAfter(deadline) ? "they ran past " + TIME_BUDGET.toSeconds() + "s" : null;
+    }
+
+    int looked() {
+      return present.size() + absent + failed;
+    }
   }
 
   /**
@@ -122,22 +188,22 @@ public class ScopeBackfillCommits {
         order.add(lookup);
       }
     }
-    Collections.shuffle(order, random);
-    var present = new HashSet<Lookup>();
-    int absent = 0;
-    int failed = 0;
-    int checked = Math.min(order.size(), maxLookups);
-    for (var lookup : order.subList(0, checked)) {
-      var outcome = lookUp(lookup, lookups.get(lookup));
-      if (outcome == Outcome.PRESENT) {
-        present.add(lookup);
-      } else if (outcome == Outcome.ABSENT) {
-        absent++;
-      } else {
-        failed++;
+    Collections.shuffle(order, random.get());
+    var run = new Run(clock.instant().plus(TIME_BUDGET));
+    for (var lookup : order.subList(0, Math.min(order.size(), maxLookups))) {
+      var stop = run.stop(clock.instant());
+      if (stop != null) {
+        log.warn(
+            "Scope backfill stopped looking up reviewed commits after {}: {}; {} left for the next"
+                + " start",
+            run.looked(),
+            stop,
+            order.size() - run.looked());
+        break;
       }
+      run.record(lookup, lookUp(lookup, lookups.get(lookup)));
     }
-    return new Checked(present, absent, failed, order.size() - checked);
+    return new Checked(run.present, run.absent, run.failed, order.size() - run.looked());
   }
 
   private Outcome lookUp(Lookup lookup, Target target) {
@@ -155,18 +221,21 @@ public class ScopeBackfillCommits {
       if (e.getResponse().getStatus() == 404) {
         return Outcome.ABSENT;
       }
-      return failed(lookup, target, e);
+      failed(lookup, target, e);
+      return GitHubApiError.of(e).filter(GitHubApiError::isThrottled).isPresent()
+          ? Outcome.THROTTLED
+          : Outcome.FAILED;
     } catch (RuntimeException e) {
-      return failed(lookup, target, e);
+      failed(lookup, target, e);
+      return Outcome.FAILED;
     }
   }
 
-  private static Outcome failed(Lookup lookup, Target target, RuntimeException e) {
+  private static void failed(Lookup lookup, Target target, RuntimeException e) {
     log.debug(
         "Scope backfill could not look up commit {} in {}: {}",
         lookup.sha(),
         target.fullName(),
         e.getMessage());
-    return Outcome.FAILED;
   }
 }
