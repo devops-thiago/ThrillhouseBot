@@ -132,18 +132,14 @@ class ReviewPublisherPromptLabelTest {
             result(false, leakedSummary), false, previous, new DiffLineResolver(Map.of()));
     // Unanchored findings and the optional delta share the same scrubbed review outcome.
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result(false, leakedSummary),
-            new DiffLineResolver(Map.of()),
-            false,
-            previous,
-            delta,
-            List.of()));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result(false, leakedSummary))
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .previousFindings(previous)
+            .followUpDeltaSection(delta)
+            .build());
 
     var posted = postedText();
     assertTrue(

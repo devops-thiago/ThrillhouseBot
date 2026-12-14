@@ -896,21 +896,15 @@ class SummaryAcrossRoundsTest {
             ciFailing ? CI_FAILING : CI_CLEAR,
             plan);
     posting.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            new DiffLineResolver(patches),
-            false,
-            List.of(),
-            FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta",
-            List.of(),
-            finding -> "",
-            false,
-            new InlineComments(inline, true)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(patches))
+            .followUpDeltaSection(FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta")
+            .basis(finding -> "")
+            .inlineComments(new InlineComments(inline, true))
+            .build());
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviews, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -1252,21 +1246,15 @@ class SummaryAcrossRoundsTest {
     verify(comments)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), summary.capture());
     posting.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            ctx.lineResolver(),
-            false,
-            ctx.previousFindingsList(),
-            "",
-            List.of(),
-            finding -> "",
-            false,
-            read));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(ctx.lineResolver())
+            .previousFindings(ctx.previousFindingsList())
+            .basis(finding -> "")
+            .inlineComments(read)
+            .build());
     var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviews).createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
     return new ThreadSurfaces(
@@ -1669,21 +1657,15 @@ class SummaryAcrossRoundsTest {
       String delta,
       List<GitHubReviewClient.PullRequestComment> inlineComments) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            delta,
-            List.of(),
-            finding -> "",
-            false,
-            new InlineComments(inlineComments, true)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .followUpDeltaSection(delta)
+            .basis(finding -> "")
+            .inlineComments(new InlineComments(inlineComments, true))
+            .build());
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());

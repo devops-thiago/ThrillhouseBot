@@ -38,6 +38,7 @@ import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -896,18 +897,16 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(fileDiffWithLine("src/Main.java", 10)),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor(fileDiffWithLine("src/Main.java", 10)))
+              .previousFindings(
+                  List.of(
+                      new ReviewResponse.Finding(
+                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -929,24 +928,22 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(fileDiffWithLine("src/Main.java", 10)),
-              true,
-              List.of(gone),
-              "",
-              List.of(
-                  new GitHubReviewClient.ReviewResponse(
-                      1L,
-                      "",
-                      "APPROVED",
-                      "sha",
-                      new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN)))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor(fileDiffWithLine("src/Main.java", 10)))
+              .summaryPosted(true)
+              .previousFindings(List.of(gone))
+              .priorReviews(
+                  List.of(
+                      new GitHubReviewClient.ReviewResponse(
+                          1L,
+                          "",
+                          "APPROVED",
+                          "sha",
+                          new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -978,18 +975,16 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .previousFindings(
+                  List.of(
+                      new ReviewResponse.Finding(
+                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1018,20 +1013,18 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null),
-                  new ReviewResponse.Finding(
-                      "medium", "src/Open.java", 7, "Still open", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .previousFindings(
+                  List.of(
+                      new ReviewResponse.Finding(
+                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null),
+                      new ReviewResponse.Finding(
+                          "medium", "src/Open.java", 7, "Still open", "d", null, null)))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1054,18 +1047,16 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .previousFindings(
+                  List.of(
+                      new ReviewResponse.Finding(
+                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1095,18 +1086,17 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              true,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .previousFindings(
+                  List.of(
+                      new ReviewResponse.Finding(
+                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1832,7 +1822,7 @@ class ReviewOrchestratorTest {
                 .repositoryId(TestScopes.REPOSITORY_ID)
                 .build());
 
-        var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var inputsCaptor = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
         var instructionsSection = inputsCaptor.getValue().repoInstructions();
         assertTrue(instructionsSection.contains(PromptTemplateEscaper.escape("Focus on security")));
@@ -2373,7 +2363,7 @@ class ReviewOrchestratorTest {
         var sources = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
         verify(verdictBuilder).build(any(), any(), any(), any(), sources.capture());
         assertEquals(text, sources.getValue().prText());
-        var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var inputs = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputs.capture());
         assertEquals(text, PromptTemplateEscaper.unfence(inputs.getValue().prContext()));
       }
@@ -2402,8 +2392,7 @@ class ReviewOrchestratorTest {
     }
 
     /** Runs review() far enough to capture the prompt inputs the review call was given. */
-    private AiReviewService.PromptInputs capturePromptInputs(
-        GitHubPullRequestClient.FileDiff... files) {
+    private PromptInputs capturePromptInputs(GitHubPullRequestClient.FileDiff... files) {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
         session.id = 1L;
@@ -2445,7 +2434,7 @@ class ReviewOrchestratorTest {
                 .repositoryId(TestScopes.REPOSITORY_ID)
                 .build());
 
-        var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var inputsCaptor = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
         return inputsCaptor.getValue();
       }
@@ -8077,8 +8066,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       verify(reviewClient, never())
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -8096,8 +8090,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8115,8 +8114,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8135,8 +8139,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8189,18 +8198,14 @@ class ReviewOrchestratorTest {
       var result =
           ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "head-sha",
-              result,
-              resolverFor(),
-              true,
-              List.of(),
-              "",
-              priorReviews));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("head-sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .priorReviews(priorReviews)
+              .build());
     }
 
     private GitHubReviewClient.CreateReviewRequest postedReview() {
@@ -8280,18 +8285,14 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "head-sha",
-              result,
-              resolverFor(),
-              true,
-              List.of(),
-              "",
-              List.of(priorReview(1L, "APPROVED", "head-sha", BOT_LOGIN))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("head-sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .priorReviews(List.of(priorReview(1L, "APPROVED", "head-sha", BOT_LOGIN)))
+              .build());
 
       var posted = postedReview();
       assertEquals("COMMENT", posted.event());
@@ -8307,8 +8308,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8325,8 +8331,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8342,8 +8353,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -11005,7 +11021,7 @@ class ReviewOrchestratorTest {
         assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
-        var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var prompts = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService, times(2)).review(any(ReviewSession.class), prompts.capture());
         assertEquals("", prompts.getAllValues().get(1).previousFindings());
         var comment =
@@ -11262,7 +11278,7 @@ class ReviewOrchestratorTest {
                   if (ownAnswer != null) {
                     return ownAnswer.answer(invocation);
                   }
-                  var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+                  var diff = invocation.<PromptInputs>getArgument(1).diff();
                   if (failingCallOn != null && diff.contains(failingCallOn)) {
                     failedCalls++;
                     throw new IllegalStateException("the model did not answer");
@@ -11288,11 +11304,11 @@ class ReviewOrchestratorTest {
 
     /** The diff text of each review call the model got. */
     private List<String> diffsSentToTheModel() {
-      var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var prompts = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService, atLeast(0)).review(any(ReviewSession.class), prompts.capture());
       verify(aiReviewService, atLeast(0))
           .reviewBatch(any(ReviewSession.class), prompts.capture(), anyInt(), anyInt());
-      return prompts.getAllValues().stream().map(AiReviewService.PromptInputs::diff).toList();
+      return prompts.getAllValues().stream().map(PromptInputs::diff).toList();
     }
 
     private void budgetEachCallTo(int tokens) {
@@ -11675,7 +11691,7 @@ class ReviewOrchestratorTest {
             .thenReturn(withBlobs(joinedFiles(pushedAhead, filesOf(lane, after))));
         Answer<ReviewResponse> call =
             invocation -> {
-              var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+              var diff = invocation.<PromptInputs>getArgument(1).diff();
               var raised = run == 1 ? List.of(verifiedByTheSupersededRun()) : own;
               return new ReviewResponse(
                   diff.contains("### src/Main.java") ? raised : List.of(), List.of(), null);
@@ -12168,10 +12184,7 @@ class ReviewOrchestratorTest {
       Answer<ReviewResponse> raisesItAgain =
           invocation ->
               new ReviewResponse(
-                  invocation
-                          .<AiReviewService.PromptInputs>getArgument(1)
-                          .diff()
-                          .contains("### src/Main.java")
+                  invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
                       ? List.of(fresh)
                       : List.of(),
                   List.of(),
@@ -12299,10 +12312,7 @@ class ReviewOrchestratorTest {
       ownAnswer =
           invocation ->
               new ReviewResponse(
-                  invocation
-                          .<AiReviewService.PromptInputs>getArgument(1)
-                          .diff()
-                          .contains("### src/Main.java")
+                  invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
                       ? List.of(own)
                       : List.of(),
                   List.of(),
@@ -12992,7 +13002,7 @@ class ReviewOrchestratorTest {
           .thenReturn(List.of(policy));
       var finding = imageFindingWithRecall(store, new ReviewLearnings.Settings(true, 100, 10, 500));
       assertImagePolicyWasNotApplied(finding);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       assertFalse(inputs.getValue().repoInstructions().contains("[L12]"));
       verify(store).listActive(new RepoScope(123L, TestScopes.REPOSITORY_ID), 100);
@@ -13007,7 +13017,7 @@ class ReviewOrchestratorTest {
           .thenReturn(List.of(policy, convention));
       var finding = imageFindingWithRecall(store, new ReviewLearnings.Settings(true, 100, 1, 3000));
       assertImagePolicyWasNotApplied(finding);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       assertTrue(inputs.getValue().repoInstructions().contains("[L13]"));
       assertFalse(inputs.getValue().repoInstructions().contains("[L12]"));
@@ -13022,7 +13032,7 @@ class ReviewOrchestratorTest {
       var finding =
           imageFindingWithRecall(store, new ReviewLearnings.Settings(true, 100, 10, 3000));
       assertImagePolicyWasNotApplied(finding);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       var guidance = inputs.getValue().repoInstructions();
       assertTrue(guidance.contains("[L12] Convention"), guidance);
@@ -13052,7 +13062,7 @@ class ReviewOrchestratorTest {
       runReview(javaFile());
 
       verify(store).listActive(new RepoScope(123L, TestScopes.REPOSITORY_ID), 100);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       var guidance = inputs.getValue().repoInstructions();
       assertTrue(guidance.contains(PrReviewPrompts.LEARNINGS_REQUEST), guidance);
@@ -13107,7 +13117,7 @@ class ReviewOrchestratorTest {
           new GitHubPullRequestClient.FileDiff(
               "b/Dockerfile", "modified", 1, 1, 2, "@@ -1 +1 @@\n-FROM x:1\n+FROM python:3-slim"));
 
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       var guidance = inputs.getValue().repoInstructions();
       assertTrue(guidance.contains(PrReviewPrompts.LEARNINGS_REQUEST), guidance);
@@ -13148,7 +13158,7 @@ class ReviewOrchestratorTest {
       runReview(javaFile());
 
       verify(learnings, never()).captureSurvivingDeclines(any());
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       assertFalse(inputs.getValue().repoInstructions().contains("Prior Maintainer Decisions"));
     }

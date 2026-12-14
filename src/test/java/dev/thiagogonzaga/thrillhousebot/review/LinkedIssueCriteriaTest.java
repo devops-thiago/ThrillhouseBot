@@ -787,7 +787,7 @@ class LinkedIssueCriteriaTest {
                 List.of(),
                 new CiFailureOverview.Overview(summary, ""),
                 result,
-                new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_256));
+                PrSummaryGenerator.DescriptionSources.builder().linkedIssues(ISSUE_256).build());
 
     assertFalse(rendered.contains("a review pass flags"), rendered);
     assertTrue(
@@ -1130,7 +1130,7 @@ class LinkedIssueCriteriaTest {
             .highestRisk(RiskLevel.HIGH)
             .build();
     // No claim text: every description finding is named, so the pointed one must be held back.
-    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_267);
+    var sources = PrSummaryGenerator.DescriptionSources.builder().linkedIssues(ISSUE_267).build();
 
     var rendered =
         generator.generate(
@@ -1950,14 +1950,16 @@ class LinkedIssueCriteriaTest {
                 List.of(),
                 new CiFailureOverview.Overview(summary, ""),
                 result,
-                new PrSummaryGenerator.DescriptionSources(
-                        "", Set.of(), ISSUE_281, BaseCodeCitations.NONE, verdicts)
-                    .withRecords(
+                PrSummaryGenerator.DescriptionSources.builder()
+                    .linkedIssues(ISSUE_281)
+                    .criterionVerdicts(verdicts)
+                    .records(
                         LinkedIssueRecords.standing(
                             LinkedIssueRecords.ofRound(verdicts, ISSUE_281, "h"),
                             List.of(),
                             ISSUE_281,
-                            "h")));
+                            "h"))
+                    .build());
 
     assertTrue(
         rendered.contains(

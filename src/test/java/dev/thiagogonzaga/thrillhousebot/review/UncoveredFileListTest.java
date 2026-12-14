@@ -32,16 +32,10 @@ class UncoveredFileListTest {
 
   private static ReviewResult.TruncationDetail failed(
       List<String> names, Map<String, String> causes) {
-    return new ReviewResult.TruncationDetail(
-        List.of(),
-        List.of(),
-        List.of(),
-        List.of(),
-        List.of(),
-        names,
-        SummaryDegradation.NONE,
-        VerificationCoverage.EMPTY,
-        causes);
+    return ReviewResult.TruncationDetail.builder()
+        .callFailedFileNames(names)
+        .callFailureCauses(causes)
+        .build();
   }
 
   @Test
@@ -73,16 +67,14 @@ class UncoveredFileListTest {
   @Test
   void everyClassIsListedWithItsReasonOnceOneOfThemIsElided() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            files("omitted", 11),
-            List.of("clipped.java"),
-            List.of("logo.png"),
-            List.of("ceiling.java"),
-            List.of("cut.java"),
-            List.of("failed.java"),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY,
-            Map.of());
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(files("omitted", 11))
+            .clippedFileNames(List.of("clipped.java"))
+            .patchlessFileNames(List.of("logo.png"))
+            .spendCeilingSkippedFileNames(List.of("ceiling.java"))
+            .responseCutFileNames(List.of("cut.java"))
+            .callFailedFileNames(List.of("failed.java"))
+            .build();
 
     var section = UncoveredFileList.section(detail);
 

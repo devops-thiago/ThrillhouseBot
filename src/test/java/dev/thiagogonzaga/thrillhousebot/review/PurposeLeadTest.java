@@ -40,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -510,9 +511,14 @@ class PurposeLeadTest {
         mock(ModelRouter.class));
   }
 
-  private static AiReviewService.PromptInputs inputs() {
-    return new AiReviewService.PromptInputs(
-        "d", "Title: Round 20", "base", "stack", "tests", "", "");
+  private static PromptInputs inputs() {
+    return PromptInputs.builder()
+        .diff("d")
+        .prContext("Title: Round 20")
+        .baseComparison("base")
+        .projectStack("stack")
+        .relatedTests("tests")
+        .build();
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
