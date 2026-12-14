@@ -385,7 +385,7 @@ class GitHubAppConnectorTest {
     return new GitHubBuilder()
         .withConnector(connector)
         .withEndpoint(stub.url())
-        .withOAuthToken(token)
+        .withJwtToken(token)
         .build();
   }
 }
