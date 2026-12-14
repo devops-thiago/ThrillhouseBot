@@ -194,7 +194,7 @@ Reviews, commands, replies and reactions run on an installation token minted
 for the one repository they concern (`github/GitHubAuthClient`), so a leaked
 token does not open the installation's other repositories. Two paths still use
 installation-wide tokens: the dashboard backfill, which lists an installation's
-repositories, and the GitHub App extension's own client, used to read
+repositories and looks up the commits its stored sessions reviewed, and the GitHub App extension's own client, used to read
 repository settings and instructions, check permissions, read linked issues
 and decide dashboard access.
 

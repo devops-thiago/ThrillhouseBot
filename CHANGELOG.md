@@ -165,6 +165,18 @@ All notable changes to ThrillhouseBot.
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
 
+### Security
+
+- **The startup scope backfill needs a reviewed commit, not only a name**: rows stored before
+  0.9.0 were given to the repository that now has their `owner/repo` name when they were not older
+  than it. A repository renamed or transferred to the name of a deleted one keeps its creation
+  date, so it could take the deleted repository's stored reviews and show them on its dashboard.
+  A review session is now filled only when the commit it reviewed is found in the matched
+  repository, and feedback and learnings only when the latest session of their pull request was;
+  everything else stays hidden. Each start looks up at most 500 commits, in a random order, logs
+  how many it found, and leaves the rest and any failed lookup to a later start. Legacy pauses
+  still follow the name. Rows an earlier version already filled are not looked at again.
+
 ### Errata
 
 - The `[0.10.0]` section's **Fixed** entry "An unmet linked-issue criterion stays listed when a

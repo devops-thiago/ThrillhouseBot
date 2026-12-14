@@ -16,13 +16,20 @@
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient.GitCommit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubInstallationClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.InstallationRepository;
@@ -34,10 +41,14 @@ import io.quarkus.runtime.StartupEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Random;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +56,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Fills the installation and repository id of rows stored before #1220, against the real schema.
  * GitHub is mocked: installation 10 belongs to {@code acme} and can access {@code acme/app} (id
- * 100); installation 20 belongs to {@code other}.
+ * 100); installation 20 belongs to {@code other}. Commit {@link #SHA} is in both repositories;
+ * every other commit is absent.
  */
 @QuarkusTest
 class ScopeBackfillTest extends ReviewSessionTestSupport {
@@ -55,17 +67,29 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   /** When the mocked repositories were created: before every row these tests store. */
   private static final Instant CREATED = Instant.parse("2020-01-01T00:00:00Z");
 
+  /** A commit both mocked repositories hold. */
+  private static final String SHA = sha('a');
+
+  /** A commit of a deleted repository: in neither mocked repository. */
+  private static final String DELETED_SHA = sha('d');
+
   @Inject ScopeBackfillStore store;
   @Inject EntityManager em;
 
   private final GitHubAuthClient authClient = mock(GitHubAuthClient.class);
   private final GitHubTokenReads tokenReads = mock(GitHubTokenReads.class);
   private final GitHubInstallationClient installationClient = mock(GitHubInstallationClient.class);
+  private final GitHubGitDataClient gitData = mock(GitHubGitDataClient.class);
   private ScopeBackfill backfill;
+  private long commentId;
 
   @BeforeEach
   void setUp() {
-    backfill = new ScopeBackfill(store, authClient, tokenReads, installationClient);
+    backfill = backfill(ScopeBackfillCommits.MAX_LOOKUPS_PER_START);
+    when(gitData.getCommit(anyString(), anyString(), anyString(), anyString(), anyString()))
+        .thenThrow(new NotFoundException());
+    present("Bearer acme", "acme", "app", SHA);
+    present("Bearer other", "other", "lib", SHA);
     when(authClient.getAuthHeader(10L)).thenReturn("Bearer acme");
     when(authClient.getAuthHeader(20L)).thenReturn("Bearer other");
     when(authClient.listInstallationIds()).thenReturn(List.of(10L, 20L));
@@ -125,6 +149,178 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
     assertEquals(1, ReviewLearning.count("repositoryId is null"));
     // A pause stores no time and only holds reviews back, so it still follows the name.
     assertEquals(1, PausedPr.count("installationId = 10 and repositoryId = 100"));
+    verifyNoInteractions(gitData);
+  }
+
+  @Test
+  void aRepositoryRenamedIntoADeletedOnesNameDoesNotTakeItsRows() throws Exception {
+    // acme/app (a deleted repository) stored these rows; acme/other, created in 2020, was then
+    // renamed to acme/app. Its creation date precedes the rows, but the reviewed commit is not
+    // one of its own.
+    var older = legacySession("acme/app", DELETED_SHA, 1, Instant.now());
+    legacyFeedback("acme/app");
+    legacyLearning(10L, "acme/app");
+    when(tokenReads.installationRepositories("Bearer acme"))
+        .thenReturn(repositories(new Repo(200L, "acme", "app")));
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 0), backfill.backfill());
+
+    ReviewSession hidden = ReviewSession.findById(older.id);
+    assertNull(hidden.getInstallationId());
+    assertNull(hidden.getRepositoryId());
+    assertEquals(1, FindingFeedback.count("installationId is null"));
+    assertEquals(1, ReviewLearning.count("repositoryId is null"));
+    verify(gitData).getCommit("Bearer acme", ACCEPT, "acme", "app", DELETED_SHA);
+  }
+
+  @Test
+  void aRenamedRepositoryReachedThroughTheRedirectNeedsItsCommitToo() throws Exception {
+    var deleted = legacySession("acme/old-name", DELETED_SHA, 1, Instant.now());
+    var genuine = legacySession("acme/old-name");
+    redirect("old-name", 100L);
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 1), backfill.backfill());
+    assertNull(ReviewSession.<ReviewSession>findById(deleted.id).getRepositoryId());
+    assertEquals(100L, ReviewSession.<ReviewSession>findById(genuine.id).getRepositoryId());
+    // Looked up under the repository's current name, not the one the rows were stored under.
+    verify(gitData).getCommit("Bearer acme", ACCEPT, "acme", "app", DELETED_SHA);
+    verify(gitData, never())
+        .getCommit(anyString(), anyString(), anyString(), eq("old-name"), anyString());
+  }
+
+  @Test
+  void aCommitLookupFailureLeavesTheRowsHiddenUntilTheNextStart() throws Exception {
+    var session = legacySession("acme/app");
+    legacyFeedback("acme/app");
+    doThrow(new WebApplicationException(503))
+        .doThrow(new IllegalStateException("timeout"))
+        .doReturn(new GitCommit(SHA, null))
+        .when(gitData)
+        .getCommit("Bearer acme", ACCEPT, "acme", "app", SHA);
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 0), backfill.backfill());
+    assertEquals(new ScopeBackfill.Result(1, 0, 0), backfill.backfill());
+    assertNull(ReviewSession.<ReviewSession>findById(session.id).getRepositoryId());
+    assertEquals(1, FindingFeedback.count("installationId is null"));
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 2), backfill.backfill());
+    assertEquals(1, ReviewSession.count("id = ?1 and repositoryId = 100", session.id));
+  }
+
+  @Test
+  void aCommitGitHubReturnsUnderAnotherShaOrNoneDoesNotVerify() throws Exception {
+    legacySession("acme/app", sha('b'), 1, Instant.now());
+    legacySession("acme/app", sha('c'), 2, Instant.now());
+    doReturn(new GitCommit(sha('e'), null))
+        .when(gitData)
+        .getCommit("Bearer acme", ACCEPT, "acme", "app", sha('b'));
+    doReturn(null).when(gitData).getCommit("Bearer acme", ACCEPT, "acme", "app", sha('c'));
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 0), backfill.backfill());
+    assertEquals(2, ReviewSession.count("installationId is null"));
+  }
+
+  @Test
+  void aSessionWithoutAFullCommitShaIsNeverLookedUp() throws Exception {
+    legacySession("acme/app", "sha", 1, Instant.now());
+    legacySession("acme/app", SHA.toUpperCase(Locale.ROOT), 2, Instant.now());
+    legacySession("acme/app", null, 3, Instant.now());
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 0), backfill.backfill());
+    assertEquals(3, ReviewSession.count("installationId is null"));
+    verifyNoInteractions(gitData);
+  }
+
+  @Test
+  void theInjectedLookupLooksUpEveryCommitOfTwoRepositoriesWithinItsAllowance() throws Exception {
+    backfill =
+        new ScopeBackfill(
+            store, authClient, tokenReads, installationClient, new ScopeBackfillCommits(gitData));
+    legacySession("acme/app");
+    legacySession("other/lib");
+
+    assertEquals(new ScopeBackfill.Result(2, 0, 2), backfill.backfill());
+    assertEquals(1, ReviewSession.count("installationId = 10 and repositoryId = 100"));
+    assertEquals(1, ReviewSession.count("installationId = 20 and repositoryId = 200"));
+  }
+
+  @Test
+  void eachRepositoryAndCommitIsLookedUpOnce() throws Exception {
+    legacySession("acme/app");
+    legacySession("Acme/App", SHA, 2, Instant.now());
+    legacySession("acme/old-name");
+    redirect("old-name", 100L);
+
+    assertEquals(new ScopeBackfill.Result(2, 0, 3), backfill.backfill());
+    verify(gitData, times(1))
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+  }
+
+  @Test
+  void theCommitLookupsOfOneStartAreCappedAndTheRestWait() throws Exception {
+    backfill = backfill(2);
+    for (var c : List.of('1', '2', '3')) {
+      legacySession("acme/app", sha(c), 1, Instant.now());
+      present("Bearer acme", "acme", "app", sha(c));
+    }
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 2), backfill.backfill());
+    verify(gitData, times(2))
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+    assertEquals(1, ReviewSession.count("installationId is null"));
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 1), backfill.backfill());
+    verify(gitData, times(3))
+        .getCommit(anyString(), anyString(), anyString(), anyString(), anyString());
+    assertEquals(0, ReviewSession.count("installationId is null"));
+  }
+
+  @Test
+  void absentCommitsDoNotHoldTheOthersBackForever() throws Exception {
+    backfill = backfill(1);
+    for (var c : List.of('1', '2', '3', '4', '5')) {
+      legacySession("acme/app", sha(c), 1, Instant.now());
+    }
+    var genuine = legacySession("acme/app");
+
+    for (int start = 0; start < 50 && ReviewSession.count("repositoryId = 100") == 0; start++) {
+      backfill.backfill();
+    }
+
+    assertEquals(100L, ReviewSession.<ReviewSession>findById(genuine.id).getRepositoryId());
+    assertEquals(5, ReviewSession.count("installationId is null"));
+  }
+
+  @Test
+  void feedbackAndLearningsFollowTheLatestSessionOfTheirPullRequest() throws Exception {
+    // A deleted acme/app reviewed its pull request 5 first; the repository that took the name
+    // later has a pull request 5 of its own.
+    legacySession("acme/app", DELETED_SHA, 5, Instant.parse("2025-01-01T00:00:00Z"));
+    legacyFeedback("acme/app", 5, Instant.parse("2025-01-02T00:00:00Z"));
+    legacyLearning(10L, "acme/app", 5, Instant.parse("2025-01-02T00:00:00Z"));
+    legacySession("acme/app", SHA, 5, Instant.parse("2025-06-01T00:00:00Z"));
+    legacyFeedback("acme/app", 5, Instant.parse("2025-06-02T00:00:00Z"));
+    legacyLearning(10L, "acme/app", 5, Instant.parse("2025-06-02T00:00:00Z"));
+    // No session of pull request 6 at all, and pull request 7's only one is after the feedback.
+    legacyFeedback("acme/app", 6, Instant.parse("2025-06-02T00:00:00Z"));
+    legacyFeedback("acme/app", 7, Instant.parse("2025-06-02T00:00:00Z"));
+    legacySession("acme/app", SHA, 7, Instant.parse("2025-06-03T00:00:00Z"));
+    // Pull request 8's latest session before the feedback did not verify.
+    legacySession("acme/app", SHA, 8, Instant.parse("2025-06-01T00:00:00Z"));
+    legacySession("acme/app", DELETED_SHA, 8, Instant.parse("2025-06-01T12:00:00Z"));
+    legacyFeedback("acme/app", 8, Instant.parse("2025-06-02T00:00:00Z"));
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 5), backfill.backfill());
+    assertEquals(
+        1,
+        FindingFeedback.count(
+            "repositoryId = 100 and createdAt = ?1", Instant.parse("2025-06-02T00:00:00Z")));
+    assertEquals(4, FindingFeedback.count("installationId is null"));
+    assertEquals(
+        1,
+        ReviewLearning.count(
+            "repositoryId = 100 and createdAt = ?1", Instant.parse("2025-06-02T00:00:00Z")));
+    assertEquals(1, ReviewLearning.count("repositoryId is null"));
   }
 
   @Test
@@ -143,11 +339,7 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   @Test
   void aRenamedRepositoryIsMatchedThroughGitHubsRedirect() throws Exception {
     var session = legacySession("acme/old-name");
-    var moved = mock(Response.class);
-    when(moved.getStatus()).thenReturn(301);
-    when(moved.getHeaderString("Location")).thenReturn("https://api.github.com/repositories/100");
-    when(installationClient.getRepository("Bearer acme", ACCEPT, "acme", "old-name"))
-        .thenReturn(moved);
+    redirect("old-name", 100L);
 
     assertEquals(new ScopeBackfill.Result(1, 0, 1), backfill.backfill());
     ReviewSession filled = ReviewSession.findById(session.id);
@@ -307,11 +499,43 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
         .toList();
   }
 
+  private ScopeBackfill backfill(int maxLookups) {
+    return new ScopeBackfill(
+        store,
+        authClient,
+        tokenReads,
+        installationClient,
+        new ScopeBackfillCommits(gitData, maxLookups, new Random(7)));
+  }
+
+  private static String sha(char digit) {
+    return String.valueOf(digit).repeat(40);
+  }
+
+  private void present(String auth, String owner, String repo, String sha) {
+    doReturn(new GitCommit(sha, null)).when(gitData).getCommit(auth, ACCEPT, owner, repo, sha);
+  }
+
+  private void redirect(String oldName, long repositoryId) {
+    var moved = mock(Response.class);
+    when(moved.getStatus()).thenReturn(301);
+    when(moved.getHeaderString("Location"))
+        .thenReturn("https://api.github.com/repositories/" + repositoryId);
+    when(installationClient.getRepository("Bearer acme", ACCEPT, "acme", oldName))
+        .thenReturn(moved);
+  }
+
   private ReviewSession legacySession(String repository) throws Exception {
+    return legacySession(repository, SHA, 1, Instant.now());
+  }
+
+  private ReviewSession legacySession(String repository, String sha, int prNumber, Instant at)
+      throws Exception {
     tx.begin();
-    var session = ReviewSession.create(ACME_APP, repository, 1, "PR", "sha");
+    var session = ReviewSession.create(ACME_APP, repository, prNumber, "PR", sha);
     session.installationId = null;
     session.repositoryId = null;
+    session.timestamp = at;
     session.persist();
     tx.commit();
     return session;
@@ -329,26 +553,40 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   }
 
   private void legacyFeedback(String repository) throws Exception {
+    legacyFeedback(repository, 1, Instant.now());
+  }
+
+  private void legacyFeedback(String repository, int prNumber, Instant at) throws Exception {
     tx.begin();
     em.createNativeQuery(
             "insert into finding_feedback (id, createdat, githubcommentid, prnumber, reactorlogin,"
                 + " repository, signal, source) values (nextval('finding_feedback_seq'),"
-                + " current_timestamp, 1, 1, 'u', ?1, 'useful', 'reaction')")
-        .setParameter(1, repository)
+                + " ?1, ?4, ?2, 'u', ?3, 'useful', 'reaction')")
+        .setParameter(1, at)
+        .setParameter(2, prNumber)
+        .setParameter(3, repository)
+        .setParameter(4, ++commentId)
         .executeUpdate();
     tx.commit();
   }
 
   private void legacyLearning(long installationId, String repository) throws Exception {
+    legacyLearning(installationId, repository, 1, Instant.now());
+  }
+
+  private void legacyLearning(long installationId, String repository, int prNumber, Instant at)
+      throws Exception {
     tx.begin();
     em.createNativeQuery(
             "insert into review_learning (id, active, author, createdat, dedupkey, installationid,"
                 + " kind, repository, sourceprnumber, sourceurl, text) values"
-                + " (nextval('review_learning_seq'), true, 'm', current_timestamp, ?1, ?2,"
-                + " 'convention', ?3, 1, 'u', 't')")
-        .setParameter(1, "key-" + installationId + repository)
-        .setParameter(2, installationId)
-        .setParameter(3, repository)
+                + " (nextval('review_learning_seq'), true, 'm', ?1, ?2, ?3,"
+                + " 'convention', ?4, ?5, 'u', 't')")
+        .setParameter(1, at)
+        .setParameter(2, "key-" + installationId + repository + at)
+        .setParameter(3, installationId)
+        .setParameter(4, repository)
+        .setParameter(5, prNumber)
         .executeUpdate();
     tx.commit();
   }

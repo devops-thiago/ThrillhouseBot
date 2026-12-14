@@ -16,40 +16,47 @@
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
-import dev.thiagogonzaga.thrillhousebot.review.FindingFeedbackRepository;
-import dev.thiagogonzaga.thrillhousebot.review.ReviewLearningRepository;
 import dev.thiagogonzaga.thrillhousebot.webhook.PausedPrRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.persistence.Query;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
  * The database side of {@link ScopeBackfill}: finds the repositories that still have rows without
- * an installation or repository id, and fills those rows once a repository is matched. Short
- * transactions only; the GitHub calls happen outside them.
+ * an installation or repository id, the commits their sessions reviewed, and fills those rows once
+ * a repository is matched and the commits are found in it. Short transactions only; the GitHub
+ * calls happen outside them.
  */
 @ApplicationScoped
 public class ScopeBackfillStore {
 
+  /**
+   * The latest session of the row's pull request (same name and number) stored at or before it is
+   * one filled with the scope ({@code ?1}, {@code ?2}): one exists, and no session of the pull
+   * request outside the scope lies between it and the row. {@code ?3} is the name; the row is
+   * {@code r}, its pull request number {@code %1$s} and its time {@code r.createdAt}.
+   */
+  private static final String LATEST_SESSION_FILLED =
+      " and exists (select 1 from ReviewSession s where s.installationId = ?1"
+          + " and s.repositoryId = ?2 and lower(s.repository) = ?3 and s.prNumber = r.%1$s"
+          + " and s.timestamp <= r.createdAt and not exists (select 1 from ReviewSession u"
+          + " where lower(u.repository) = ?3 and u.prNumber = r.%1$s"
+          + " and (u.repositoryId is null or u.repositoryId <> ?2)"
+          + " and u.timestamp > s.timestamp and u.timestamp <= r.createdAt))";
+
   private final ReviewSessionRepository sessions;
   private final PausedPrRepository pauses;
-  private final FindingFeedbackRepository feedback;
-  private final ReviewLearningRepository learnings;
 
   @Inject
-  public ScopeBackfillStore(
-      ReviewSessionRepository sessions,
-      PausedPrRepository pauses,
-      FindingFeedbackRepository feedback,
-      ReviewLearningRepository learnings) {
+  public ScopeBackfillStore(ReviewSessionRepository sessions, PausedPrRepository pauses) {
     this.sessions = sessions;
     this.pauses = pauses;
-    this.feedback = feedback;
-    this.learnings = learnings;
   }
 
   /** Lower-cased {@code owner/repo} names that still have rows without a scope, in any table. */
@@ -72,20 +79,48 @@ public class ScopeBackfillStore {
   }
 
   /**
-   * Gives every unscoped row of {@code repository} (any casing) stored at or after {@code
-   * createdAt} the matched scope, and returns how many rows changed. Older rows belong to an
-   * earlier repository of the same name and stay unscoped; with no {@code createdAt} no review,
-   * feedback or learning row is filled. A learning already names its installation, so it is filled
-   * only when that matches. A legacy pause whose pull request is already paused under the scope is
-   * removed rather than duplicated; pauses carry no time and only hold reviews back, so they are
-   * matched by name alone.
+   * The distinct commits reviewed by the unscoped sessions of {@code repository} (lower-cased)
+   * stored at or after {@code since}.
    */
   @Transactional
-  public int apply(String repository, RepoScope scope, Instant createdAt) {
+  public List<String> unscopedCommits(String repository, Instant since) {
+    return sessions
+        .getEntityManager()
+        .createQuery(
+            "select distinct s.commitSha from ReviewSession s where s.installationId is null"
+                + " and lower(s.repository) = ?1 and s.timestamp >= ?2"
+                + " and s.commitSha is not null",
+            String.class)
+        .setParameter(1, repository)
+        .setParameter(2, since)
+        .getResultList();
+  }
+
+  /**
+   * Gives the matched scope to the unscoped rows of {@code repository} (any casing) that belong to
+   * it, and returns how many rows changed. Only rows stored at or after {@code createdAt} are
+   * considered, and with no {@code createdAt} no review, feedback or learning row is filled.
+   *
+   * <p>A session is filled when the commit it reviewed is one of {@code verifiedCommits}, the
+   * commits found in the matched repository. Feedback and learnings name only a pull request
+   * number, which an earlier repository of the same name also used, so each is filled when the
+   * latest session of its pull request stored at or before it is filled with this scope. With no
+   * such session, or a later one still unscoped, it stays hidden. A learning already names its
+   * installation, so it is filled only when that matches too.
+   *
+   * <p>A legacy pause whose pull request is already paused under the scope is removed rather than
+   * duplicated. Pauses follow the name alone: they hold no content and no time, the dashboard does
+   * not show them, and {@code PrPauseService} already honors an unscoped pause by its name, so
+   * filling one changes what it applies to only through a rename, where a maintainer lifts it with
+   * {@code /resume}.
+   */
+  @Transactional
+  public int apply(
+      String repository, RepoScope scope, Instant createdAt, Set<String> verifiedCommits) {
     var name = repository.strip().toLowerCase(Locale.ROOT);
     var installationId = scope.installationId();
     var repositoryId = scope.repositoryId();
-    var changed = createdAt == null ? 0 : fillSince(name, scope, createdAt);
+    var changed = createdAt == null ? 0 : fillVerified(name, scope, createdAt, verifiedCommits);
     for (var pause : pauses.list("installationId is null and lower(repository) = ?1", name)) {
       var alreadyPaused =
           pauses.count(
@@ -106,33 +141,50 @@ public class ScopeBackfillStore {
     return changed;
   }
 
-  private int fillSince(String name, RepoScope scope, Instant since) {
-    var installationId = scope.installationId();
-    var repositoryId = scope.repositoryId();
+  private int fillVerified(String name, RepoScope scope, Instant since, Set<String> verified) {
     var changed =
-        sessions.update(
-            "installationId = ?1, repositoryId = ?2"
-                + " where installationId is null and lower(repository) = ?3 and timestamp >= ?4",
-            installationId,
-            repositoryId,
-            name,
-            since);
+        verified.isEmpty()
+            ? 0
+            : update(
+                    "update ReviewSession set installationId = ?1, repositoryId = ?2"
+                        + " where installationId is null and lower(repository) = ?3"
+                        + " and timestamp >= ?4 and commitSha in ?5",
+                    name,
+                    scope,
+                    since)
+                .setParameter(5, verified)
+                .executeUpdate();
     changed +=
-        feedback.update(
-            "installationId = ?1, repositoryId = ?2"
-                + " where installationId is null and lower(repository) = ?3 and createdAt >= ?4",
-            installationId,
-            repositoryId,
-            name,
-            since);
+        update(
+                "update FindingFeedback r set r.installationId = ?1, r.repositoryId = ?2"
+                    + " where r.installationId is null and lower(r.repository) = ?3"
+                    + " and r.createdAt >= ?4"
+                    + LATEST_SESSION_FILLED.formatted("prNumber"),
+                name,
+                scope,
+                since)
+            .executeUpdate();
     changed +=
-        learnings.update(
-            "repositoryId = ?2 where repositoryId is null and installationId = ?1"
-                + " and lower(repository) = ?3 and createdAt >= ?4",
-            installationId,
-            repositoryId,
-            name,
-            since);
+        update(
+                "update ReviewLearning r set r.repositoryId = ?2"
+                    + " where r.repositoryId is null and r.installationId = ?1"
+                    + " and lower(r.repository) = ?3 and r.createdAt >= ?4"
+                    + LATEST_SESSION_FILLED.formatted("sourcePrNumber"),
+                name,
+                scope,
+                since)
+            .executeUpdate();
     return changed;
+  }
+
+  /** An update taking the scope as {@code ?1} and {@code ?2}, the name and the time as ?3, ?4. */
+  private Query update(String statement, String name, RepoScope scope, Instant since) {
+    return sessions
+        .getEntityManager()
+        .createQuery(statement)
+        .setParameter(1, scope.installationId())
+        .setParameter(2, scope.repositoryId())
+        .setParameter(3, name)
+        .setParameter(4, since);
   }
 }
