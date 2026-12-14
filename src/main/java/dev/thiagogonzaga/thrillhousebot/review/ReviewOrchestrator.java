@@ -399,21 +399,7 @@ public class ReviewOrchestrator {
     var tracked = false;
     var heldOnCi = false;
     try {
-      var resolved = contextLoader.resolveMissingPrDetails(auth, request);
-      req = resolved;
-      if (resolved != request) {
-        applySessionState(
-            session,
-            s -> {
-              s.setPrTitle(resolved.prTitle());
-              s.setCommitSha(resolved.commitSha());
-            });
-      }
-      if (!namesHead && namesCommit(resolved.commitSha())) {
-        Log.infof(
-            "Reviewing %s/%s #%d at its head %s",
-            resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
-      }
+      req = resolveDetails(auth, request, session, namesHead);
       // Tracked before the CI gate is read (#825): CI that completes during the model call
       // completes after that read, and its event must still find this pull request so a recheck
       // can be queued behind this run.
@@ -722,6 +708,30 @@ public class ReviewOrchestrator {
       }
     }
     return headReviewed(resultSurfaced, req);
+  }
+
+  /**
+   * The request with the title and head a request that named none is given ({@link
+   * ReviewContextLoader#resolveMissingPrDetails}), kept on the session too. A head read for a
+   * request that named none is logged.
+   */
+  private ReviewRequest resolveDetails(
+      String auth, ReviewRequest request, ReviewSession session, boolean namesHead) {
+    var resolved = contextLoader.resolveMissingPrDetails(auth, request);
+    if (resolved != request) {
+      applySessionState(
+          session,
+          s -> {
+            s.setPrTitle(resolved.prTitle());
+            s.setCommitSha(resolved.commitSha());
+          });
+    }
+    if (!namesHead && namesCommit(resolved.commitSha())) {
+      Log.infof(
+          "Reviewing %s/%s #%d at its head %s",
+          resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
+    }
+    return resolved;
   }
 
   /**
