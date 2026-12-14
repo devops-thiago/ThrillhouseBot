@@ -37,7 +37,8 @@ import org.slf4j.LoggerFactory;
  * about to serve on that thread is charged to it first ({@link #admits}). The orchestrator opens it
  * before the round's first read; the publication, the approval withdrawals and the hiding of
  * outdated output rejoin it (#1799). Before, only those opened one, each its own, so a round's
- * reads and its summary write were charged to none. A read on another thread, such as the CI
+ * reads and its summary write were charged to none. The dispatcher opens one too for each run of a
+ * withdrawal after a push, over all its attempts. A read on any other thread, such as the CI
  * reading a round starts beside its context load, is bounded per call only. The wait that crosses
  * the ceiling is still served — the overrun is bounded by one clamped wait, and refusing it would
  * throw away waiting already paid for — and it is warned about once, naming the review. Every

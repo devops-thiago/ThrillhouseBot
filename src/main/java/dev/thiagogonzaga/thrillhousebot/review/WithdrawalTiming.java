@@ -15,7 +15,9 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import java.time.Duration;
 
 /**
@@ -27,6 +29,33 @@ import java.time.Duration;
  */
 @ApplicationScoped
 public class WithdrawalTiming {
+
+  private final Duration retryBudget;
+
+  /** A timing with no retry budget: every wait is admitted. For the proxy and the tests. */
+  public WithdrawalTiming() {
+    this(Duration.ZERO);
+  }
+
+  /** The timing production uses: the review's retry budget bounds one withdrawal run. */
+  @Inject
+  WithdrawalTiming(ThrillhouseConfig config) {
+    this(config.github().writeRetryBudget());
+  }
+
+  WithdrawalTiming(Duration retryBudget) {
+    this.retryBudget = retryBudget;
+  }
+
+  /**
+   * The ceiling on the waits one withdrawal run may serve across all of its attempts (#1799): the
+   * listing of reviews and the dismissals repeat a server error, and the run holds the pull
+   * request's slot while they wait. {@code GITHUB_WRITE_RETRY_BUDGET}, as for a review; zero admits
+   * every wait.
+   */
+  public Duration retryBudget() {
+    return retryBudget;
+  }
 
   /** Waits {@code delay}; {@code false} when the wait was interrupted, which stays set. */
   public boolean pause(Duration delay) {

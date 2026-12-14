@@ -1662,7 +1662,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   past 30 seconds, `Retry-After` honoured, else 5, 10, 15 seconds) and never holds the pacer. A
   review round runs inside one `GitHubWriteBudget` ledger (`ReviewOrchestrator.review`), which its
   publication, approval withdrawals and hiding rejoin, so its read and write waits share
-  `GITHUB_WRITE_RETRY_BUDGET`; a read on another thread (the round's early CI reading) is bounded
+  `GITHUB_WRITE_RETRY_BUDGET`. An approval withdrawal run (`ReviewDispatcher.runWithdrawal`) opens
+  one ledger, from `WithdrawalTiming.retryBudget`, over all of its attempts, listing included. A
+  read on any other thread (the round's early CI reading, `CiHoldRevisit`, commands) is bounded
   per call only. `WebhookEvents.routeEvent` runs inside
   `GitHubWriteBudget.withoutServerErrorWaits`, so a read on the delivery's thread keeps one
   attempt. A timeout is not repeated.
