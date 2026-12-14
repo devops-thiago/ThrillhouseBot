@@ -506,7 +506,11 @@ final class BotNameReplies {
     var comments = mock(GitHubCommentClient.class);
     var publisher = publisher(identity, mock(GitHubReviewClient.class), comments, 0);
     publisher.postTruncationFailureNotice(
-        "auth", OWNER, REPO, PR, new TruncationReport(ModelLane.ACTIVE, null, null, null));
+        "auth",
+        OWNER,
+        REPO,
+        PR,
+        new TruncationReport(ModelLane.ACTIVE, null, null, null).failureExplanation());
     publisher.postContextWindowFailureNotice("auth", OWNER, REPO, PR);
     return posted(comments);
   }

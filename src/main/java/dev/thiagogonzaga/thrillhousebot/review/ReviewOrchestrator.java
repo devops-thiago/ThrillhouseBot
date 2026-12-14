@@ -989,7 +989,11 @@ public class ReviewOrchestrator {
 
     if (truncation.isPresent()) {
       reviewPublisher.postTruncationFailureNotice(
-          auth, req.owner(), req.repo(), req.prNumber(), truncation.get().report());
+          auth,
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          truncation.get().report().failureExplanation());
     } else if (contextWindow.isPresent()) {
       reviewPublisher.postContextWindowFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
     } else {

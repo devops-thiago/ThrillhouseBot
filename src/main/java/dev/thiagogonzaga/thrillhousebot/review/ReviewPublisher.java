@@ -26,7 +26,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
-import dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -693,9 +692,10 @@ public class ReviewPublisher {
    * the completion and prompt tokens the provider billed. It advises raising the setting only when
    * the billed completion reached it; a stop short of the cap is a provider-side bound a higher
    * setting will not move, and the notice says so rather than sending the operator to it (#895).
+   * {@code explanation} is that part, {@code TruncationReport.failureExplanation}.
    */
   void postTruncationFailureNotice(
-      String auth, String owner, String repo, int prNumber, TruncationReport report) {
+      String auth, String owner, String repo, int prNumber, String explanation) {
     postFailureNoticeComment(
         auth,
         owner,
@@ -707,11 +707,7 @@ public class ReviewPublisher {
             The model's response was cut on a length limit (`finish_reason=length`), so the \
             review output was incomplete."""
             + " "
-            + report.describe(TruncationReport.MARKDOWN)
-            + (report.advisesASettingChange()
-                ? " Retrying without that change would be cut the same way; make it, then run"
-                    + " `/review` again."
-                : ""));
+            + explanation);
   }
 
   /**
