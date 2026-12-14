@@ -33,7 +33,7 @@ All notable changes to ThrillhouseBot.
   criterion: it gives way to the criterion's line and leaves when the criterion is judged met. The
   ribbon's "Description gaps" count drops with them. Gaps about different criteria or about
   another issue stay apart as before.
-
+- **A secret finding on a folded block is no longer dropped** (#1729): the stand-in screen read the `>` of a `KEY: >-` header as an angle bracket, so a finding on that key's line was dropped whatever the indented lines below it held, a credential written out in full included. A block header is now a written-out value, so such a finding is kept, and so is a carried one. Literal headers (`|`, `|-`) behave as before.
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created
