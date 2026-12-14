@@ -16,7 +16,6 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -102,25 +101,7 @@ final class OpenFindingNames {
       List<Finding> postedNow,
       List<Finding> raisedNow,
       BotIdentity botIdentity,
-      String pullRequestUrl) {
-
-    /** The threads of the pull request {@code owner}/{@code repo}#{@code prNumber}. */
-    static Threads of(
-        InlineComments inlineComments,
-        List<Finding> postedNow,
-        List<Finding> raisedNow,
-        BotIdentity botIdentity,
-        String owner,
-        String repo,
-        int prNumber) {
-      return new Threads(
-          inlineComments,
-          postedNow,
-          raisedNow,
-          botIdentity,
-          GitHubUrls.pullRequest(owner, repo, prNumber));
-    }
-  }
+      String pullRequestUrl) {}
 
   /**
    * How to clear or decline an open item that has no review thread: the two comments {@code
