@@ -9390,6 +9390,43 @@ class ReviewOrchestratorTest {
       }
     }
 
+    /**
+     * A session write that fails once the request's details were read leaves the failure reported
+     * for the head and title read, not for the blank ones the request carried (#1799).
+     */
+    @Test
+    void aSessionWriteThatFailsAfterTheDetailsWereReadReportsTheResolvedRequest() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(7);
+        when(session.getPrTitle()).thenReturn("(manual review)");
+        when(session.getCommitSha()).thenReturn("");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+            .thenReturn(
+                new GitHubPullRequestClient.PullRequestDetails(
+                    "add new API",
+                    "Adds a new API endpoint",
+                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
+                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+        doThrow(new IllegalStateException("session store down")).when(session).setPrTitle(any());
+
+        assertEquals(Optional.empty(), orchestrator.review(manualRequest("")));
+
+        var reported = ArgumentCaptor.forClass(ReviewOrchestrator.ReviewRequest.class);
+        verify(notifier).reviewFailed(reported.capture(), any(), any());
+        assertEquals("headsha1234", reported.getValue().commitSha());
+        assertEquals("add new API", reported.getValue().prTitle());
+      }
+    }
+
     @Test
     void reviewShouldUpdateSessionWithResolvedTitleAndSha() {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {

@@ -399,7 +399,9 @@ public class ReviewOrchestrator {
     var tracked = false;
     var heldOnCi = false;
     try {
-      req = resolveDetails(auth, request, session, namesHead);
+      req = contextLoader.resolveMissingPrDetails(auth, request);
+      // Assigned first: a session write that fails below still reports the head and title read.
+      recordResolved(session, request, req, namesHead);
       // Tracked before the CI gate is read (#825): CI that completes during the model call
       // completes after that read, and its event must still find this pull request so a recheck
       // can be queued behind this run.
@@ -711,13 +713,12 @@ public class ReviewOrchestrator {
   }
 
   /**
-   * The request with the title and head a request that named none is given ({@link
-   * ReviewContextLoader#resolveMissingPrDetails}), kept on the session too. A head read for a
-   * request that named none is logged.
+   * Keeps on the session the title and head a request that named none was given ({@link
+   * ReviewContextLoader#resolveMissingPrDetails}), and logs a head read for a request that named
+   * none.
    */
-  private ReviewRequest resolveDetails(
-      String auth, ReviewRequest request, ReviewSession session, boolean namesHead) {
-    var resolved = contextLoader.resolveMissingPrDetails(auth, request);
+  private void recordResolved(
+      ReviewSession session, ReviewRequest request, ReviewRequest resolved, boolean namesHead) {
     if (resolved != request) {
       applySessionState(
           session,
@@ -731,7 +732,6 @@ public class ReviewOrchestrator {
           "Reviewing %s/%s #%d at its head %s",
           resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
     }
-    return resolved;
   }
 
   /**
