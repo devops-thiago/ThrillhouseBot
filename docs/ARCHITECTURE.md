@@ -822,8 +822,9 @@ only rows stored after the matched repository was created, since older ones belo
 repository of the same name. A rename or a transfer keeps the creation date, so that alone does
 not tell the repository from a deleted one whose name it took: a review session is filled only
 when the commit it reviewed is found in the matched repository (`ScopeBackfillCommits`, at most
-500 lookups per start), and feedback and learnings only when every session of their pull request
-stored before them was filled for that repository. A row it cannot match keeps a null
+100 lookups per start, stopping early on a throttle, repeated failures or a minute), and feedback
+and learnings only when every session of their pull request stored before them was filled for
+that repository. A row it cannot match keeps a null
 scope and is never read, except a pause, which is still honored and lifted by its exact name so
 that a pause a maintainer asked for is not silently dropped. The two startup maintenance passes,
 `InterruptedSessionReconciler` and `SessionCostBackfill`, read every session by design.
