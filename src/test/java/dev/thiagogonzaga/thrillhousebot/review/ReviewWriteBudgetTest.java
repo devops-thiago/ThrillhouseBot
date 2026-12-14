@@ -84,7 +84,9 @@ class ReviewWriteBudgetTest {
         mock(PrLabeler.class),
         config,
         BotIdentity.of("thrillhousebot[bot]"),
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(
+            reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   /**
@@ -311,6 +313,12 @@ class ReviewWriteBudgetTest {
     @Override
     public void deletePendingReviewOnce(
         String auth, String accept, String owner, String repo, int pullNumber, long reviewId) {
+      throw new UnsupportedOperationException("not part of this seam");
+    }
+
+    @Override
+    public void deletePullRequestCommentOnce(
+        String auth, String accept, String owner, String repo, long commentId) {
       throw new UnsupportedOperationException("not part of this seam");
     }
 

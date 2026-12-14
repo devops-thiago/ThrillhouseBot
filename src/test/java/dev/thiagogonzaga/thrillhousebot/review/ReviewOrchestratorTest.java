@@ -236,7 +236,8 @@ class ReviewOrchestratorTest {
             labeler,
             config,
             BOT_ID,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviewClient, BOT_ID, new WithdrawalTiming()));
     verdictBuilder =
         new VerdictBuilder(summaryGenerator, followUpAnalyzer, BOT_ID, BlockingStrictness.BALANCED);
     var budgetPlanner =
@@ -5475,6 +5476,30 @@ class ReviewOrchestratorTest {
       verify(broadcaster).broadcast(any(SessionEventBroadcaster.SessionEvent.class));
       assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
       assertEquals("boom", session.getErrorMessage());
+    }
+
+    /** #1767: the notice names the inline comments a failed review post left on the PR. */
+    @Test
+    void theFailureNoticeSaysWhenTheFailedPostLeftInlineCommentsBehind() {
+      var session = new ReviewSession();
+      session.id = 4L;
+      session.setRepository("owner/repo");
+      session.setPrNumber(42);
+      session.setPrTitle("Test PR");
+      session.setCommitSha("abcdefgh");
+      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      var lost = ReviewPostException.ambiguous("review lost", null).leavingThreads(1);
+
+      orchestrator.handleReviewFailure(
+          "Bearer tok", reviewRequest(), session, 0L, new RuntimeException("wrapped", lost));
+
+      var notice = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient)
+          .createComment(
+              eq("Bearer tok"), anyString(), eq("owner"), eq("repo"), eq(42), notice.capture());
+      assertTrue(
+          notice.getValue().body().contains("An inline comment this attempt posted may still be"),
+          notice.getValue().body());
     }
 
     @Test
@@ -13291,7 +13316,8 @@ class ReviewOrchestratorTest {
               labeler,
               config,
               BOT_ID,
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new StrandedThreads(reviewClient, BOT_ID, new WithdrawalTiming()));
       var realOrchestrator = newOrchestrator();
 
       realOrchestrator.review(
@@ -13367,7 +13393,8 @@ class ReviewOrchestratorTest {
               labeler,
               config,
               BOT_ID,
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new StrandedThreads(reviewClient, BOT_ID, new WithdrawalTiming()));
       orchestrator = newOrchestrator(new OutdatedOutputHider(config, visibility, BOT_ID));
       // VerdictBuilder always calls generate(SummaryRequest, SummaryInputs). The class setup stubs
       // that overload to an empty summary, which publishes no comment.

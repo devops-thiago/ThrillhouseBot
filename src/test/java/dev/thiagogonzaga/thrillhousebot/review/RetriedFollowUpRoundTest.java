@@ -219,7 +219,8 @@ class RetriedFollowUpRoundTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
   }
 
   @Test

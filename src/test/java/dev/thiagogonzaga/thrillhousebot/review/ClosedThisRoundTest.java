@@ -265,7 +265,8 @@ class ClosedThisRoundTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(mock(GitHubReviewClient.class), BOT, new WithdrawalTiming()));
     var result =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null))
             .summaryMarkdown(summary)

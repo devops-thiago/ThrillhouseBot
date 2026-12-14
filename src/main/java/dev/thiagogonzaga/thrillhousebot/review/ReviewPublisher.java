@@ -27,7 +27,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
-import dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -78,6 +77,7 @@ public class ReviewPublisher {
   private final BotIdentity botIdentity;
   private final PendingReviewGuard pendingReviewGuard;
   private final ApprovalWithdrawals approvalWithdrawals;
+  private final StrandedThreads strandedThreads;
 
   /**
    * The summary comment the running round wrote, or found already holding its summary, by pull
@@ -100,7 +100,8 @@ public class ReviewPublisher {
       PrLabeler labeler,
       ThrillhouseConfig config,
       BotIdentity botIdentity,
-      PendingReviewGuard pendingReviewGuard) {
+      PendingReviewGuard pendingReviewGuard,
+      StrandedThreads strandedThreads) {
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
     this.reviewThreadService = reviewThreadService;
@@ -110,6 +111,7 @@ public class ReviewPublisher {
     this.botIdentity = botIdentity;
     this.pendingReviewGuard = pendingReviewGuard;
     this.approvalWithdrawals = new ApprovalWithdrawals(reviewClient, config, botIdentity);
+    this.strandedThreads = strandedThreads;
     this.inlineThreads =
         new InlineFindingThreads(
             reviewClient, reviewThreadService, suggestionFormatter, config, botIdentity);
@@ -647,8 +649,11 @@ public class ReviewPublisher {
    * surfaced. Best-effort: a failure to post it is logged, not propagated. The retry it advises
    * mentions the bot as this installation's {@linkplain BotIdentity#primaryMention() primary
    * mention}, which is a name the bot answers to, written for a code span as /help writes it.
+   * {@code threadsLeft} is how many inline comments the failed round posted on their own that may
+   * still be on the pull request (#1767); the notice says so when there are any, since no later
+   * round reads a failed round's findings.
    */
-  void postFailureNotice(String auth, String owner, String repo, int prNumber) {
+  void postFailureNotice(String auth, String owner, String repo, int prNumber, int threadsLeft) {
     postFailureNoticeComment(
         auth,
         owner,
@@ -657,7 +662,26 @@ public class ReviewPublisher {
         OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(botIdentity))
             + "\n\nThe review service encountered an error. Please reply with `/review` or `@"
             + MarkdownSafe.inlineCode(botIdentity.primaryMention())
-            + " review` to retry.");
+            + " review` to retry."
+            + threadsLeftNote(threadsLeft));
+  }
+
+  private static String threadsLeftNote(int threadsLeft) {
+    if (threadsLeft <= 0) {
+      return "";
+    }
+    return threadsLeft == 1
+        ? """
+
+
+            An inline comment this attempt posted may still be on the pull request. Later \
+            reviews do not track it, so resolve it by hand once it is dealt with."""
+        : """
+
+
+            COUNT inline comments this attempt posted may still be on the pull request. Later \
+            reviews do not track them, so resolve them by hand once they are dealt with."""
+            .replace("COUNT", Integer.toString(threadsLeft));
   }
 
   /**
@@ -669,9 +693,10 @@ public class ReviewPublisher {
    * the completion and prompt tokens the provider billed. It advises raising the setting only when
    * the billed completion reached it; a stop short of the cap is a provider-side bound a higher
    * setting will not move, and the notice says so rather than sending the operator to it (#895).
+   * {@code explanation} is that part, {@code TruncationReport.failureExplanation}.
    */
   void postTruncationFailureNotice(
-      String auth, String owner, String repo, int prNumber, TruncationReport report) {
+      String auth, String owner, String repo, int prNumber, String explanation) {
     postFailureNoticeComment(
         auth,
         owner,
@@ -683,11 +708,7 @@ public class ReviewPublisher {
             The model's response was cut on a length limit (`finish_reason=length`), so the \
             review output was incomplete."""
             + " "
-            + report.describe(TruncationReport.MARKDOWN)
-            + (report.advisesASettingChange()
-                ? " Retrying without that change would be cut the same way; make it, then run"
-                    + " `/review` again."
-                : ""));
+            + explanation);
   }
 
   /**
@@ -745,6 +766,8 @@ public class ReviewPublisher {
    *     reader to a summary that lacks the items
    * @param inlineComments the PR's inline comments as this run's context load read them, which the
    *     still-open list links its rows to (#1436), and whether that read is complete
+   * @param priorReviewsRead false when that fetch failed, so {@code priorReviews} cannot tell a
+   *     review posted before this round from one this round posted (#1767)
    */
   record PostReviewRequest(
       String auth,
@@ -761,7 +784,8 @@ public class ReviewPublisher {
       Function<Finding, String> basis,
       boolean summaryListsDoubleCheck,
       InlineComments inlineComments,
-      Function<Finding, String> provenance) {
+      Function<Finding, String> provenance,
+      boolean priorReviewsRead) {
     PostReviewRequest {
       followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
       priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
@@ -779,10 +803,10 @@ public class ReviewPublisher {
      * <p>Every other component starts as a caller with nothing more to report: no summary posted,
      * so no review-suppressing skip can fire; no previous round, so nothing is named as closed; an
      * empty follow-up delta section; no prior reviews, so the summary-only skip never fires and the
-     * review posts (#1144); no basis and no provenance; a summary that does not list the
-     * double-check items; and no inline comment needed. {@code basis} and {@code provenance} share
-     * a type, as {@code summaryPosted} and {@code summaryListsDoubleCheck} do, so each is set by
-     * name.
+     * review posts (#1144), and those prior reviews counted as listed (#1767); no basis and no
+     * provenance; a summary that does not list the double-check items; and no inline comment
+     * needed. {@code basis} and {@code provenance} share a type, as {@code summaryPosted} and
+     * {@code summaryListsDoubleCheck} do, so each is set by name.
      */
     static Builder builder(String owner, String repo, int prNumber) {
       return new Builder(owner, repo, prNumber);
@@ -805,7 +829,8 @@ public class ReviewPublisher {
           .basis(basis)
           .summaryListsDoubleCheck(summaryListsDoubleCheck)
           .inlineComments(inlineComments)
-          .provenance(provenance);
+          .provenance(provenance)
+          .priorReviewsRead(priorReviewsRead);
     }
 
     /**
@@ -827,6 +852,7 @@ public class ReviewPublisher {
       private boolean summaryListsDoubleCheck;
       private InlineComments inlineComments = InlineComments.NONE;
       private Function<Finding, String> provenance = InlineFindingThreads.NO_PROVENANCE;
+      private boolean priorReviewsRead = true;
 
       private Builder(String owner, String repo, int prNumber) {
         this.owner = owner;
@@ -899,6 +925,15 @@ public class ReviewPublisher {
       }
 
       /**
+       * Whether the prior reviews were listed before the round began; true unless set, so an empty
+       * list means there are none.
+       */
+      Builder priorReviewsRead(boolean priorReviewsRead) {
+        this.priorReviewsRead = priorReviewsRead;
+        return this;
+      }
+
+      /**
        * @throws IllegalStateException when the token, the head commit, the result or the line
        *     resolver was never set
        */
@@ -922,7 +957,8 @@ public class ReviewPublisher {
             basis,
             summaryListsDoubleCheck,
             inlineComments,
-            provenance);
+            provenance,
+            priorReviewsRead);
       }
     }
   }
@@ -1106,13 +1142,19 @@ public class ReviewPublisher {
           : ManifestThreads.PostedThreads.NONE;
     }
     if (!bodyParts.isEmpty()) {
-      createReviewWithFallback(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          new GitHubReviewClient.CreateReviewRequest(
-              commitSha, String.join("\n\n", bodyParts), event, List.of()));
+      try {
+        createReviewWithFallback(
+            auth,
+            owner,
+            repo,
+            prNumber,
+            new GitHubReviewClient.CreateReviewRequest(
+                commitSha, String.join("\n\n", bodyParts), event, List.of()));
+      } catch (ReviewPostException failure) {
+        // #1767: the comments posted on their own outlive a failed post; returns only when the
+        // review reads as posted.
+        strandedThreads.settle(post, inline.separateComments(), failure);
+      }
     }
     return ManifestThreads.PostedThreads.of(inline.threaded());
   }
@@ -2102,7 +2144,7 @@ public class ReviewPublisher {
     // where that attempt's review may well have landed, so posting the body again would duplicate
     // it while asserting a refusal the code cannot support; those propagate as before.
     if (anyAmbiguous) {
-      throw new ReviewPostException(
+      throw ReviewPostException.ambiguous(
           "GitHub review rejected for " + owner + "/" + repo + " #" + prNumber, rejection);
     }
     postReviewBodyAsComment(auth, owner, repo, prNumber, req.body(), rejection);

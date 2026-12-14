@@ -51,6 +51,19 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
+  issue's criterion was listed beside that criterion's line in two shapes. A gap without the
+  `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it
+  quotes is the whole of that criterion and it names no other issue by a `#number`; a number
+  written right after a name, such as `acme/other#291` or `café#291`, is another repository's
+  issue. Issues named by a bare number or a URL are not read. A gap quoting
+  only part of a criterion, even its first clause, still stays, since it may report a different
+  defect. A `Linked issue #N:` gap that quotes a criterion up to a clause break, such as the
+  semicolon in "for 1 to 14 days; longer requests are rejected", now counts as stating that
+  criterion: it gives way to the criterion's line and leaves when the criterion is judged met. The
+  ribbon's "Description gaps" count drops with them. Gaps about different criteria or about
+  another issue stay apart as before.
+- **A secret finding on a folded block is no longer dropped** (#1729): the stand-in screen read the `>` of a `KEY: >-` header as an angle bracket, so a finding on that key's line was dropped whatever the indented lines below it held, a credential written out in full included. A block header is now a written-out value, so such a finding is kept, and so is a carried one. Literal headers (`|`, `|-`) behave as before.
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created
@@ -149,6 +162,17 @@ Check these before you upgrade an existing installation:
   never saw. Right after that label the clause now reads "that this code can receive", and the
   prompt asks for the reason in the author's terms: who or what sends the input. The label itself
   stays, and so does "domain" anywhere else.
+- **A failed review no longer leaves its inline comments behind unnoticed** (#1767): when GitHub
+  would not open the pending review, or on an install with `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`
+  off, the inline comments were posted one by one. A review post that then failed with a timeout or
+  a 5xx stored the round as failed while its comments stayed on the pull request with finding
+  markers no later round reads. The bot now reads the pull request's reviews after such a failure,
+  and again a few seconds later. If neither read finds its review, it deletes the comments it
+  posted on their own and the round still fails; a comment already removed counts as deleted. If
+  the review is there, the round counts as posted. If the reviews cannot be read, if a review found
+  there cannot be told from an earlier one because the round could not list the reviews when it
+  began, or if a comment cannot be deleted, the comments stay and the failure notice says that some
+  may remain. Rounds that post through a pending review are unchanged.
 - **A new finding a few lines from an open one about something else is posted** (#1771): a medium or
   low finding whose text shared enough words with an open finding nearby in the same file was
   dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is
@@ -170,6 +194,17 @@ Check these before you upgrade an existing installation:
   written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
+
+### Security
+
+- **The native image moves to the 2026-12-13 UBI9 micro base** (#1800), which ships `glibc`
+  2.34-290.el9_9.2 with the fix for CVE-2026-136270 (high). The native binary links `libc`, so the
+  fix reaches the bot itself and not only the image. The `-distroless` image still has `libc6`
+  2.36-9+deb12u14: Debian has a fixed package, but the distroless base has not picked it up yet.
+- Pinned `css-what` to 8.1.0 in `website/` (#1800) for GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and
+  GHSA-9j36-46c5-8qff. `svgo` 4.1.0, the newest release, still asks for `css-what` ^7, so an
+  override replaces it. It reaches the tree through the docs site's SVG optimizer and is not in the
+  bot image.
 
 ### Errata
 

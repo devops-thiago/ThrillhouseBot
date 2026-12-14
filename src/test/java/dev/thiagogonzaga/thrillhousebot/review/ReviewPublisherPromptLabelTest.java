@@ -57,7 +57,9 @@ class ReviewPublisherPromptLabelTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   private static final Finding LEAKED =
       new Finding(

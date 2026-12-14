@@ -94,7 +94,9 @@ class ReviewPublisherTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   @BeforeEach
   void stubReviewConfig() {
@@ -310,7 +312,9 @@ class ReviewPublisherTest {
             mock(PrLabeler.class),
             configWithGithubOnly(),
             BotIdentity.of("thrillhousebot"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
     var firstReview =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .firstReview(true)
@@ -338,7 +342,11 @@ class ReviewPublisherTest {
 
   /** The failure notice the publisher posts on pull request {@code o/r#1}, as GitHub gets it. */
   private String postedFailureNotice(ReviewPublisher failing) {
-    failing.postFailureNotice("auth", "o", "r", 1);
+    return postedFailureNotice(failing, 0);
+  }
+
+  private String postedFailureNotice(ReviewPublisher failing, int threadsLeft) {
+    failing.postFailureNotice("auth", "o", "r", 1, threadsLeft);
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
@@ -355,7 +363,8 @@ class ReviewPublisherTest {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(reviewClient, identity, new WithdrawalTiming()));
   }
 
   @Test
@@ -365,6 +374,35 @@ class ReviewPublisherTest {
             + "\n\nThe review service encountered an error. Please reply with `/review` or"
             + " `@thrillhousebot review` to retry.",
         postedFailureNotice(publisherFor(BotIdentity.from(null))));
+  }
+
+  /** #1767: a failed round's lone inline comments are named, since no later round tracks them. */
+  @Test
+  void theFailureNoticeSaysAnInlineCommentTheRoundPostedMayRemain() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.from(null)), 1);
+
+    assertTrue(
+        body.endsWith(
+            """
+
+
+            An inline comment this attempt posted may still be on the pull request. Later \
+            reviews do not track it, so resolve it by hand once it is dealt with."""),
+        body);
+  }
+
+  @Test
+  void theFailureNoticeCountsTheInlineCommentsTheRoundPostedThatMayRemain() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.from(null)), 3);
+
+    assertTrue(
+        body.endsWith(
+            """
+
+
+            3 inline comments this attempt posted may still be on the pull request. Later \
+            reviews do not track them, so resolve them by hand once they are dealt with."""),
+        body);
   }
 
   /**

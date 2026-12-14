@@ -20,8 +20,10 @@ import java.time.Duration;
 
 /**
  * How {@link ReviewDispatcher} times an approval withdrawal: the wait between two attempts of one
- * run, and the clock the later runs are due by ({@link WithdrawalRetries}). A bean of its own so
- * that the dispatcher is given its timing where it is built, and a test builds it with another.
+ * run, and the clock the later runs are due by ({@link WithdrawalRetries}). {@link ReviewPublisher}
+ * also takes its wait for the second read of the reviews after a lost review post ({@link
+ * StrandedThreads}, #1767). A bean of its own so that each is given its timing where it is built,
+ * and a test builds it with another.
  */
 @ApplicationScoped
 public class WithdrawalTiming {

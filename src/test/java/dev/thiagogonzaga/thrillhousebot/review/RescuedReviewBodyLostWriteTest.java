@@ -84,7 +84,9 @@ class RescuedReviewBodyLostWriteTest {
             mock(PrLabeler.class),
             mock(ThrillhouseConfig.class),
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   private static WebApplicationException throttled() {
@@ -245,6 +247,12 @@ class RescuedReviewBodyLostWriteTest {
     @Override
     public void deletePendingReviewOnce(
         String auth, String accept, String owner, String repo, int pullNumber, long reviewId) {
+      throw new UnsupportedOperationException("not part of this seam");
+    }
+
+    @Override
+    public void deletePullRequestCommentOnce(
+        String auth, String accept, String owner, String repo, long commentId) {
       throw new UnsupportedOperationException("not part of this seam");
     }
 

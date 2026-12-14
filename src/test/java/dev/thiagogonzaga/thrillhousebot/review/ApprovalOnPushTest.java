@@ -80,7 +80,8 @@ class ApprovalOnPushTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of(BOT),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(reviewClient, BotIdentity.of(BOT), new WithdrawalTiming()));
 
   private static final long WINDOW_MS = 60_000;
   private final AtomicLong now = new AtomicLong(1_000);
