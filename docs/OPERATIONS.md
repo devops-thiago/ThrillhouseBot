@@ -359,7 +359,8 @@ Each start looks up at most 100 distinct commits, in a random order, and logs
 `Scope backfill: looked up N reviewed commit(s): F found, A absent, E failed; L
 left for the next start`; the rest are looked up on later starts. The lookups
 stop early, with a warning that says how many were left, when GitHub throttles
-them, after 5 failures in a row, or after 60 seconds. A session whose commit
+them or after 5 failures in a row, and no new lookup starts once 60 seconds have
+passed (the one in flight still finishes or times out). A session whose commit
 cannot be found stays hidden. A pause it cannot match is
 still honored, and `/resume` lifts it. If GitHub cannot be reached, nothing is
 written and the next start tries again.

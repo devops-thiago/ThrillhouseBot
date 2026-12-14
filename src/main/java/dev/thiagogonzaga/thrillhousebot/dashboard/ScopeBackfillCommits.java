@@ -56,9 +56,10 @@ import org.slf4j.LoggerFactory;
  * each time and never reach the pairs behind them.
  *
  * <p>The lookups run one after another on the startup thread, so they also stop early: at once when
- * GitHub throttles one, after {@value #MAX_FAILURES_IN_A_ROW} failures in a row, and once {@link
- * #TIME_BUDGET} has passed since the first. What they leave waits for the next start, and the stop
- * is logged with how many pairs were left.
+ * GitHub throttles one, after {@value #MAX_FAILURES_IN_A_ROW} failures in a row, and, once {@link
+ * #TIME_BUDGET} has passed since the first, no new lookup starts (the one in flight still runs to
+ * its own timeout). What they leave waits for the next start, and the stop is logged with how many
+ * pairs were left.
  *
  * <p>The evidence is the commit's presence, so a repository that shares that commit history counts
  * as holding it.

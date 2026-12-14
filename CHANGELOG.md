@@ -175,9 +175,9 @@ All notable changes to ThrillhouseBot.
   repository, and feedback and learnings only when every earlier session of their pull request
   was; everything else stays hidden, including feedback and learnings on a pull request with no
   stored review session or with one whose commit cannot be found. Each start looks up at most 100
-  commits, in a random order, for at most a minute, stops early when GitHub throttles it or after
-  5 failures in a row, logs how many it found, and leaves the rest and any failed lookup to a
-  later start. Legacy pauses still follow the name. Rows an earlier version already filled are not
+  commits, in a random order, stops starting new lookups after a minute, stops early when GitHub
+  throttles it or after 5 failures in a row, logs how many it found, and leaves the rest and any
+  failed lookup to a later start. Legacy pauses still follow the name. Rows an earlier version already filled are not
   looked at again.
 - **The native image moves to the 2026-12-13 UBI9 micro base** (#1800), which ships `glibc`
   2.34-290.el9_9.2 with the fix for CVE-2026-136270 (high). The native binary links `libc`, so the
