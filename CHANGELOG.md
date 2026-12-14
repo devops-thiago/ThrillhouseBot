@@ -29,8 +29,8 @@ All notable changes to ThrillhouseBot.
   `GITHUB_WRITE_RETRY_BUDGET`, which now covers the whole review round. Posts that create a
   comment, a review or an inline comment are still not repeated on a 5xx, since they may have
   landed. A summary edit that still fails no longer posts a second summary comment, and the review
-  of that round says the summary comment was not updated for its head. Reads made while a webhook
-  delivery is handled keep a single attempt.
+  of that round says the summary comment could not be updated for its head. Reads made while a
+  webhook delivery is handled keep a single attempt.
 - **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
   issue's criterion was listed beside that criterion's line in two shapes. A gap without the
   `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it

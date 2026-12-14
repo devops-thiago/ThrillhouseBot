@@ -846,7 +846,7 @@ public class ReviewOrchestrator {
    * @return what the write left on the pull request (see {@link ReviewPublisher.SummaryOutcome});
    *     {@link ReviewPublisher.SummaryOutcome#FAILED} on a swallowed failure, so neither the
    *     summary-only review skip nor the review body relies on a summary that is not on the PR, and
-   *     the review says the summary comment was not updated for this head (#1799)
+   *     the review says the summary comment could not be updated for this head (#1799)
    */
   private ReviewPublisher.SummaryOutcome publishSummaryBestEffort(
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {

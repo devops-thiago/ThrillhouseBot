@@ -1182,8 +1182,14 @@ class ReviewPublisherTest {
     verify(reviewClient, times(2))
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), bodies.capture());
     for (var review : bodies.getAllValues()) {
+      // A failed read, a failed write and a failure inside the bot all leave the summary as it was,
+      // so the sentence claims none of them.
       assertTrue(
-          review.body().contains(ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE.strip()),
+          review
+              .body()
+              .contains(
+                  "> ⚠️ **The summary comment could not be updated for this head.** Its counts and"
+                      + " lists may be missing or out of date."),
           review.body());
     }
   }
@@ -1203,7 +1209,7 @@ class ReviewPublisherTest {
     var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient)
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
-    assertFalse(body.getValue().body().contains("summary comment was not updated"));
+    assertFalse(body.getValue().body().contains("summary comment could not be updated"));
   }
 
   @Test

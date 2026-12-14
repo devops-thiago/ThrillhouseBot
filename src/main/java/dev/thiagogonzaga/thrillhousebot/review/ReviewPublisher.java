@@ -52,12 +52,14 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 public class ReviewPublisher {
 
   /**
-   * What a review says when the round's summary write failed (#1799): the summary comment on the
-   * pull request is an earlier round's, or missing, and nothing else on the pull request says so.
+   * What a review says when the round's summary could not be published (#1799): a read of the
+   * conversation, the write itself or the bot's own rendering failed, and the summary comment on
+   * the pull request is an earlier round's, or missing. It names none of the three, so it is true
+   * of each, and nothing else on the pull request says so.
    */
   static final String SUMMARY_NOT_UPDATED_NOTICE =
-      "> ⚠️ **The summary comment was not updated for this head.** GitHub did not accept the write,"
-          + " so its counts and lists may be missing or out of date.\n\n";
+      "> ⚠️ **The summary comment could not be updated for this head.** Its counts and lists may"
+          + " be missing or out of date.\n\n";
 
   private static final String FOUND = " found ";
   private static final String REVIEW_CHANGES_REQUESTED = "CHANGES_REQUESTED";
