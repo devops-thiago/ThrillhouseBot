@@ -1206,10 +1206,12 @@ class ReviewPublisherTest {
   /** The notice is one line, and ends a paragraph like the other notices it is joined with. */
   @Test
   void theSummaryNoticeIsOneLineEndingItsParagraph() {
-    assertEquals(
-        "> ⚠️ **The summary comment could not be updated for this head.** Its counts and lists may"
-            + " be missing or out of date.\n\n",
-        ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE);
+    String notice = ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE;
+    String line = notice.substring(0, notice.length() - 2);
+    assertTrue(notice.endsWith("\n\n"), notice);
+    assertFalse(line.contains("\n"), notice);
+    assertTrue(line.startsWith("> ⚠️ **"), notice);
+    assertTrue(line.endsWith("may be missing or out of date."), notice);
   }
 
   @Test
