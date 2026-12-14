@@ -102,7 +102,7 @@ class FindingPipelineSecurityScanTest {
             TestResponseCaps.defaults());
 
     pipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,

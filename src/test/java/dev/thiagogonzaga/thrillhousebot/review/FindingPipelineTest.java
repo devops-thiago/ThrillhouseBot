@@ -116,7 +116,7 @@ class FindingPipelineTest {
   void setUp() {
     MockitoAnnotations.openMocks(this);
     pipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,
@@ -5120,7 +5120,7 @@ class FindingPipelineTest {
     var allFindings = List.of(high, medium, nullRisk, critical);
     var noteReserve =
         tokenCounter.estimateTokens(
-            "\n" + FindingPipeline.trueTotalsNote(allFindings, allFindings.size()));
+            "\n" + SummaryCall.trueTotalsNote(allFindings, allFindings.size()));
     when(budgetPlanner.perCallInputBudget())
         .thenReturn(
             tokenCounter.estimateTokens(fixedSections)
@@ -5497,7 +5497,7 @@ class FindingPipelineTest {
                 new ObjectMapper()),
             dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps.defaults());
     var p =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,
@@ -5570,7 +5570,7 @@ class FindingPipelineTest {
     realLedger.open(42L);
     realLedger.recordUsage(42L, 900_000, 100_000);
     var p =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,
@@ -5754,7 +5754,7 @@ class FindingPipelineTest {
     when(throwingMapper.writeValueAsString(any()))
         .thenThrow(new JsonProcessingException("boom") {});
     var p =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,
@@ -5865,7 +5865,7 @@ class FindingPipelineTest {
 
   /** The pipeline under test with review dimension routing on (#665). */
   private FindingPipeline routedPipeline() {
-    return new FindingPipeline(
+    return FindingPipelines.of(
         aiReviewService,
         FindingScreens.of(
             quoteValidator,
@@ -7225,7 +7225,7 @@ class FindingPipelineTest {
    * The pipeline of {@link #setUp} with {@code summaryVerification} in place of the disabled one.
    */
   private FindingPipeline pipelineWith(SummaryVerificationService summaryVerification) {
-    return new FindingPipeline(
+    return FindingPipelines.of(
         aiReviewService,
         FindingScreens.of(
             quoteValidator,
@@ -7783,125 +7783,5 @@ class FindingPipelineTest {
             + ROW_CUT_306.cut()
             + "\n",
         after.statements());
-  }
-
-  @Test
-  void withoutRefilledKeepsEveryCutAndChangesNothingWhenNothingWasCut() {
-    var checked =
-        ReviewResponse.Summary.builder()
-            .totalFindings(1)
-            .medium(1)
-            .overallAssessment("ok")
-            .prPurpose("Sorts the rows.")
-            .fileSummaries(
-                List.of(
-                    new ReviewResponse.FileSummary("a.java", "sorts rows"),
-                    new ReviewResponse.FileSummary("c.java", "reads rows")))
-            .walkthroughDiagram("flowchart TD\n  A --> B")
-            .build();
-    var verified =
-        ReviewResponse.Summary.builder()
-            .totalFindings(1)
-            .medium(1)
-            .overallAssessment("ok")
-            .fileSummaries(List.of(new ReviewResponse.FileSummary("c.java", "reads rows")))
-            .build();
-    var filled =
-        ReviewResponse.Summary.builder()
-            .totalFindings(1)
-            .medium(1)
-            .overallAssessment("ok")
-            .prPurpose("Adds a row cache.")
-            .descriptionGaps(List.of("gap"))
-            .suggestedLabels(List.of("cache"))
-            .fileSummaries(
-                List.of(
-                    new ReviewResponse.FileSummary("c.java", "reads rows"),
-                    new ReviewResponse.FileSummary("a.java", "caches rows"),
-                    new ReviewResponse.FileSummary("b.java", "evicts")))
-            .walkthroughDiagram("flowchart TD\n  P --> Q")
-            .addressedGaps(List.of("G1"))
-            .build();
-
-    var kept = FindingPipeline.withoutRefilled(checked, verified, filled);
-
-    assertNull(kept.prPurpose());
-    assertNull(kept.walkthroughDiagram());
-    // Rows are screened before the carryover takes them (standingEarlierRows), not here.
-    assertEquals(filled.fileSummaries(), kept.fileSummaries());
-    assertEquals(List.of("gap"), kept.descriptionGaps());
-    assertEquals(List.of("cache"), kept.suggestedLabels());
-    assertEquals(List.of("G1"), kept.addressedGaps());
-    assertSame(filled, FindingPipeline.withoutRefilled(checked, checked, filled));
-    assertSame(filled, FindingPipeline.withoutRefilled(null, verified, filled));
-    assertSame(filled, FindingPipeline.withoutRefilled(checked, null, filled));
-    assertNull(FindingPipeline.withoutRefilled(checked, verified, null));
-    // A purpose and a diagram the check kept are not touched.
-    var partly =
-        FindingPipeline.withoutRefilled(
-            checked,
-            ReviewResponse.Summary.builder()
-                .totalFindings(1)
-                .medium(1)
-                .overallAssessment("ok")
-                .prPurpose("Sorts.")
-                .walkthroughDiagram("flowchart TD\n  A --> B")
-                .build(),
-            filled);
-    assertEquals("Adds a row cache.", partly.prPurpose());
-    assertEquals("flowchart TD\n  P --> Q", partly.walkthroughDiagram());
-    // Nothing to cut when the answer had no purpose or diagram to begin with.
-    var bare = ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(" ").build();
-    var none =
-        FindingPipeline.withoutRefilled(
-            bare,
-            ReviewResponse.Summary.builder()
-                .overallAssessment("ok")
-                .walkthroughDiagram(" ")
-                .build(),
-            filled);
-    assertEquals("Adds a row cache.", none.prPurpose());
-    assertEquals("flowchart TD\n  P --> Q", none.walkthroughDiagram());
-  }
-
-  private static ReviewResponse.Summary rowsOnly(ReviewResponse.FileSummary... rows) {
-    return ReviewResponse.Summary.builder()
-        .totalFindings(1)
-        .medium(1)
-        .overallAssessment("ok")
-        .prPurpose("p")
-        .fileSummaries(List.of(rows))
-        .build();
-  }
-
-  /**
-   * #1627: an earlier row the check contradicts never stands; one it read and left fills the row it
-   * cut; one it did not read (past the statement cap) does not fill a cut row, under any spelling
-   * of the path, but still fills a file the answer had no row for.
-   */
-  @Test
-  void anEarlierRowStandsUnlessTheCheckNamedItOrCutItsFileWithoutReadingIt() {
-    var cutRow = new ReviewResponse.FileSummary("src/a/Cut.java", "sorts rows");
-    var keptRow = new ReviewResponse.FileSummary("src/a/Kept.java", "reads rows");
-    var checked = rowsOnly(cutRow, keptRow);
-    var earlierJudged = new ReviewResponse.FileSummary("src/a/Cut.java", "caches rows");
-    var earlierUnread = new ReviewResponse.FileSummary("a/Cut.java", "caches rows, unread");
-    var earlierNamed = new ReviewResponse.FileSummary("src/a/Other.java", "writes a summary row");
-    var earlierElsewhere = new ReviewResponse.FileSummary("src/a/Other.java", "evicts rows");
-    var verified =
-        new SummaryVerificationService.Verified(
-            rowsOnly(keptRow), List.of(earlierJudged, earlierNamed), List.of(earlierNamed));
-
-    var standing = FindingPipeline.standingEarlierRows(checked, verified);
-
-    assertTrue(standing.test(earlierJudged));
-    assertFalse(standing.test(earlierUnread));
-    assertFalse(standing.test(earlierNamed));
-    assertTrue(standing.test(earlierElsewhere));
-    // Nothing checked or nothing left: only a named row is held back.
-    var nothing = new SummaryVerificationService.Verified(null, List.of(), List.of(earlierNamed));
-    assertTrue(FindingPipeline.standingEarlierRows(null, nothing).test(earlierUnread));
-    assertFalse(FindingPipeline.standingEarlierRows(null, nothing).test(earlierNamed));
-    assertFalse(FindingPipeline.standingEarlierRows(checked, nothing).test(earlierUnread));
   }
 }
