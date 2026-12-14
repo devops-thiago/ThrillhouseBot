@@ -504,4 +504,14 @@ class OpenFindingNamesTest {
   void isEmptyWhenNothingIsOpen() {
     assertEquals("", section(List.of(), List.of(), List.of(), 10_000));
   }
+
+  @Test
+  void threadsOfAPullRequestLinkFromItsPage() {
+    var threads =
+        OpenFindingNames.Threads.of(InlineComments.NONE, List.of(), List.of(), BOT_ID, "o", "r", 1);
+
+    assertEquals(
+        new OpenFindingNames.Threads(InlineComments.NONE, List.of(), List.of(), BOT_ID, PR_URL),
+        threads);
+  }
 }

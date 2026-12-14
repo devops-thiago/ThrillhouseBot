@@ -23,7 +23,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -1424,13 +1423,15 @@ public class ReviewPublisher {
   }
 
   private OpenFindingNames.Threads threads(PostReviewRequest post, List<Finding> postedNow) {
-    return new OpenFindingNames.Threads(
+    return OpenFindingNames.Threads.of(
         post.inlineComments(),
         postedNow,
         // As they are posted, like the rows they are matched with.
         PromptLabelScrubber.scrubFindings(post.result().findings()),
         botIdentity,
-        GitHubUrls.pullRequest(post.owner(), post.repo(), post.prNumber()));
+        post.owner(),
+        post.repo(),
+        post.prNumber());
   }
 
   /**
