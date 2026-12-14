@@ -360,6 +360,16 @@ public class ReviewOrchestrator {
    */
   @ActivateRequestContext
   public Optional<String> review(ReviewRequest request) {
+    // #1799: one ledger for the whole round. The reads that repeat a server error, the summary
+    // write and the review's publication all wait on it, so a round GitHub keeps failing gives up
+    // once the budget is spent instead of holding the pull request's slot for every call's backoff.
+    return GitHubWriteBudget.within(
+        request.owner() + "/" + request.repo() + " #" + request.prNumber(),
+        config.github().writeRetryBudget(),
+        () -> reviewRound(request));
+  }
+
+  private Optional<String> reviewRound(ReviewRequest request) {
     var startedAt = Instant.now();
     // A request queued without a head, such as a /review, names none until it is read below
     // (#1768): the line says so, as ReviewDispatcher's does, instead of ending in an empty sha.

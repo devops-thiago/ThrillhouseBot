@@ -47,7 +47,7 @@ public interface GitHubGitDataClient {
   /** Reads a commit, healing a rejected credential once (#626). */
   default GitCommit getCommit(
       String auth, String accept, String owner, String repo, String commitSha) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "commit read " + owner + "/" + repo,
         auth,
         credential -> getCommitOnce(credential, accept, owner, repo, commitSha));

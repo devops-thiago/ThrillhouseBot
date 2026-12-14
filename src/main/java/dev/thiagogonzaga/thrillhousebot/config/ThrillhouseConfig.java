@@ -220,14 +220,16 @@ public interface ThrillhouseConfig {
     Duration writeMaxWait();
 
     /**
-     * Longest one review may spend waiting on GitHub's rate limit across all its writes. Once
-     * spent, later throttled writes are not retried, and the review body names the findings they
-     * carried and asks for a re-run. {@code 0} disables the limit.
+     * Longest one review may spend waiting on GitHub's rate limit across all its writes, and on
+     * GitHub server errors across its reads and comment edits. Once spent, later throttled writes
+     * and failed reads are not retried, and the review body names the findings they carried and
+     * asks for a re-run. {@code 0} disables the limit.
      *
      * <p>#734: the backoff bounds one call at 90 seconds and a review makes one call per route per
      * finding, so without this a review refused throughout could hold its pull request's dispatcher
-     * slot for hours. Read by {@code ReviewPublisher} when it opens a review's ledger (see {@code
-     * GitHubWriteBudget}).
+     * slot for hours. Read by {@code ReviewOrchestrator} when it opens a review's ledger for the
+     * whole round (#1799), and by {@code ReviewPublisher} and the others that open one of their own
+     * outside a round (see {@code GitHubWriteBudget}).
      */
     @WithName("write-retry-budget")
     @WithDefault("5m")

@@ -749,4 +749,19 @@ public final class GitHubApiError {
     }
     return text.substring(0, Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit);
   }
+
+  /**
+   * Whether GitHub, or the proxy in front of it, failed the call in a way the same call may get
+   * past a moment later (#1799): a 502, 503 or 504, which is a gateway saying no upstream answered,
+   * or a 500 that carries no body at all. A 500 with a body is GitHub's own answer about this
+   * request, and the same request is likely to draw it again, so it is left alone. None of these
+   * says the call did not run, so only a call that is safe to run twice may be repeated on one; see
+   * {@link GitHubIdempotentRetry}.
+   */
+  public boolean isTransientServerError() {
+    return status == 502
+        || status == 503
+        || status == 504
+        || (status == 500 && body.logged().isEmpty());
+  }
 }

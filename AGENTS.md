@@ -115,7 +115,7 @@ same diff.
 | `webhook/` | The webhook entry (`WebhookEvents`, driven by the Quarkiverse GitHub App extension's route on `POST /api/webhook`; it owns the HMAC check), triggers and filters (`TriggerDetector`, `ReviewTriggerFilter`), dedupe, pause state, the comment commands (`CommentCommandService`), the `/help` limit for commenters without write access (`HelpReplyLimiter`) |
 | `review/` | Everything between "a review was requested" and "the result is on GitHub": orchestration, context loading, prompt assembly, budgeting, the post-model finding chain, verdict, publishing, CI gating, follow-ups, the on-request commands |
 | `review/ai/` | The LangChain4j layer: AI service interfaces and their prompt constants (`*Prompts`), streaming and retries (`AiReviewService`), parsing and salvage, the verifier, the token ledger, the call gate |
-| `github/` | REST and GraphQL clients (plus hub4j through the Quarkiverse `GitHubClientProvider` for permission, membership, issue and file reads, and with a caller's installation token through `GitHubTokenReads` for workflow run, artifact, installation repository and label listings, and through `GitHubPullRequestReads` for pull request details, files, comparisons, contents and trees), app auth (`GitHubAppApi`, through the extension's application client), write pacing and retry (`GitHubWritePacer`, `GitHubWriteRetry`), instructions and repo-settings resolution |
+| `github/` | REST and GraphQL clients (plus hub4j through the Quarkiverse `GitHubClientProvider` for permission, membership, issue and file reads, and with a caller's installation token through `GitHubTokenReads` for workflow run, artifact, installation repository and label listings, and through `GitHubPullRequestReads` for pull request details, files, comparisons, contents and trees), app auth (`GitHubAppApi`, through the extension's application client), write pacing and retry (`GitHubWritePacer`, `GitHubWriteRetry`, `GitHubIdempotentRetry`), instructions and repo-settings resolution |
 | `dashboard/` | OAuth sessions, the WebSocket broadcaster, `ReviewSession` persistence, finding-feedback aggregates |
 | `notification/` | The opt-in outgoing review-outcome webhook |
 | `observability/` | The Prometheus endpoint, review-outcome metrics, and the OpenTelemetry resource's `service.instance.id` (`ServiceInstanceResource`: `HOSTNAME`, else a random id per start; `OTEL_RESOURCE_ATTRIBUTES`, comma-separated `key=value` pairs, overrides it) |
@@ -1647,6 +1647,25 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
 
   `StalledGitHubWiringTest` and `GitHubStub.silent()`/`stalledBody()` are the pattern for the test:
   a stub that never answers, and one that stalls after the headers.
+- **Only a call that is safe to run twice is repeated on a server error** (#1799). A 502, 503,
+  504 or a 500 with no body (`GitHubApiError.isTransientServerError`) is repeated for the reads
+  that go through `GitHubIdempotentRetry.retrying` (the GET default methods of the REST clients,
+  the `GitHubTokenReads` reads a review makes, and `GitHubGraphQLClient.execute`), which wraps
+  `GitHubTokenRefresh.retrying` and leaves throttles and the credential swap to it, and for the
+  writes that set a state through `GitHubWriteRetry.callIdempotent` (the comment edit
+  `updateComment`, the `minimizeComment` mutation), whose loop asks
+  `GitHubIdempotentRetry.serverErrorDelay`. `execute` serves queries and `resolveReviewThread`; a mutation that
+  creates content runs `executeOnce` inside `GitHubWriteRetry.call`. Every content-creating POST
+  keeps `GitHubWriteRetry.call` and its one attempt on a 5xx, and `GitHubTokenRefresh.retrying`
+  never repeats one, since it also runs check-run and reaction POSTs; opt a call in at its call
+  site, never there. The repeat uses `GitHubWriteRetry`'s bounds (four attempts, no wait
+  past 30 seconds, `Retry-After` honoured, else 5, 10, 15 seconds) and never holds the pacer. A
+  review round runs inside one `GitHubWriteBudget` ledger (`ReviewOrchestrator.review`), which its
+  publication, approval withdrawals and hiding rejoin, so its read and write waits share
+  `GITHUB_WRITE_RETRY_BUDGET`; a read on another thread (the round's early CI reading) is bounded
+  per call only. `WebhookEvents.routeEvent` runs inside
+  `GitHubWriteBudget.withoutServerErrorWaits`, so a read on the delivery's thread keeps one
+  attempt. A timeout is not repeated.
 - **A write whose answer is lost may be posted again (known limit, not fixed).** A timeout, a
   reset or a 5xx after GitHub applied the write looks like a write that never happened. The
   publisher's fallbacks then post again without looking for the first: a failed summary edit posts
@@ -2037,8 +2056,9 @@ bounded block bounded again is returned as it is.
   installation and is for the callers `InstallationTokenScopeInvariantTest` lists. A mint that is
   refused is never retried wider, and a 401 refresh re-mints the same scope. The GitHub App
   extension's `GitHubClientProvider` mints its own installation-wide tokens. A call made with a
-  caller's token goes through `GitHubTokenRefresh.retrying` or `GitHubWriteRetry.call`, which send
-  the replacement once GitHub has rejected that token. On a REST client the annotated method is
+  caller's token goes through `GitHubTokenRefresh.retrying` (alone or inside `GitHubIdempotentRetry.retrying`) or
+  `GitHubWriteRetry.call`/`callIdempotent`, which send the replacement once GitHub has rejected
+  that token. On a REST client the annotated method is
   one attempt named `...Once` and callers use the default method beside it.
   `CallerTokenRoutingInvariantTest` checks the name, that the default method exists and passes
   the routed `credential`, and that no other class calls the single attempt; a caller that routes

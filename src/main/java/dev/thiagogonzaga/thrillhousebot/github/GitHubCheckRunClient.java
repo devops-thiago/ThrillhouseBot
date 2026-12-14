@@ -113,7 +113,7 @@ public interface GitHubCheckRunClient {
   /** Reads a branch's required status checks, healing a rejected credential once (#626). */
   default RequiredStatusChecks getRequiredStatusChecks(
       String auth, String accept, String owner, String repo, String branch) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "required status checks of " + branch + " on " + owner + "/" + repo,
         auth,
         credential -> getRequiredStatusChecksOnce(credential, accept, owner, repo, branch));
@@ -138,7 +138,7 @@ public interface GitHubCheckRunClient {
   /** Reads a branch's effective rules, healing a rejected credential once (#626). */
   default List<BranchRule> getBranchRules(
       String auth, String accept, String owner, String repo, String branch) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "branch rules of " + branch + " on " + owner + "/" + repo,
         auth,
         credential -> getBranchRulesOnce(credential, accept, owner, repo, branch));
@@ -159,7 +159,7 @@ public interface GitHubCheckRunClient {
   /** One page of a ref's check runs, healing a rejected credential per page (#626). */
   default CheckRunsResponse getCheckRuns(
       String auth, String accept, String owner, String repo, String ref, int perPage, int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "check runs page " + page + " of " + ref + " on " + owner + "/" + repo,
         auth,
         credential -> getCheckRunsOnce(credential, accept, owner, repo, ref, perPage, page));
@@ -180,7 +180,7 @@ public interface GitHubCheckRunClient {
   /** One page of a ref's combined status, healing a rejected credential per page (#626). */
   default CombinedStatus getCombinedStatus(
       String auth, String accept, String owner, String repo, String ref, int perPage, int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "combined status page " + page + " of " + ref + " on " + owner + "/" + repo,
         auth,
         credential -> getCombinedStatusOnce(credential, accept, owner, repo, ref, perPage, page));
@@ -207,7 +207,7 @@ public interface GitHubCheckRunClient {
   /** One page of a check run's annotations, healing a rejected credential once (#626). */
   default List<Annotation> listAnnotations(
       String auth, String accept, String owner, String repo, long checkRunId, int perPage) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "annotations of check run " + checkRunId + " on " + owner + "/" + repo,
         auth,
         credential -> listAnnotationsOnce(credential, accept, owner, repo, checkRunId, perPage));

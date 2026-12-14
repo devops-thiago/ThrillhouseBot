@@ -42,7 +42,7 @@ public interface GitHubPullRequestClient {
    */
   default PullRequestDetails getPullRequest(
       String auth, String accept, String owner, String repo, int pullNumber) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "PR read " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential -> getPullRequestOnce(credential, accept, owner, repo, pullNumber));
@@ -59,7 +59,7 @@ public interface GitHubPullRequestClient {
    */
   default List<FileDiff> getPullRequestFiles(
       String auth, String accept, String owner, String repo, int pullNumber) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "PR files of " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential -> getPullRequestFilesOnce(credential, accept, owner, repo, pullNumber));
@@ -72,7 +72,7 @@ public interface GitHubPullRequestClient {
   /** Compares two commits, healing a rejected credential once (#626). */
   default CompareResponse compareCommits(
       String auth, String accept, String owner, String repo, String base, String head) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "compare " + base + "..." + head + " on " + owner + "/" + repo,
         auth,
         credential -> compareCommitsOnce(credential, accept, owner, repo, base, head));
@@ -93,7 +93,7 @@ public interface GitHubPullRequestClient {
     if (!isRepositoryRelative(path)) {
       return null;
     }
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "file content of " + path + " on " + owner + "/" + repo,
         auth,
         credential -> getFileContentOnce(credential, accept, owner, repo, path, ref));
@@ -129,7 +129,7 @@ public interface GitHubPullRequestClient {
   /** Reads a tree listing, healing a rejected credential once (#626). */
   default TreeResponse getTree(
       String auth, String accept, String owner, String repo, String treeSha, String recursive) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "tree of " + owner + "/" + repo + " at " + treeSha,
         auth,
         credential -> getTreeOnce(credential, accept, owner, repo, treeSha, recursive));
