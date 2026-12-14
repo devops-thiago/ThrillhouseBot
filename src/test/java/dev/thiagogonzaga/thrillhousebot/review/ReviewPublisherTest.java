@@ -1091,12 +1091,13 @@ class ReviewPublisherTest {
   }
 
   /**
-   * #1799: a 5xx or a timeout does not say the edit failed to land, and the comment it was editing
-   * is still on the pull request. Posting the summary again would leave two summaries.
+   * #1799: a 5xx or a timeout does not say the edit failed to land, and a throttle or a refused
+   * payload refused the edit, not the comment, which is still on the pull request and still the
+   * bot's to edit. Posting the summary again would leave two summaries.
    */
   @ParameterizedTest
   @MethodSource("editFailuresThatLeaveTheComment")
-  void anEditGitHubFailedWithoutRefusingItPostsNoSecondSummary(RuntimeException failure) {
+  void anEditThatFailsWhileTheCommentStaysEditablePostsNoSecondSummary(RuntimeException failure) {
     existingComments(IssueComments.of(5L, posted("round one"), BOT));
     when(commentClient.updateComment(
             anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
@@ -1125,10 +1126,6 @@ class ReviewPublisherTest {
                 .header("Retry-After", "60")
                 .entity("{\"message\":\"You have exceeded a secondary rate limit.\"}")
                 .build()),
-        new WebApplicationException(
-            Response.status(403)
-                .entity("{\"message\":\"Resource not accessible by integration\"}")
-                .build()),
         new WebApplicationException(422),
         new WebApplicationException(Response.status(500).build()),
         new WebApplicationException(
@@ -1139,18 +1136,33 @@ class ReviewPublisherTest {
         new ProcessingException("timed out"));
   }
 
-  /** A refusal of the edit itself still gets the summary posted fresh, as before #1799. */
+  /**
+   * A comment the bot can no longer edit gets the summary posted fresh: one that is gone (404,
+   * 410), or one GitHub refuses the bot for want of permission, such as a summary another of its
+   * configured logins posted (a 403 that is not a rate limit). Otherwise every later round would
+   * find the same comment and fail on it.
+   */
   @ParameterizedTest
-  @ValueSource(ints = {404, 410})
-  void anEditOfACommentThatIsGoneStillFallsBackToANewSummary(int status) {
+  @MethodSource("editFailuresThatLeaveNoEditableComment")
+  void anEditOfACommentTheBotCannotEditFallsBackToANewSummary(RuntimeException failure) {
     existingComments(IssueComments.of(5L, posted("round one"), BOT));
     when(commentClient.updateComment(
             anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
-        .thenThrow(new WebApplicationException(status));
+        .thenThrow(failure);
 
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
 
     verify(commentClient).createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), any());
+  }
+
+  static Stream<RuntimeException> editFailuresThatLeaveNoEditableComment() {
+    return Stream.of(
+        new WebApplicationException(404),
+        new WebApplicationException(410),
+        new WebApplicationException(
+            Response.status(403)
+                .entity("{\"message\":\"Resource not accessible by integration\"}")
+                .build()));
   }
 
   /**

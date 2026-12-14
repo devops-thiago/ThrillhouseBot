@@ -550,14 +550,15 @@ public class ReviewPublisher {
    * nothing. When several carry the marker (a summary re-posted by an older version, or by the
    * fallback below), the newest is the one edited. An unchanged body is not rewritten, so a round
    * that renders the same summary spends no write. A new comment is posted when no summary is found
-   * (a maintainer deleted it), or when GitHub answers the edit with a 404 or 410 (the comment went
-   * between the read and the edit): that must not cost the pull request its current summary, so the
-   * round posts it fresh and logs why. An edit that fails any other way (a 5xx, a throttle the
-   * retry gave up on, another refusal, no answer) is rethrown instead (#1799): the comment is still
-   * there, and a new one would leave two summaries; the orchestrator then has the review say the
-   * summary was not updated. The edit goes through the same paced, retried, budgeted write path as
-   * every other comment, repeated on a gateway failure too, so a failure reaching here is one that
-   * path already gave up on.
+   * (a maintainer deleted it), or when the bot can no longer edit the one found: GitHub answers the
+   * edit with a 404 or 410 (the comment went between the read and the edit), or with a 403 that is
+   * not a rate limit (a summary another configured bot login posted). That must not cost the pull
+   * request its current summary, so the round posts it fresh and logs why. An edit that fails any
+   * other way (a 5xx, a throttle the retry gave up on, a refused payload, no answer) is rethrown
+   * instead (#1799): the comment is still there and editable, and a new one would leave two
+   * summaries; the orchestrator then has the review say the summary was not updated. The edit goes
+   * through the same paced, retried, budgeted write path as every other comment, repeated on a
+   * gateway failure too, so a failure reaching here is one that path already gave up on.
    *
    * <p>Two rounds never edit the comment at once: the dispatcher runs a pull request's reviews one
    * at a time, and a run whose head moved while it ran stands down before its first write (#806),
@@ -588,7 +589,7 @@ public class ReviewPublisher {
     try {
       commentClient.updateComment(auth, ACCEPT, owner, repo, comment.id(), request);
     } catch (WebApplicationException e) {
-      if (!commentGone(e)) {
+      if (!commentNotEditable(e)) {
         // #1799: the comment is still on the pull request, and a new one would leave it two
         // summaries. A failure with no answer at all (a timeout) is not caught here, for the same
         // reason.
@@ -610,15 +611,19 @@ public class ReviewPublisher {
   }
 
   /**
-   * Whether GitHub said the comment is gone: a 404, or a 410, as for a comment a maintainer deleted
-   * between the read and the edit. That is the one case the summary is posted fresh. Any other
-   * failure leaves the comment on the pull request: a 5xx says nothing about it, and a throttle
-   * (429, or a 403 rate limit) or a permission refusal the retry gave up on refused the edit, not
-   * the comment, so a new one would be a second summary (#1799).
+   * Whether the bot can no longer edit the comment, which is when the summary is posted fresh: it
+   * is gone (a 404, or a 410, as for a comment a maintainer deleted between the read and the edit),
+   * or GitHub refuses the bot for want of permission (a 403 that is not a rate limit), as for a
+   * summary another of the configured bot logins posted, which every later round would otherwise
+   * find and fail on again. Any other failure leaves an editable comment on the pull request: a 5xx
+   * says nothing about it, and a throttle (429, or a 403 rate limit) or a refused payload refused
+   * the edit, not the comment, so a new one would be a second summary (#1799).
    */
-  private static boolean commentGone(WebApplicationException failure) {
+  private static boolean commentNotEditable(WebApplicationException failure) {
     var status = failure.getResponse().getStatus();
-    return status == 404 || status == 410;
+    return status == 404
+        || status == 410
+        || GitHubApiError.of(failure).filter(GitHubApiError::isPermissionRefusal).isPresent();
   }
 
   /**

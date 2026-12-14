@@ -1678,9 +1678,11 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   the review's state back. So is a review post that follows
   inline comments posted one by one: it reads the pull request's reviews back (`StrandedThreads`,
   #1767). So is the summary edit (#1799): `ReviewPublisher.upsertSummaryComment` posts a new
-  summary only when GitHub answers the edit with a 404 or 410 (a deleted comment); a 5xx, a
-  throttle the retry gave up on, another refusal or a timeout is rethrown and posts nothing, since
-  the comment is still there.
+  summary only when the bot can no longer edit the comment: GitHub answers the edit with a 404 or
+  410 (a deleted comment) or a 403 that is not a rate limit (`GitHubApiError.isPermissionRefusal`,
+  such as a summary another configured bot login posted, which every later round would find
+  again); a 5xx, a throttle the retry gave up on, a 422 or a timeout is rethrown and posts
+  nothing, since the comment is still there and editable.
   `ReviewOrchestrator.publishSummaryBestEffort` then returns `SummaryOutcome.FAILED` (`standsIn`
   and `listsDoubleCheck` false, as `NONE`, so the review posts and its suppression is unchanged),
   and the review body carries `ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE`
