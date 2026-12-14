@@ -1116,6 +1116,20 @@ class ReviewPublisherTest {
 
   static Stream<RuntimeException> editFailuresThatLeaveTheComment() {
     return Stream.of(
+        // A throttle the retry gave up on, or one a spent budget did not repeat: the comment is
+        // still there, so a new one would be a second summary.
+        new WebApplicationException(
+            Response.status(429).entity("{\"message\":\"API rate limit exceeded\"}").build()),
+        new WebApplicationException(
+            Response.status(403)
+                .header("Retry-After", "60")
+                .entity("{\"message\":\"You have exceeded a secondary rate limit.\"}")
+                .build()),
+        new WebApplicationException(
+            Response.status(403)
+                .entity("{\"message\":\"Resource not accessible by integration\"}")
+                .build()),
+        new WebApplicationException(422),
         new WebApplicationException(Response.status(500).build()),
         new WebApplicationException(
             Response.status(500).entity("{\"message\":\"Server Error\"}").build()),
@@ -1127,8 +1141,8 @@ class ReviewPublisherTest {
 
   /** A refusal of the edit itself still gets the summary posted fresh, as before #1799. */
   @ParameterizedTest
-  @ValueSource(ints = {403, 410, 422})
-  void anEditGitHubRefusedStillFallsBackToANewSummary(int status) {
+  @ValueSource(ints = {404, 410})
+  void anEditOfACommentThatIsGoneStillFallsBackToANewSummary(int status) {
     existingComments(IssueComments.of(5L, posted("round one"), BOT));
     when(commentClient.updateComment(
             anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
