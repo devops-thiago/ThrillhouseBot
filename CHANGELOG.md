@@ -176,6 +176,14 @@ All notable changes to ThrillhouseBot.
   was; everything else stays hidden. Each start looks up at most 500 commits, in a random order, logs
   how many it found, and leaves the rest and any failed lookup to a later start. Legacy pauses
   still follow the name. Rows an earlier version already filled are not looked at again.
+- **The native image moves to the 2026-12-13 UBI9 micro base** (#1800), which ships `glibc`
+  2.34-290.el9_9.2 with the fix for CVE-2026-136270 (high). The native binary links `libc`, so the
+  fix reaches the bot itself and not only the image. The `-distroless` image still has `libc6`
+  2.36-9+deb12u14: Debian has a fixed package, but the distroless base has not picked it up yet.
+- Pinned `css-what` to 8.1.0 in `website/` (#1800) for GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and
+  GHSA-9j36-46c5-8qff. `svgo` 4.1.0, the newest release, still asks for `css-what` ^7, so an
+  override replaces it. It reaches the tree through the docs site's SVG optimizer and is not in the
+  bot image.
 
 ### Errata
 
