@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -347,5 +349,110 @@ class GitHubTokenRefreshBackoffTest {
     assertSame(rejection, thrown);
     assertEquals(List.of(DEAD, FRESH), credentials);
     assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aFailureThatCarriesNoResponseFailsAtOnce() {
+    var bare =
+        new WebApplicationException("no response") {
+          @Override
+          public Response getResponse() {
+            return null;
+          }
+        };
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () ->
+                read(
+                    "a PR read",
+                    DEAD,
+                    () -> {
+                      throw bare;
+                    }));
+
+    assertSame(bare, thrown);
+    assertEquals(List.of(DEAD), credentials);
+    assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aReadGivesUpTheSameWayWhenWarningsAreOff() {
+    var julLogger = Logger.getLogger(GitHubTokenRefresh.class.getName());
+    var originalLevel = julLogger.getLevel();
+    julLogger.setLevel(Level.OFF);
+    var spent = throttled("Retry-After", "1");
+    var far = throttled("Retry-After", "31");
+    var budgeted = throttled("Retry-After", "3");
+
+    try {
+      assertSame(
+          spent,
+          assertThrows(
+              WebApplicationException.class,
+              () ->
+                  read(
+                      "a PR read",
+                      DEAD,
+                      () -> {
+                        throw spent;
+                      })));
+      assertEquals(
+          List.of(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1)), slept);
+
+      slept.clear();
+      assertSame(
+          far,
+          assertThrows(
+              WebApplicationException.class,
+              () ->
+                  read(
+                      "a PR read",
+                      DEAD,
+                      () -> {
+                        throw far;
+                      })));
+      assertEquals(List.of(), slept);
+
+      GitHubWriteBudget.within(
+          "a review",
+          Duration.ofSeconds(5),
+          () ->
+              assertSame(
+                  budgeted,
+                  assertThrows(
+                      WebApplicationException.class,
+                      () ->
+                          refresh.retrying(
+                              "a PR read",
+                              DEAD,
+                              credential -> {
+                                throw budgeted;
+                              }))));
+      assertEquals(List.of(Duration.ofSeconds(3), Duration.ofSeconds(3)), slept);
+    } finally {
+      julLogger.setLevel(originalLevel);
+    }
+  }
+
+  @Test
+  void theDefaultSeamServesTheWaitAndTheJitterItIsBuiltWith() {
+    var real = new GitHubTokenRefresh();
+    var calls = new AtomicInteger();
+
+    var result =
+        real.retrying(
+            "a PR read",
+            DEAD,
+            credential -> {
+              if (calls.incrementAndGet() == 1) {
+                throw failure(429, "{\"message\":\"API rate limit exceeded\"}");
+              }
+              return "read";
+            });
+
+    assertEquals("read", result);
+    assertEquals(2, calls.get());
   }
 }
