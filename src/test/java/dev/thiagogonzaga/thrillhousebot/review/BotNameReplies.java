@@ -506,7 +506,11 @@ final class BotNameReplies {
     var comments = mock(GitHubCommentClient.class);
     var publisher = publisher(identity, mock(GitHubReviewClient.class), comments, 0);
     publisher.postTruncationFailureNotice(
-        "auth", OWNER, REPO, PR, new TruncationReport(ModelLane.ACTIVE, null, null, null));
+        "auth",
+        OWNER,
+        REPO,
+        PR,
+        new TruncationReport(ModelLane.ACTIVE, null, null, null).failureExplanation());
     publisher.postContextWindowFailureNotice("auth", OWNER, REPO, PR);
     return posted(comments);
   }
@@ -602,7 +606,8 @@ final class BotNameReplies {
         mock(PrLabeler.class),
         publisherConfig(maxComments),
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(reviews, identity, new WithdrawalTiming()));
   }
 
   /** A publisher for {@code identity} on {@code config} that posts no conversation comment. */
@@ -620,7 +625,8 @@ final class BotNameReplies {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(reviews, identity, new WithdrawalTiming()));
   }
 
   /** The configuration of a publisher that opens at most {@code maxComments} inline threads. */

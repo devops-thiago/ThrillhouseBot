@@ -132,6 +132,17 @@ All notable changes to ThrillhouseBot.
   never saw. Right after that label the clause now reads "that this code can receive", and the
   prompt asks for the reason in the author's terms: who or what sends the input. The label itself
   stays, and so does "domain" anywhere else.
+- **A failed review no longer leaves its inline comments behind unnoticed** (#1767): when GitHub
+  would not open the pending review, or on an install with `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`
+  off, the inline comments were posted one by one. A review post that then failed with a timeout or
+  a 5xx stored the round as failed while its comments stayed on the pull request with finding
+  markers no later round reads. The bot now reads the pull request's reviews after such a failure,
+  and again a few seconds later. If neither read finds its review, it deletes the comments it
+  posted on their own and the round still fails; a comment already removed counts as deleted. If
+  the review is there, the round counts as posted. If the reviews cannot be read, if a review found
+  there cannot be told from an earlier one because the round could not list the reviews when it
+  began, or if a comment cannot be deleted, the comments stay and the failure notice says that some
+  may remain. Rounds that post through a pending review are unchanged.
 - **A new finding a few lines from an open one about something else is posted** (#1771): a medium or
   low finding whose text shared enough words with an open finding nearby in the same file was
   dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is

@@ -64,7 +64,8 @@ class PostReviewRequestBuilderTest {
         BASIS,
         true,
         InlineComments.UNREAD,
-        PROVENANCE);
+        PROVENANCE,
+        false);
   }
 
   @Test
@@ -87,7 +88,8 @@ class PostReviewRequestBuilderTest {
             InlineFindingThreads.NO_BASIS,
             false,
             InlineComments.NONE,
-            InlineFindingThreads.NO_PROVENANCE),
+            InlineFindingThreads.NO_PROVENANCE,
+            true),
         built);
   }
 

@@ -460,6 +460,30 @@ class ReviewContextLoaderTest {
       verify(prClient, never()).compareCommits(any(), any(), any(), any(), any(), any());
     }
 
+    /** #1767: a failed listing of the reviews is told apart from a pull request with none. */
+    @Test
+    void theContextSaysWhetherThePriorReviewsWereListed() {
+      when(activeModel.maxInputTokens()).thenReturn(0);
+      var files =
+          List.of(
+              new GitHubPullRequestClient.FileDiff(
+                  "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x"));
+      stubCommonLoadDeps(files);
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      assertTrue(loader.load("auth", request(), session).priorReviewsRead());
+
+      when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
+          .thenThrow(new RuntimeException("GitHub API error"));
+      var unread = loader.load("auth", request(), session);
+
+      assertFalse(unread.priorReviewsRead());
+      assertTrue(unread.priorReviews().isEmpty());
+    }
+
     @Test
     void budgetingDisabledStillBuildsLineCappedDiff() {
       when(activeModel.maxInputTokens()).thenReturn(0);
@@ -1692,7 +1716,7 @@ class ReviewContextLoaderTest {
   class FetchPriorReviews {
 
     @Test
-    void shouldReturnEmptyListOnException() {
+    void shouldReturnNothingOnException() {
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenThrow(new RuntimeException("GitHub API error"));
 
@@ -1724,14 +1748,14 @@ class ReviewContextLoaderTest {
           .thenReturn(List.of());
 
       try (var log = CapturedLog.of(ReviewContextLoader.class)) {
-        assertTrue(loader.fetchPriorReviews("auth", "owner", "repo", 42).isEmpty());
+        assertTrue(loader.fetchPriorReviews("auth", "owner", "repo", 42).orElseThrow().isEmpty());
 
         assertTrue(log.at(Level.WARNING).isEmpty(), log.at(Level.WARNING).toString());
       }
     }
 
     @Test
-    void shouldReturnEmptyListOnNotFound() {
+    void shouldReturnNothingOnNotFound() {
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(99)))
           .thenThrow(new jakarta.ws.rs.NotFoundException("Not found"));
 
@@ -1754,7 +1778,7 @@ class ReviewContextLoaderTest {
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(10)))
           .thenReturn(expected);
 
-      var result = loader.fetchPriorReviews("auth", "owner", "repo", 10);
+      var result = loader.fetchPriorReviews("auth", "owner", "repo", 10).orElseThrow();
 
       assertEquals(1, result.size());
       assertEquals("Looks good", result.get(0).body());

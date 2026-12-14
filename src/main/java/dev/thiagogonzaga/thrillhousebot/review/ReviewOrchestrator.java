@@ -583,6 +583,7 @@ public class ReviewOrchestrator {
                                     .basis()
                                     .provenance(finding, linkedIssues, ctx.reviewLanguage())
                             : finding -> "")
+                    .priorReviewsRead(ctx.priorReviewsRead())
                     .build());
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
@@ -988,11 +989,16 @@ public class ReviewOrchestrator {
 
     if (truncation.isPresent()) {
       reviewPublisher.postTruncationFailureNotice(
-          auth, req.owner(), req.repo(), req.prNumber(), truncation.get().report());
+          auth,
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          truncation.get().report().failureExplanation());
     } else if (contextWindow.isPresent()) {
       reviewPublisher.postContextWindowFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
     } else {
-      reviewPublisher.postFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
+      reviewPublisher.postFailureNotice(
+          auth, req.owner(), req.repo(), req.prNumber(), ReviewPostException.threadsLeftIn(e));
     }
 
     try {

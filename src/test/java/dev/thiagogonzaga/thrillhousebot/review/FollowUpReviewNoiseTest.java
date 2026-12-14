@@ -74,7 +74,8 @@ class FollowUpReviewNoiseTest {
           mock(PrLabeler.class),
           config,
           BOT,
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(reviews, BOT, new WithdrawalTiming()));
 
   @BeforeEach
   void configured() {

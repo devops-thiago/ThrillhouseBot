@@ -86,7 +86,8 @@ class ThreadKeyRoundTripTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
   }
 
   /** The round as the pipeline stores it. */
