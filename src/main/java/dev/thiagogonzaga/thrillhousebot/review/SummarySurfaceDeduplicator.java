@@ -501,10 +501,11 @@ final class SummarySurfaceDeduplicator {
    * both gaps share ("notifies" in each) is context, not a claim about the plain word. The negated
    * side's "un" word counts by stem, so "does not unlock" holds "unlocked".
    *
-   * <p>The plain word must be a content word of the negated side, so "units" against "its unit is
-   * not" finds no base, and the "un" word must read as a participle or adjective, so "unions"
-   * against "ions are not" finds none either. A pair this does not clear stays a contradiction,
-   * which keeps both copies, the safe direction.
+   * <p>The negated side must write the plain word itself, not only another inflection of it, so
+   * "stay unnotified" against "never notifies" finds no base, and so does "units" against "its unit
+   * is not". The "un" word must also read as a participle or adjective, so "unions" against "ions
+   * are not" finds none either. A pair this does not clear stays a contradiction, which keeps both
+   * copies, the safe direction.
    */
   private static boolean statesTheNegationWithAPrefix(Claim plain, Claim negated) {
     var prefixed =
@@ -513,7 +514,7 @@ final class SummarySurfaceDeduplicator {
                 form ->
                     form.startsWith(NEGATING_PREFIX)
                         && PREFIXED_ENDINGS.stream().anyMatch(form::endsWith)
-                        && negated.wordSet().contains(baseStem(form)))
+                        && negated.forms().contains(withoutPrefix(form)))
             .toList();
     return !prefixed.isEmpty()
         && prefixed.stream()
@@ -524,7 +525,7 @@ final class SummarySurfaceDeduplicator {
   }
 
   private static boolean writesThePlainWord(Claim plain, Claim negated, String prefixedForm) {
-    var base = prefixedForm.substring(NEGATING_PREFIX.length());
+    var base = withoutPrefix(prefixedForm);
     return plain.forms().stream()
         .anyMatch(
             form ->
@@ -532,8 +533,8 @@ final class SummarySurfaceDeduplicator {
                     && (form.equals(base) || !negated.forms().contains(form)));
   }
 
-  private static String baseStem(String prefixedForm) {
-    return stem(prefixedForm.substring(NEGATING_PREFIX.length()));
+  private static String withoutPrefix(String prefixedForm) {
+    return prefixedForm.substring(NEGATING_PREFIX.length());
   }
 
   /** True when the claim contains one of the candidate's {@value #PHRASE_TOKENS}-word runs. */
