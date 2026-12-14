@@ -119,6 +119,12 @@ final class LinkedIssueCriteria {
   /** The section's line counting the criteria it left out. */
   private static final Pattern MORE_NOT_SHOWN = Pattern.compile("^- \\(\\d++ more not shown\\)$");
 
+  /** An issue referenced by its number: "#291". What stands before it is read apart. */
+  private static final Pattern ISSUE_REFERENCE = Pattern.compile("#\\d++");
+
+  /** Marks that, right before a number sign, tie the number to another repository's name. */
+  private static final String REPOSITORY_MARKS = "_/.-";
+
   /** The task-list mark the section keeps before a criterion: "[ ] " or "[x] ". */
   private static final Pattern TASK_MARK = Pattern.compile("^\\[[ xX]]\\s*+");
 
@@ -404,10 +410,11 @@ final class LinkedIssueCriteria {
   }
 
   /**
-   * Whether {@code gap} states a criterion one of {@code records} stands for ({@link
-   * CriterionText#ofGap}): the summary call's own gap on it, which the prompt asks to shorten the
-   * criterion, or a line an earlier version posted for the verdict. A gap naming another issue than
-   * the linked one states none of its criteria.
+   * Whether {@code gap} states a criterion one of {@code records} stands for: the summary call's
+   * own gap on it, which the prompt asks to shorten the criterion, or a line an earlier version
+   * posted for the verdict ({@link CriterionText#ofGap}); or a gap that does not open with {@code
+   * Linked issue #N:} and quotes that criterion and nothing else ({@link CriterionText#ofQuotes},
+   * #1770). A gap naming another issue than the linked one states none of its criteria.
    *
    * @param linkedKeys the issues the section links
    * @param criteria the linked issue's criteria as the section lists them
@@ -417,18 +424,68 @@ final class LinkedIssueCriteria {
       List<ReviewResponse.CriterionVerdict> records,
       Set<String> linkedKeys,
       List<String> criteria) {
-    var linked = DescriptionGapCarryover.linkedIssueGap(gap);
-    if (linked == null || records.isEmpty() || pointsAtFinding(gap)) {
+    if (records.isEmpty() || pointsAtFinding(gap)) {
       return false;
     }
-    var named = DescriptionGapCarryover.issuesNamed(linked.group(1));
+    var linked = DescriptionGapCarryover.linkedIssueGap(gap);
+    var named =
+        linked == null
+            ? issuesReferenced(gap)
+            : DescriptionGapCarryover.issuesNamed(linked.group(1));
     if (!named.isEmpty() && !named.equals(linkedKeys)) {
       return false;
     }
-    var at = CriterionText.ofGap(linked.group(2), criteria);
+    var at =
+        linked == null
+            ? CriterionText.ofQuotes(quotedPassages(gap), criteria)
+            : CriterionText.ofGap(linked.group(2), criteria);
     return at >= 0
         && records.stream()
             .anyMatch(saved -> saved.criterion().equals(MarkdownSafe.oneLine(criteria.get(at))));
+  }
+
+  /**
+   * The issues {@code text} references by number, each once: {@code #291} when the text opens with
+   * it or a blank or a bracket stands before it. After a letter or a digit of any script, a
+   * combining mark, or one of {@value #REPOSITORY_MARKS} ({@code acme/other#291}, {@code
+   * café#291}), the number is another repository's issue, kept with the character before it so it
+   * is never one of the linked keys. Each reference is read once, with the one character before it,
+   * so the work is linear in the text whatever runs of names it holds.
+   */
+  private static Set<String> issuesReferenced(String text) {
+    var issues = new HashSet<String>();
+    var reference = ISSUE_REFERENCE.matcher(text);
+    while (reference.find()) {
+      var at = reference.start();
+      var before = at > 0 ? text.codePointBefore(at) : ' ';
+      issues.add(
+          namesARepository(before)
+              ? Character.toString(before) + reference.group()
+              : reference.group());
+    }
+    return issues;
+  }
+
+  /**
+   * Whether {@code codePoint}, right before a number sign, ties the number to a repository's name:
+   * a letter or a digit of any script, a combining mark that ends one (the accent of "café" written
+   * after its "e"), or one of {@value #REPOSITORY_MARKS}.
+   */
+  private static boolean namesARepository(int codePoint) {
+    var type = Character.getType(codePoint);
+    return Character.isLetterOrDigit(codePoint)
+        || type == Character.NON_SPACING_MARK
+        || type == Character.COMBINING_SPACING_MARK
+        || type == Character.ENCLOSING_MARK
+        || REPOSITORY_MARKS.indexOf(codePoint) >= 0;
+  }
+
+  /**
+   * What each passage {@code text} quotes holds ({@link #quotes}), curly quotes read as straight.
+   */
+  private static List<String> quotedPassages(String text) {
+    var folded = text.replace('“', '"').replace('”', '"').replace('‘', '\'').replace('’', '\'');
+    return quotes(folded).stream().map(passage -> passage.body(folded)).toList();
   }
 
   /**
