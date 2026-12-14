@@ -824,8 +824,9 @@ not tell the repository from a deleted one whose name it took: a review session 
 when the commit it reviewed is found in the matched repository (`ScopeBackfillCommits`, at most
 100 lookups per start, stopping early on a throttle or repeated failures and starting none after a
 minute), and feedback and learnings only when every session of their pull request stored before
-them was filled for that repository. A row it cannot match keeps a null scope and is never read, except a pause, which is still honored and lifted by its exact name so
-that a pause a maintainer asked for is not silently dropped. The two startup maintenance passes,
+them was filled for that repository. A row it cannot match keeps a null scope and is never read,
+except a pause, which is still honored and lifted by its exact name so that a pause a maintainer
+asked for is not silently dropped. The two startup maintenance passes,
 `InterruptedSessionReconciler` and `SessionCostBackfill`, read every session by design.
 
 ## Dashboard and notifications
