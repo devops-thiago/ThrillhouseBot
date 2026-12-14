@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 package dev.thiagogonzaga.thrillhousebot.review;
-package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
