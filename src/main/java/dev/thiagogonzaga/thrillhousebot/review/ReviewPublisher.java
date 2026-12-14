@@ -1532,8 +1532,9 @@ public class ReviewPublisher {
                 sb.append(" — this review also spent its ")
                     .append(budget.toSeconds())
                     .append(
-                        "s write-retry budget waiting on GitHub's rate limit, and a finding refused"
-                            + " after that was not retried, so re-running `/review` may post it"));
+                        "s write-retry budget waiting on GitHub's rate limit or server errors, and"
+                            + " a finding refused after that was not retried, so re-running"
+                            + " `/review` may post it"));
     sb.append(":\n\n");
     appendFindingList(sb, findings);
     if (throttled > 0) {
