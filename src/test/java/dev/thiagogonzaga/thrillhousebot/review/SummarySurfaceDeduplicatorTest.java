@@ -350,7 +350,17 @@ class SummarySurfaceDeduplicatorTest {
         arguments(
             UNNOTIFIED,
             "Linked issue #288: decide() never notifies the first accepted proposal's speaker of"
-                + " an accepted track."));
+                + " an accepted track."),
+        // The plain side writes another inflection of the word the "un" word is built on.
+        arguments(
+            "The cleanup job locks staff accounts, leaving guest accounts unlocked",
+            "Staff accounts are not locked by the cleanup job"),
+        // The negated side writes the "un" word in another inflection than the plain side does.
+        arguments(
+            "Guest accounts are unlocked after logout",
+            "Logout does not unlock guest accounts; guest accounts are locked after logout"),
+        // "units" starts with "un" and is no prefixed word, and "its" is no word the not negates.
+        arguments("Units are registered over HTTP", "Its unit is not registered over HTTP"));
   }
 
   @Test

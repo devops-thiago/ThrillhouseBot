@@ -102,6 +102,14 @@ final class SummarySurfaceDeduplicator {
   private static final Set<String> NEGATIONS =
       Set.of("cannot", "neither", "never", "no", "non", "none", "nor", "not", "nothing", "without");
 
+  private static final String NEGATING_PREFIX = "un";
+
+  /**
+   * Endings of a word read as an "un" prefix on a participle or adjective: "unnotified",
+   * "unreadable". "units", "unions" and "unless" start with "un" and are none of these.
+   */
+  private static final List<String> PREFIXED_ENDINGS = List.of("ed", "able", "ible");
+
   /**
    * A negation contracted onto its auxiliary, with the irregular stems of "can't", "won't",
    * "shan't" and "ain't" folded in. Content words are split on non-alphanumeric runs, which would
@@ -110,11 +118,6 @@ final class SummarySurfaceDeduplicator {
    * "not" before the split restores the polarity, and swallowing the irregular stems keeps "wo" and
    * "ca" from becoming content words of their own.
    */
-  private static final String NEGATING_PREFIX = "un";
-
-  /** Shortest "un" word read as a prefixed form: "un" and a base of three letters or more. */
-  private static final int UN_PREFIXED_MIN_LENGTH = 5;
-
   private static final Pattern CONTRACTED_NEGATION =
       Pattern.compile("(?:ca|wo|sha|ai)?n['\u2019]t\\b");
 
@@ -491,26 +494,46 @@ final class SummarySurfaceDeduplicator {
    * plain word: "other speakers stay unnotified" against "other speakers are not notified" (#1773).
    * Which word a "not" negates cannot be read from the words, so the pair counts as one claim only
    * where the plain side never uses the plain word itself and the negated side never uses the "un"
-   * word: "staff accounts are locked and guest accounts are unlocked" holds "locked" beside
-   * "unlocked", so "staff accounts are not locked" is one of its two clauses turned around, not a
-   * second wording of it. A pair this does not clear stays a contradiction, which keeps both
-   * copies, the safe direction.
+   * word. "Staff accounts are locked and guest accounts are unlocked" holds "locked" beside
+   * "unlocked", and "the job locks staff accounts, leaving guest accounts unlocked" holds "locks",
+   * so "staff accounts are not locked" is one of their clauses turned around, not a second wording.
+   * The plain side's other inflections count by stem unless both sides write them, since a verb
+   * both gaps share ("notifies" in each) is context, not a claim about the plain word. The negated
+   * side's "un" word counts by stem, so "does not unlock" holds "unlocked".
+   *
+   * <p>The plain word must be a content word of the negated side, so "units" against "its unit is
+   * not" finds no base, and the "un" word must read as a participle or adjective, so "unions"
+   * against "ions are not" finds none either. A pair this does not clear stays a contradiction,
+   * which keeps both copies, the safe direction.
    */
   private static boolean statesTheNegationWithAPrefix(Claim plain, Claim negated) {
     var prefixed =
         plain.forms().stream()
             .filter(
                 form ->
-                    form.length() >= UN_PREFIXED_MIN_LENGTH
-                        && form.startsWith(NEGATING_PREFIX)
-                        && negated.forms().contains(form.substring(NEGATING_PREFIX.length())))
+                    form.startsWith(NEGATING_PREFIX)
+                        && PREFIXED_ENDINGS.stream().anyMatch(form::endsWith)
+                        && negated.wordSet().contains(baseStem(form)))
             .toList();
     return !prefixed.isEmpty()
         && prefixed.stream()
             .allMatch(
                 form ->
-                    !plain.forms().contains(form.substring(NEGATING_PREFIX.length()))
-                        && !negated.forms().contains(form));
+                    !writesThePlainWord(plain, negated, form)
+                        && !negated.wordSet().contains(stem(form)));
+  }
+
+  private static boolean writesThePlainWord(Claim plain, Claim negated, String prefixedForm) {
+    var base = prefixedForm.substring(NEGATING_PREFIX.length());
+    return plain.forms().stream()
+        .anyMatch(
+            form ->
+                stem(form).equals(stem(base))
+                    && (form.equals(base) || !negated.forms().contains(form)));
+  }
+
+  private static String baseStem(String prefixedForm) {
+    return stem(prefixedForm.substring(NEGATING_PREFIX.length()));
   }
 
   /** True when the claim contains one of the candidate's {@value #PHRASE_TOKENS}-word runs. */
