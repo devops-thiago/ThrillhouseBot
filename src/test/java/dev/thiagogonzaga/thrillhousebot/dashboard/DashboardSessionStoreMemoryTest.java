@@ -1199,6 +1199,57 @@ class DashboardSessionStoreMemoryTest {
     assertTrue(store.isLive("session-1"), "the entries are left as they are");
   }
 
+  @Test
+  void reconfirmAndScheduleFailuresWarnWithCauseChainOnlyAndLogDetailAtDebug() {
+    setUpStore();
+    var store = store();
+    theRowExists("session-1");
+    assertTrue(store.trackLive("session-1"));
+    var sqlFailure =
+        new DashboardSessionStoreException(
+            new java.sql.SQLException("bound-value-secret", "08006"));
+    when(sessions.liveExpiries(anyCollection(), any())).thenThrow(sqlFailure);
+
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+      store.reconfirm();
+
+      var warns = log.recordsAt(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(Level.WARNING)));
+      assertNull(warns.getFirst().getThrown(), "the reconfirm WARN carries no throwable");
+      var warnText = log.at(Level.WARNING).getFirst();
+      assertTrue(warnText.contains("java.sql.SQLException (SQLState 08006)"), warnText);
+      assertFalse(warnText.contains("bound-value-secret"), warnText);
+
+      var debugs = log.recordsAt(Level.FINE);
+      assertTrue(
+          debugs.stream().anyMatch(r -> r.getThrown() == sqlFailure),
+          "the reconfirm DEBUG record carries the throwable");
+    }
+
+    var schedFailure =
+        new java.util.concurrent.RejectedExecutionException("executor-secret-detail");
+    var refusingStore =
+        store(
+            task -> {
+              throw schedFailure;
+            });
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+      refusingStore.scheduleReconfirm();
+
+      var warns = log.recordsAt(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(Level.WARNING)));
+      assertNull(warns.getFirst().getThrown(), "the schedule WARN carries no throwable");
+      var warnText = log.at(Level.WARNING).getFirst();
+      assertTrue(warnText.contains("RejectedExecutionException"), warnText);
+      assertFalse(warnText.contains("executor-secret-detail"), warnText);
+
+      var debugs = log.recordsAt(Level.FINE);
+      assertTrue(
+          debugs.stream().anyMatch(r -> r.getThrown() == schedFailure),
+          "the schedule DEBUG record carries the throwable");
+    }
+  }
+
   private static ExecutorService threadExecutor() {
     return Executors.newThreadPerTaskExecutor(
         Thread.ofVirtual().name("store-memory-test-", 0).factory());

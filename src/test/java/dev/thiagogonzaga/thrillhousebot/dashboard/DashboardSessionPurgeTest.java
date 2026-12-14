@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -207,6 +208,60 @@ class DashboardSessionPurgeTest {
     assertEquals(1, submitted.size(), "the next tick schedules again");
     submitted.getFirst().run();
     assertFalse(purge.running());
+  }
+
+  @Test
+  void purgeAndScheduleFailuresWarnWithCauseChainOnlyAndLogDetailAtDebug() {
+    var sessions = mock(DashboardSessionRepository.class);
+    var tickets = mock(DashboardSocketTicketRepository.class);
+    var sqlFailure = new RuntimeException(new java.sql.SQLException("purge-sql-secret", "40P01"));
+    when(sessions.purgeExpired(any(), anyInt())).thenThrow(sqlFailure);
+    when(tickets.purgeExpired(any(), anyInt())).thenReturn(0);
+    var purge =
+        new DashboardSessionPurge(
+            sessions, tickets, mock(Vertx.class), Instant::now, Runnable::run);
+
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionPurge.class)) {
+      purge.purge();
+
+      var warns = log.recordsAt(java.util.logging.Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(java.util.logging.Level.WARNING)));
+      assertNull(warns.getFirst().getThrown(), "the purge WARN carries no throwable");
+      var warnText = log.at(java.util.logging.Level.WARNING).getFirst();
+      assertTrue(warnText.contains("java.sql.SQLException (SQLState 40P01)"), warnText);
+      assertFalse(warnText.contains("purge-sql-secret"), warnText);
+
+      var debugs = log.recordsAt(java.util.logging.Level.FINE);
+      assertTrue(
+          debugs.stream().anyMatch(r -> r.getThrown() == sqlFailure),
+          "the purge DEBUG record carries the throwable");
+    }
+
+    var schedFailure = new java.util.concurrent.RejectedExecutionException("purge-sched-secret");
+    var refusingPurge =
+        new DashboardSessionPurge(
+            sessions,
+            tickets,
+            mock(Vertx.class),
+            Instant::now,
+            task -> {
+              throw schedFailure;
+            });
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionPurge.class)) {
+      refusingPurge.schedule();
+
+      var warns = log.recordsAt(java.util.logging.Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(java.util.logging.Level.WARNING)));
+      assertNull(warns.getFirst().getThrown(), "the schedule WARN carries no throwable");
+      var warnText = log.at(java.util.logging.Level.WARNING).getFirst();
+      assertTrue(warnText.contains("RejectedExecutionException"), warnText);
+      assertFalse(warnText.contains("purge-sched-secret"), warnText);
+
+      var debugs = log.recordsAt(java.util.logging.Level.FINE);
+      assertTrue(
+          debugs.stream().anyMatch(r -> r.getThrown() == schedFailure),
+          "the schedule DEBUG record carries the throwable");
+    }
   }
 
   /** Every line a class logged while {@code body} ran, as the log manager would render it. */

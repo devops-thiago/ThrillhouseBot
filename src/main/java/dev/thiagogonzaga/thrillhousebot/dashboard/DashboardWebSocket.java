@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
-import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import io.vertx.core.Vertx;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -157,7 +156,8 @@ public class DashboardWebSocket {
     } else {
       log.warn(
           "Dashboard WebSocket authentication could not run; closing it: {}",
-          LogSafe.oneLine(t.toString()));
+          DashboardSessionStoreExceptionMapper.causeChain(t));
+      log.debug("Dashboard WebSocket authentication could not run", t);
     }
     if (authenticating.remove(session)) {
       closeUnauthorized(session);
@@ -203,7 +203,8 @@ public class DashboardWebSocket {
     } catch (RuntimeException e) {
       log.warn(
           "Could not authenticate a dashboard WebSocket; closing it: {}",
-          LogSafe.oneLine(e.toString()));
+          DashboardSessionStoreExceptionMapper.causeChain(e));
+      log.debug("Could not authenticate a dashboard WebSocket", e);
     } finally {
       if (!admitted) {
         broadcaster.removeSession(session);
@@ -280,12 +281,14 @@ public class DashboardWebSocket {
         scope.set(current);
         return !current.isEmpty() && sessionValidator.isSessionOpen(sessionToken);
       } catch (RuntimeException e) {
-        // The session store could not be read: keep the last scope. Never the token in the log.
+        // The session store could not be read: keep the last scope. Never the token or message in
+        // the WARN log.
         if (refreshFailureWarning.allow()) {
           log.warn(
               "Could not refresh a dashboard connection's scope; keeping the last known one: {}",
-              LogSafe.oneLine(e.toString()));
+              DashboardSessionStoreExceptionMapper.causeChain(e));
         }
+        log.debug("Could not refresh a dashboard connection's scope", e);
         return !scope.get().isEmpty();
       }
     }

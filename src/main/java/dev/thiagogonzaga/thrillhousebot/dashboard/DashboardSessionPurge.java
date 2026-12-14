@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
-import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import io.quarkus.logging.Log;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
@@ -119,7 +118,10 @@ public class DashboardSessionPurge {
           });
       submitted = true;
     } catch (RuntimeException e) {
-      Log.warn("Could not schedule the dashboard session purge", e);
+      Log.warnf(
+          "Could not schedule the dashboard session purge: %s",
+          DashboardSessionStoreExceptionMapper.causeChain(e));
+      Log.debug("Could not schedule the dashboard session purge", e);
     } finally {
       if (!submitted) {
         running.set(false);
@@ -167,7 +169,9 @@ public class DashboardSessionPurge {
       }
     } catch (RuntimeException e) {
       Log.warnf(
-          "The dashboard session purge of %s rows failed: %s", name, LogSafe.oneLine(e.toString()));
+          "The dashboard session purge of %s rows failed: %s",
+          name, DashboardSessionStoreExceptionMapper.causeChain(e));
+      Log.debugf(e, "The dashboard session purge of %s rows failed", name);
     }
     Log.debugf("Deleted %d expired dashboard %s row(s)", total, name);
     return total;

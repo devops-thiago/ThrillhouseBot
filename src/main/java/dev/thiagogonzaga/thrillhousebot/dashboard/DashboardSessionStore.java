@@ -562,11 +562,14 @@ public class DashboardSessionStore {
         Log.debugf(
             "The dashboard session re-check failed after shutdown: %s",
             LogSafe.oneLine(e.toString()));
-      } else if (reconfirmFailureWarning.allow()) {
-        Log.warnf(
-            "The dashboard session re-check failed; live events keep flowing for up to 30 s past"
-                + " the last confirmation, then stop until a round succeeds: %s",
-            LogSafe.oneLine(e.toString()));
+      } else {
+        if (reconfirmFailureWarning.allow()) {
+          Log.warnf(
+              "The dashboard session re-check failed; live events keep flowing for up to 30 s past"
+                  + " the last confirmation, then stop until a round succeeds: %s",
+              DashboardSessionStoreExceptionMapper.causeChain(e));
+        }
+        Log.debug("The dashboard session re-check failed", e);
       }
     } finally {
       sweep();
@@ -610,10 +613,14 @@ public class DashboardSessionStore {
         Log.debugf(
             "The dashboard session re-check could not be scheduled after shutdown: %s",
             LogSafe.oneLine(e.toString()));
-      } else if (reconfirmFailureWarning.allow()) {
-        Log.warnf(
-            "The dashboard session re-check could not be scheduled; the next tick tries again: %s",
-            LogSafe.oneLine(e.toString()));
+      } else {
+        if (reconfirmFailureWarning.allow()) {
+          Log.warnf(
+              "The dashboard session re-check could not be scheduled; the next tick tries again:"
+                  + " %s",
+              DashboardSessionStoreExceptionMapper.causeChain(e));
+        }
+        Log.debug("The dashboard session re-check could not be scheduled", e);
       }
     } finally {
       // An Error from the executor is not caught: release the flag whatever happened, so the next

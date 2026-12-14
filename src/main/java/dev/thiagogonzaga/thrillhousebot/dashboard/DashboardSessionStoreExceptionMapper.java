@@ -78,9 +78,10 @@ public class DashboardSessionStoreExceptionMapper
 
   /**
    * Only the cause chain's class names, plus a {@link SQLException}'s SQLState; never a message,
-   * which for a JDBC batch insert can include bound values.
+   * which for a JDBC batch insert can include bound values. Shared by every dashboard session-store
+   * WARN path so no failure warning leaks SQL or bound parameters.
    */
-  private static String causeChain(Throwable throwable) {
+  static String causeChain(Throwable throwable) {
     var names = new StringBuilder();
     var seen = Collections.newSetFromMap(new IdentityHashMap<>());
     for (var cause = throwable; cause != null && seen.add(cause); cause = cause.getCause()) {

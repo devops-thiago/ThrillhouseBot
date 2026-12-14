@@ -785,6 +785,70 @@ class DashboardWebSocketTest {
     return review;
   }
 
+  @Test
+  void storeAndRunnerFailureWarningsOmitExceptionMessagesAndLogDetailAtDebug() {
+    var runnerFailure = new RejectedExecutionException("ws-runner-secret");
+    var refusingWs =
+        new DashboardWebSocket(
+            broadcaster,
+            sessionValidator,
+            (task, onFailure) -> onFailure.accept(runnerFailure),
+            new WarningRateLimit(Duration.ofSeconds(30), nanos::incrementAndGet),
+            new WarningRateLimit(Duration.ofSeconds(30), nanos::incrementAndGet));
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardWebSocket.class)) {
+      refusingWs.onOpen(sessionWithTicket("ws-runner-err", "valid-token"));
+
+      var warns = log.recordsAt(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(Level.WARNING)));
+      assertNull(warns.getFirst().getThrown());
+      var text = log.at(Level.WARNING).getFirst();
+      assertTrue(text.contains("RejectedExecutionException"), text);
+      assertFalse(text.contains("ws-runner-secret"), text);
+      assertTrue(log.recordsAt(Level.FINE).stream().anyMatch(r -> r.getThrown() == runnerFailure));
+    }
+
+    var authFailure =
+        new DashboardSessionStoreException(new java.sql.SQLException("ws-auth-secret", "57P01"));
+    when(sessionValidator.redeemSocketTicket("failing-ticket")).thenThrow(authFailure);
+    var authSession = mock(Session.class);
+    when(authSession.getId()).thenReturn("ws-auth-err");
+    when(authSession.getRequestParameterMap())
+        .thenReturn(Map.of(DashboardWebSocket.TICKET_PARAMETER, List.of("failing-ticket")));
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardWebSocket.class)) {
+      webSocket.onOpen(authSession);
+
+      var warns = log.recordsAt(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(Level.WARNING)));
+      assertNull(warns.getFirst().getThrown());
+      var text = log.at(Level.WARNING).getFirst();
+      assertTrue(text.contains("java.sql.SQLException (SQLState 57P01)"), text);
+      assertFalse(text.contains("ws-auth-secret"), text);
+      assertTrue(log.recordsAt(Level.FINE).stream().anyMatch(r -> r.getThrown() == authFailure));
+    }
+
+    var refreshFailure =
+        new DashboardSessionStoreException(new java.sql.SQLException("ws-refresh-secret", "08001"));
+    when(sessionValidator.repositoryScope("refresh-secret-token"))
+        .thenReturn(TestScopes.readable(false, "acme/allowed"));
+    when(sessionValidator.refreshedScope("refresh-secret-token")).thenThrow(refreshFailure);
+    var reader =
+        new DashboardWebSocket.ScopedReader(
+            "refresh-secret-token",
+            sessionValidator,
+            new WarningRateLimit(Duration.ofSeconds(30), nanos::incrementAndGet));
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardWebSocket.class)) {
+      assertTrue(reader.refresh());
+
+      var warns = log.recordsAt(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", log.at(Level.WARNING)));
+      assertNull(warns.getFirst().getThrown());
+      var text = log.at(Level.WARNING).getFirst();
+      assertTrue(text.contains("java.sql.SQLException (SQLState 08001)"), text);
+      assertFalse(text.contains("ws-refresh-secret"), text);
+      assertTrue(log.recordsAt(Level.FINE).stream().anyMatch(r -> r.getThrown() == refreshFailure));
+    }
+  }
+
   /** Every line a class logged while {@code body} ran, as the log manager would render it. */
   private static void capturing(Class<?> source, List<String> into, Runnable body) {
     var records = new CopyOnWriteArrayList<LogRecord>();
