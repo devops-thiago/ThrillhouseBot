@@ -306,6 +306,19 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   }
 
   @Test
+  void aSessionOfUnknownTimeOnThePullRequestKeepsItsFeedbackAndLearningsHidden() throws Exception {
+    var t = Instant.parse("2025-06-01T00:00:00Z");
+    legacySession("acme/app", DELETED_SHA, 3, null);
+    legacySession("acme/app", SHA, 3, t);
+    legacyFeedback("acme/app", 3, t.plusSeconds(60));
+    legacyLearning(10L, "acme/app", 3, t.plusSeconds(60));
+
+    assertEquals(new ScopeBackfill.Result(1, 0, 1), backfill.backfill());
+    assertEquals(1, FindingFeedback.count("installationId is null"));
+    assertEquals(1, ReviewLearning.count("repositoryId is null"));
+  }
+
+  @Test
   void feedbackAndLearningsNeedEveryEarlierSessionOfTheirPullRequestFilled() throws Exception {
     var t = Instant.parse("2025-06-01T00:00:00Z");
     // Pull request 4 has only sessions of this repository: its feedback and learning are filled.

@@ -39,14 +39,15 @@ public class ScopeBackfillStore {
   /**
    * The row's pull request (same name and number, {@code ?3} and {@code r.prNumber}) has a session
    * filled with the scope ({@code ?1}, {@code ?2}) stored at or before the row, and no session
-   * outside the scope, unscoped included, stored at or before it.
+   * outside the scope, unscoped included, stored at or before it or at an unknown time.
    */
   private static final String PULL_REQUEST_ONLY_IN_SCOPE =
       " and exists (select 1 from ReviewSession s where s.installationId = ?1"
           + " and s.repositoryId = ?2 and lower(s.repository) = ?3 and s.prNumber = r.prNumber"
           + " and s.timestamp <= r.createdAt) and not exists (select 1 from ReviewSession u"
           + " where lower(u.repository) = ?3 and u.prNumber = r.prNumber"
-          + " and (u.repositoryId is null or u.repositoryId <> ?2) and u.timestamp <= r.createdAt)";
+          + " and (u.repositoryId is null or u.repositoryId <> ?2)"
+          + " and (u.timestamp is null or u.timestamp <= r.createdAt))";
 
   /** {@link #PULL_REQUEST_ONLY_IN_SCOPE} for a learning, whose number is {@code sourcePrNumber}. */
   private static final String SOURCE_PULL_REQUEST_ONLY_IN_SCOPE =
@@ -55,7 +56,8 @@ public class ScopeBackfillStore {
           + " and s.prNumber = r.sourcePrNumber and s.timestamp <= r.createdAt)"
           + " and not exists (select 1 from ReviewSession u where lower(u.repository) = ?3"
           + " and u.prNumber = r.sourcePrNumber"
-          + " and (u.repositoryId is null or u.repositoryId <> ?2) and u.timestamp <= r.createdAt)";
+          + " and (u.repositoryId is null or u.repositoryId <> ?2)"
+          + " and (u.timestamp is null or u.timestamp <= r.createdAt))";
 
   private final ReviewSessionRepository sessions;
   private final PausedPrRepository pauses;
