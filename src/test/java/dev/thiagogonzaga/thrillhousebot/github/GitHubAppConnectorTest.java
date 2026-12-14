@@ -325,6 +325,32 @@ class GitHubAppConnectorTest {
   }
 
   @Test
+  void aChangedAnswerReplacesTheKeptCopyAndIsTheOneValidatedNext() throws IOException {
+    var validators = new CopyOnWriteArrayList<String>();
+    stub.on(
+        "GET /app",
+        exchange -> {
+          var validator = exchange.getRequestHeaders().getFirst("If-None-Match");
+          validators.add(validator);
+          if (validator == null) {
+            json(200, APP, "ETag", "\"v1\"").to(exchange);
+          } else if (validator.equals("\"v1\"")) {
+            json(200, "{\"id\":1,\"slug\":\"renamed\"}", "ETag", "\"v2\"").to(exchange);
+          } else {
+            exchange.sendResponseHeaders(304, -1);
+            exchange.close();
+          }
+        });
+    var github = github();
+
+    assertEquals("thrillhousebot", github.getApp().getSlug());
+    assertEquals("renamed", github.getApp().getSlug());
+    assertEquals("renamed", github.getApp().getSlug());
+
+    assertEquals(Arrays.asList(null, "\"v1\"", "\"v2\""), validators);
+  }
+
+  @Test
   void aKeptCopyIsOnlyReplayedToTheCredentialThatReadIt() throws IOException {
     var validators = new CopyOnWriteArrayList<String>();
     stub.on(
