@@ -18,8 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import io.quarkus.logging.Log;
@@ -467,8 +467,7 @@ public class DiffBudgetPlanner {
    * {@code inputs.reviewSystemPrompt()} — the monolith with dimension routing off, the pull
    * request's routed prompt with it on (#665).
    */
-  public BudgetPlan plan(
-      List<GitHubPullRequestClient.FileDiff> reviewable, AiReviewService.PromptInputs inputs) {
+  public BudgetPlan plan(List<GitHubPullRequestClient.FileDiff> reviewable, PromptInputs inputs) {
     var review = config.review();
     if (activeModel.maxInputTokens() <= 0) {
       return plan(reviewable, 0, 1);
@@ -548,7 +547,7 @@ public class DiffBudgetPlanner {
    * <p>Idempotent: a block already at or under its share is returned untouched, and so is the very
    * same {@code inputs} instance.
    */
-  public AiReviewService.PromptInputs boundPreviousFindings(AiReviewService.PromptInputs inputs) {
+  public PromptInputs boundPreviousFindings(PromptInputs inputs) {
     var previousFindings = inputs.previousFindings();
     if (previousFindings == null || previousFindings.isBlank()) {
       return inputs;
@@ -573,17 +572,7 @@ public class DiffBudgetPlanner {
         bounded.droppedEntries() == 0
             ? ""
             : " and omitted " + bounded.droppedEntries() + " that still did not fit");
-    return new AiReviewService.PromptInputs(
-        inputs.diff(),
-        inputs.prContext(),
-        inputs.baseComparison(),
-        inputs.projectStack(),
-        inputs.relatedTests(),
-        bounded.text(),
-        inputs.repoInstructions(),
-        inputs.summaryInstructions(),
-        inputs.reviewSystemPrompt(),
-        inputs.linkedIssues());
+    return inputs.toBuilder().previousFindings(bounded.text()).build();
   }
 
   /** A bounded previous-findings block: its text and what the bounding cost. */

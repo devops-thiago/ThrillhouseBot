@@ -557,30 +557,34 @@ public class ReviewOrchestrator {
         var showEvidence = config.review().showEvidence();
         postedThreads =
             reviewPublisher.postReview(
-                new ReviewPublisher.PostReviewRequest(
-                    auth,
-                    req.owner(),
-                    req.repo(),
-                    req.prNumber(),
-                    req.commitSha(),
-                    result,
-                    lineResolver,
-                    summaryPosted,
-                    previousFindings,
-                    followUpDelta,
-                    priorReviews,
-                    showEvidence
-                        ? finding ->
-                            evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
-                        : finding -> "",
-                    summary.listsDoubleCheck(),
-                    inlineCommentsRead,
+                ReviewPublisher.PostReviewRequest.builder(req.owner(), req.repo(), req.prNumber())
+                    .auth(auth)
+                    .commitSha(req.commitSha())
+                    .result(result)
+                    .lineResolver(lineResolver)
+                    .summaryPosted(summaryPosted)
+                    .previousFindings(previousFindings)
+                    .followUpDeltaSection(followUpDelta)
+                    .priorReviews(priorReviews)
+                    .basis(
+                        showEvidence
+                            ? finding ->
+                                evidence
+                                    .basis()
+                                    .render(finding, ctx.pathInstructions(), ciCitations)
+                            : finding -> "")
+                    .summaryListsDoubleCheck(summary.listsDoubleCheck())
+                    .inlineComments(inlineCommentsRead)
                     // The cue is the Basis block's companion: off with it, and only what it lacks.
-                    showEvidence
-                        ? finding ->
-                            evidence.basis().provenance(finding, linkedIssues, ctx.reviewLanguage())
-                        : finding -> "",
-                    ctx.priorReviewsRead()));
+                    .provenance(
+                        showEvidence
+                            ? finding ->
+                                evidence
+                                    .basis()
+                                    .provenance(finding, linkedIssues, ctx.reviewLanguage())
+                            : finding -> "")
+                    .priorReviewsRead(ctx.priorReviewsRead())
+                    .build());
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
         // review has posted. However this part ends, an Error included, nothing keeps it after.

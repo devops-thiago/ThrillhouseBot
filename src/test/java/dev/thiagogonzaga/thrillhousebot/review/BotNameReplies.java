@@ -572,18 +572,14 @@ final class BotNameReplies {
 
   private static ReviewPublisher.PostReviewRequest request(
       ReviewResult result, List<GitHubReviewClient.ReviewResponse> priorReviews) {
-    return new ReviewPublisher.PostReviewRequest(
-        "auth",
-        OWNER,
-        REPO,
-        PR,
-        "sha2",
-        result,
-        new DiffLineResolver(Map.of(FILE, PATCH)),
-        false,
-        EARLIER,
-        "",
-        priorReviews);
+    return ReviewPublisher.PostReviewRequest.builder(OWNER, REPO, PR)
+        .auth("auth")
+        .commitSha("sha2")
+        .result(result)
+        .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+        .previousFindings(EARLIER)
+        .priorReviews(priorReviews)
+        .build();
   }
 
   private static GitHubReviewClient.ReviewResponse approval(long id, String sha, String login) {

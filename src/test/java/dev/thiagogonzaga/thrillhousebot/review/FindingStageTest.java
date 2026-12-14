@@ -27,8 +27,8 @@ import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -41,8 +41,14 @@ import org.junit.jupiter.api.Test;
  */
 class FindingStageTest {
 
-  private static final AiReviewService.PromptInputs INPUTS =
-      new AiReviewService.PromptInputs("fenced diff", "pr ctx", "", "stack", "tests", "prior", "");
+  private static final PromptInputs INPUTS =
+      PromptInputs.builder()
+          .diff("fenced diff")
+          .prContext("pr ctx")
+          .projectStack("stack")
+          .relatedTests("tests")
+          .previousFindings("prior")
+          .build();
 
   private final ReviewSession session =
       ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 7, "PR", "sha");

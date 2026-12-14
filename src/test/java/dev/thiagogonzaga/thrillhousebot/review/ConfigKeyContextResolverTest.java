@@ -1558,7 +1558,7 @@ class ConfigKeyContextResolverTest {
   }
 
   /** Runs the real prompt assembler over a context carrying the resolved config-key material. */
-  private static dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService.PromptInputs assemble(
+  private static dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs assemble(
       List<FileDiff> files, String configKeyContext) {
     var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
     when(config.review().diagram().enabled()).thenReturn(false);

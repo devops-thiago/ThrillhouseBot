@@ -246,18 +246,13 @@ class BatchedInlineReviewTest {
   private String roundBodyAfter(
       ReviewState state, GitHubReviewClient.ReviewResponse... priorReviews) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(state, finding(1, "Bug")),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            "",
-            List.of(priorReviews)));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(state, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .priorReviews(List.of(priorReviews))
+            .build());
     var submit = ArgumentCaptor.forClass(GitHubReviewClient.SubmitReviewRequest.class);
     verify(reviewClient).submitReview(any(), any(), any(), any(), eq(7), eq(99L), submit.capture());
     return submit.getValue().body();
@@ -337,18 +332,13 @@ class BatchedInlineReviewTest {
                 List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", declineNote)))
             .build();
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result,
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            delta,
-            List.of()));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .followUpDeltaSection(delta)
+            .build());
 
     var submit = ArgumentCaptor.forClass(GitHubReviewClient.SubmitReviewRequest.class);
     verify(reviewClient).submitReview(any(), any(), any(), any(), eq(7), eq(99L), submit.capture());
@@ -363,19 +353,13 @@ class BatchedInlineReviewTest {
     var outsideDiff = finding(999, "On the file");
 
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(ReviewState.REQUEST_CHANGES, inDiff, outsideDiff),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            "",
-            List.of(),
-            f -> "**Basis**\n- " + f.title()));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, inDiff, outsideDiff))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .basis(f -> "**Basis**\n- " + f.title())
+            .build());
 
     var formatted = ArgumentCaptor.forClass(Finding.class);
     verify(suggestionFormatter, atLeast(2))
@@ -668,18 +652,13 @@ class BatchedInlineReviewTest {
 
     publisher.dismissPendingBotReviews("Bearer tok", "owner", "repo", 7, priorReviews);
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            "",
-            priorReviews));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .priorReviews(priorReviews)
+            .build());
 
     var order = inOrder(reviewClient);
     order.verify(reviewClient).deletePendingReview(any(), any(), any(), any(), eq(7), eq(88L));
@@ -1256,16 +1235,12 @@ class BatchedInlineReviewTest {
     var stranded =
         new StrandedThreads(reviewClient, BotIdentity.of("thrillhousebot[bot]"), interrupted);
     var request =
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of());
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .build();
     var lost = ReviewPostException.ambiguous("review lost", null);
     var comments = List.of(41L);
 
@@ -1383,18 +1358,13 @@ class BatchedInlineReviewTest {
                 new GitHubReviewClient.ReviewResponse(15L, null, "COMMENTED", "sha", BOT),
                 new GitHubReviewClient.ReviewResponse(16L, " ", "COMMENTED", "sha", BOT)));
     var request =
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            "",
-            List.of(earlier));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .priorReviews(List.of(earlier))
+            .build();
 
     assertThrows(ReviewPostException.class, () -> publisher.postReview(request));
 

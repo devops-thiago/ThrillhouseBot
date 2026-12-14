@@ -259,8 +259,7 @@ final class BotNameCensus {
     var config = configFor(identity, agentBlock);
     var sources =
         findings
-            ? new PrSummaryGenerator.DescriptionSources(
-                "", Set.of(), "", BaseCodeCitations.NONE, List.of(), EARLIER, "")
+            ? PrSummaryGenerator.DescriptionSources.builder().previousFindings(EARLIER).build()
             : PrSummaryGenerator.DescriptionSources.NONE.withChecked(CHECKED);
     var summary =
         new PrSummaryGenerator(config)

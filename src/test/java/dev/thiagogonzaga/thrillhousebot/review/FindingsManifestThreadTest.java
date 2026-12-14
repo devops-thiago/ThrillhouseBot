@@ -360,8 +360,13 @@ class FindingsManifestThreadTest {
 
   private ManifestThreads.PostedThreads post(ReviewResult result, DiffLineResolver resolver) {
     return publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth", "o", "r", 1, "sha", result, resolver, true, List.of()));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(resolver)
+            .summaryPosted(true)
+            .build());
   }
 
   private String editedSummary() {
@@ -426,8 +431,13 @@ class FindingsManifestThreadTest {
     refuseTheFindingOn(2);
 
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth", "o", "r", 1, "abc123", result, resolver, true, List.of()));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("abc123")
+            .result(result)
+            .lineResolver(resolver)
+            .summaryPosted(true)
+            .build());
 
     var edited = editedSummary();
     assertNotEquals(body.getValue().body(), edited);
