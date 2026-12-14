@@ -220,9 +220,9 @@ public interface ThrillhouseConfig {
     Duration writeMaxWait();
 
     /**
-     * Longest one review may spend waiting on GitHub's rate limit across all its writes. Once
-     * spent, later throttled writes are not retried, and the review body names the findings they
-     * carried and asks for a re-run. {@code 0} disables the limit.
+     * Longest one review may spend waiting on GitHub's rate limit across all its writes and the
+     * reads it repeats. Once spent, later throttled writes are not retried, and the review body
+     * names the findings they carried and asks for a re-run. {@code 0} disables the limit.
      *
      * <p>#734: the backoff bounds one call at 90 seconds and a review makes one call per route per
      * finding, so without this a review refused throughout could hold its pull request's dispatcher

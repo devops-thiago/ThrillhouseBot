@@ -1,0 +1,458 @@
+package dev.thiagogonzaga.thrillhousebot.github;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Covers the throttle repeat that {@link GitHubTokenRefresh#retrying} makes for reads (#25). The
+ * bounds are written out as literals, so the tests pin them rather than restate the constants: four
+ * attempts, a 30-second ceiling on one wait and a one-second first fallback that doubles.
+ */
+class GitHubTokenRefreshBackoffTest {
+
+  private static final Instant NOW = Instant.ofEpochSecond(1_800_000_000L);
+  private static final String DEAD = "Bearer expired-token";
+  private static final String FRESH = "Bearer minted-token";
+  private static final String SECONDARY_LIMIT_BODY =
+      "{\"message\":\"You have exceeded a secondary rate limit.\"}";
+
+  private final List<Duration> slept = new ArrayList<>();
+  private final List<Long> jitterBounds = new ArrayList<>();
+  private final List<String> credentials = new ArrayList<>();
+  private final GitHubTokenRefresh refresh =
+      new GitHubTokenRefresh(
+          slept::add,
+          () -> NOW,
+          bound -> {
+            jitterBounds.add(bound);
+            return 0L;
+          });
+
+  private static WebApplicationException failure(int status, String body, String... headers) {
+    var builder = Response.status(status);
+    for (int i = 0; i < headers.length; i += 2) {
+      builder.header(headers[i], headers[i + 1]);
+    }
+    return new WebApplicationException(builder.entity(body).build());
+  }
+
+  private static WebApplicationException throttled(String... headers) {
+    return failure(403, SECONDARY_LIMIT_BODY, headers);
+  }
+
+  private String read(String operation, String auth, Attempt attempt) {
+    return refresh.retrying(
+        operation,
+        auth,
+        credential -> {
+          credentials.add(credential);
+          return attempt.run();
+        });
+  }
+
+  @FunctionalInterface
+  private interface Attempt {
+    String run();
+  }
+
+  @Test
+  void aReadThatSucceedsIsNotRepeatedAndNeverWaits() {
+    var calls = new AtomicInteger();
+
+    var result = read("a PR read", DEAD, () -> "read " + calls.incrementAndGet());
+
+    assertEquals("read 1", result);
+    assertEquals(1, calls.get());
+    assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aRefusalThatIsNotAThrottleFailsAtOnce() {
+    var calls = new AtomicInteger();
+    var refusal = failure(403, "{\"message\":\"Resource not accessible by integration\"}");
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () ->
+                read(
+                    "a PR read",
+                    DEAD,
+                    () -> {
+                      calls.incrementAndGet();
+                      throw refusal;
+                    }));
+
+    assertSame(refusal, thrown);
+    assertEquals(1, calls.get());
+    assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aThrottledReadIsRepeatedAfterTheWaitGitHubNamed() {
+    var calls = new AtomicInteger();
+
+    var result =
+        read(
+            "a PR read",
+            DEAD,
+            () -> {
+              if (calls.incrementAndGet() == 1) {
+                throw throttled("Retry-After", "12");
+              }
+              return "read";
+            });
+
+    assertEquals("read", result);
+    assertEquals(2, calls.get());
+    assertEquals(List.of(Duration.ofSeconds(12)), slept);
+    assertEquals(List.of(), jitterBounds);
+  }
+
+  @Test
+  void aPrimaryLimitTooFarOffToWaitForFailsAtOnce() {
+    var calls = new AtomicInteger();
+    var limited =
+        failure(
+            429,
+            "{\"message\":\"API rate limit exceeded\"}",
+            "x-ratelimit-remaining",
+            "0",
+            "x-ratelimit-reset",
+            Long.toString(NOW.plusSeconds(3600).getEpochSecond()));
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () ->
+                read(
+                    "a PR read",
+                    DEAD,
+                    () -> {
+                      calls.incrementAndGet();
+                      throw limited;
+                    }));
+
+    assertSame(limited, thrown);
+    assertEquals(1, calls.get());
+    assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aRetryAfterLongerThanTheCeilingFailsAtOnce() {
+    var calls = new AtomicInteger();
+    var limited = throttled("Retry-After", "31");
+
+    assertThrows(
+        WebApplicationException.class,
+        () ->
+            read(
+                "a PR read",
+                DEAD,
+                () -> {
+                  calls.incrementAndGet();
+                  throw limited;
+                }));
+
+    assertEquals(1, calls.get());
+    assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aResetInstantWithinTheCeilingIsWaitedFor() {
+    var calls = new AtomicInteger();
+
+    var result =
+        read(
+            "a PR read",
+            DEAD,
+            () -> {
+              if (calls.incrementAndGet() == 1) {
+                throw failure(
+                    403,
+                    "{\"message\":\"API rate limit exceeded\"}",
+                    "x-ratelimit-remaining",
+                    "0",
+                    "x-ratelimit-reset",
+                    Long.toString(NOW.plusSeconds(10).getEpochSecond()));
+              }
+              return "read";
+            });
+
+    assertEquals("read", result);
+    assertEquals(List.of(Duration.ofSeconds(10)), slept);
+  }
+
+  @Test
+  void aThrottleThatNamesNoWaitBacksOffExponentiallyAndThenFails() {
+    var calls = new AtomicInteger();
+    var refusal = throttled();
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () ->
+                read(
+                    "a PR read",
+                    DEAD,
+                    () -> {
+                      calls.incrementAndGet();
+                      throw refusal;
+                    }));
+
+    assertSame(refusal, thrown);
+    assertEquals(4, calls.get());
+    assertEquals(
+        List.of(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4)), slept);
+    assertEquals(List.of(1000L, 2000L, 4000L), jitterBounds);
+  }
+
+  @Test
+  void jitterOnlyLengthensTheFallbackWithinItsDoubledBound() {
+    var calls = new AtomicInteger();
+    var jittered =
+        new GitHubTokenRefresh(
+            slept::add,
+            () -> NOW,
+            bound -> {
+              jitterBounds.add(bound);
+              return bound - 1;
+            });
+
+    assertThrows(
+        WebApplicationException.class,
+        () ->
+            jittered.retrying(
+                "a PR read",
+                DEAD,
+                credential -> {
+                  calls.incrementAndGet();
+                  throw throttled();
+                }));
+
+    assertEquals(4, calls.get());
+    assertEquals(
+        List.of(Duration.ofMillis(1999), Duration.ofMillis(3999), Duration.ofMillis(7999)), slept);
+  }
+
+  @Test
+  void aReadThrottledPastTheReviewsBudgetIsNotRepeatedAgain() {
+    var calls = new AtomicInteger();
+    var refusal = throttled("Retry-After", "3");
+    var thrown = new AtomicReference<WebApplicationException>();
+
+    GitHubWriteBudget.within(
+        "a review",
+        Duration.ofSeconds(5),
+        () ->
+            thrown.set(
+                assertThrows(
+                    WebApplicationException.class,
+                    () ->
+                        refresh.retrying(
+                            "a PR read",
+                            DEAD,
+                            credential -> {
+                              calls.incrementAndGet();
+                              throw refusal;
+                            }))));
+
+    assertSame(refusal, thrown.get());
+    assertEquals(3, calls.get());
+    assertEquals(List.of(Duration.ofSeconds(3), Duration.ofSeconds(3)), slept);
+  }
+
+  @Test
+  void aWaitInterruptedWhileBackingOffFailsWithTheRefusalAndKeepsTheInterrupt() {
+    var calls = new AtomicInteger();
+    var refusal = throttled("Retry-After", "5");
+    var interrupted =
+        new GitHubTokenRefresh(
+            _ -> {
+              throw new InterruptedException();
+            },
+            () -> NOW,
+            bound -> 0L);
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () ->
+                interrupted.retrying(
+                    "a PR read",
+                    DEAD,
+                    credential -> {
+                      calls.incrementAndGet();
+                      throw refusal;
+                    }));
+
+    assertSame(refusal, thrown);
+    assertEquals(1, calls.get());
+    assertTrue(Thread.interrupted());
+  }
+
+  @Test
+  void aRejectedCredentialIsSwappedOnceAndThenAThrottleIsWaitedOut() {
+    refresh.bind(_ -> Optional.of(FRESH));
+    var calls = new AtomicInteger();
+
+    var result =
+        read(
+            "a PR read",
+            DEAD,
+            () -> {
+              if (calls.incrementAndGet() == 1) {
+                throw failure(401, "{\"message\":\"Bad credentials\"}");
+              }
+              if (calls.get() == 2) {
+                throw throttled("Retry-After", "2");
+              }
+              return "read";
+            });
+
+    assertEquals("read", result);
+    assertEquals(List.of(DEAD, FRESH, FRESH), credentials);
+    assertEquals(List.of(Duration.ofSeconds(2)), slept);
+  }
+
+  @Test
+  void aSecondRejectionAfterTheSwapIsFinalAndNotSwappedAgain() {
+    refresh.bind(_ -> Optional.of(FRESH));
+    var rejection = failure(401, "{\"message\":\"Bad credentials\"}");
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () ->
+                read(
+                    "a PR read",
+                    DEAD,
+                    () -> {
+                      throw rejection;
+                    }));
+
+    assertSame(rejection, thrown);
+    assertEquals(List.of(DEAD, FRESH), credentials);
+    assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aFailureThatCarriesNoResponseFailsAtOnce() {
+    var bare =
+        new WebApplicationException("no response") {
+          @Override
+          public Response getResponse() {
+            return null;
+          }
+        };
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () ->
+                read(
+                    "a PR read",
+                    DEAD,
+                    () -> {
+                      throw bare;
+                    }));
+
+    assertSame(bare, thrown);
+    assertEquals(List.of(DEAD), credentials);
+    assertEquals(List.of(), slept);
+  }
+
+  @Test
+  void aReadGivesUpTheSameWayWhenWarningsAreOff() {
+    var julLogger = Logger.getLogger(GitHubTokenRefresh.class.getName());
+    var originalLevel = julLogger.getLevel();
+    julLogger.setLevel(Level.OFF);
+    var spent = throttled("Retry-After", "1");
+    var far = throttled("Retry-After", "31");
+    var budgeted = throttled("Retry-After", "3");
+
+    try {
+      assertSame(
+          spent,
+          assertThrows(
+              WebApplicationException.class,
+              () ->
+                  read(
+                      "a PR read",
+                      DEAD,
+                      () -> {
+                        throw spent;
+                      })));
+      assertEquals(
+          List.of(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1)), slept);
+
+      slept.clear();
+      assertSame(
+          far,
+          assertThrows(
+              WebApplicationException.class,
+              () ->
+                  read(
+                      "a PR read",
+                      DEAD,
+                      () -> {
+                        throw far;
+                      })));
+      assertEquals(List.of(), slept);
+
+      GitHubWriteBudget.within(
+          "a review",
+          Duration.ofSeconds(5),
+          () ->
+              assertSame(
+                  budgeted,
+                  assertThrows(
+                      WebApplicationException.class,
+                      () ->
+                          refresh.retrying(
+                              "a PR read",
+                              DEAD,
+                              credential -> {
+                                throw budgeted;
+                              }))));
+      assertEquals(List.of(Duration.ofSeconds(3), Duration.ofSeconds(3)), slept);
+    } finally {
+      julLogger.setLevel(originalLevel);
+    }
+  }
+
+  @Test
+  void theDefaultSeamServesTheWaitAndTheJitterItIsBuiltWith() {
+    var real = new GitHubTokenRefresh();
+    var calls = new AtomicInteger();
+
+    var result =
+        real.retrying(
+            "a PR read",
+            DEAD,
+            credential -> {
+              if (calls.incrementAndGet() == 1) {
+                throw failure(429, "{\"message\":\"API rate limit exceeded\"}");
+              }
+              return "read";
+            });
+
+    assertEquals("read", result);
+    assertEquals(2, calls.get());
+  }
+}

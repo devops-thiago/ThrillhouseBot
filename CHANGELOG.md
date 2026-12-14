@@ -19,8 +19,13 @@ All notable changes to ThrillhouseBot.
   `.github/thrillhousebot.yml` under `review.check-fail-on` (read from the default branch so a PR
   cannot loosen it for itself).
 
+### Changed
+
+- **A GitHub read that has not changed costs no rate-limit budget** (#68): a GET answered with an `ETag` is kept, up to 128 answers of 256 KiB or less, and repeated with `If-None-Match`, so GitHub's 304 Not Modified is answered from the kept copy, which GitHub does not count against the limit. A copy is keyed by the credential that read it, so one installation's answer is never replayed to another. This covers the reads made through the GitHub App connector (pull request details, files, comparisons, contents, trees, repositories, labels and workflow runs). The kept copies live in each process only, and the reads made through the extension's own clients and the prior review listings still go out in full.
+
 ### Fixed
 
+- **A GitHub read refused for its rate limit is repeated instead of failing the review** (#25): reads of a pull request, its files, its comparison, its contents and its tree, the installation listings, and the check-run, label, reaction and GraphQL calls outside the comment and review writes went out once, so a burst of GitHub 403 or 429 answers failed the review they belonged to. Such a call is now repeated up to three more times. A wait GitHub names with `Retry-After` or `x-ratelimit-reset` is honoured when it is 30 seconds or less, and a longer one fails the call at once, so a primary limit that reopens in an hour still does not hold a review open. Without a named wait the repeat backs off for one, two and four seconds, plus jitter. A review that GitHub's rate limit stops ends with a check run that names the rate limit and asks for a re-run. Those waits count against the review's `GITHUB_WRITE_RETRY_BUDGET` together with its writes, and comments and reviews keep their own schedule
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created

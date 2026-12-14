@@ -38,9 +38,11 @@ import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -296,5 +298,120 @@ class GitHubAppConnectorTest {
     var failure = assertThrows(ProcessingException.class, github::getApp);
 
     assertEquals("GitHub App request failed: invalid request URL", failure.getMessage());
+  }
+
+  @Test
+  void aRepeatedReadIsSentWithItsValidatorAndAnsweredFromTheKeptCopyOnNotModified()
+      throws IOException {
+    var validators = new CopyOnWriteArrayList<String>();
+    stub.on(
+        "GET /app",
+        exchange -> {
+          var validator = exchange.getRequestHeaders().getFirst("If-None-Match");
+          validators.add(validator);
+          if (validator == null) {
+            json(200, APP, "ETag", "\"v1\"").to(exchange);
+          } else {
+            exchange.sendResponseHeaders(304, -1);
+            exchange.close();
+          }
+        });
+    var github = github();
+
+    assertEquals("thrillhousebot", github.getApp().getSlug());
+    assertEquals("thrillhousebot", github.getApp().getSlug());
+
+    assertEquals(Arrays.asList(null, "\"v1\""), validators);
+  }
+
+  @Test
+  void aChangedAnswerReplacesTheKeptCopyAndIsTheOneValidatedNext() throws IOException {
+    var validators = new CopyOnWriteArrayList<String>();
+    stub.on(
+        "GET /app",
+        exchange -> {
+          var validator = exchange.getRequestHeaders().getFirst("If-None-Match");
+          validators.add(validator);
+          if (validator == null) {
+            json(200, APP, "ETag", "\"v1\"").to(exchange);
+          } else if (validator.equals("\"v1\"")) {
+            json(200, "{\"id\":1,\"slug\":\"renamed\"}", "ETag", "\"v2\"").to(exchange);
+          } else {
+            exchange.sendResponseHeaders(304, -1);
+            exchange.close();
+          }
+        });
+    var github = github();
+
+    assertEquals("thrillhousebot", github.getApp().getSlug());
+    assertEquals("renamed", github.getApp().getSlug());
+    assertEquals("renamed", github.getApp().getSlug());
+
+    assertEquals(Arrays.asList(null, "\"v1\"", "\"v2\""), validators);
+  }
+
+  @Test
+  void aKeptCopyIsOnlyReplayedToTheCredentialThatReadIt() throws IOException {
+    var validators = new CopyOnWriteArrayList<String>();
+    stub.on(
+        "GET /app",
+        exchange -> {
+          validators.add(exchange.getRequestHeaders().getFirst("If-None-Match"));
+          json(200, APP, "ETag", "\"v1\"").to(exchange);
+        });
+    var connector = new GitHubAppConnector(httpClient, TIMEOUT);
+    var first = withToken(connector, "one");
+    var second = withToken(connector, "two");
+
+    first.getApp();
+    second.getApp();
+
+    assertEquals(Arrays.asList(null, null), validators);
+  }
+
+  @Test
+  void anAnswerWithoutAnEtagIsNotKept() throws IOException {
+    var validators = new CopyOnWriteArrayList<String>();
+    stub.on(
+        "GET /app",
+        exchange -> {
+          validators.add(exchange.getRequestHeaders().getFirst("If-None-Match"));
+          json(200, APP).to(exchange);
+        });
+    var github = github();
+
+    github.getApp();
+    github.getApp();
+
+    assertEquals(Arrays.asList(null, null), validators);
+  }
+
+  @Test
+  void anAnswerOverTheBodyCapIsNotKept() throws IOException {
+    var validators = new CopyOnWriteArrayList<String>();
+    var oversized =
+        "{\"id\":1,\"slug\":\""
+            + "x".repeat(ConditionalReadCache.MAX_BODY_BYTES)
+            + "\",\"name\":\"thrillhousebot\"}";
+    stub.on(
+        "GET /app",
+        exchange -> {
+          validators.add(exchange.getRequestHeaders().getFirst("If-None-Match"));
+          json(200, oversized, "ETag", "\"v1\"").to(exchange);
+        });
+    var github = github();
+
+    github.getApp();
+    github.getApp();
+
+    assertEquals(Arrays.asList(null, null), validators);
+  }
+
+  private GitHub withToken(GitHubAppConnector connector, String token) throws IOException {
+    return new GitHubBuilder()
+        .withConnector(connector)
+        .withEndpoint(stub.url())
+        .withJwtToken(token)
+        .build();
   }
 }
