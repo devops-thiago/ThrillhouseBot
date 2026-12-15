@@ -94,6 +94,20 @@ class CommentVisibilityServiceTest {
     verify(graphQLClient).executeOnce(anyString(), any());
   }
 
+  /** #1799: minimizing sets a state, so a gateway failure is waited out and the call repeated. */
+  @Test
+  void aMinimizeAGatewayFailedIsRepeated() {
+    when(graphQLClient.executeOnce(anyString(), any()))
+        .thenThrow(new WebApplicationException(503))
+        .thenReturn(
+            json("{\"data\":{\"minimizeComment\":{\"minimizedComment\":{\"isMinimized\":true}}}}"));
+
+    service.minimize("auth", "C1");
+
+    verify(graphQLClient, times(2)).executeOnce(anyString(), any());
+    assertEquals(List.of(Duration.ofSeconds(5)), waits);
+  }
+
   @Test
   void raisesGitHubsRefusalToMinimize() {
     when(graphQLClient.executeOnce(anyString(), any()))
