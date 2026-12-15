@@ -1406,6 +1406,17 @@ public interface ThrillhouseConfig {
     @WithName("github.client-secret")
     Optional<String> clientSecret();
 
+    /**
+     * Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds
+     * and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled
+     * ({@code GITHUB_CLIENT_ID} and {@code GITHUB_CLIENT_SECRET} are set); generate one with {@code
+     * openssl rand -base64 32}. Rotating it signs every user out at their next request; rotate it
+     * on every replica together, in one step, so no replica is left reading sessions with an old
+     * key.
+     */
+    @WithName("session-key")
+    Optional<String> sessionKey();
+
     /** OAuth callback URL registered on the GitHub App; follows {@code DASHBOARD_URL}. */
     @WithName("github.redirect-uri")
     @WithDefault("http://localhost:8080/api/auth/callback")

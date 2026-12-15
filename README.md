@@ -249,6 +249,7 @@ Fill in `.env`:
 | `GITHUB_WEBHOOK_SECRET` | The webhook secret you set |
 | `GITHUB_CLIENT_ID` | App settings → Identifying and authorizing users |
 | `GITHUB_CLIENT_SECRET` | App settings → Identifying and authorizing users |
+| `DASHBOARD_SESSION_KEY` | Generate one with `openssl rand -base64 32`. Required whenever `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set |
 | `AI_API_KEY` | Your AI provider's API key |
 
 ### 3. Start the bot
@@ -314,6 +315,11 @@ Create the GitHub App before starting the bot; its credentials go in `.env`.
      | java scripts/GenEnv.java --host <your-host>
    ```
 
+   The script also writes a new random `DASHBOARD_SESSION_KEY`, which dashboard
+   login needs, and leaves `AI_API_KEY` and `DB_PASSWORD` for you to fill in. It
+   overwrites an existing `.env`, so running it again on a bot in use rotates
+   the key and signs every dashboard user out.
+
    For an app registered on another GitHub address, ask that GitHub for the
    conversion and pass its web address, so the `.env` gets `GITHUB_URL`
    (`gh` must be signed in there: `gh auth login --hostname <github-host>`).
@@ -378,6 +384,7 @@ boot while it is on.
 | `GITHUB_WEBHOOK_SECRET` | The GitHub App's webhook secret, used to check each delivery's HMAC signature. Required. Use a long random value; one shorter than 16 characters logs a warning at start. | _(none)_ |
 | `GITHUB_CLIENT_ID` | OAuth client ID for dashboard login, from the GitHub App's settings. Leave it and `GITHUB_CLIENT_SECRET` unset to disable login. | _(none)_ |
 | `GITHUB_CLIENT_SECRET` | OAuth client secret for dashboard login, from the GitHub App's settings. | _(none)_ |
+| `DASHBOARD_SESSION_KEY` | Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set); generate one with `openssl rand -base64 32`. Rotating it signs every user out at their next request; rotate it on every replica together, in one step, so no replica is left reading sessions with an old key. | _(none)_ |
 | `DASHBOARD_URL` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and in notifications. While it is unset or names a loopback or unspecified host, no session link is posted. | `http://localhost:8080` |
 | `DATABASE_URL` | JDBC URL of the production database (`jdbc:postgresql://db:5432/thrillhouse` in Docker Compose). | `%prod`: `jdbc:postgresql://localhost:5432/thrillhouse` |
 | `REVIEW_CI_GATING` | How CI affects approval: `strict` holds approval while required CI is pending, failing or unreadable; `warn` approves and notes the CI state; `off` ignores CI. See [CI gating](https://github.com/devops-thiago/ThrillhouseBot#ci-gating). | `strict` |
@@ -1986,7 +1993,11 @@ stop the start; it logs a warning, because whoever finds the secret out can
 send deliveries the bot accepts as GitHub's. Generate one with
 `openssl rand -hex 32`, set it in the GitHub App's settings and in the bot's
 environment, then restart. Dashboard OAuth is optional: with `GITHUB_CLIENT_ID` and
-`GITHUB_CLIENT_SECRET` unset, dashboard login is disabled.
+`GITHUB_CLIENT_SECRET` unset, dashboard login is disabled. With it enabled, the
+bot does not start without `DASHBOARD_SESSION_KEY`, which encrypts the GitHub
+token each login holds in the sessions table (#23); generate it with
+`openssl rand -base64 32`, and keep it for as long as those sessions should
+survive restarts — rotating it signs every user out at their next request.
 
 The app also does not start when its listener would have nothing safe to
 serve on: see [TLS](#tls).
@@ -2528,12 +2539,19 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - **Pure renames.** Files GitHub reports as `renamed` with no changes and no
   patch are left out of the review input; the summary lists a short rollup
   (`N pure renames omitted…`). A rename with edits is reviewed.
-- **Single process.** OAuth sessions, the WebSocket replay buffer, the per-PR
+- **Single process.** The WebSocket replay buffer, the per-PR
   auto-review window, the per-repository review slots, the findings a superseded review hands to its replacement,
   verdicts held on pending CI and the claims the verifier rejected on a head are
-  kept in memory: lost on restart and not shared between replicas. Review
-  history and cost totals are stored in PostgreSQL. Multiple replicas are not
-  supported.
+  kept in memory: lost on restart and not shared between replicas. Dashboard
+  OAuth login sessions and the tickets that open live sockets are stored in
+  PostgreSQL (#23), so a restart keeps logins; every REST lookup reads the
+  database, so a logout on any replica ends access at once, and each replica
+  re-checks the sessions of its live WebSocket connections every 5 seconds, so a
+  logout on another replica stops live events there within about 5 seconds. If
+  the database cannot be read for 30 seconds, live events stop until it answers,
+  and the events sent in between are not replayed — reload the page. Review
+  history and cost totals are stored in PostgreSQL. Multiple replicas are still
+  not supported, because of the other in-memory state.
 - **Dashboard access.** GitHub OAuth only, for users who can read a repository
   where the app is installed; no admin UI or guest mode. Access is checked
   against GitHub's repository permissions and cached for five minutes; an
@@ -2648,7 +2666,10 @@ wrapper, `./mvnw`.
 
 Dev mode reads a `.env` file in the project root, and the bot will not boot until
 `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET` and `AI_API_KEY`
-are set. Create it first:
+are set. The copied `.env.example` also sets the two OAuth placeholders, so the
+boot needs `DASHBOARD_SESSION_KEY` too: generate one with
+`openssl rand -base64 32`, or comment out `GITHUB_CLIENT_ID` and
+`GITHUB_CLIENT_SECRET` to run without dashboard login. Create the file first:
 
 ```bash
 cp .env.example .env
@@ -2673,7 +2694,10 @@ GITHUB_PRIVATE_KEY=-----BEGIN RSA PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIV
 
 `GITHUB_WEBHOOK_SECRET` and `AI_API_KEY` only need to be non-empty to boot, but
 webhooks and reviews need the real values. A webhook secret shorter than 16
-characters logs a warning at start. Dashboard OAuth is optional. Then:
+characters logs a warning at start. Dashboard OAuth is optional, but whenever
+`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set, `DASHBOARD_SESSION_KEY`
+is required too: generate one with `openssl rand -base64 32` and put it in `.env`,
+or the bot refuses to start. Then:
 
 ```bash
 # Terminal 1: Smee proxy

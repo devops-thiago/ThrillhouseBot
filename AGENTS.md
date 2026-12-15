@@ -2461,7 +2461,9 @@ portable between PostgreSQL and H2, and give a new NOT NULL column on an existin
 default or a backfill in the same script. A database from before Flyway is baselined at V1, the
 v0.8.0 schema (`SchemaMigrationTest`).
 
-Every stored row except a `webhook_delivery` id (see below) is scoped by installation id and numeric repository id (`github/RepoScope`,
+`webhook_delivery` and the dashboard login tables (below) are the tables not
+scoped by installation and repository; every other stored row is scoped by
+installation id and numeric repository id (`github/RepoScope`,
 #1220), taken from the signed webhook payload, and every reader takes a `RepoScope` (or, on the
 dashboard, the `RepositoryScope` ids). Never add a reader that matches the `owner/repo` string
 alone: a rename changes it, and the same name can exist under another installation. Rows from
@@ -2476,10 +2478,11 @@ session by design. The repository configuration caches are keyed by installation
 
 Entities: `ReviewSession` (dashboard), `PausedPr` (webhook), `FindingFeedback` (review, table
 `finding_feedback`, 👍/👎 signals), `ReviewLearning` (review, table `review_learning`, #38),
-`FindingState` (review, table `finding_state`, #1319) and `SeenDelivery` (webhook, table
-`webhook_delivery`, #1374).
+`FindingState` (review, table `finding_state`, #1319), `SeenDelivery` (webhook, table
+`webhook_delivery`, #1374), `DashboardSessionRow` (dashboard, table `dashboard_session`, #23) and
+`DashboardSocketTicketRow` (dashboard, table `dashboard_socket_ticket`, #23).
 
-`webhook_delivery` is the one table not scoped by installation and repository: a row is only a
+`webhook_delivery` is not scoped by installation and repository: a row is only a
 GitHub-generated delivery id and two times, nothing reads it by repository, and it is deleted
 once it expires. `WebhookDeduplicator` keeps an atomic in-memory `compute` as the fast path and
 the in-process arbiter; a repeat sighting keeps the first claim's expiry, so the memory window and
@@ -2489,6 +2492,53 @@ of two instances exactly one inserts). An id another process claimed is not kept
 `forget` after a failed dispatch (which deletes the row) is never shadowed by a stale memory
 entry. Every database failure falls back to the memory verdict, and neither `isDuplicate` nor
 `forget` throws. `DeliveryPurge` deletes expired rows at startup and hourly, in bounded batches.
+
+The dashboard login tables (#23) are not scoped by installation either: a row is one login or one
+WebSocket ticket, not review data. `dashboard_session` is keyed by the SHA-256 of the opaque
+session id — the raw id is never stored in the clear — and holds the login's GitHub token AES-256-GCM encrypted
+with `DASHBOARD_SESSION_KEY` (`dashboard/SessionCipher`), bound to the row's own hash, so a
+ciphertext copied into another row does not decrypt. `dashboard_socket_ticket` is keyed by the
+SHA-256 of the ticket and holds the session id encrypted the same way, because only the hash is
+stored elsewhere and redeem must hand back the raw id. `DashboardSessionStore`'s public API grew:
+new public `isLive` and `trackLive`, every call that reads or writes the database can throw
+`dashboard/DashboardSessionStoreException` (`isLive` and `endRejected` never do),
+ids over 128 characters read as missing, and oversized names and avatar URLs are replaced; kept
+are the TTLs, the random ids and the single-use redeem. Every REST read (`findSession`) goes to
+the database, so a logout on any replica ends REST
+access at once. The per-event session check (`isLive`, reached through the validator's
+`isSessionOpen`) is memory only and never blocks: it reads the entries a live WebSocket handshake
+recorded (`trackLive`), which hold no token and no raw id, only the hash, the expiry and when the
+database last confirmed them. The store re-checks those entries against the database every 5 s
+(`DashboardSessionStore.reconfirm`), in batched queries (500 sessions each) on its own virtual-thread executor,
+independent of GitHub — so a logout on another replica stops live events on this one within about
+5 s. If the database cannot be read for 30 s, live events stop until it answers; the events sent
+in between are not replayed, the page must be reloaded. A re-check round stuck on a hung
+connection is interrupted after 30 s, so one slow read cannot freeze the replica's live events.
+Repeated failures log at most one WARN per 30 s (`dashboard/WarningRateLimit`). A row that fails
+to decrypt (rotated key, tampering) reads as signed out and is left for the purge, which deletes
+it when it expires — a replica holding the wrong key during a rotation must not delete every
+session for all replicas; rotate the key on all replicas together, and rotating signs everyone
+out. A logout whose delete fails marks the replica's open entry unconfirmed (`isLive` answers
+false at once) and keeps any tombstone; the next re-check re-opens the entry when the row
+survived, or tombstones it when the row is gone. A session whose token GitHub rejected is ended
+only through `DashboardSessionStore.endRejected`, which never throws: when its delete fails it
+tombstones the replica's entry (so the session's sockets on this replica stop at once and are
+closed at their next access re-check), logs one
+rate-limited WARN, and leaves the row for a later check of that session or the purge; other
+replicas learn of it when their cached GitHub answer expires (`DashboardAccessChecker`). The key is required at boot while dashboard OAuth login is enabled
+(`StartupConfigValidator`). Every read, delete and insert of the two repositories carries a 5 s query
+timeout. Reads are
+`@Transactional` so a reused thread's session cannot answer from its first-level cache, and
+`findSession` and `trackLive` block on JDBC — never call them on an event-loop thread; the
+WebSocket handshake's ticket redeem and session checks run on a worker thread for the same
+reason. `DashboardSessionPurge` deletes expired rows at startup and every 15 minutes, in bounded
+batches. A store failure never reaches the broadcast path, which reads memory only; the re-check round
+and the 25 s access re-check (which keeps the last scope) read it as "could not check": live events
+keep flowing for up to 30 s past the last confirmation, then stop until a re-check round
+succeeds (reload the page after such a pause); the warning is rate-limited. On REST paths the
+store throws
+`dashboard/DashboardSessionStoreException`, mapped to a 503 without the cause's detail by
+`DashboardSessionStoreExceptionMapper`.
 
 A `ReviewSession` row's `status`, `errorMessage` and `durationMs` are the review's final outcome,
 written only by its terminal transition (`ReviewOrchestrator.applyReviewResult` /

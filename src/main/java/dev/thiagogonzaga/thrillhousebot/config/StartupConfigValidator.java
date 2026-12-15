@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.config;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.dashboard.SessionCipher;
 import dev.thiagogonzaga.thrillhousebot.notification.NotificationSettings;
 import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
 import dev.thiagogonzaga.thrillhousebot.review.CheckFailOn;
@@ -27,6 +28,7 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.interceptor.Interceptor;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -170,6 +172,7 @@ public class StartupConfigValidator {
     validateConciseResponseCap(problems);
     validateModelCallCeiling(problems, config.ai());
     validateModelRouting(problems);
+    validateDashboardSessionKey(problems);
     problems.addAll(NotificationSettings.problems(config.notifications().webhook()));
     problems.addAll(ListenerSettings.problems(property));
     problems.addAll(OutboundTimeouts.problems(config, property));
@@ -1301,5 +1304,53 @@ public class StartupConfigValidator {
       return DashboardOauthStatus.DISABLED;
     }
     return DashboardOauthStatus.PARTIAL;
+  }
+
+  /**
+   * The GitHub token each dashboard login holds and the session id inside a WebSocket ticket are
+   * stored AES-encrypted (#23), so the sessions table is useless without its key: while dashboard
+   * OAuth login is enabled, a missing, non-base64 or wrong-length key refuses to start, because
+   * every login would silently fail at its first request. With OAuth off or half-configured, the
+   * key is not required.
+   */
+  private void validateDashboardSessionKey(List<String> problems) {
+    var hasClientId = config.dashboard().clientId().filter(s -> !s.isBlank()).isPresent();
+    var hasClientSecret = config.dashboard().clientSecret().filter(s -> !s.isBlank()).isPresent();
+    if (dashboardOauthStatus(hasClientId, hasClientSecret) != DashboardOauthStatus.ENABLED) {
+      return;
+    }
+    dashboardSessionKeyProblem(config.dashboard().sessionKey().orElse(null))
+        .ifPresent(problems::add);
+  }
+
+  /**
+   * Pure check of the dashboard session key, kept separate so every branch is unit-testable. The
+   * value itself is never named in a problem: it is a key.
+   */
+  static Optional<String> dashboardSessionKeyProblem(String value) {
+    if (value == null || value.isBlank()) {
+      return Optional.of(
+          "DASHBOARD_SESSION_KEY is required while dashboard OAuth login is enabled (both"
+              + " GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are set): it encrypts the GitHub token"
+              + " each login holds, as base64 of exactly 32 bytes"
+              + " (thrillhousebot.dashboard.session-key); generate one with `openssl rand -base64"
+              + " 32`.");
+    }
+    byte[] decoded;
+    try {
+      decoded = Base64.getDecoder().decode(value.trim());
+    } catch (IllegalArgumentException e) {
+      return Optional.of(
+          "DASHBOARD_SESSION_KEY must be base64 of exactly 32 bytes"
+              + " (thrillhousebot.dashboard.session-key); generate one with `openssl rand -base64"
+              + " 32`. The value is not shown.");
+    }
+    if (decoded.length != SessionCipher.KEY_LENGTH) {
+      return Optional.of(
+          "DASHBOARD_SESSION_KEY must be base64 of exactly 32 bytes, but it decodes to "
+              + decoded.length
+              + " (thrillhousebot.dashboard.session-key). The value is not shown.");
+    }
+    return Optional.empty();
   }
 }

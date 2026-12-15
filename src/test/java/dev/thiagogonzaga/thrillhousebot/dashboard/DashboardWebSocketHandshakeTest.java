@@ -80,19 +80,41 @@ class DashboardWebSocketHandshakeTest {
         .thenReturn(allowed(TestScopes.readable(false, "acme/bob-repo")));
   }
 
+  /**
+   * Closes this test's sockets and waits until the endpoint has let go of every one, so a socket
+   * left by this test cannot satisfy the next test's {@link #awaitConnected} wait. A close that
+   * fails neither skips the other sockets nor the wait; the first failure is rethrown after both,
+   * with any later one attached as suppressed.
+   */
   @AfterEach
   void closeSockets() throws Exception {
+    Exception closeFailure = null;
     for (var session : opened) {
-      if (session.isOpen()) {
-        session.close();
+      try {
+        if (session.isOpen()) {
+          session.close();
+        }
+      } catch (java.io.IOException | RuntimeException e) {
+        if (closeFailure == null) {
+          closeFailure = e;
+        } else {
+          closeFailure.addSuppressed(e);
+        }
       }
     }
+    var drained = awaitConnected(0);
+    if (closeFailure != null) {
+      throw closeFailure;
+    }
+    assertTrue(drained, "every socket of the test is gone before the next test starts");
   }
 
   @Test
   void aSocketWithoutATicketIsRejectedEvenAfterAnAuthenticatedHandshake() throws Exception {
     var aliceSession = sessionFor("alice");
     var authenticated = connect(ticketFor(aliceSession), null);
+    assertTrue(awaitConnected(1), "the first socket is admitted before the second connects");
+
     var anonymous = connect(null, SESSION_COOKIE + "=" + aliceSession);
 
     assertEquals(
@@ -105,12 +127,30 @@ class DashboardWebSocketHandshakeTest {
   void aTicketOpensOneSocketOnly() throws Exception {
     var ticket = ticketFor(sessionFor("alice"));
     var first = connect(ticket, null);
+    assertTrue(awaitConnected(1), "the first socket is admitted before the ticket is reused");
+
     var second = connect(ticket, null);
 
     assertEquals(
         CloseReason.CloseCodes.VIOLATED_POLICY,
         second.closed.get(5, TimeUnit.SECONDS).getCloseCode());
     assertFalse(first.closed.isDone());
+  }
+
+  /**
+   * Waits, with a deadline, until exactly {@code count} sockets are connected: the handshake runs
+   * on a worker thread, so "the first socket wins" is a race unless the first is admitted first.
+   * Exactly, not at least, so a socket another test left open cannot answer for this one.
+   */
+  private boolean awaitConnected(int count) throws InterruptedException {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (System.nanoTime() < deadline) {
+      if (broadcaster.getConnectedCount() == count) {
+        return true;
+      }
+      Thread.sleep(10);
+    }
+    return broadcaster.getConnectedCount() == count;
   }
 
   @Test

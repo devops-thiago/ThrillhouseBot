@@ -43,7 +43,7 @@ class SchemaMigrationTest {
 
     var result = flyway.migrate();
 
-    assertEquals(5, result.migrationsExecuted);
+    assertEquals(6, result.migrationsExecuted);
     assertEquals(MigrationState.SUCCESS, flyway.info().current().getState());
   }
 
@@ -64,12 +64,12 @@ class SchemaMigrationTest {
 
     var result = flyway.migrate();
 
-    assertEquals(4, result.migrationsExecuted, "only V2 to V5 run on a baselined database");
+    assertEquals(5, result.migrationsExecuted, "only V2 to V6 run on a baselined database");
     var baseline = flyway.info().applied()[0];
     assertEquals(MigrationVersion.fromVersion("1"), baseline.getVersion());
     assertEquals(MigrationState.BASELINE, baseline.getState());
     var current = flyway.info().current();
-    assertEquals(MigrationVersion.fromVersion("5"), current.getVersion());
+    assertEquals(MigrationVersion.fromVersion("6"), current.getVersion());
     assertEquals(MigrationState.SUCCESS, current.getState());
     try (var connection = DriverManager.getConnection(url, "sa", "");
         var rows =
