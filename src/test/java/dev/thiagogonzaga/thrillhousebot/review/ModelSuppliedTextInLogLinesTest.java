@@ -362,7 +362,7 @@ class ModelSuppliedTextInLogLinesTest {
   @Test
   void aCraftedPathAndTitleCannotForgeARecordFromTheAnchorBackfill() {
     var pipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             mock(AiReviewService.class),
             FindingScreens.of(
                 mock(FindingQuoteValidator.class),
