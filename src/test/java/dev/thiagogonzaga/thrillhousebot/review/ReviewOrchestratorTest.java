@@ -244,7 +244,7 @@ class ReviewOrchestratorTest {
         new DiffBudgetPlanner(
             diffFormatter, new TokenCounter(), config, new ActiveModelSettings(config, "m"));
     findingPipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,
@@ -7656,7 +7656,7 @@ class ReviewOrchestratorTest {
           new DiffBudgetPlanner(
               diffFormatter, new TokenCounter(), config, new ActiveModelSettings(config, "m"));
       var failingPipeline =
-          new FindingPipeline(
+          FindingPipelines.of(
               aiReviewService,
               FindingScreens.of(
                   quoteValidator,

@@ -487,7 +487,7 @@ class PurposeLeadTest {
     var followUp = mock(FollowUpAnalyzer.class);
     when(followUp.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(0));
-    return new FindingPipeline(
+    return FindingPipelines.of(
         aiReviewService,
         FindingScreens.of(
             quoteValidator,
