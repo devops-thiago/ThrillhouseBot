@@ -181,10 +181,12 @@ public class SecurityScan {
   static final double STAND_IN_ENTROPY_BAR = 3.5;
 
   /**
-   * Title words that say a value is exposed, each with its inflections ({@link #saysExposed}). A
-   * hyphenated word is read joined, as {@link #words} reads it: "hard-coded" is "hardcoded". A
-   * value injected into an environment is exported to it, so the verb "inject" is one; the noun
-   * "injection" names an attack, not an exposed value, and is not.
+   * Title words that say a value is exposed, each with its inflections ({@link #saysExposed}), and
+   * the adjective and noun forms that say the same of the value: "persistent", "persistently" and
+   * "persistence", "exposure", "leakage" (#1806). A hyphenated word is read joined, as {@link
+   * #words} reads it: "hard-coded" is "hardcoded". A value injected into an environment is exported
+   * to it, so the verb "inject" is one; the noun "injection" names an attack, not an exposed value,
+   * and is not.
    */
   static final Set<String> EXPOSURE_WORDS =
       Set.of(
@@ -196,6 +198,9 @@ public class SecurityScan {
           "persists",
           "persisted",
           "persisting",
+          "persistent",
+          "persistently",
+          "persistence",
           "export",
           "exports",
           "exported",
@@ -204,10 +209,13 @@ public class SecurityScan {
           "exposes",
           "exposed",
           "exposing",
+          "exposure",
+          "exposures",
           "leak",
           "leaks",
           "leaked",
           "leaking",
+          "leakage",
           "hardcode",
           "hardcodes",
           "hardcoded",
