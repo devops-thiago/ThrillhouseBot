@@ -1,6 +1,7 @@
 # ThrillhouseBot — one-command deployment (bot + PostgreSQL)
 #
-#   cp .env.example .env   # fill in GitHub App + AI provider credentials
+#   cp .env.example .env   # fill in GitHub App + AI provider credentials, and DASHBOARD_SESSION_KEY
+#                          # (openssl rand -base64 32), or comment out GITHUB_CLIENT_ID/SECRET
 #   docker compose up -d
 #
 # This layout is for a proxy that terminates TLS in front of the bot: the bot serves plain HTTP
