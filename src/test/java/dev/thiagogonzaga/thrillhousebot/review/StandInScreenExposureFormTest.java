@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -123,6 +124,26 @@ class StandInScreenExposureFormTest {
     assertKept(
         finding("Dockerfile", 2, "API token is persistent in the image", "d", null), dockerfile);
     assertKept(finding("Dockerfile", 3, "API token exposure in the image", "d", null), dockerfile);
+  }
+
+  @Test
+  void aFindingOnABareBuildArgumentWhoseStageWritesOutTheValueStaysWithANewForm() {
+    // The finding's own line assigns nothing, so only the new word makes the title a claim, and
+    // the value the next line writes out keeps it.
+    var dockerfile =
+        added(
+            "Dockerfile",
+            "FROM alpine:3.20",
+            "ARG API_TOKEN",
+            "ENV API_TOKEN=" + fake.genericSecret(32));
+
+    for (var title :
+        List.of(
+            "API token is persistent in the image",
+            "API token exposure in the image",
+            "API token leakage into the image")) {
+      assertKept(finding("Dockerfile", 2, title, "d", null), dockerfile);
+    }
   }
 
   @Test
