@@ -99,7 +99,19 @@ class CountStatementsTest {
         "It leaves one finding unaddressed.",
         "Adds thirty two new migration files.",
         "It adds +12 to the parser.",
-        "It ends at +40/-20."
+        "It ends at +40/-20.",
+        "One medium finding holds: ExpiryTracker declares MAX_UNITS but register() never enforces"
+            + " it.",
+        "One medium finding stands: ExpiryTracker declares MAX_UNITS.",
+        "One medium finding: ExpiryTracker declares MAX_UNITS but register() never enforces it.",
+        "One finding held.",
+        "One high finding still stood after the fix.",
+        "One finding survives the rewrite.",
+        "One finding persists.",
+        "One finding applies to the parser.",
+        "It leaves one finding; the parser is unchanged.",
+        "One medium finding — the cap is never enforced.",
+        "One medium finding - the cap is never enforced."
       })
   void aCountOrSizeIsStated(String sentence) {
     assertTrue(CountStatements.statesCount(sentence), sentence);
@@ -109,6 +121,9 @@ class CountStatementsTest {
   @ValueSource(
       strings = {
         "Merges the passes into one finding stage.",
+        "One finding stage reads the diff.",
+        "Adds one finding filter to the pipeline.",
+        "Adds one finding-level filter to the pipeline.",
         "Caps the walkthrough table at 50 files.",
         "Moves the build to Java 17.",
         "Retries two times before giving up.",

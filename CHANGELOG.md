@@ -51,6 +51,12 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **"What this PR does" no longer posts "One medium finding holds: …"** (#1705): the screen that
+  cuts a sentence stating a finding count read a number before a singular "finding" as a count only
+  when a word such as "remains" or "stays" came next. It now also reads one when the next word is
+  "holds", "held", "stands", "stood", "survives", "persists" or "applies", and when a colon, a
+  semicolon or a dash comes right after "finding" ("One medium finding: …"). A noun after it, as in
+  "one finding stage" or "one finding filter", is still not a count.
 - **A short GitHub outage no longer leaves the summary describing an older head** (#1799): one
   503 on the read that finds the summary comment made the round drop its summary, and the pull
   request could merge with a summary of the commit before. Reads, GraphQL queries, the thread
