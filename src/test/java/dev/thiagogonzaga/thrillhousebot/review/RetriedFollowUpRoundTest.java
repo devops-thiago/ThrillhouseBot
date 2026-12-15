@@ -177,7 +177,7 @@ class RetriedFollowUpRoundTest {
     var frameworkFilter = mock(FrameworkFalsePositiveFilter.class);
     when(frameworkFilter.filter(any(), any())).thenAnswer(inv -> inv.getArgument(0));
     pipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiService,
             FindingScreens.of(
                 quoteValidator,
