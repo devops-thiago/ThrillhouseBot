@@ -98,6 +98,27 @@ class StandInThreadsCloseTest {
     }
   }
 
+  /** #1806: ThrillhouseBot-test#306's title says the value is persistent, not persisted. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aFindingOnABareBuildArgumentSayingTheValueIsPersistentIsClosed(boolean earlierRound) {
+    var persistent =
+        new ReviewResponse.Finding(
+            RAIL_TOKEN.risk(),
+            RAIL_TOKEN.confidence(),
+            RUST,
+            8,
+            "Build-arg token is promoted to a persistent ENV in the runtime image",
+            RAIL_TOKEN.description(),
+            null,
+            null);
+    for (var model : MODELS) {
+      var pullRequest = new PullRequest().adds(RUST, RUST_LINES).carried(persistent, earlierRound);
+
+      assertClosed(pullRequest, pullRequest.next(model), persistent, earlierRound);
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void aFindingOnAJobLevelEnvBlockOfOnlyASecretsReferenceIsClosed(boolean earlierRound) {

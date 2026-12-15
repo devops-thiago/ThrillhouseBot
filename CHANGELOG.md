@@ -112,7 +112,8 @@ Check these before you upgrade an existing installation:
   that names the variable a line copies (`API_TOKEN` on `ENV VET_BOARD_API_TOKEN=${API_TOKEN}`) or a
   key only another of those lines assigns, or that uses a secret word while the finding's own line
   assigns no credential-named key, reports a secret only when it also says the value is baked,
-  persisted, exported, injected, exposed, leaked, hardcoded, committed or embedded. The finding is
+  persisted or persistent, exported, injected, exposed, leaked, hardcoded, committed or embedded,
+  or names its persistence, exposure or leakage. The finding is
   kept when one of its lines writes out a value that reads as a credential under any key, whatever
   marks it holds, when a command among them uses the key, when one of them builds another value on
   the build argument rather than copying it, when one beyond the finding's own line takes a
