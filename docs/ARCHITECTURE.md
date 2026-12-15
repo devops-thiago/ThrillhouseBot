@@ -827,11 +827,16 @@ webhook payload (#1220), and reads match both (`RepoScope`). A renamed repositor
 a same-named repository under another installation, or one deleted and re-created, never matches
 them. Rows stored
 before v0.9.0 lack those ids. At startup, `ScopeBackfill` matches each `owner/repo` to the App's
-installations and their repositories, following GitHub's redirect for a renamed one. It fills only
-rows stored after the matched repository was created, since older ones belong to a deleted
-repository of the same name. A row it cannot match keeps a null
-scope and is never read, except a pause, which is still honored and lifted by its exact name so
-that a pause a maintainer asked for is not silently dropped. The two startup maintenance passes,
+installations and their repositories, following GitHub's redirect for a renamed one. It considers
+only rows stored after the matched repository was created, since older ones belong to a deleted
+repository of the same name. A rename or a transfer keeps the creation date, so that alone does
+not tell the repository from a deleted one whose name it took: a review session is filled only
+when the commit it reviewed is found in the matched repository (`ScopeBackfillCommits`, at most
+100 lookups per start, stopping early on a throttle or repeated failures and starting none after a
+minute), and feedback and learnings only when every session of their pull request stored before
+them was filled for that repository. A row it cannot match keeps a null scope and is never read,
+except a pause, which is still honored and lifted by its exact name so that a pause a maintainer
+asked for is not silently dropped. The two startup maintenance passes,
 `InterruptedSessionReconciler` and `SessionCostBackfill`, read every session by design.
 
 ## Dashboard and notifications

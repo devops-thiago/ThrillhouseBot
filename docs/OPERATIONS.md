@@ -366,7 +366,19 @@ row(s)`. Rows of a repository it cannot match (deleted, transferred to another
 account, or no longer installed) stay hidden from the dashboard and from later
 reviews; the bot tries them again on every start. So do rows stored before the
 matched repository was created: they belong to an earlier repository of the same
-name that was deleted. A pause it cannot match is
+name that was deleted. A name is not proof on its own, since a repository renamed
+or transferred to a deleted one's name keeps its creation date, so a review
+session is filled only when the commit it reviewed is found in the matched
+repository, and feedback and learnings only when every earlier session of their
+pull request was. So feedback or a learning on a pull request with no stored
+review session, or with a session whose commit cannot be found, stays hidden.
+Each start looks up at most 100 distinct commits, in a random order, and logs
+`Scope backfill: looked up N reviewed commit(s): F found, A absent, E failed; L
+left for the next start`; the rest are looked up on later starts. The lookups
+stop early, with a warning that says how many were left, when GitHub throttles
+them or after 5 failures in a row, and no new lookup starts once 60 seconds have
+passed (the one in flight still finishes or times out). A session whose commit
+cannot be found stays hidden. A pause it cannot match is
 still honored, and `/resume` lifts it. If GitHub cannot be reached, nothing is
 written and the next start tries again.
 
