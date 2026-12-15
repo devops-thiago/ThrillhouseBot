@@ -96,10 +96,11 @@ final class CountStatements {
 
   /**
    * Punctuation after a singular "finding" that ends its phrase with nothing for it to name: "One
-   * medium finding: the cap is never enforced". A hyphen with no space around it joins a compound
-   * ("one finding-level filter") and ends nothing.
+   * medium finding: the cap is never enforced". It is a colon, a semicolon, an em dash, a double
+   * hyphen, or a hyphen or an en dash with a space on each side. A hyphen or an en dash with no
+   * space around it joins a compound ("one finding-level filter") and ends nothing.
    */
-  private static final Pattern PHRASE_END = Pattern.compile("[;:–—]|\\s-\\s");
+  private static final Pattern PHRASE_END = Pattern.compile("[;:—]|--|\\s[-–]\\s");
 
   /** The words a count of findings ends on. */
   private static final String FINDING = "finding";

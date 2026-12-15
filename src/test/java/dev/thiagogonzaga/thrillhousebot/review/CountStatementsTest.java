@@ -111,7 +111,11 @@ class CountStatementsTest {
         "One finding applies to the parser.",
         "It leaves one finding; the parser is unchanged.",
         "One medium finding — the cap is never enforced.",
-        "One medium finding - the cap is never enforced."
+        "One medium finding - the cap is never enforced.",
+        "One medium finding -- the cap is never enforced.",
+        "One medium finding--the cap is never enforced.",
+        "One medium finding – the cap is never enforced.",
+        "One medium finding—the cap is never enforced."
       })
   void aCountOrSizeIsStated(String sentence) {
     assertTrue(CountStatements.statesCount(sentence), sentence);
@@ -124,6 +128,7 @@ class CountStatementsTest {
         "One finding stage reads the diff.",
         "Adds one finding filter to the pipeline.",
         "Adds one finding-level filter to the pipeline.",
+        "Adds one finding–level filter to the pipeline.",
         "Caps the walkthrough table at 50 files.",
         "Moves the build to Java 17.",
         "Retries two times before giving up.",
