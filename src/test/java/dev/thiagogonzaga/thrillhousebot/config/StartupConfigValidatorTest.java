@@ -24,6 +24,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.dashboard.SessionCipher;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
@@ -33,6 +34,7 @@ import io.smallrye.config.WithName;
 import java.io.IOException;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +84,13 @@ class StartupConfigValidatorTest {
           + "qK75ejcwlPmFYeQJscpQ2c8KNqcewsA53bJWYmroAc/na7JCfpf7\\n"
           + "-----END RSA PRIVATE KEY-----";
 
+  /** A throwaway 32-byte dashboard session key, built at run time, never a source literal. */
+  private static byte[] sessionKeyBytes() {
+    var key = new byte[SessionCipher.KEY_LENGTH];
+    new java.security.SecureRandom().nextBytes(key);
+    return key;
+  }
+
   /** Builder for the config mock so each test tweaks only the value it cares about. */
   private static final class ConfigBuilder {
     private Map<String, String> githubAddresses = Map.of();
@@ -96,6 +105,8 @@ class StartupConfigValidatorTest {
     private String aiApiKey = "ai-key";
     private Optional<String> clientId = Optional.of("client-id");
     private Optional<String> clientSecret = Optional.of("client-secret");
+    private Optional<String> sessionKey =
+        Optional.of(Base64.getEncoder().encodeToString(sessionKeyBytes()));
     private int maxInputTokens = 48000;
     private int outputBufferTokens = 8192;
     private int maxAiCalls = 6;
@@ -174,6 +185,11 @@ class StartupConfigValidatorTest {
 
     ConfigBuilder clientSecret(Optional<String> v) {
       this.clientSecret = v;
+      return this;
+    }
+
+    ConfigBuilder sessionKey(Optional<String> v) {
+      this.sessionKey = v;
       return this;
     }
 
@@ -359,6 +375,7 @@ class StartupConfigValidatorTest {
       lenient().when(github.botLogins()).thenReturn(botLogins);
       lenient().when(dashboard.clientId()).thenReturn(clientId);
       lenient().when(dashboard.clientSecret()).thenReturn(clientSecret);
+      lenient().when(dashboard.sessionKey()).thenReturn(sessionKey);
       lenient().when(review.maxInputTokens()).thenReturn(maxInputTokens);
       lenient().when(review.outputBufferTokens()).thenReturn(outputBufferTokens);
       lenient().when(review.maxAiCalls()).thenReturn(maxAiCalls);
@@ -1870,6 +1887,62 @@ class StartupConfigValidatorTest {
     assertEquals(
         StartupConfigValidator.DashboardOauthStatus.PARTIAL,
         StartupConfigValidator.dashboardOauthStatus(false, true));
+  }
+
+  @Test
+  void aSessionKeyIsRequiredWhileDashboardOauthLoginIsEnabled() {
+    var ex = assertFailsValidation(new ConfigBuilder().sessionKey(Optional.empty()).build());
+    assertTrue(ex.getMessage().contains("DASHBOARD_SESSION_KEY"), ex.getMessage());
+  }
+
+  @Test
+  void aSessionKeyThatIsNotBase64IsRefusedWithoutNamingTheValue() {
+    var value = "not-a-base64-key!!";
+    var ex = assertFailsValidation(new ConfigBuilder().sessionKey(Optional.of(value)).build());
+    assertTrue(ex.getMessage().contains("DASHBOARD_SESSION_KEY"), ex.getMessage());
+    assertFalse(ex.getMessage().contains(value), ex.getMessage());
+  }
+
+  @Test
+  void aSessionKeyThatIsNotThirtyTwoBytesIsRefused() {
+    var ex =
+        assertFailsValidation(
+            new ConfigBuilder()
+                .sessionKey(Optional.of(Base64.getEncoder().encodeToString(new byte[16])))
+                .build());
+    assertTrue(ex.getMessage().contains("must be base64 of exactly 32 bytes"), ex.getMessage());
+  }
+
+  @Test
+  void aSessionKeyIsNotRequiredWhenOauthLoginIsDisabledOrHalfConfigured() {
+    assertDoesNotThrow(
+        () ->
+            new ConfigBuilder()
+                .clientId(Optional.empty())
+                .clientSecret(Optional.empty())
+                .sessionKey(Optional.empty())
+                .build()
+                .validate());
+    assertDoesNotThrow(
+        () ->
+            new ConfigBuilder()
+                .clientId(Optional.empty())
+                .clientSecret(Optional.of("secret"))
+                .sessionKey(Optional.empty())
+                .build()
+                .validate());
+  }
+
+  @Test
+  void theSessionKeyCheckIsPureAndBranchesOnItsInput() {
+    assertEquals(
+        Optional.empty(),
+        StartupConfigValidator.dashboardSessionKeyProblem(
+            Base64.getEncoder().encodeToString(sessionKeyBytes())));
+    assertTrue(
+        StartupConfigValidator.dashboardSessionKeyProblem(null).orElseThrow().contains("required"));
+    assertTrue(
+        StartupConfigValidator.dashboardSessionKeyProblem("  ").orElseThrow().contains("required"));
   }
 
   @Nested

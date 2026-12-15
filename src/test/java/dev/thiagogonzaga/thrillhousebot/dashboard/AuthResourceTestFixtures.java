@@ -15,7 +15,9 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -24,7 +26,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /** Shared mock wiring and {@link AuthResource} construction for dashboard auth tests. */
 final class AuthResourceTestFixtures {
@@ -36,12 +42,68 @@ final class AuthResourceTestFixtures {
     final ThrillhouseConfig.DashboardConfig dashboardConfig =
         mock(ThrillhouseConfig.DashboardConfig.class);
     final DashboardAccessChecker accessChecker = mock(DashboardAccessChecker.class);
-    final DashboardSessionStore sessionStore = new DashboardSessionStore();
+    final DashboardSessionStore sessionStore = mock(DashboardSessionStore.class);
     final HttpClient httpClient = mock(HttpClient.class);
     final ObjectMapper objectMapper = new ObjectMapper();
 
+    private Context(Supplier<Instant> clock) {
+      // An in-memory stand-in for the persisted store: same create/find/invalidate/endRejected
+      // semantics, no database. The persisted behavior itself is covered in
+      // DashboardSessionStoreTest.
+      var sessions = new ConcurrentHashMap<String, DashboardSessionStore.DashboardSession>();
+      var counter = new AtomicLong();
+      when(sessionStore.createSession(any(), any(), any(), any()))
+          .thenAnswer(
+              inv -> {
+                var id = "session-" + counter.incrementAndGet();
+                var login = inv.getArgument(0, String.class);
+                var name = inv.getArgument(3, String.class);
+                var avatarUrl = inv.getArgument(2, String.class);
+                sessions.put(
+                    id,
+                    new DashboardSessionStore.DashboardSession(
+                        login,
+                        inv.getArgument(1, String.class),
+                        avatarUrl != null ? avatarUrl : "",
+                        name != null && !name.isBlank() ? name : login,
+                        clock.get().plus(DashboardSessionStore.SESSION_TTL)));
+                return id;
+              });
+      when(sessionStore.findSession(any()))
+          .thenAnswer(
+              inv -> {
+                var session = sessions.get(inv.getArgument(0, String.class));
+                if (session == null || !session.expiresAt().isAfter(clock.get())) {
+                  return Optional.empty();
+                }
+                return Optional.of(session);
+              });
+      doAnswer(
+              inv -> {
+                sessions.remove(inv.getArgument(0, String.class));
+                return null;
+              })
+          .when(sessionStore)
+          .invalidate(any());
+      // A rejected token ends the session the same way here; the store's own handling of a failed
+      // delete is covered in DashboardSessionStoreMemoryTest.
+      doAnswer(
+              inv -> {
+                sessions.remove(inv.getArgument(0, String.class));
+                return null;
+              })
+          .when(sessionStore)
+          .endRejected(any());
+    }
+
     AuthResource build() {
       return new AuthResource(config, objectMapper, accessChecker, sessionStore, httpClient);
+    }
+
+    /** A resource whose logout warning is rate-limited on the given monotonic clock. */
+    AuthResource build(java.util.function.LongSupplier nanoClock) {
+      return new AuthResource(
+          config, objectMapper, accessChecker, sessionStore, httpClient, nanoClock);
     }
 
     Context withClientId(String clientId) {
@@ -51,7 +113,12 @@ final class AuthResourceTestFixtures {
   }
 
   static Context newContext() {
-    var context = new Context();
+    return newContext(Instant::now);
+  }
+
+  /** A context whose stand-in store expires sessions on {@code clock}. */
+  static Context newContext(Supplier<Instant> clock) {
+    var context = new Context(clock);
     wireDefaultOAuth(context.config, context.dashboardConfig);
     wirePermissiveAccess(context.accessChecker);
     return context;
