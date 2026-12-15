@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -40,6 +42,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.webhook.TriggerDetector;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
@@ -1085,6 +1088,148 @@ class ReviewPublisherTest {
     verify(commentClient)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
     assertEquals(posted("summary"), body.getValue().body());
+  }
+
+  /**
+   * #1799: a 5xx or a timeout does not say the edit failed to land, and a throttle or a refused
+   * payload refused the edit, not the comment, which is still on the pull request and still the
+   * bot's to edit. Posting the summary again would leave two summaries.
+   */
+  @ParameterizedTest
+  @MethodSource("editFailuresThatLeaveTheComment")
+  void anEditThatFailsWhileTheCommentStaysEditablePostsNoSecondSummary(RuntimeException failure) {
+    existingComments(IssueComments.of(5L, posted("round one"), BOT));
+    when(commentClient.updateComment(
+            anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
+        .thenThrow(failure);
+
+    var summary = SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false);
+
+    var thrown = assertThrows(RuntimeException.class, () -> publisher.publishSummary(summary));
+
+    assertSame(failure, thrown);
+    verify(commentClient, never())
+        .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+  }
+
+  static Stream<RuntimeException> editFailuresThatLeaveTheComment() {
+    return Stream.of(
+        // A throttle the retry gave up on, or one a spent budget did not repeat: the comment is
+        // still there, so a new one would be a second summary.
+        new WebApplicationException(
+            Response.status(429).entity("{\"message\":\"API rate limit exceeded\"}").build()),
+        new WebApplicationException(
+            Response.status(403)
+                .header("Retry-After", "60")
+                .entity("{\"message\":\"You have exceeded a secondary rate limit.\"}")
+                .build()),
+        new WebApplicationException(422),
+        new WebApplicationException(Response.status(500).build()),
+        new WebApplicationException(
+            Response.status(500).entity("{\"message\":\"Server Error\"}").build()),
+        new WebApplicationException(502),
+        new WebApplicationException(503),
+        new WebApplicationException(504),
+        new ProcessingException("timed out"));
+  }
+
+  /**
+   * A comment the bot can no longer edit gets the summary posted fresh: one that is gone (404,
+   * 410), or one GitHub refuses the bot for want of permission, such as a summary another of its
+   * configured logins posted (a 403 that is not a rate limit). Otherwise every later round would
+   * find the same comment and fail on it.
+   */
+  @ParameterizedTest
+  @MethodSource("editFailuresThatLeaveNoEditableComment")
+  void anEditOfACommentTheBotCannotEditFallsBackToANewSummary(RuntimeException failure) {
+    existingComments(IssueComments.of(5L, posted("round one"), BOT));
+    when(commentClient.updateComment(
+            anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
+        .thenThrow(failure);
+
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
+
+    verify(commentClient).createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), any());
+  }
+
+  static Stream<RuntimeException> editFailuresThatLeaveNoEditableComment() {
+    return Stream.of(
+        new WebApplicationException(404),
+        new WebApplicationException(410),
+        new WebApplicationException(
+            Response.status(403)
+                .entity("{\"message\":\"Resource not accessible by integration\"}")
+                .build()));
+  }
+
+  /**
+   * #1799: the round whose summary write failed says so in its review, whichever body it posts,
+   * since the summary comment on the pull request still describes another head.
+   */
+  @Test
+  void aReviewWhoseSummaryWasNotUpdatedSaysSo() {
+    var approve =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
+    var comment =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
+
+    for (var round : List.of(approve, comment)) {
+      publisher.postReview(
+          ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+              .auth("auth")
+              .commitSha("sha")
+              .result(round)
+              .lineResolver(new DiffLineResolver(Map.of(), Set.of()))
+              .summaryNotUpdated(true)
+              .build());
+    }
+
+    var bodies = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient, times(2))
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), bodies.capture());
+    for (var review : bodies.getAllValues()) {
+      // A failed read, a failed write and a failure inside the bot all leave the summary as it was,
+      // so the sentence claims none of them.
+      assertTrue(
+          review
+              .body()
+              .contains(
+                  "> ⚠️ **The summary comment could not be updated for this head.** Its counts and"
+                      + " lists may be missing or out of date."),
+          review.body());
+    }
+  }
+
+  /** The notice is one line, and ends a paragraph like the other notices it is joined with. */
+  @Test
+  void theSummaryNoticeIsOneLineEndingItsParagraph() {
+    String notice = ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE;
+    String line = notice.substring(0, notice.length() - 2);
+    assertTrue(notice.endsWith("\n\n"), notice);
+    assertFalse(line.contains("\n"), notice);
+    assertTrue(line.startsWith("> ⚠️ **"), notice);
+    assertTrue(line.endsWith("may be missing or out of date."), notice);
+  }
+
+  @Test
+  void aReviewWhoseSummaryWasWrittenSaysNothingAboutIt() {
+    publisher.postReview(
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(
+                ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                    .build())
+            .lineResolver(new DiffLineResolver(Map.of(), Set.of()))
+            .build());
+
+    var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    assertFalse(body.getValue().body().contains("summary comment could not be updated"));
   }
 
   @Test

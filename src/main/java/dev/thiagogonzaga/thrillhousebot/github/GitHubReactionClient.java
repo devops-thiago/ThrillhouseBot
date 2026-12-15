@@ -135,7 +135,7 @@ public interface GitHubReactionClient {
       long commentId,
       String content,
       int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "reactions page " + page + " of inline comment " + commentId + " on " + owner + "/" + repo,
         auth,
         credential ->
@@ -169,7 +169,7 @@ public interface GitHubReactionClient {
       long commentId,
       String content,
       int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "reactions page " + page + " of issue comment " + commentId + " on " + owner + "/" + repo,
         auth,
         credential ->

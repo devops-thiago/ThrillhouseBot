@@ -217,7 +217,7 @@ public class GitHubTokenReads {
   public List<GitHubLabelClient.Label> repositoryLabels(
       String auth, String owner, String repo, int maxPages) {
     var slug = owner + "/" + repo;
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "labels of " + slug, auth, credential -> labels(credential, slug, maxPages));
   }
 
@@ -243,7 +243,7 @@ public class GitHubTokenReads {
   public List<GitHubLabelClient.Label> issueLabels(
       String auth, String owner, String repo, int issueNumber) {
     var slug = owner + "/" + repo;
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "labels of " + slug + "#" + issueNumber,
         auth,
         credential -> {
@@ -299,7 +299,7 @@ public class GitHubTokenReads {
   public List<WorkflowRun> completedWorkflowRuns(
       String auth, String owner, String repo, String headSha) {
     var slug = owner + "/" + repo;
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "workflow runs of " + headSha + " on " + slug,
         auth,
         credential -> completedRuns(credential, slug, headSha));
@@ -331,7 +331,7 @@ public class GitHubTokenReads {
   public List<CommitRun> commitWorkflowRuns(
       String auth, String owner, String repo, String headSha) {
     var slug = owner + "/" + repo;
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "all workflow runs of " + headSha + " on " + slug,
         auth,
         credential -> {
@@ -381,7 +381,7 @@ public class GitHubTokenReads {
         run.getHeadSha(),
         conclusion == null ? null : conclusion.toString(),
         () ->
-            GitHubTokenRefresh.SHARED.retrying(
+            GitHubIdempotentRetry.DEFAULT.retrying(
                 "artifacts of run " + run.getId() + " on " + slug,
                 auth,
                 credential -> artifacts(auth, credential, slug, run)));
@@ -425,7 +425,7 @@ public class GitHubTokenReads {
   /** Where a download redirects to, healing a rejected credential once (#626). */
   private static Optional<URI> downloadLocation(String operation, String auth, Download download) {
     try {
-      return GitHubTokenRefresh.SHARED.retrying(
+      return GitHubIdempotentRetry.DEFAULT.retrying(
           operation, auth, credential -> redirectOf(download, credential));
     } catch (WebApplicationException _) {
       return Optional.empty();

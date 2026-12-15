@@ -109,7 +109,7 @@ public interface GitHubReviewClient {
       int pullNumber,
       int perPage,
       int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "reviews page " + page + " of " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential ->
@@ -223,6 +223,7 @@ public interface GitHubReviewClient {
    */
   default int lastReviewPage(
       String auth, String accept, String owner, String repo, int pullNumber) {
+    // A hint the listing walks on without (#1799): a gateway failure is not waited out here.
     return GitHubTokenRefresh.SHARED.retrying(
         "last reviews page of " + owner + "/" + repo + "#" + pullNumber,
         auth,
@@ -485,7 +486,7 @@ public interface GitHubReviewClient {
       int pullNumber,
       int perPage,
       int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "inline comments page " + page + " of " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential ->
@@ -506,7 +507,7 @@ public interface GitHubReviewClient {
   /** Reads one inline comment, healing a rejected credential once (#626). */
   default PullRequestComment getPullRequestComment(
       String auth, String accept, String owner, String repo, long commentId) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "inline comment " + commentId + " on " + owner + "/" + repo,
         auth,
         credential -> getPullRequestCommentOnce(credential, accept, owner, repo, commentId));
@@ -757,7 +758,7 @@ public interface GitHubReviewClient {
   /** Reads one review, healing a rejected credential once (#626). */
   default ReviewResponse getReview(
       String auth, String accept, String owner, String repo, int pullNumber, long reviewId) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "review " + reviewId + " on " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential -> getReviewOnce(credential, accept, owner, repo, pullNumber, reviewId));

@@ -4525,6 +4525,70 @@ class ReviewOrchestratorTest {
       }
     }
 
+    /**
+     * #1799: the round's reads, its summary write and its review post wait on one ledger, so a
+     * round of reads GitHub keeps failing cannot hold the pull request's slot past the budget.
+     */
+    @Test
+    void theRoundsReadsAreChargedToTheReviewsBudget() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubCheckRunClient.RequiredStatusChecks(List.of(), List.of()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        var duringTheRound = new ArrayList<Optional<Duration>>();
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenAnswer(
+                _ -> {
+                  // A read that waited past the whole budget: only a ledger open on the round's
+                  // thread notices.
+                  RetryBudgets.charge("a read of owner/repo #42", Duration.ofMinutes(10));
+                  duringTheRound.add(GitHubWriteBudget.exhausted());
+                  return InstructionsResolver.ResolvedInstructions.EMPTY;
+                });
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
+            .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+        orchestrator.review(
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("t")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
+
+        assertEquals(List.of(Optional.of(Duration.ofMinutes(5))), duringTheRound);
+        // The ledger is the round's: nothing is left open on the thread once it has ended.
+        assertEquals(Optional.empty(), GitHubWriteBudget.exhausted());
+      }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void shouldNameTheSummaryInTheReviewBodyOnlyWhenItWasWritten(boolean summaryFails) {
@@ -4613,6 +4677,11 @@ class ReviewOrchestratorTest {
         assertTrue(posted.contains("Possible NPE"), posted);
         assertEquals(!summaryFails, posted.contains("in the PR summary"), posted);
         assertEquals(summaryFails, posted.contains("listed here"), posted);
+        // #1799: a summary that was not written is said so on the pull request, not only logged.
+        assertEquals(
+            summaryFails,
+            posted.contains(ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE.strip()),
+            posted);
       }
     }
 
@@ -9318,6 +9387,43 @@ class ReviewOrchestratorTest {
             log.at(Level.INFO).stream()
                 .filter(line -> line.startsWith("Starting review") || line.startsWith("Reviewing"))
                 .toList());
+      }
+    }
+
+    /**
+     * A session write that fails once the request's details were read leaves the failure reported
+     * for the head and title read, not for the blank ones the request carried (#1799).
+     */
+    @Test
+    void aSessionWriteThatFailsAfterTheDetailsWereReadReportsTheResolvedRequest() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(7);
+        when(session.getPrTitle()).thenReturn("(manual review)");
+        when(session.getCommitSha()).thenReturn("");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+            .thenReturn(
+                new GitHubPullRequestClient.PullRequestDetails(
+                    "add new API",
+                    "Adds a new API endpoint",
+                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
+                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+        doThrow(new IllegalStateException("session store down")).when(session).setPrTitle(any());
+
+        assertEquals(Optional.empty(), orchestrator.review(manualRequest("")));
+
+        var reported = ArgumentCaptor.forClass(ReviewOrchestrator.ReviewRequest.class);
+        verify(notifier).reviewFailed(reported.capture(), any(), any());
+        assertEquals("headsha1234", reported.getValue().commitSha());
+        assertEquals("add new API", reported.getValue().prTitle());
       }
     }
 
