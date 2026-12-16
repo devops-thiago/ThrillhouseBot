@@ -97,18 +97,18 @@ class ThreadKeyRoundTripTest {
 
   private static ReviewResponse stored(String title, String description, int line) {
     return PromptLabelScrubber.scrub(
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("high")
-                    .confidence("high")
-                    .file(FILE)
-                    .line(line)
-                    .title(title)
-                    .description(description)
-                    .build()),
-            List.of(),
-            null));
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file(FILE)
+                        .line(line)
+                        .title(title)
+                        .description(description)
+                        .build()))
+            .build());
   }
 
   /** The comment the publisher posts for the stored round's one finding. */

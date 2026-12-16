@@ -108,7 +108,7 @@ class DockerfileNamesTest {
         List.of(SecurityScan.disabled(), new SecurityScan(true, true, 3.5, List.of()))) {
       var screened =
           scan.withoutStandInSecrets(
-              new ReviewResponse(List.of(finding), List.of(), null), resolver);
+              ReviewResponse.builder().findings(List.of(finding)).build(), resolver);
 
       assertTrue(screened.findings().isEmpty(), screened.findings().toString());
     }

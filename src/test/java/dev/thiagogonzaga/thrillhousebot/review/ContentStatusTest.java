@@ -204,8 +204,8 @@ class ContentStatusTest {
             .description("d")
             .suggestionOld("")
             .build();
-    var older = new ReviewResponse(List.of(GUARD, answered, unchanged), List.of(), null);
-    var effective = new ReviewResponse(List.of(ELSEWHERE), List.of(), null);
+    var older = ReviewResponse.builder().findings(List.of(GUARD, answered, unchanged)).build();
+    var effective = ReviewResponse.builder().findings(List.of(ELSEWHERE)).build();
     var root =
         new GitHubReviewClient.PullRequestComment(
             9L,
@@ -269,8 +269,8 @@ class ContentStatusTest {
     var description = Pr1647Fixture.FINDING;
     var rounds =
         List.of(
-            new ReviewResponse(List.of(ELSEWHERE), List.of(), null),
-            new ReviewResponse(List.of(GUARD, description, unknownChange), List.of(), null));
+            ReviewResponse.builder().findings(List.of(ELSEWHERE)).build(),
+            ReviewResponse.builder().findings(List.of(GUARD, description, unknownChange)).build());
     var diff =
         new DiffLineResolver(
             Map.of(FILE, ANCHOR_KEPT, "pom.xml", Pr1647Fixture.POM_PATCH),
@@ -314,7 +314,7 @@ class ContentStatusTest {
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(MAPPER);
 
   private String round(ReviewResponse.Finding... findings) throws IOException {
-    return MAPPER.writeValueAsString(new ReviewResponse(List.of(findings), List.of(), null));
+    return MAPPER.writeValueAsString(ReviewResponse.builder().findings(List.of(findings)).build());
   }
 
   private static ReviewResponse.PreviousFindingStatus unresolved(int id) {
@@ -398,8 +398,8 @@ class ContentStatusTest {
 
   private List<FollowUpAnalyzer.HeldPrevious> backstop(
       DiffLineResolver diff, List<ReviewResponse.PreviousFindingStatus> statuses) {
-    var older = new ReviewResponse(List.of(GUARD), List.of(), null);
-    var effective = new ReviewResponse(List.of(ELSEWHERE), List.of(), null);
+    var older = ReviewResponse.builder().findings(List.of(GUARD)).build();
+    var effective = ReviewResponse.builder().findings(List.of(ELSEWHERE)).build();
     return analyzer.heldPreviousFindings(
         List.of(effective, older),
         statuses,
@@ -621,9 +621,9 @@ class ContentStatusTest {
     // Newest first: round 6 (the effective round), round 5, round 2.
     var priors =
         List.of(
-            new ReviewResponse(List.of(dockerfile), List.of(), null),
-            new ReviewResponse(List.of(crlfThread), List.of(), null),
-            new ReviewResponse(List.of(crlfItem), List.of(), null));
+            ReviewResponse.builder().findings(List.of(dockerfile)).build(),
+            ReviewResponse.builder().findings(List.of(crlfThread)).build(),
+            ReviewResponse.builder().findings(List.of(crlfItem)).build());
     var diff =
         new DiffLineResolver(
             Map.of(),

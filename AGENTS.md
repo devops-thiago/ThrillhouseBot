@@ -466,6 +466,15 @@ also posts a finding through the publisher and finds its thread from the stored 
   `CarriedFindingIdentityTest.noStepOfTheReviewBuildsAChangedFindingAnew` lists those places.
   Jackson still reads a finding through the canonical constructor, with `carriedId` ignored
   (`FindingBuilderTest.aStoredFindingIsReadAndWrittenBackUnchanged`).
+  `ReviewResponse.builder()` (#1758) takes no argument: `findings` and `closedEarlierRound`
+  share a type, so each is set by name. A step rebuilds a response by naming what it keeps, and
+  what it does not name is dropped: the lanes rely on that for `closedEarlierRound`,
+  `linkedIssueCriteria` and `heldForUnreadableRound`, which the model must never write
+  (`ReviewResponseBuilderTest.aRebuildThatNamesOnlyWhatItKeepsDropsTheRecordsOfAStoredRound`).
+  `toBuilder()` is private for that reason: only `withFindings`, `withClosedEarlierRound`,
+  `withLinkedIssueCriteria` and `asRecorded` copy every component, and
+  `ReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` checks the copy through
+  them. Do not make it public or add a copy that a lane's rebuild could take for a rebuild.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
@@ -819,8 +828,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   the statuses. The orchestrator then records those findings
   (`ReviewResult.earlierRoundClosedMembers`), with the round's stored response
   (`ReviewResponse.closedEarlierRound`, never written by the model: `ReviewResponseParser` drops
-  it from every answer, and every lane rebuilds the response with the three-argument constructor
-  in `SummaryCall.persistWithSummary`), and
+  it from every answer, and every lane rebuilds the response through `ReviewResponse.builder()`
+  without naming it in `SummaryCall.persistWithSummary`), and
   `replayRounds` drops them from every later replay, so no later round resolves, names or counts
   them again (#470). The same write stores the round's final status for each of the effective
   round's findings in place of the model's (`ReviewResult.recordedResponse`, #1409): a clear,

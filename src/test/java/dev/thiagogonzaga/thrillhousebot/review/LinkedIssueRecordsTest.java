@@ -52,7 +52,7 @@ class LinkedIssueRecordsTest {
   }
 
   private static ReviewResponse round(CriterionVerdict... stored) {
-    return new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(List.of(stored));
+    return ReviewResponse.builder().build().withLinkedIssueCriteria(List.of(stored));
   }
 
   @Test

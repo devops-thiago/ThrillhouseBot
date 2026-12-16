@@ -148,7 +148,7 @@ class FollowUpDeltaSummaryTest {
             74,
             "Test stub returns a sentinel value the sensor contract forbids, leaving the offline"
                 + " path untested");
-    var prior = List.of(new ReviewResponse(List.of(item), List.of(), null));
+    var prior = List.of(ReviewResponse.builder().findings(List.of(item)).build());
     var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread), RATED);
     var statuses =
         FollowUpAnalyzer.withoutReplaced(
@@ -210,7 +210,7 @@ class FollowUpDeltaSummaryTest {
             74,
             "Test stub returns a sentinel value the sensor contract forbids, leaving the offline"
                 + " path untested");
-    var prior = List.of(new ReviewResponse(List.of(item), List.of(), null));
+    var prior = List.of(ReviewResponse.builder().findings(List.of(item)).build());
     var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread), RATED);
     var statuses =
         FollowUpAnalyzer.withoutReplaced(

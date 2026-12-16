@@ -284,19 +284,17 @@ class ModelStatusScreenTest {
             Map.of());
     var criteria = List.of(new ReviewResponse.CriterionVerdict("c", "met", "e"));
     var kept =
-        new ReviewResponse(
-            List.of(finding),
-            List.of(status(1, "resolved", keyOf(finding))),
-            null,
-            List.of(),
-            criteria);
+        ReviewResponse.builder()
+            .findings(List.of(finding))
+            .previousFindingsStatus(List.of(status(1, "resolved", keyOf(finding))))
+            .linkedIssueCriteria(criteria)
+            .build();
     var dropped =
-        new ReviewResponse(
-            List.of(finding),
-            List.of(status(1, "resolved", "deadbeef")),
-            null,
-            List.of(),
-            criteria);
+        ReviewResponse.builder()
+            .findings(List.of(finding))
+            .previousFindingsStatus(List.of(status(1, "resolved", "deadbeef")))
+            .linkedIssueCriteria(criteria)
+            .build();
 
     assertSame(kept, screen.screen(kept));
     var screened = screen.screen(dropped);

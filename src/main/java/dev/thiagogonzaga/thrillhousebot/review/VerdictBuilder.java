@@ -601,7 +601,11 @@ public class VerdictBuilder {
         FollowUpAnalyzer.withoutReplaced(
             ctx.previousFindingsList(), effectiveStatuses, replaced, replacedNow);
     var effectiveResponse =
-        new ReviewResponse(aiResponse.findings(), effectiveStatuses, aiResponse.summary());
+        ReviewResponse.builder()
+            .findings(aiResponse.findings())
+            .previousFindingsStatus(effectiveStatuses)
+            .summary(aiResponse.summary())
+            .build();
     // Lazily resolve the shared DiffLineResolver only when the backstop runs — first reviews and
     // other no-context paths never pay for a patch re-parse here (FindingPipeline / postReview
     // still share the same memoized supplier when they need it).

@@ -154,12 +154,13 @@ final class ModelStatusScreen {
     if (screened.equals(response.previousFindingsStatus())) {
       return response;
     }
-    return new ReviewResponse(
-        response.findings(),
-        screened,
-        response.summary(),
-        response.closedEarlierRound(),
-        response.linkedIssueCriteria());
+    return ReviewResponse.builder()
+        .findings(response.findings())
+        .previousFindingsStatus(screened)
+        .summary(response.summary())
+        .closedEarlierRound(response.closedEarlierRound())
+        .linkedIssueCriteria(response.linkedIssueCriteria())
+        .build();
   }
 
   /**

@@ -178,7 +178,7 @@ class CriterionRecordAcrossRoundsTest {
                 + "\nThe PR description or its linked issue does not fully match the change:\n- "
                 + earlier
                 + "\n\n### Changes Overview\n",
-            List.of(new ReviewResponse(List.of(), List.of(), null)));
+            List.of(ReviewResponse.builder().build()));
 
     assertEquals(List.of(), counted(next(posted, ISSUE_9)));
 

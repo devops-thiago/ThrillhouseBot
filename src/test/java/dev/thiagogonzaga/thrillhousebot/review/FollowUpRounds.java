@@ -131,7 +131,7 @@ final class FollowUpRounds {
 
   /** A round already stored, with a thread for each of its findings rated for one. */
   void alreadyStored(List<ReviewResponse.Finding> findings) {
-    alreadyStored(new ReviewResponse(findings, List.of(), null));
+    alreadyStored(ReviewResponse.builder().findings(findings).build());
   }
 
   /** A round stored as given, as an earlier release wrote it. */
@@ -206,7 +206,7 @@ final class FollowUpRounds {
   ReviewResponse guarded(
       ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.Finding> raised) {
     if (stored.isEmpty()) {
-      return new ReviewResponse(raised, List.of(), null);
+      return ReviewResponse.builder().findings(raised).build();
     }
     var lineResolver = ctx.lineResolver();
     var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT, prText);
@@ -218,7 +218,10 @@ final class FollowUpRounds {
     }
     var screened =
         FollowUpAnalyzer.screenModelStatuses(
-            new ReviewResponse(raised, answer.apply(statuses), null),
+            ReviewResponse.builder()
+                .findings(raised)
+                .previousFindingsStatus(answer.apply(statuses))
+                .build(),
             ctx,
             lineResolver,
             BOT,

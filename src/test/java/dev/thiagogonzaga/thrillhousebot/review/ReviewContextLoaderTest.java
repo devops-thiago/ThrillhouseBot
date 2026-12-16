@@ -1786,7 +1786,7 @@ class ReviewContextLoaderTest {
       var olderRound =
           TestMappers.strict()
               .writeValueAsString(
-                  new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null));
+                  ReviewResponse.builder().findings(List.of(Pr1647Fixture.FINDING)).build());
       stubLoad(List.of(POSTED_ROUND_JSON, olderRound));
       when(sessionPersistence.findAllPriorCommitShas(any(), eq(1), anyLong()))
           .thenReturn(List.of("midsha1", "oldsha1"));
@@ -2543,34 +2543,34 @@ class ReviewContextLoaderTest {
           """;
       var parsed =
           List.of(
-              new ReviewResponse(
-                  List.of(
-                      ReviewResponse.Finding.builder()
-                          .risk("medium")
-                          .confidence("high")
-                          .file("a.java")
-                          .line(1)
-                          .title("T")
-                          .description("d")
-                          .suggestionOld("o")
-                          .suggestionNew("n")
-                          .build()),
-                  List.of(),
-                  null),
-              new ReviewResponse(
-                  List.of(
-                      ReviewResponse.Finding.builder()
-                          .risk("low")
-                          .confidence("high")
-                          .file("b.java")
-                          .line(2)
-                          .title("U")
-                          .description("d")
-                          .suggestionOld("o")
-                          .suggestionNew("n")
-                          .build()),
-                  List.of(),
-                  null));
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("medium")
+                              .confidence("high")
+                              .file("a.java")
+                              .line(1)
+                              .title("T")
+                              .description("d")
+                              .suggestionOld("o")
+                              .suggestionNew("n")
+                              .build()))
+                  .build(),
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("low")
+                              .confidence("high")
+                              .file("b.java")
+                              .line(2)
+                              .title("U")
+                              .description("d")
+                              .suggestionOld("o")
+                              .suggestionNew("n")
+                              .build()))
+                  .build());
       when(followUpAnalyzer.parsePreviousResponses(List.of(priorJson, olderJson)))
           .thenReturn(parsed);
       when(followUpAnalyzer.buildPreviousFindingsContext(

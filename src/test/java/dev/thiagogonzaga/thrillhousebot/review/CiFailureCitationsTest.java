@@ -813,7 +813,7 @@ class CiFailureCitationsTest {
     assertEquals(
         "low",
         FindingVerificationService.floorCiCitedConfidence(
-                new ReviewResponse(List.of(imported), List.of(), null), citations)
+                ReviewResponse.builder().findings(List.of(imported)).build(), citations)
             .findings()
             .getFirst()
             .confidence());
@@ -866,7 +866,7 @@ class CiFailureCitationsTest {
         note);
     var floored =
         FindingVerificationService.floorCiCitedConfidence(
-                new ReviewResponse(List.of(RUST_279_FINDING), List.of(), null), citations)
+                ReviewResponse.builder().findings(List.of(RUST_279_FINDING)).build(), citations)
             .findings()
             .getFirst();
     assertEquals("high", floored.risk());

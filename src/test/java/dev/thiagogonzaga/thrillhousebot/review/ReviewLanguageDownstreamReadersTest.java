@@ -125,7 +125,9 @@ class ReviewLanguageDownstreamReadersTest {
   private static List<ReviewResponse.Finding> held(String description, String issue) {
     var language = issue.equals(ENGLISH_ISSUE) ? ReviewLanguage.ENGLISH : ReviewLanguage.PT_BR;
     return LinkedIssueCitations.apply(
-            new ReviewResponse(List.of(finding(description)), List.of(), null), issue, language)
+            ReviewResponse.builder().findings(List.of(finding(description))).build(),
+            issue,
+            language)
         .findings();
   }
 

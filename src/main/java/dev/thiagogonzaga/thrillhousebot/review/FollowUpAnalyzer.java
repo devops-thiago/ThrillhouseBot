@@ -130,8 +130,7 @@ public class FollowUpAnalyzer {
   }
 
   /** Shared blank response for missing/unparseable persisted rounds (empty, never-null lists). */
-  private static final ReviewResponse EMPTY_RESPONSE =
-      new ReviewResponse(List.of(), List.of(), null);
+  private static final ReviewResponse EMPTY_RESPONSE = ReviewResponse.builder().build();
 
   private final ObjectMapper mapper;
 
@@ -924,10 +923,11 @@ public class FollowUpAnalyzer {
     if (!dropped) {
       return response;
     }
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   /**
@@ -1018,10 +1018,11 @@ public class FollowUpAnalyzer {
     if (kept.size() == response.findings().size()) {
       return response;
     }
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   private static ReviewResponse.Finding findClearedDuplicate(
@@ -1224,10 +1225,11 @@ public class FollowUpAnalyzer {
     if (!withheld) {
       return response;
     }
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   /**
@@ -4566,10 +4568,11 @@ public class FollowUpAnalyzer {
     if (kept.size() == response.findings().size()) {
       return response;
     }
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   /**

@@ -777,7 +777,7 @@ class SupersededFindingsCarryoverTest {
     var file = diff(A, A_PATCH);
     var resolver = new DiffLineResolver(Map.of(A, A_PATCH));
     var own = at(A, 1, "one();");
-    var response = new ReviewResponse(List.of(own), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(own)).build();
     var carried = List.of(unchanged(IN_FIRST_HUNK), unchanged(IN_SECOND_HUNK));
 
     assertEquals(
@@ -826,7 +826,7 @@ class SupersededFindingsCarryoverTest {
             .suggestionOld("var name = lookup(id).name();")
             .suggestionNew("")
             .build();
-    var response = new ReviewResponse(List.of(again), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(again)).build();
 
     var joined =
         SupersededFindingsCarryover.joined(
@@ -841,7 +841,7 @@ class SupersededFindingsCarryoverTest {
     var resolver = new DiffLineResolver(Map.of(A, A_PATCH));
     var carried = nullDereference(A, 3, "var name = lookup(id).name();");
     var elsewhere = nullDereference("src/B.java", 3, "var name = lookup(id).name();");
-    var response = new ReviewResponse(List.of(elsewhere), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(elsewhere)).build();
 
     var joined =
         SupersededFindingsCarryover.joined(
@@ -859,7 +859,7 @@ class SupersededFindingsCarryoverTest {
   void findingsNoCallGotStandOnlyWhileTheirCodeIsAsItWasReviewed() {
     var file = diff(A, A_PATCH);
     var resolver = new DiffLineResolver(Map.of(A, A_PATCH));
-    var response = new ReviewResponse(List.of(), List.of(), null);
+    var response = ReviewResponse.builder().build();
     var elsewhere = at("src/Unsent.java", 7, "elsewhere();");
     var carried = List.of(unchanged(IN_FIRST_HUNK), unchanged(IN_SECOND_HUNK), changed(elsewhere));
 
@@ -912,7 +912,7 @@ class SupersededFindingsCarryoverTest {
     var carried = nullDereference(A, 42, "var tail = lookup(other).tail();");
     var sameName = nullDereference(A, 3, "var name = lookup(id).name();");
     var twin = nullDereference("app/" + A, 42, "var tail = lookup(other).tail();");
-    var response = new ReviewResponse(List.of(sameName, twin), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(sameName, twin)).build();
 
     var joined =
         unscreened(
@@ -945,7 +945,7 @@ class SupersededFindingsCarryoverTest {
     var calls = List.of(sent(cut(file, 3), file));
     assertFalse(calls.get(0).text().contains("l3();"));
     return unscreened(
-            new ReviewResponse(List.of(own), List.of(), null),
+            ReviewResponse.builder().findings(List.of(own)).build(),
             List.of(carried),
             calls,
             new DiffLineResolver(Map.of(A, EIGHT_LINES)))
@@ -1042,7 +1042,7 @@ class SupersededFindingsCarryoverTest {
 
     var posted =
         unscreened(
-                new ReviewResponse(List.of(own), List.of(), null),
+                ReviewResponse.builder().findings(List.of(own)).build(),
                 List.of(changed(carried)),
                 List.of(sent(whole(file), file)),
                 new DiffLineResolver(Map.of(A, patch)))
@@ -1100,7 +1100,7 @@ class SupersededFindingsCarryoverTest {
 
     var joined =
         joinedWithNoCall(
-            new ReviewResponse(List.of(raisedHere), List.of(), null),
+            ReviewResponse.builder().findings(List.of(raisedHere)).build(),
             List.of(stands, demotedOne, leftOut),
             calls,
             resolver,
@@ -1133,7 +1133,7 @@ class SupersededFindingsCarryoverTest {
     assertEquals(
         List.of(again),
         unscreened(
-                new ReviewResponse(List.of(again), List.of(), null),
+                ReviewResponse.builder().findings(List.of(again)).build(),
                 List.of(changed(unquoted), changed(blank)),
                 calls,
                 resolver)
@@ -1148,11 +1148,7 @@ class SupersededFindingsCarryoverTest {
                 .title("Null dereference in lookup")
                 .description("d")
                 .build()),
-        unscreened(
-                new ReviewResponse(List.of(), List.of(), null),
-                List.of(changed(unquoted)),
-                calls,
-                resolver)
+        unscreened(ReviewResponse.builder().build(), List.of(changed(unquoted)), calls, resolver)
             .findings(),
         "nothing raised again: posted, unable to block");
   }
@@ -1293,8 +1289,7 @@ class SupersededFindingsCarryoverTest {
   private static final String NOT_IN_DIFF =
       "dropped, because the diff no longer holds the code it flagged";
 
-  private static final ReviewResponse NOTHING_RAISED =
-      new ReviewResponse(List.of(), List.of(), null);
+  private static final ReviewResponse NOTHING_RAISED = ReviewResponse.builder().build();
 
   /** What the scope note says became of the carried findings: its part after the colon. */
   private static String became(
@@ -1858,7 +1853,7 @@ class SupersededFindingsCarryoverTest {
         SupersededFindingsCarryover.among(
             List.of(kept, dropped),
             // A finding of the same words that is not the carried one stands in for nothing.
-            new ReviewResponse(List.of(retitled, finding("Dropped")), List.of(), null)));
+            ReviewResponse.builder().findings(List.of(retitled, finding("Dropped"))).build()));
   }
 
   /**
