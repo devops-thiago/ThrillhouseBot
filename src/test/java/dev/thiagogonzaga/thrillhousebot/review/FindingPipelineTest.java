@@ -6938,20 +6938,23 @@ class FindingPipelineTest {
 
   /** The previous round's summary comment, as the bot posted it, listing {@link #CARRIED_GAP}. */
   private static ReviewContextLoader.ReviewContext contextAfterASummaryListing(String gap) {
-    var posted =
-        IssueComments.of(
-            1L,
-            PrSummaryGenerator.SUMMARY_MARKER
-                + "\n"
-                + PrSummaryGenerator.SUMMARY_HEADING
-                + "\n\n"
-                + PrSummaryGenerator.GAPS_HEADING
-                + "\nThe PR description or its linked issue does not fully match the change:\n- "
-                + gap
-                + "\n\n### Changes Overview\n",
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
-                "thrillhousebot[bot]"));
-    return litigatedContext(List.of(), List.of(posted));
+    return litigatedContext(List.of(), List.of(summaryListing(gap)));
+  }
+
+  private static dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment
+      summaryListing(String gap) {
+    return IssueComments.of(
+        1L,
+        PrSummaryGenerator.SUMMARY_MARKER
+            + "\n"
+            + PrSummaryGenerator.SUMMARY_HEADING
+            + "\n\n"
+            + PrSummaryGenerator.GAPS_HEADING
+            + "\nThe PR description or its linked issue does not fully match the change:\n- "
+            + gap
+            + "\n\n### Changes Overview\n",
+        new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
+            "thrillhousebot[bot]"));
   }
 
   private static PromptInputs promptLinking(String linkedIssues) {
@@ -7047,6 +7050,44 @@ class FindingPipelineTest {
           result.summary().descriptionGaps(),
           language);
     }
+  }
+
+  @Test
+  void aGapOnACriterionTheIssueDroppedIsNotCarriedWhenAStoredRoundRecordedIt() {
+    var session =
+        ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
+    when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
+    when(aiReviewService.summarize(eq(session), captor.capture()))
+        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    var stored =
+        new ReviewResponse(
+            List.of(),
+            List.of(),
+            null,
+            List.of(),
+            List.of(
+                new ReviewResponse.CriterionVerdict(
+                    "at most 8 open listings per seller", "unmet", "no check", "#113", "7a88113")));
+    var capDropped =
+        """
+        Issues this pull request is linked to: #113
+
+        ### Issue #113: Resale marketplace
+        Acceptance criteria (from the issue):
+        - [ ] listings expire past a TTL
+        """;
+
+    pipeline.run(
+        session,
+        promptLinking(capDropped),
+        litigatedContext(List.of(stored), List.of(summaryListing(CARRIED_GAP))),
+        multiBatchPlan(),
+        new DiffLineResolver(Map.of()),
+        ReviewEvidence.NONE);
+
+    assertEquals("labels", captor.getValue().repoInstructions());
   }
 
   @Test

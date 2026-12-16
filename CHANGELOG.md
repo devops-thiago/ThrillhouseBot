@@ -82,6 +82,15 @@ Check these before you upgrade an existing installation:
   ribbon's "Description gaps" count drops with them. Gaps about different criteria or about
   another issue stay apart as before.
 - **A secret finding on a folded block is no longer dropped** (#1729): the stand-in screen read the `>` of a `KEY: >-` header as an angle bracket, so a finding on that key's line was dropped whatever the indented lines below it held, a credential written out in full included. A block header is now a written-out value, so such a finding is kept, and so is a carried one. Literal headers (`|`, `|-`) behave as before.
+- **A carried linked-issue gap leaves once its criterion is removed from the issue** (#1781): on an
+  unchanged head, a `Linked issue #N:` gap carried from the previous summary stayed on every later
+  `/review` after its criterion was taken out of the issue's acceptance criteria, since only a
+  criterion judged met removed it. It now leaves with the criterion, as a criterion's record line
+  does, but only when that is shown: an earlier round recorded the criterion for the issue, the gap
+  states it and no criterion the issue lists now, and the issue is read with its list whole. A gap
+  that names two issues, whose issue is not read or lists no criteria, whose list was cut ("N more
+  not shown", or the section's truncation note), worded in its own words, taken from the issue's
+  body, or in another language than the issue, stays.
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created
