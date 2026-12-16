@@ -51,6 +51,14 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **Directive acknowledgements now list named findings that are no longer open** (#1760): a
+  `resolved` or `declined` comment naming a stored finding whose status is no longer `open`
+  (`resolved`, `justified`, `superseded`, `replaced`) was silently left out of the acknowledgement,
+  or fell back to the generic reply when no open finding remained. `DirectiveFeedback.ack` now adds
+  a third group listing each matched non-open finding with its `path:line`, title and stored status
+  (capped at 20 items per group, still excluding findings that share a posted locator), and answers
+  comments that name only closed findings with that list instead of the generic text;
+  `OutdatedOutputHider` recognizes and minimizes the new opening too.
 - **"What this PR does" no longer posts "One medium finding holds: …"** (#1705): the screen that
   cuts a sentence stating a finding count read a number before a singular "finding" as a count only
   when a word such as "remains" or "stays" came next. It now also reads one when the next word is
