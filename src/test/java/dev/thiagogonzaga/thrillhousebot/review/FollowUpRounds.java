@@ -164,7 +164,15 @@ final class FollowUpRounds {
           }
         });
     var files = new ArrayList<FileDiff>();
-    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, shown.get(path))));
+    paths.forEach(
+        path ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("added")
+                    .additions(1)
+                    .changes(1)
+                    .patch(shown.get(path))
+                    .build()));
     var rounds = stored.size();
     DiffLineResolver.RoundChanges unchanged =
         (round, path) ->

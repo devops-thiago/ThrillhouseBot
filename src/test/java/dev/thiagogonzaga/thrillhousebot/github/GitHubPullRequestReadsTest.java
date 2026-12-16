@@ -182,8 +182,16 @@ class GitHubPullRequestReadsTest {
 
     assertEquals(
         List.of(
-            new FileDiff("new.java", "renamed", 2, 1, 3, "@@", "old.java", "s1"),
-            new FileDiff("b.bin", "added", 0, 0, 0, null)),
+            FileDiff.builder("new.java")
+                .status("renamed")
+                .additions(2)
+                .deletions(1)
+                .changes(3)
+                .patch("@@")
+                .previousFilename("old.java")
+                .sha("s1")
+                .build(),
+            FileDiff.builder("b.bin").status("added").build()),
         files);
     assertEquals("GET " + second, sent().getLast());
   }
@@ -223,7 +231,16 @@ class GitHubPullRequestReadsTest {
     assertEquals("ahead", comparison.status());
     assertEquals(2, comparison.totalCommits());
     assertEquals(
-        List.of(new FileDiff("new.java", "renamed", 1, 2, 3, "@@", "old.java", "s1")),
+        List.of(
+            FileDiff.builder("new.java")
+                .status("renamed")
+                .additions(1)
+                .deletions(2)
+                .changes(3)
+                .patch("@@")
+                .previousFilename("old.java")
+                .sha("s1")
+                .build()),
         comparison.files());
   }
 

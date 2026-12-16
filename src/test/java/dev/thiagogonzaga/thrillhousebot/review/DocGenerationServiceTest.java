@@ -177,18 +177,22 @@ class DocGenerationServiceTest {
   }
 
   private static FileDiff fooWithPatch() {
-    return new FileDiff("src/Foo.java", "modified", 6, 0, 6, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(6)
+        .changes(6)
+        .patch(PATCH)
+        .build();
   }
 
   /** A second changed file, so the planner has something to split into more than one batch. */
   private static FileDiff otherFile() {
-    return new FileDiff(
-        "src/Other.java",
-        "modified",
-        3,
-        0,
-        3,
-        "@@ -0,0 +1,3 @@\n+public int hop(int n) {\n+  return n;\n+}");
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch("@@ -0,0 +1,3 @@\n+public int hop(int n) {\n+  return n;\n+}")
+        .build();
   }
 
   private String postedSummary() {
@@ -225,13 +229,12 @@ class DocGenerationServiceTest {
   @Test
   void skipsASingleLineDocWhoseQuoteDropsTheLinesIndentation() {
     prWithFiles(
-        new FileDiff(
-            "src/Hop.java",
-            "added",
-            3,
-            0,
-            3,
-            "@@ -0,0 +1,3 @@\n+  public int hop(int n) {\n+    return n;\n+  }"));
+        FileDiff.builder("src/Hop.java")
+            .status("added")
+            .additions(3)
+            .changes(3)
+            .patch("@@ -0,0 +1,3 @@\n+  public int hop(int n) {\n+    return n;\n+  }")
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -303,7 +306,13 @@ class DocGenerationServiceTest {
 
   @Test
   void postsMultiLineSuggestionAnchoredToTheWholeDeclarationRange() {
-    prWithFiles(new FileDiff("src/Wrap.java", "added", 5, 0, 5, WRAP_PATCH));
+    prWithFiles(
+        FileDiff.builder("src/Wrap.java")
+            .status("added")
+            .additions(5)
+            .changes(5)
+            .patch(WRAP_PATCH)
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -355,7 +364,13 @@ class DocGenerationServiceTest {
         +    int x,
         +    int y) {
         """;
-    prWithFiles(new FileDiff("src/Wrap.java", "added", 3, 0, 3, patch));
+    prWithFiles(
+        FileDiff.builder("src/Wrap.java")
+            .status("added")
+            .additions(3)
+            .changes(3)
+            .patch(patch)
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -842,8 +857,8 @@ class DocGenerationServiceTest {
   void ignoresChangedFilesThatCarryNoPatch() {
     prWithFiles(
         fooWithPatch(),
-        new FileDiff("src/Binary.bin", "modified", 0, 0, 0, null),
-        new FileDiff("src/Empty.java", "modified", 0, 0, 0, "  "));
+        FileDiff.builder("src/Binary.bin").status("modified").build(),
+        FileDiff.builder("src/Empty.java").status("modified").patch("  ").build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -894,7 +909,14 @@ class DocGenerationServiceTest {
     // list — the per-repo patterns are additive, never a replacement for it.
     var globallyIgnoring = new ReviewDiffFormatter(List.of("**/*.md"), 5000);
     var globalService = serviceWith(globallyIgnoring);
-    prWithFiles(fooWithPatch(), new FileDiff("docs/README.md", "modified", 1, 0, 1, "@@\n+hi"));
+    prWithFiles(
+        fooWithPatch(),
+        FileDiff.builder("docs/README.md")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@\n+hi")
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(

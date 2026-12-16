@@ -278,7 +278,15 @@ class StandInThreadsCorpusTest {
     priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
     raised.forEach(f -> paths.add(f.file()));
     var files = new ArrayList<FileDiff>();
-    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, patches.get(path))));
+    paths.forEach(
+        path ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("added")
+                    .additions(1)
+                    .changes(1)
+                    .patch(patches.get(path))
+                    .build()));
     DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
     var resolver = new DiffLineResolver(patches, paths, DiffLineResolver.HeadFiles.NONE, unchanged);
     return ReviewContextLoader.ReviewContext.builder(files, () -> resolver)

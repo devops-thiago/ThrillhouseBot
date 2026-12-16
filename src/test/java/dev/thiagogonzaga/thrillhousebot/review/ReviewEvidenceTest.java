@@ -84,7 +84,13 @@ class ReviewEvidenceTest {
     var coverage = new StringBuilder(PatchCoverageResolver.SECTION_HEADING).append('\n');
     for (var i = 0; i < EvidenceBudget.MAX_TOTAL_CHARS / EvidenceBudget.MAX_NOTE_CHARS + 1; i++) {
       givenFile(path(i));
-      files.add(new FileDiff(path(i), "modified", 1, 0, 1, "@@ -1 +1 @@\n+x"));
+      files.add(
+          FileDiff.builder(path(i))
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+x")
+              .build());
       findings.add(finding(path(i)));
       coverage.append("- ").append(path(i)).append(": 1-8\n");
     }
@@ -106,7 +112,14 @@ class ReviewEvidenceTest {
   @Test
   void carriesBothResolversEvidenceForOneFinding() {
     givenFile(path(0));
-    var files = List.of(new FileDiff(path(0), "modified", 1, 0, 1, "@@ -1 +1 @@\n+x"));
+    var files =
+        List.of(
+            FileDiff.builder(path(0))
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -1 +1 @@\n+x")
+                .build());
     var ctx = context(files, PatchCoverageResolver.SECTION_HEADING + "\n- " + path(0) + ": 1-8\n");
     var only = finding(path(0));
 

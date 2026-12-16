@@ -231,7 +231,16 @@ class Pr1315ReplayTest {
       Map<String, String> patches) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var files = new ArrayList<FileDiff>();
-    patches.forEach((path, patch) -> files.add(new FileDiff(path, "modified", 1, 1, 2, patch)));
+    patches.forEach(
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch(patch)
+                    .build()));
     var roundChanges = roundChanges(heads, head, patches);
     return ReviewContextLoader.ReviewContext.builder(
             files,

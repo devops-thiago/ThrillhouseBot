@@ -82,7 +82,12 @@ class DiffBudgetPlannerTest {
   }
 
   private static FileDiff file(String name, int additions, String patch) {
-    return new FileDiff(name, "modified", additions, 0, additions, patch);
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(additions)
+        .changes(additions)
+        .patch(patch)
+        .build();
   }
 
   /** A patch of {@code lines} added lines — enough text to carry a measurable token cost. */
@@ -500,7 +505,13 @@ class DiffBudgetPlannerTest {
     // still reporting real additions/deletions. Such a file survives isPureRename (non-zero change
     // count) and renders as a bare header with no ```diff``` body — there is nothing to review — so
     // the planner must omit it by name, never pack it as if it were fully reviewed.
-    var patchless = new FileDiff("src/Huge.java", "modified", 4000, 10, 4010, null);
+    var patchless =
+        FileDiff.builder("src/Huge.java")
+            .status("modified")
+            .additions(4000)
+            .deletions(10)
+            .changes(4010)
+            .build();
     var plan = planner.plan(List.of(patchless), 100_000, 3);
 
     assertEquals(List.of("src/Huge.java"), plan.patchlessFiles());
@@ -517,7 +528,13 @@ class DiffBudgetPlannerTest {
   void aBlankPatchChangedFileIsOmittedWhileRealDiffsAreStillPacked() {
     // The patch-less omission does not swallow files that do carry a diff: only the empty one is
     // dropped, the real one is packed and covered.
-    var blank = new FileDiff("src/Blob.bin", "modified", 900, 0, 900, "   ");
+    var blank =
+        FileDiff.builder("src/Blob.bin")
+            .status("modified")
+            .additions(900)
+            .changes(900)
+            .patch("   ")
+            .build();
     var real = file("src/App.java", 5, patch(5));
     var plan = planner.plan(List.of(blank, real), 100_000, 3);
 
@@ -532,7 +549,7 @@ class DiffBudgetPlannerTest {
     // A pure rename carries no patch AND no additions/deletions. It has nothing to review, but it
     // is also nothing the review failed to cover — omitting it would hold APPROVE over a file that
     // never needed reviewing. Only a patch-less file with real changes is a gap.
-    var pureRename = new FileDiff("src/Renamed.java", "renamed", 0, 0, 0, null);
+    var pureRename = FileDiff.builder("src/Renamed.java").status("renamed").build();
     var plan = planner.plan(List.of(pureRename), 100_000, 3);
 
     assertTrue(
@@ -904,7 +921,8 @@ class DiffBudgetPlannerTest {
     // on that path: never disclosed, never holding APPROVE. Whether a file has content to review
     // is a property of the file, not of the budget, so the classification must run on both paths.
     when(reviewConfig.maxInputTokens()).thenReturn(0);
-    var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
+    var patchless =
+        FileDiff.builder("assets/logo.png").status("modified").additions(40).changes(40).build();
     var real = file("dir/f1.java", 5, patch(5));
     var inputs =
         PromptInputs.builder()
@@ -1779,7 +1797,8 @@ class DiffBudgetPlannerTest {
   @Test
   void mixedPrPackingPrefersRealDiffsAfterPureRenamesAreFilteredOut() {
     // Mirrors the orchestrator path: reviewableFiles() drops pure renames before plan().
-    var pure = new FileDiff("moved/B.java", "renamed", 0, 0, 0, null, "moved/A.java");
+    var pure =
+        FileDiff.builder("moved/B.java").status("renamed").previousFilename("moved/A.java").build();
     var real = file("src/App.java", 8, patch(8));
     var reviewable = formatter.reviewableFiles(List.of(pure, real));
 
@@ -1799,7 +1818,9 @@ class DiffBudgetPlannerTest {
     // the BudgetPlan constructor throw, failing the whole review at plan time (#550). Dropping it
     // instead would be the worse failure and a silent one: the list size is what holds APPROVE, so
     // the only omission vanishing would let the bot approve a PR it never read (#473).
-    var files = Arrays.asList(new FileDiff(null, "modified", 7, 0, 7, ""));
+    var files =
+        Arrays.asList(
+            FileDiff.builder(null).status("modified").additions(7).changes(7).patch("").build());
 
     var plan = planner.plan(files, 10000, 3);
 
@@ -1816,7 +1837,8 @@ class DiffBudgetPlannerTest {
     // unnamed, are exactly that tie.
     var files =
         Arrays.asList(
-            file("src/App.java", 7, patch(7)), new FileDiff(null, "modified", 7, 0, 7, ""));
+            file("src/App.java", 7, patch(7)),
+            FileDiff.builder(null).status("modified").additions(7).changes(7).patch("").build());
 
     var plan = planner.plan(files, 10_000, 3);
 
@@ -1832,7 +1854,8 @@ class DiffBudgetPlannerTest {
     // keeps a degenerate entry from displacing a well-formed file — findings on a file the model
     // cannot name have no path to anchor an inline comment to.
     var named = file("src/App.java", 7, patch(7));
-    var unnamed = new FileDiff(null, "modified", 7, 0, 7, patch(7));
+    var unnamed =
+        FileDiff.builder(null).status("modified").additions(7).changes(7).patch(patch(7)).build();
     var budget = sectionTokens(named) + 10; // room for exactly one of the two
 
     var plan = planner.plan(Arrays.asList(unnamed, named), budget, 1);
@@ -1848,7 +1871,8 @@ class DiffBudgetPlannerTest {
     // Its count is what VerdictBuilder reads for DiffStats.truncated(), so a nameless omission has
     // to occupy a slot — otherwise the single omission disappears and APPROVE is no longer held.
     var big = file("src/Big.java", 40, patch(8));
-    var unnamed = new FileDiff(null, "modified", 8, 0, 8, patch(8));
+    var unnamed =
+        FileDiff.builder(null).status("modified").additions(8).changes(8).patch(patch(8)).build();
     var budget = sectionTokens(big) + 10; // one file per bin, one bin
 
     var plan = planner.plan(Arrays.asList(big, unnamed), budget, 1);
@@ -1867,7 +1891,8 @@ class DiffBudgetPlannerTest {
     // condensation must not absorb the coverage gap, nor the placeholder leak into the prompt.
     budget(20_000);
     var named = file("src/App.java", 5, patch(5));
-    var unnamed = new FileDiff(null, "modified", 7, 0, 7, "");
+    var unnamed =
+        FileDiff.builder(null).status("modified").additions(7).changes(7).patch("").build();
     var inputs = inputsWith(PromptTemplateEscaper.fence(previousFindingsBlock(300, 6)));
 
     var plan = planner.plan(Arrays.asList(named, unnamed), inputs);

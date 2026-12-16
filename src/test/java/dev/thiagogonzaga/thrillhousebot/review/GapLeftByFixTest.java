@@ -422,7 +422,13 @@ class GapLeftByFixTest {
                 .thenReturn(
                     new CompareResponse(
                         1,
-                        List.of(new FileDiff(FILE, "modified", 1, 0, 1, patch, null)),
+                        List.of(
+                            FileDiff.builder(FILE)
+                                .status("modified")
+                                .additions(1)
+                                .changes(1)
+                                .patch(patch)
+                                .build()),
                         "ahead")));
     return new DiffLineResolver(
         Map.of(FILE, PATCH),

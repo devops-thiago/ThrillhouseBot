@@ -766,7 +766,12 @@ class CiFailureCitationsTest {
     for (int i = 0; i < count; i++) {
       patch.append('+').append(lines[i]).append('\n');
     }
-    return new GitHubPullRequestClient.FileDiff(path, "added", count, 0, count, patch.toString());
+    return GitHubPullRequestClient.FileDiff.builder(path)
+        .status("added")
+        .additions(count)
+        .changes(count)
+        .patch(patch.toString())
+        .build();
   }
 
   @Test

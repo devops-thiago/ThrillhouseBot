@@ -126,7 +126,14 @@ class VerdictBuilderTest {
   /** A context whose legacy diff render dropped {@code lineCapOmitted} files. */
   private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(int lineCapOmitted) {
     return contextWithLineCapOmissions(
-        lineCapOmitted, List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")));
+        lineCapOmitted,
+        List.of(
+            FileDiff.builder("a.java")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .build()));
   }
 
   /** Same context with a caller-supplied reviewable-file list. */
@@ -594,7 +601,8 @@ class VerdictBuilderTest {
   /** The same, the previous round stored with {@code verdicts} on the linked issue's criteria. */
   private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
       boolean headUnchanged, List<ReviewResponse.CriterionVerdict> verdicts) {
-    var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("a.java").status("modified").additions(1).changes(1).patch("").build();
     var prior =
         new ReviewResponse(
                 List.of(),
@@ -623,7 +631,8 @@ class VerdictBuilderTest {
    */
   private static ReviewContextLoader.ReviewContext contextAfterNaming(
       String bullet, boolean headUnchanged) {
-    var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("a.java").status("modified").additions(1).changes(1).patch("").build();
     var summary =
         IssueComments.of(
             PrSummaryGenerator.SUMMARY_MARKER
@@ -1117,8 +1126,18 @@ class VerdictBuilderTest {
         contextWithLineCapOmissions(
             0,
             List.of(
-                new FileDiff("reviewed.java", "modified", 1, 0, 1, ""),
-                new FileDiff("skipped.java", "modified", 1, 0, 1, "")));
+                FileDiff.builder("reviewed.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build(),
+                FileDiff.builder("skipped.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()));
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSpendCeilingSkippedFiles(List.of("skipped.java"));
     var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
@@ -1144,8 +1163,13 @@ class VerdictBuilderTest {
         contextWithLineCapOmissions(
             0,
             List.of(
-                new FileDiff(null, "modified", 1, 0, 1, ""),
-                new FileDiff("a.java", "modified", 1, 0, 1, "")));
+                FileDiff.builder(null).status("modified").additions(1).changes(1).patch("").build(),
+                FileDiff.builder("a.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()));
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
             .omittedFiles(List.of("a.java"))
@@ -1262,7 +1286,14 @@ class VerdictBuilderTest {
         .hasContext(true)
         .previousAiResponseJson(priorJson)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff(file, "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(file)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
@@ -1314,7 +1345,14 @@ class VerdictBuilderTest {
             .hasContext(true)
             .previousAiResponseJson(PRIOR_JSON)
             .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-            .reviewableFiles(List.of(new FileDiff("src/Gone.java", "modified", 1, 0, 1, "")))
+            .reviewableFiles(
+                List.of(
+                    FileDiff.builder("src/Gone.java")
+                        .status("modified")
+                        .additions(1)
+                        .changes(1)
+                        .patch("")
+                        .build()))
             .build()
             .withVerifiedWriters(KnownWriters.ALL);
 
@@ -1413,7 +1451,14 @@ class VerdictBuilderTest {
         .previousAiResponseJson("{}")
         .inlineComments(DECLINE_THREAD)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff(RACE_FILE, "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(RACE_FILE)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
@@ -1535,8 +1580,15 @@ class VerdictBuilderTest {
     // verdict lane read no file class from the plan at all, so a binary the model never saw was
     // neither named nor holding APPROVE — the bot could approve a PR it had not fully read. Planned
     // through the real planner so the whole chain is covered, not only this lane in isolation.
-    var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
-    var real = new FileDiff("a.java", "modified", 1, 0, 1, "@@ -1,0 +1 @@\n+x");
+    var patchless =
+        FileDiff.builder("assets/logo.png").status("modified").additions(40).changes(40).build();
+    var real =
+        FileDiff.builder("a.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1,0 +1 @@\n+x")
+            .build();
     var inputs =
         PromptInputs.builder()
             .diff("d")
@@ -2053,7 +2105,14 @@ class VerdictBuilderTest {
                 })
             .diff("diff")
             .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-            .reviewableFiles(List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")))
+            .reviewableFiles(
+                List.of(
+                    FileDiff.builder("a.java")
+                        .status("modified")
+                        .additions(1)
+                        .changes(1)
+                        .patch("")
+                        .build()))
             .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
@@ -2146,18 +2205,31 @@ class VerdictBuilderTest {
         VerdictBuilder.renameTargets(
             java.util.Arrays.asList(
                 null,
-                new FileDiff("src/Modified.java", "modified", 1, 0, 1, "+change", "old.java"),
-                new FileDiff("src/NoPrevious.java", "renamed", 0, 0, 0, null, null),
-                new FileDiff("src/BlankPrevious.java", "renamed", 0, 0, 0, "", "  "),
-                new FileDiff("new/Pure.java", "RENAMED", 0, 0, 0, "  ", "old/Pure.java"),
-                new FileDiff(
-                    "new/Edited.java",
-                    "renamed",
-                    1,
-                    0,
-                    1,
-                    "@@ -1 +1 @@\n-old\n+new",
-                    "old/Edited.java")));
+                FileDiff.builder("src/Modified.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("+change")
+                    .previousFilename("old.java")
+                    .build(),
+                FileDiff.builder("src/NoPrevious.java").status("renamed").build(),
+                FileDiff.builder("src/BlankPrevious.java")
+                    .status("renamed")
+                    .patch("")
+                    .previousFilename("  ")
+                    .build(),
+                FileDiff.builder("new/Pure.java")
+                    .status("RENAMED")
+                    .patch("  ")
+                    .previousFilename("old/Pure.java")
+                    .build(),
+                FileDiff.builder("new/Edited.java")
+                    .status("renamed")
+                    .additions(1)
+                    .changes(1)
+                    .patch("@@ -1 +1 @@\n-old\n+new")
+                    .previousFilename("old/Edited.java")
+                    .build()));
 
     assertEquals(Map.of("old/Pure.java", "", "old/Edited.java", "new/Edited.java"), targets);
   }
@@ -2166,8 +2238,22 @@ class VerdictBuilderTest {
   void everyFileTheIgnoreListWithheldIsNamedInTheScopeNote() {
     // #935: java #124's scope note said only "1 pure rename omitted" while pom.xml, the file the
     // finding needed, was withheld and showed only as "…and 1 more file(s)".
-    var lock = new FileDiff("go/go.sum", "modified", 30, 2, 32, "@@ x");
-    var source = new FileDiff("go/main.go", "modified", 3, 1, 4, "@@ -1 +1 @@\n-a\n+b");
+    var lock =
+        FileDiff.builder("go/go.sum")
+            .status("modified")
+            .additions(30)
+            .deletions(2)
+            .changes(32)
+            .patch("@@ x")
+            .build();
+    var source =
+        FileDiff.builder("go/main.go")
+            .status("modified")
+            .additions(3)
+            .deletions(1)
+            .changes(4)
+            .patch("@@ -1 +1 @@\n-a\n+b")
+            .build();
     var ctx =
         ReviewContextLoader.ReviewContext.builder(
                 List.of(lock, source), () -> new DiffLineResolver(Map.of()))
@@ -2196,7 +2282,11 @@ class VerdictBuilderTest {
 
   @Test
   void pureRenameRollupIsInsertedIntoPositiveSummaryAsAiReviewScope() {
-    var pureRename = new FileDiff("new/Pure.java", "renamed", 0, 0, 0, null, "old/Pure.java");
+    var pureRename =
+        FileDiff.builder("new/Pure.java")
+            .status("renamed")
+            .previousFilename("old/Pure.java")
+            .build();
     var ctx =
         ReviewContextLoader.ReviewContext.builder(
                 List.of(pureRename), () -> new DiffLineResolver(Map.of()))
@@ -2261,7 +2351,14 @@ class VerdictBuilderTest {
     var patch = "@@ -0,0 +1,2 @@\n+A=1\n+KEY=" + key + " # thrillhousebot:allow-secret\n";
     var ctx =
         contextWithLineCapOmissions(
-            0, List.of(new FileDiff("deploy/prod.env", "added", 2, 0, 2, patch)));
+            0,
+            List.of(
+                FileDiff.builder("deploy/prod.env")
+                    .status("added")
+                    .additions(2)
+                    .changes(2)
+                    .patch(patch)
+                    .build()));
     var scanning =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
@@ -2512,7 +2609,13 @@ class VerdictBuilderTest {
       List<String> unmatched,
       SupersededFindingsCarryover.Carried carried,
       String coverageArtifactRefusal) {
-    var changed = new FileDiff("src/Main.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x");
+    var changed =
+        FileDiff.builder("src/Main.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1 +1 @@\n+x")
+            .build();
     return ReviewContextLoader.ReviewContext.builder(
             List.of(changed), () -> new DiffLineResolver(Map.of()))
         .diff("diff")
@@ -2603,7 +2706,14 @@ class VerdictBuilderTest {
         .hasContext(true)
         .previousAiResponseJson(CARRIED_ROUND_JSON)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff(CARRIED_FILE, "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(CARRIED_FILE)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
@@ -3127,9 +3237,23 @@ class VerdictBuilderTest {
             new SecurityScan(true, true, 3.5, List.of()));
     var files =
         List.of(
-            new FileDiff("src/Main.java", "modified", 2, 0, 2, "@@ -1 +1 @@\n+int x = 1;"),
-            new FileDiff("src/Moved.java", "renamed", 0, 0, 0, "", "src/Old.java"),
-            new FileDiff("package-lock.json", "modified", 10, 0, 10, ""));
+            FileDiff.builder("src/Main.java")
+                .status("modified")
+                .additions(2)
+                .changes(2)
+                .patch("@@ -1 +1 @@\n+int x = 1;")
+                .build(),
+            FileDiff.builder("src/Moved.java")
+                .status("renamed")
+                .patch("")
+                .previousFilename("src/Old.java")
+                .build(),
+            FileDiff.builder("package-lock.json")
+                .status("modified")
+                .additions(10)
+                .changes(10)
+                .patch("")
+                .build());
     var reviewable = List.of(files.getFirst());
     var ctx =
         ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
@@ -3481,7 +3605,14 @@ class VerdictBuilderTest {
             List.of(), () -> new DiffLineResolver(Map.of()))
         .diff("diff")
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder("a.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .verifiedWriters(KnownWriters.ALL)
         .repoSettings(
             new RepoSettings(

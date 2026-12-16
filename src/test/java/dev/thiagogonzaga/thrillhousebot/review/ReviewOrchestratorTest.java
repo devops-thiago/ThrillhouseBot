@@ -499,7 +499,13 @@ class ReviewOrchestratorTest {
       String filename, int lineInPatch) {
     // Plain concatenation: patches always use \n regardless of platform, so %n would be wrong
     var patch = "@@ -" + lineInPatch + ",1 +" + lineInPatch + ",1 @@\n-old\n+new";
-    return new GitHubPullRequestClient.FileDiff(filename, "modified", 1, 1, 2, patch);
+    return GitHubPullRequestClient.FileDiff.builder(filename)
+        .status("modified")
+        .additions(1)
+        .deletions(1)
+        .changes(2)
+        .patch(patch)
+        .build();
   }
 
   @Nested
@@ -1852,17 +1858,18 @@ class ReviewOrchestratorTest {
     void shouldInjectMockFidelityCheckWhenPrChangesTests() {
       assertTrue(
           captureRepoInstructions(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/test/java/dev/thiagogonzaga/thrillhousebot/webhook/WebhookEventsTest.java",
-                      "modified",
-                      1,
-                      0,
-                      1,
-                      """
+                  GitHubPullRequestClient.FileDiff.builder(
+                          "src/test/java/dev/thiagogonzaga/thrillhousebot/webhook/WebhookEventsTest.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch(
+                          """
                       @@
                       +doThrow(new RuntimeException("executor saturated")).when(reviewDispatcher)\
                       .dispatch(any());
-                      """))
+                      """)
+                      .build())
               .contains("Mock Fidelity Check"));
     }
 
@@ -1870,8 +1877,12 @@ class ReviewOrchestratorTest {
     void shouldNotInjectMockFidelityCheckWhenPrHasNoTests() {
       assertFalse(
           captureRepoInstructions(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/main/java/Foo.java", "modified", 1, 0, 1, "@@\n+class Foo {}\n"))
+                  GitHubPullRequestClient.FileDiff.builder("src/main/java/Foo.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch("@@\n+class Foo {}\n")
+                      .build())
               .contains("Mock Fidelity Check"));
     }
 
@@ -2226,8 +2237,12 @@ class ReviewOrchestratorTest {
     }
 
     private static final GitHubPullRequestClient.FileDiff FOO =
-        new GitHubPullRequestClient.FileDiff(
-            "src/main/java/Foo.java", "modified", 1, 0, 1, "@@\n+class Foo {}\n");
+        GitHubPullRequestClient.FileDiff.builder("src/main/java/Foo.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@\n+class Foo {}\n")
+            .build();
 
     @Test
     void anAnnotatedPassingCheckReachesTheReviewPromptFencedWhenStaticAnalysisIsOn() {
@@ -2467,8 +2482,13 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubPullRequestClient.FileDiff(
-                        "src/Main.java", "modified", 5, 3, 8, "@@ patch")));
+                    GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                        .status("modified")
+                        .additions(5)
+                        .deletions(3)
+                        .changes(8)
+                        .patch("@@ patch")
+                        .build()));
         when(prClient.compareCommits(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
@@ -4808,8 +4828,13 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubPullRequestClient.FileDiff(
-                        "src/Main.java", "modified", 5, 3, 8, "@@ patch")));
+                    GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                        .status("modified")
+                        .additions(5)
+                        .deletions(3)
+                        .changes(8)
+                        .patch("@@ patch")
+                        .build()));
         when(prClient.compareCommits(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenThrow(new RuntimeException("Compare API error"));
@@ -7122,8 +7147,16 @@ class ReviewOrchestratorTest {
           "sha",
           result,
           resolverFor(
-              new GitHubPullRequestClient.FileDiff("empty.java", "modified", 0, 0, 0, ""),
-              new GitHubPullRequestClient.FileDiff("nopatch.java", "modified", 1, 1, 2, null),
+              GitHubPullRequestClient.FileDiff.builder("empty.java")
+                  .status("modified")
+                  .patch("")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("nopatch.java")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(1)
+                  .changes(2)
+                  .build(),
               fileDiffWithLine("src/Main.java", 10)));
 
       verify(reviewClient, times(1))
@@ -7521,8 +7554,20 @@ class ReviewOrchestratorTest {
     void shouldAggregateAdditionsAndDeletionsFromFiles() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff("a.java", "modified", 3, 2, 5, "patch"),
-              new GitHubPullRequestClient.FileDiff("b.java", "modified", 1, 4, 5, "patch"));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(3)
+                  .deletions(2)
+                  .changes(5)
+                  .patch("patch")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(4)
+                  .changes(5)
+                  .patch("patch")
+                  .build());
 
       VerdictBuilder.DiffStats stats = VerdictBuilder.DiffStats.fromFiles(files, 0);
 
@@ -7537,8 +7582,13 @@ class ReviewOrchestratorTest {
     void toChangedFilesShouldProjectPathAndStatusInOrder() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff("a.java", "added", 3, 0, 3, "patch"),
-              new GitHubPullRequestClient.FileDiff("b.java", "renamed", 0, 0, 0, null));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("added")
+                  .additions(3)
+                  .changes(3)
+                  .patch("patch")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("b.java").status("renamed").build());
 
       var changed = VerdictBuilder.toChangedFiles(files);
 
@@ -9907,8 +9957,12 @@ class ReviewOrchestratorTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/main/java/Foo.java", "modified", 1, 0, 1, "@@\n+class Foo {}\n")));
+                  GitHubPullRequestClient.FileDiff.builder("src/main/java/Foo.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch("@@\n+class Foo {}\n")
+                      .build()));
       when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
           .thenReturn(
               List.of(
@@ -10037,13 +10091,13 @@ class ReviewOrchestratorTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/ingest.rs",
-                      "added",
-                      3,
-                      0,
-                      3,
-                      "@@ -0,0 +1,3 @@\n+fn rms(v: &[f64]) -> f64 {\n+    v[1..].len() as f64\n+}")));
+                  GitHubPullRequestClient.FileDiff.builder("src/ingest.rs")
+                      .status("added")
+                      .additions(3)
+                      .changes(3)
+                      .patch(
+                          "@@ -0,0 +1,3 @@\n+fn rms(v: &[f64]) -> f64 {\n+    v[1..].len() as f64\n+}")
+                      .build()));
       var offByOne =
           new ReviewResponse.Finding(
               "high",
@@ -10109,18 +10163,18 @@ class ReviewOrchestratorTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "tests/ingest_test.rs",
-                      "added",
-                      4,
-                      0,
-                      4,
-                      """
+                  GitHubPullRequestClient.FileDiff.builder("tests/ingest_test.rs")
+                      .status("added")
+                      .additions(4)
+                      .changes(4)
+                      .patch(
+                          """
                       @@ -0,0 +1,4 @@
                       +fn rms_uses_exactly_the_last_window_values() {
                       +    let rms = rms_of_last(&[0.0, 0.0, 3.0, 4.0], 2);
                       +    assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, "got {rms}");
-                      +}""")));
+                      +}""")
+                      .build()));
       var offByOne =
           new ReviewResponse.Finding(
               "high",
@@ -11292,7 +11346,12 @@ class ReviewOrchestratorTest {
       for (int line = 1; line <= lines; line++) {
         patch.append("\n+").append(line == tailLine ? TAIL_LINE : "    step" + line + "(input);");
       }
-      return new GitHubPullRequestClient.FileDiff(name, "added", lines, 0, lines, patch.toString());
+      return GitHubPullRequestClient.FileDiff.builder(name)
+          .status("added")
+          .additions(lines)
+          .changes(lines)
+          .patch(patch.toString())
+          .build();
     }
 
     /** What the superseded run verified on {@link #TAIL_LINE}, with the fix it proposed. */
@@ -11314,15 +11373,15 @@ class ReviewOrchestratorTest {
       return files.stream()
           .map(
               file ->
-                  new GitHubPullRequestClient.FileDiff(
-                      file.filename(),
-                      file.status(),
-                      file.additions(),
-                      file.deletions(),
-                      file.changes(),
-                      file.patch(),
-                      file.previousFilename(),
-                      "blob" + Integer.toHexString(String.valueOf(file.patch()).hashCode())))
+                  GitHubPullRequestClient.FileDiff.builder(file.filename())
+                      .status(file.status())
+                      .additions(file.additions())
+                      .deletions(file.deletions())
+                      .changes(file.changes())
+                      .patch(file.patch())
+                      .previousFilename(file.previousFilename())
+                      .sha("blob" + Integer.toHexString(String.valueOf(file.patch()).hashCode()))
+                      .build())
           .toList();
     }
 
@@ -11656,7 +11715,13 @@ class ReviewOrchestratorTest {
               "-}",
               "+} // end",
               "\\ No newline at end of file");
-      return new GitHubPullRequestClient.FileDiff(name, "modified", 4, 4, 8, patch);
+      return GitHubPullRequestClient.FileDiff.builder(name)
+          .status("modified")
+          .additions(4)
+          .deletions(4)
+          .changes(8)
+          .patch(patch)
+          .build();
     }
 
     /**
@@ -11754,13 +11819,12 @@ class ReviewOrchestratorTest {
     }
 
     private static GitHubPullRequestClient.FileDiff addedFile(String name, List<String> lines) {
-      return new GitHubPullRequestClient.FileDiff(
-          name,
-          "added",
-          lines.size(),
-          0,
-          lines.size(),
-          "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines));
+      return GitHubPullRequestClient.FileDiff.builder(name)
+          .status("added")
+          .additions(lines.size())
+          .changes(lines.size())
+          .patch("@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines))
+          .build();
     }
 
     /** Files the push adds, listed ahead of the others in the replacement's diff. */
@@ -11885,13 +11949,12 @@ class ReviewOrchestratorTest {
           .append(body.size())
           .append(" @@");
       body.forEach(line -> patch.append(line.contains("reviewed") ? "\n " : "\n+").append(line));
-      return new GitHubPullRequestClient.FileDiff(
-          "src/Main.java",
-          "modified",
-          (int) added + fillerAbove,
-          0,
-          (int) added + fillerAbove,
-          patch.toString());
+      return GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+          .status("modified")
+          .additions((int) added + fillerAbove)
+          .changes((int) added + fillerAbove)
+          .patch(patch.toString())
+          .build();
     }
 
     /** The reviewed lines first: the replacement's call gets them, clipped or not. */
@@ -12099,8 +12162,13 @@ class ReviewOrchestratorTest {
       for (var line : reviewedLines()) {
         patch.append(line.equals(TAIL_LINE) && flaggedLineRemoved ? "\n-" : "\n ").append(line);
       }
-      return new GitHubPullRequestClient.FileDiff(
-          "src/Main.java", "modified", added, flaggedLineRemoved ? 1 : 0, added, patch.toString());
+      return GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+          .status("modified")
+          .additions(added)
+          .deletions(flaggedLineRemoved ? 1 : 0)
+          .changes(added)
+          .patch(patch.toString())
+          .build();
     }
 
     /**
@@ -12511,8 +12579,13 @@ class ReviewOrchestratorTest {
             .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)))
             .thenReturn(
                 List.of(
-                    new GitHubPullRequestClient.FileDiff(
-                        "src/Main.java", "modified", 1, 1, 2, "@@ -10,1 +10,1 @@\n-old\n+other")));
+                    GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                        .status("modified")
+                        .additions(1)
+                        .deletions(1)
+                        .changes(2)
+                        .patch("@@ -10,1 +10,1 @@\n-old\n+other")
+                        .build()));
         assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
         assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
@@ -13004,13 +13077,13 @@ class ReviewOrchestratorTest {
       var session =
           runReview(
               new ReviewResponse(List.of(raw), List.of(), null),
-              new GitHubPullRequestClient.FileDiff(
-                  "b/Dockerfile",
-                  "modified",
-                  1,
-                  1,
-                  2,
-                  "@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim"));
+              GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(1)
+                  .changes(2)
+                  .patch("@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim")
+                  .build());
       var stored = ArgumentCaptor.forClass(String.class);
       verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
       var response = mapper.readValue(stored.getAllValues().getLast(), ReviewResponse.class);
@@ -13055,13 +13128,13 @@ class ReviewOrchestratorTest {
       var session =
           runReview(
               new ReviewResponse(List.of(raw), List.of(), null),
-              new GitHubPullRequestClient.FileDiff(
-                  "b/Dockerfile",
-                  "modified",
-                  1,
-                  1,
-                  2,
-                  "@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim"));
+              GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(1)
+                  .changes(2)
+                  .patch("@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim")
+                  .build());
       var stored = ArgumentCaptor.forClass(String.class);
       verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
       return mapper
@@ -13172,8 +13245,12 @@ class ReviewOrchestratorTest {
     }
 
     private static GitHubPullRequestClient.FileDiff javaFile() {
-      return new GitHubPullRequestClient.FileDiff(
-          "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+int a = 1;");
+      return GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+          .status("modified")
+          .additions(1)
+          .changes(1)
+          .patch("@@ -1 +1 @@\n+int a = 1;")
+          .build();
     }
 
     @Test
@@ -13245,8 +13322,13 @@ class ReviewOrchestratorTest {
       orchestrator = newOrchestrator();
 
       runReview(
-          new GitHubPullRequestClient.FileDiff(
-              "b/Dockerfile", "modified", 1, 1, 2, "@@ -1 +1 @@\n-FROM x:1\n+FROM python:3-slim"));
+          GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
+              .status("modified")
+              .additions(1)
+              .deletions(1)
+              .changes(2)
+              .patch("@@ -1 +1 @@\n-FROM x:1\n+FROM python:3-slim")
+              .build());
 
       var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
@@ -13799,8 +13881,12 @@ class ReviewOrchestratorTest {
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(mediumFinding), List.of(), null),
-          new GitHubPullRequestClient.FileDiff(
-              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+          GitHubPullRequestClient.FileDiff.builder("Main.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,0 +1,1 @@\n+int a = 1;")
+              .build());
 
       var reviewCaptor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -13831,8 +13917,12 @@ class ReviewOrchestratorTest {
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(lowFinding), List.of(), null),
-          new GitHubPullRequestClient.FileDiff(
-              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+          GitHubPullRequestClient.FileDiff.builder("Main.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,0 +1,1 @@\n+int a = 1;")
+              .build());
 
       verify(reviewClient).createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
       verify(reviewClient, never()).createReview(any(), any(), any(), any(), anyInt(), any());
@@ -13856,8 +13946,12 @@ class ReviewOrchestratorTest {
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(), List.of(), null),
-          new GitHubPullRequestClient.FileDiff(
-              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+          GitHubPullRequestClient.FileDiff.builder("Main.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,0 +1,1 @@\n+int a = 1;")
+              .build());
 
       var reviewCaptor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)

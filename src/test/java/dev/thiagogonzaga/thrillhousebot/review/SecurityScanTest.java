@@ -67,7 +67,12 @@ class SecurityScanTest {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 
   private static ReviewResponse.Finding modelFinding(
@@ -401,7 +406,14 @@ class SecurityScanTest {
         "@@ -1,1 +1,1 @@\n-x\n+# thrillhousebot:allow-secret\n@@ -9,0 +9,1 @@\n+KEY="
             + fake.googleApiKey()
             + "\n";
-    var file = new FileDiff("a.env", "modified", 2, 1, 3, patch);
+    var file =
+        FileDiff.builder("a.env")
+            .status("modified")
+            .additions(2)
+            .deletions(1)
+            .changes(3)
+            .patch(patch)
+            .build();
     assertEquals(1, merge(scan(true, false), response(), List.of(file)).findings().size());
   }
 
@@ -414,8 +426,8 @@ class SecurityScanTest {
                 List.of(
                     added("src/test/fixtures/tokens.txt", "t=" + token),
                     added("pkg/testdata/github.json", "{\"t\": \"" + token + "\"}"),
-                    new FileDiff("img.png", "added", 0, 0, 0, null),
-                    new FileDiff("huge.tf", "modified", 0, 0, 0, "")));
+                    FileDiff.builder("img.png").status("added").build(),
+                    FileDiff.builder("huge.tf").status("modified").patch("").build()));
     assertTrue(result.detections().isEmpty());
     assertTrue(result.scannedFiles().isEmpty());
   }
@@ -693,13 +705,13 @@ class SecurityScanTest {
             scan(false, true),
             response(far),
             List.of(
-                new FileDiff(
-                    "Dockerfile",
-                    "added",
-                    lines.size(),
-                    0,
-                    lines.size(),
-                    "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines) + "\n")));
+                FileDiff.builder("Dockerfile")
+                    .status("added")
+                    .additions(lines.size())
+                    .changes(lines.size())
+                    .patch(
+                        "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines) + "\n")
+                    .build()));
     assertEquals(2, merged.findings().size());
   }
 
@@ -1108,31 +1120,32 @@ class SecurityScanTest {
 
     // The last line of an earlier hunk is not the line above it in the file.
     var twoHunks =
-        new FileDiff(
-            "Config.kt",
-            "modified",
-            1,
-            0,
-            2,
-            "@@ -1,1 +1,1 @@\n // Used when OTHER_API_TOKEN is not set\n"
-                + "@@ -9,0 +9,1 @@\n+val apiToken = \""
-                + value
-                + "\"\n");
+        FileDiff.builder("Config.kt")
+            .status("modified")
+            .additions(1)
+            .changes(2)
+            .patch(
+                "@@ -1,1 +1,1 @@\n // Used when OTHER_API_TOKEN is not set\n"
+                    + "@@ -9,0 +9,1 @@\n+val apiToken = \""
+                    + value
+                    + "\"\n")
+            .build();
     assertEquals(Set.of("apiToken"), aliasesOf(twoHunks));
 
     // A removed line is not in the new file (PatchLines leaves it out), so neither as a use site
     // nor as the line above does it tie its key to the secret.
     var replaced =
-        new FileDiff(
-            "Config.kt",
-            "modified",
-            1,
-            1,
-            2,
-            "@@ -1,1 +1,1 @@\n-legacy = env[\"LEGACY_PAYMENTS_KEY\"] ?: apiToken\n"
-                + "+val apiToken = \""
-                + value
-                + "\"\n");
+        FileDiff.builder("Config.kt")
+            .status("modified")
+            .additions(1)
+            .deletions(1)
+            .changes(2)
+            .patch(
+                "@@ -1,1 +1,1 @@\n-legacy = env[\"LEGACY_PAYMENTS_KEY\"] ?: apiToken\n"
+                    + "+val apiToken = \""
+                    + value
+                    + "\"\n")
+            .build();
     assertEquals(Set.of("apiToken"), aliasesOf(replaced));
   }
 
@@ -2023,7 +2036,13 @@ class SecurityScanTest {
                 "@@ -40,1 +41,1 @@",
                 " " + fake.pemBodyLine())
             + "\n";
-    var file = new FileDiff("Keys.java", "modified", 1, 0, 1, patch);
+    var file =
+        FileDiff.builder("Keys.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch(patch)
+            .build();
     assertTrue(scan(true, false).scan(List.of(file)).detections().isEmpty());
   }
 
@@ -2317,7 +2336,8 @@ class SecurityScanTest {
   @Test
   void contextLinesAreNotScannedForSecrets() {
     var patch = "@@ -1,1 +1,2 @@\n K=" + fake.googleApiKey() + "\n+X=1\n";
-    var file = new FileDiff("a.env", "modified", 1, 0, 1, patch);
+    var file =
+        FileDiff.builder("a.env").status("modified").additions(1).changes(1).patch(patch).build();
     assertTrue(merge(scan(true, false), response(), List.of(file)).findings().isEmpty());
   }
 
@@ -2340,7 +2360,14 @@ class SecurityScanTest {
             + "\n";
     var redactions =
         scan(true, false)
-            .scan(List.of(new FileDiff("k.pem", "modified", 2, 0, 2, patch)))
+            .scan(
+                List.of(
+                    FileDiff.builder("k.pem")
+                        .status("modified")
+                        .additions(2)
+                        .changes(2)
+                        .patch(patch)
+                        .build()))
             .redactions();
     assertEquals(List.of(body), redactions.stream().map(SecurityScan.Redaction::literal).toList());
   }
@@ -2360,7 +2387,14 @@ class SecurityScanTest {
             + "\n";
     var redactions =
         scan(true, false)
-            .scan(List.of(new FileDiff("k.pem", "modified", 3, 0, 3, patch)))
+            .scan(
+                List.of(
+                    FileDiff.builder("k.pem")
+                        .status("modified")
+                        .additions(3)
+                        .changes(3)
+                        .patch(patch)
+                        .build()))
             .redactions();
     assertEquals(List.of(body), redactions.stream().map(SecurityScan.Redaction::literal).toList());
   }

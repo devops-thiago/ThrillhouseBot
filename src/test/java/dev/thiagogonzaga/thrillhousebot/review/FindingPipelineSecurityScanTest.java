@@ -134,7 +134,12 @@ class FindingPipelineSecurityScanTest {
   }
 
   private static FileDiff added(String name, String line) {
-    return new FileDiff(name, "added", 1, 0, 1, "@@ -0,0 +1,1 @@\n+" + line + "\n");
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -0,0 +1,1 @@\n+" + line + "\n")
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(List<FileDiff> reviewable) {

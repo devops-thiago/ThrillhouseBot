@@ -156,7 +156,15 @@ class OlderRoundRecheckTest {
       List<GitHubCommentClient.IssueComment> conversation) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var files = new ArrayList<FileDiff>();
-    PATCHES.forEach((path, patch) -> files.add(new FileDiff(path, "modified", 1, 0, 1, patch)));
+    PATCHES.forEach(
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch(patch)
+                    .build()));
     return ReviewContextLoader.ReviewContext.builder(
             files,
             () ->

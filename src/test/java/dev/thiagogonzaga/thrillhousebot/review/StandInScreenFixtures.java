@@ -52,7 +52,12 @@ final class StandInScreenFixtures {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 
   /** A file the pull request adds, each line ending in {@code eol} before its line feed. */
@@ -61,7 +66,12 @@ final class StandInScreenFixtures {
     for (var line : lines) {
       sb.append('+').append(line).append(eol).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 
   /**

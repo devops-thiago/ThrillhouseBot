@@ -136,11 +136,21 @@ class UnitTestGeneratorTest {
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", 3, 0, 3, "@@ -0,0 +1,3 @@\n+a;\n+b;\n+c;");
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch("@@ -0,0 +1,3 @@\n+a;\n+b;\n+c;")
+        .build();
   }
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", 3, 0, 3, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   /** A PR whose changed files are the given ones. */
@@ -858,7 +868,12 @@ class UnitTestGeneratorTest {
     for (int i = 0; i < 20; i++) {
       patch.append("\n+var alpha").append(i).append(" = beta.gamma(delta, epsilon, zeta);");
     }
-    return new FileDiff("src/Chunk" + index + ".java", "modified", 20, 0, 20, patch.toString());
+    return FileDiff.builder("src/Chunk" + index + ".java")
+        .status("modified")
+        .additions(20)
+        .changes(20)
+        .patch(patch.toString())
+        .build();
   }
 
   @Test

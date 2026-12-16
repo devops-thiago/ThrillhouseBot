@@ -3145,7 +3145,14 @@ class SummaryAcrossRoundsTest {
     var files = new ArrayList<FileDiff>();
     var roundPatches = patches;
     roundPatches.forEach(
-        (path, patch) -> files.add(new FileDiff(path, "modified", 4, 0, 4, patch)));
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(4)
+                    .changes(4)
+                    .patch(patch)
+                    .build()));
     return ReviewContextLoader.ReviewContext.builder(
             files, () -> new DiffLineResolver(roundPatches))
         .diff(reviewedDiff)

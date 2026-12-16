@@ -157,7 +157,14 @@ class RoundFinalStatusReplayTest {
       List<ReviewResponse> priorRounds, Head head) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var patches = Map.of(FILE, head.patch());
-    var files = List.of(new FileDiff(FILE, "modified", 6, 0, 6, head.patch()));
+    var files =
+        List.of(
+            FileDiff.builder(FILE)
+                .status("modified")
+                .additions(6)
+                .changes(6)
+                .patch(head.patch())
+                .build());
     return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(patches))
         .priorAiResponseJsons(jsons)
         .priorAiResponses(priorRounds)

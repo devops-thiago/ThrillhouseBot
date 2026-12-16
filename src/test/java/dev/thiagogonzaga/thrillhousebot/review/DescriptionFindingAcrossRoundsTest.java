@@ -420,13 +420,12 @@ class DescriptionFindingAcrossRoundsTest {
                     new DiffBudgetPlanner.DiffBatch(
                         "--- src/Server.java\n+    count++;\n",
                         List.of(
-                            new GitHubPullRequestClient.FileDiff(
-                                "src/Server.java",
-                                "modified",
-                                1,
-                                0,
-                                1,
-                                "@@ -55 +55 @@\n+    count++;")),
+                            GitHubPullRequestClient.FileDiff.builder("src/Server.java")
+                                .status("modified")
+                                .additions(1)
+                                .changes(1)
+                                .patch("@@ -55 +55 @@\n+    count++;")
+                                .build()),
                         10)),
                 true)
             .build();

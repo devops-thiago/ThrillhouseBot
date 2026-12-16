@@ -294,6 +294,12 @@ class AnsweredDescriptionGapsTest {
   }
 
   private static GitHubPullRequestClient.FileDiff file(String patch) {
-    return new GitHubPullRequestClient.FileDiff("src/A.java", "modified", 1, 1, 2, patch, null);
+    return GitHubPullRequestClient.FileDiff.builder("src/A.java")
+        .status("modified")
+        .additions(1)
+        .deletions(1)
+        .changes(2)
+        .patch(patch)
+        .build();
   }
 }

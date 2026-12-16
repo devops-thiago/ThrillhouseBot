@@ -416,17 +416,17 @@ class ContextEvidenceResolverTest {
             - [ERROR]   WaitlistServiceTest.topCandidatesReturnsAtMostLimit:67 expected
             """,
             List.of(
-                new GitHubPullRequestClient.FileDiff(
-                    "src/test/WaitlistServiceTest.java",
-                    "added",
-                    3,
-                    0,
-                    3,
-                    """
+                GitHubPullRequestClient.FileDiff.builder("src/test/WaitlistServiceTest.java")
+                    .status("added")
+                    .additions(3)
+                    .changes(3)
+                    .patch(
+                        """
                     @@ -0,0 +1,3 @@
                     +  void topCandidatesReturnsAtMostLimit() {
                     +    assertEquals(2, service.topCandidates(2).size());
-                    +  }""")),
+                    +  }""")
+                    .build()),
             new EvidenceBudget());
     var cites =
         finding(PATH, 42, "`assertEquals(2, service.topCandidates(2).size())` fails: limit+1.");

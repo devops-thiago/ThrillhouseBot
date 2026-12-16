@@ -116,8 +116,10 @@ public record EvalCase(String name, String diff, Spec spec) {
         patch.add(lines[j++]);
       }
       files.add(
-          new GitHubPullRequestClient.FileDiff(
-              header.group(1), header.group(2), 0, 0, 0, String.join("\n", patch)));
+          GitHubPullRequestClient.FileDiff.builder(header.group(1))
+              .status(header.group(2))
+              .patch(String.join("\n", patch))
+              .build());
       i = j;
     }
     return List.copyOf(files);

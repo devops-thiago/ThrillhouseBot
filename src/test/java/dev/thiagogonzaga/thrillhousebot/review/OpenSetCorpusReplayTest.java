@@ -191,7 +191,8 @@ class OpenSetCorpusReplayTest {
     priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
     raised.forEach(f -> paths.add(f.file()));
     var files = new ArrayList<FileDiff>();
-    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
+    paths.forEach(
+        path -> files.add(FileDiff.builder(path).status("added").additions(1).changes(1).build()));
     DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
     return ReviewContextLoader.ReviewContext.builder(
             files,
