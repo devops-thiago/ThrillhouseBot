@@ -76,6 +76,13 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A comment mixing `resolved` and `declined` directives no longer clears the declined findings**
+  (#1725): `FollowUpAnalyzer.ConversationDirectives` now partitions a PR conversation comment
+  across both `resolved` and `declined` directives so each directive matches only its own lines and
+  a `resolved` directive below a `declined` one does not enter its reason; when the same finding is
+  named by both verbs in one comment, `declined` wins so it still undergoes the decline re-check.
+  `DirectiveFeedback.ack` and `MaintainerReplyService` now list matched `resolved` and `declined`
+  findings under separate headings while keeping single-verb acknowledgements unchanged.
 - **The hourly webhook delivery-id purge no longer stops for good after a JVM error** (#1838): when
   handing a run to its executor failed with an `Error` rather than an exception (for example
   `OutOfMemoryError` while starting the thread), the purge stayed marked as running and never ran

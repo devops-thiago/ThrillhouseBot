@@ -1378,6 +1378,10 @@ public class FollowUpAnalyzer {
   /** Compiled decline directives, cached per {@link BotIdentity} exactly as the clear ones are. */
   private static final Map<BotIdentity, Pattern> DECLINE_DIRECTIVES = new ConcurrentHashMap<>();
 
+  /** Compiled clear+decline directives, cached per {@link BotIdentity}. */
+  private static final Map<BotIdentity, Pattern> CONVERSATION_DIRECTIVES =
+      new ConcurrentHashMap<>();
+
   /** The word that makes a mention the clearing directive ({@link #clearDirective}). */
   private static final String CLEAR_WORD = "resolved";
 
@@ -1433,6 +1437,11 @@ public class FollowUpAnalyzer {
   private static Pattern declineDirective(BotIdentity botIdentity) {
     return DECLINE_DIRECTIVES.computeIfAbsent(
         botIdentity, identity -> directive(identity, DECLINE_WORD));
+  }
+
+  private static Pattern conversationDirective(BotIdentity botIdentity) {
+    return CONVERSATION_DIRECTIVES.computeIfAbsent(
+        botIdentity, identity -> directive(identity, "(" + CLEAR_WORD + "|" + DECLINE_WORD + ")"));
   }
 
   /** The directive pattern for one bot identity and one directive word; see the two callers. */
@@ -1536,6 +1545,93 @@ public class FollowUpAnalyzer {
    */
   record ConversationDecline(String naming, String reason) {}
 
+  private record DirectiveSpan(boolean clear, int firstLine, int lastLine, int at) {}
+
+  /**
+   * All {@code resolved} and {@code declined} directives in one PR conversation comment,
+   * partitioned so each directive owns only its own naming lines (and, for {@code declined}, the
+   * reason lines up to the next directive). When the same finding is named by both verbs in one
+   * comment, {@code declined} wins so a decline cannot be skipped by {@code resolved} without its
+   * re-check.
+   */
+  record ConversationDirectives(List<String> clears, List<ConversationDecline> declines) {
+
+    ConversationDirectives {
+      clears = List.copyOf(clears);
+      declines = List.copyOf(declines);
+    }
+
+    static ConversationDirectives of(String body, BotIdentity botIdentity) {
+      if (body == null) {
+        return new ConversationDirectives(List.of(), List.of());
+      }
+      var masked = quotedTextBlanked(body);
+      var lines = List.of(body.split("\n", -1));
+      var lineStarts = lineStarts(body);
+      var spans = new ArrayList<DirectiveSpan>();
+      var matches = conversationDirective(botIdentity).matcher(masked);
+      while (matches.find()) {
+        // The match opens on the character before the '@' (or at the start of the text), which for
+        // a directive that begins a line is the previous line's feed; the directive's first line is
+        // the mention's own.
+        var at = masked.indexOf('@', matches.start());
+        var clear = CLEAR_WORD.equalsIgnoreCase(matches.group(1));
+        spans.add(
+            new DirectiveSpan(
+                clear,
+                lineAt(lineStarts, at),
+                namingLine(body, lines, lineStarts, matches.end()),
+                at));
+      }
+      var clears = new ArrayList<String>();
+      var declines = new ArrayList<ConversationDecline>();
+      for (var i = 0; i < spans.size(); i++) {
+        var span = spans.get(i);
+        if (span.clear()) {
+          clears.add(namingText(ownClearNaming(body, lineStarts, spans, i)));
+        } else {
+          var afterLast = span.lastLine() + 1;
+          // Two directives on one line share it: the second opens where the first's line ends.
+          var next =
+              i + 1 < spans.size()
+                  ? Math.max(afterLast, spans.get(i + 1).firstLine())
+                  : lines.size();
+          declines.add(
+              new ConversationDecline(
+                  namingText(ownNaming(body, lineStarts, spans, i)),
+                  String.join("\n", lines.subList(afterLast, next)).strip()));
+        }
+      }
+      return new ConversationDirectives(clears, declines);
+    }
+
+    boolean clears(String file, int line, String anchor) {
+      return clears(Locator.of(file, line), anchor);
+    }
+
+    boolean clears(Locator locator, String anchor) {
+      return !declines(locator, anchor)
+          && clears.stream().anyMatch(naming -> namesFinding(naming, locator, anchor));
+    }
+
+    boolean declines(String file, int line, String anchor) {
+      return declines(Locator.of(file, line), anchor);
+    }
+
+    boolean declines(Locator locator, String anchor) {
+      return declines.stream().anyMatch(decline -> namesFinding(decline.naming(), locator, anchor));
+    }
+
+    boolean namesPathAndLine(String file, int line, String anchor) {
+      var locator = Locator.of(file, line);
+      return clears.stream()
+              .anyMatch(naming -> FollowUpAnalyzer.namesPathAndLine(naming, locator, anchor))
+          || declines.stream()
+              .anyMatch(
+                  decline -> FollowUpAnalyzer.namesPathAndLine(decline.naming(), locator, anchor));
+    }
+  }
+
   /**
    * Every use of the decline directive in {@code body}, in order. The directive is located over the
    * body with its quoted text blanked in place ({@link #quotedTextBlanked}) rather than dropped, so
@@ -1546,32 +1642,7 @@ public class FollowUpAnalyzer {
    * cannot survive into the reason on a line break.
    */
   static List<ConversationDecline> conversationDeclines(String body, BotIdentity botIdentity) {
-    var masked = quotedTextBlanked(body);
-    var lines = List.of(body.split("\n", -1));
-    var lineStarts = lineStarts(body);
-    var spans = new ArrayList<int[]>();
-    var matches = declineDirective(botIdentity).matcher(masked);
-    while (matches.find()) {
-      // The match opens on the character before the '@' (or at the start of the text), which for a
-      // directive that begins a line is the previous line's feed; the directive's first line is
-      // the mention's own.
-      var at = masked.indexOf('@', matches.start());
-      spans.add(
-          new int[] {
-            lineAt(lineStarts, at), namingLine(body, lines, lineStarts, matches.end()), at
-          });
-    }
-    var declines = new ArrayList<ConversationDecline>(spans.size());
-    for (var i = 0; i < spans.size(); i++) {
-      var afterLast = spans.get(i)[1] + 1;
-      // Two directives on one line share it: the second opens where the first's line ends.
-      var next = i + 1 < spans.size() ? Math.max(afterLast, spans.get(i + 1)[0]) : lines.size();
-      declines.add(
-          new ConversationDecline(
-              namingText(ownNaming(body, lineStarts, spans, i)),
-              String.join("\n", lines.subList(afterLast, next)).strip()));
-    }
-    return declines;
+    return ConversationDirectives.of(body, botIdentity).declines();
   }
 
   /**
@@ -1603,24 +1674,48 @@ public class FollowUpAnalyzer {
   }
 
   /**
+   * The naming text of clear directive {@code i}: from its opening line (or its {@code @} when
+   * sharing a line with the previous directive) up to the next directive (or the end of the body),
+   * so one {@code resolved} mention followed by a list of findings still names all of them while
+   * stopping before any subsequent {@code declined} or {@code resolved} directive.
+   */
+  private static String ownClearNaming(
+      String body, int[] lineStarts, List<DirectiveSpan> spans, int i) {
+    var span = spans.get(i);
+    var start =
+        i > 0 && spans.get(i - 1).lastLine() == span.firstLine()
+            ? span.at()
+            : lineStarts[span.firstLine()];
+    int end;
+    if (i + 1 < spans.size()) {
+      var next = spans.get(i + 1);
+      end = next.firstLine() == span.lastLine() ? next.at() : lineStarts[next.firstLine()] - 1;
+    } else {
+      end = body.length();
+    }
+    return body.substring(start, end);
+  }
+
+  /**
    * The naming text of directive {@code i}: the lines its span covers, clipped to its own part of a
    * line it shares with a neighbouring directive. Without the clip, two directives on one line were
    * each named by the whole line, so each carried the other's locator and title, every finding on
    * the line collected two reasons, and two reasons read as the maintainer's second answer — the
    * re-check was skipped for a finding declined once (#823 review).
    */
-  private static String ownNaming(String body, int[] lineStarts, List<int[]> spans, int i) {
-    var first = spans.get(i)[0];
-    var last = spans.get(i)[1];
+  private static String ownNaming(String body, int[] lineStarts, List<DirectiveSpan> spans, int i) {
+    var span = spans.get(i);
+    var first = span.firstLine();
+    var last = span.lastLine();
     var start = lineStarts[first];
     var end = last + 1 < lineStarts.length ? lineStarts[last + 1] - 1 : body.length();
     var clipped = false;
-    if (i > 0 && spans.get(i - 1)[1] == first) {
-      start = spans.get(i)[2];
+    if (i > 0 && spans.get(i - 1).lastLine() == first) {
+      start = span.at();
       clipped = true;
     }
-    if (i + 1 < spans.size() && spans.get(i + 1)[0] == last) {
-      end = spans.get(i + 1)[2];
+    if (i + 1 < spans.size() && spans.get(i + 1).firstLine() == last) {
+      end = spans.get(i + 1).at();
       clipped = true;
     }
     var naming = body.substring(start, end);
@@ -1849,7 +1944,7 @@ public class FollowUpAnalyzer {
   }
 
   /** Whether a maintainer's resolved directive on the PR conversation names {@code finding}. */
-  private static boolean namedByClearDirective(
+  static boolean namedByClearDirective(
       ReviewResponse.Finding finding,
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
@@ -1868,8 +1963,8 @@ public class FollowUpAnalyzer {
         .anyMatch(
             comment ->
                 isMaintainerConversationComment(comment, botIdentity, writers)
-                    && isClearDirective(comment.body(), botIdentity)
-                    && namesFinding(namingText(comment.body()), locator, anchor));
+                    && ConversationDirectives.of(comment.body(), botIdentity)
+                        .clears(locator, anchor));
   }
 
   /**
@@ -2088,6 +2183,10 @@ public class FollowUpAnalyzer {
         .anyMatch(form -> namesLocator(namingText, locator, form) && namingText.contains(form));
   }
 
+  private static boolean namesPathAndLine(String namingText, Locator locator, String anchor) {
+    return printedForms(anchor).anyMatch(form -> namesLocator(namingText, locator, form));
+  }
+
   /**
    * The anchor as written, and as the summary's raw markdown carries it ({@link
    * MarkdownSafe#inline}): a comment built by copying the source, as an agent reading the comment
@@ -2111,8 +2210,7 @@ public class FollowUpAnalyzer {
 
     /** Whether the comment names the finding's {@code path:line}, whatever the title. */
     boolean namesPathAndLine(String file, int line, String anchor) {
-      return printedForms(anchor)
-          .anyMatch(form -> namesLocator(text, Locator.of(file, line), form));
+      return FollowUpAnalyzer.namesPathAndLine(text, Locator.of(file, line), anchor);
     }
   }
 

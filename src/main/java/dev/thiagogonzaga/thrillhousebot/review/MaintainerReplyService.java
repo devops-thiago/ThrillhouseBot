@@ -454,10 +454,72 @@ public class MaintainerReplyService {
         + " declined <path>:<line> — <title>` directive.";
   }
 
+  /** Acknowledgement for a comment mixing {@code resolved} and {@code declined} directives. */
+  static final String MIXED_DIRECTIVE_ACK =
+      OutdatedOutputHider.NEXT_REVIEW_OPENING
+          + "close every previous finding named by a `resolved` directive and record every previous"
+          + " finding named by a `declined` directive as declined, checking the reason written"
+          + " below each against the reviewed code; anything not named stays open.";
+
+  /** The mixed-directive counterpart of {@link #clearDirectiveNoLocatorAck}. */
+  static String mixedDirectiveNoLocatorAck(BotIdentity botIdentity) {
+    return "That comment names no finding, so nothing will be cleared or declined. Name each one"
+        + " by its `path:line` and title exactly as the summary prints it — for example `@"
+        + botIdentity.primaryMention()
+        + " resolved src/main/java/com/example/Widget.java:42 — Missing null check` or `@"
+        + botIdentity.primaryMention()
+        + " declined src/main/java/com/example/Widget.java:42 — Missing null check` with the"
+        + " reason on the lines that follow.";
+  }
+
+  /** The mixed-directive counterpart of {@link #CLEAR_DIRECTIVE_AMBIGUOUS_RANGE_ACK}. */
+  static final String MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK =
+      "A line number followed by a spaced separator and another number reads as a line range, and"
+          + " a range names no single finding. The one exception is the summary's own row: when an"
+          + " em dash (—) after the line number is followed by the finding's full title exactly as"
+          + " the summary prints it, the next review will still apply that directive to the"
+          + " finding. Anything else — a real range, a shortened title, or a dotted spelling —"
+          + " changes nothing; name each finding by its `path:line` and full title as printed.";
+
+  /** The mixed-directive counterpart of {@link #clearDirectiveUnauthorizedAck}. */
+  static String mixedDirectiveUnauthorizedAck(BotIdentity botIdentity) {
+    return "Clearing or declining a finding takes write access on this repository, so nothing will"
+        + " be cleared or declined by that comment. Ask someone with write access to post the same"
+        + " `@"
+        + botIdentity.primaryMention()
+        + " resolved` or `@"
+        + botIdentity.primaryMention()
+        + " declined` directive.";
+  }
+
+  private enum DirectiveKind {
+    CLEAR("clear"),
+    DECLINE("decline"),
+    MIXED("mixed");
+
+    private final String label;
+
+    DirectiveKind(String label) {
+      this.label = label;
+    }
+
+    static DirectiveKind of(boolean clear, boolean decline) {
+      if (clear && decline) {
+        return MIXED;
+      }
+      return clear ? CLEAR : DECLINE;
+    }
+
+    String label() {
+      return label;
+    }
+  }
+
   private void handleMention(String auth, ReplyTask task) {
     boolean clear = FollowUpAnalyzer.isClearDirective(task.question(), botIdentity);
-    if (clear || FollowUpAnalyzer.isDeclineDirective(task.question(), botIdentity)) {
-      acknowledgeDirective(auth, task, clear);
+    boolean decline = FollowUpAnalyzer.isDeclineDirective(task.question(), botIdentity);
+    if (clear || decline) {
+      acknowledgeDirective(auth, task, DirectiveKind.of(clear, decline));
       return;
     }
     var diff = fetchDiff(auth, task);
@@ -503,29 +565,23 @@ public class MaintainerReplyService {
   }
 
   /**
-   * Posts the deterministic acknowledgement for a clear or decline directive. The four outcomes are
-   * decided by the same two facts for both verbs — whether the author can be honoured at all
-   * ({@link #holdsWriteAccess}) and what, if anything, the comment names — and only the prose
-   * differs, so one decision serves both (#709).
+   * Posts the deterministic acknowledgement for a clear, decline, or mixed directive. The four
+   * outcomes are decided by the same two facts across all three shapes — whether the author can be
+   * honoured at all ({@link #holdsWriteAccess}) and what, if anything, the comment names — and only
+   * the prose differs, so one decision serves all (#709, #1725).
    */
-  private void acknowledgeDirective(String auth, ReplyTask task, boolean clear) {
+  private void acknowledgeDirective(String auth, ReplyTask task, DirectiveKind kind) {
     boolean mayAct = holdsWriteAccess(task);
     boolean named = FollowUpAnalyzer.namesALocator(task.question());
     String ack;
     if (!mayAct) {
-      ack =
-          clear
-              ? clearDirectiveUnauthorizedAck(botIdentity)
-              : declineDirectiveUnauthorizedAck(botIdentity);
+      ack = unauthorizedAck(kind);
     } else if (named) {
-      ack = recordedAck(task, clear).orElse(clear ? CLEAR_DIRECTIVE_ACK : DECLINE_DIRECTIVE_ACK);
+      ack = recordedAck(task).orElseGet(() -> generalAck(kind));
     } else if (FollowUpAnalyzer.namesOnlyAmbiguousRanges(task.question())) {
-      ack = clear ? CLEAR_DIRECTIVE_AMBIGUOUS_RANGE_ACK : DECLINE_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+      ack = ambiguousRangeAck(kind);
     } else {
-      ack =
-          clear
-              ? clearDirectiveNoLocatorAck(botIdentity)
-              : declineDirectiveNoLocatorAck(botIdentity);
+      ack = noLocatorAck(kind);
     }
     commentClient.createComment(
         auth,
@@ -536,19 +592,51 @@ public class MaintainerReplyService {
         new GitHubCommentClient.CreateCommentRequest(ack));
     Log.infof(
         "Acknowledged a maintainer %s directive on %s/%s #%d (names a locator: %b, may act: %b)",
-        clear ? "clear" : "decline", task.owner(), task.repo(), task.prNumber(), named, mayAct);
+        kind.label(), task.owner(), task.repo(), task.prNumber(), named, mayAct);
+  }
+
+  private String unauthorizedAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> clearDirectiveUnauthorizedAck(botIdentity);
+      case DECLINE -> declineDirectiveUnauthorizedAck(botIdentity);
+      case MIXED -> mixedDirectiveUnauthorizedAck(botIdentity);
+    };
+  }
+
+  private static String generalAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> CLEAR_DIRECTIVE_ACK;
+      case DECLINE -> DECLINE_DIRECTIVE_ACK;
+      case MIXED -> MIXED_DIRECTIVE_ACK;
+    };
+  }
+
+  private static String ambiguousRangeAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> CLEAR_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+      case DECLINE -> DECLINE_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+      case MIXED -> MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+    };
+  }
+
+  private String noLocatorAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> clearDirectiveNoLocatorAck(botIdentity);
+      case DECLINE -> declineDirectiveNoLocatorAck(botIdentity);
+      case MIXED -> mixedDirectiveNoLocatorAck(botIdentity);
+    };
   }
 
   /**
    * The acknowledgement that names what the comment matched among the stored findings (#1463).
    * Empty when none are on record or they cannot be read, which leaves the general acknowledgement.
    */
-  private Optional<String> recordedAck(ReplyTask task, boolean clear) {
+  private Optional<String> recordedAck(ReplyTask task) {
     try {
       var rows =
           findingStates.load(
               new RepoScope(task.installationId(), task.repositoryId()), task.prNumber());
-      return DirectiveFeedback.ack(task.question(), clear, rows.values());
+      return DirectiveFeedback.ack(task.question(), botIdentity, rows.values());
     } catch (RuntimeException e) {
       Log.warnf(
           "Could not read the finding states of %s/%s #%d for a directive acknowledgement: %s",

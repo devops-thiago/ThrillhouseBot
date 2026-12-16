@@ -2098,7 +2098,12 @@ bounded block bounded again is returned as it is.
   finding's `path:line` both as written and as `codeSpan` posts it (no invisible character), so
   a command copied from the comment's source or from the rendered page names its finding. The
   directive token is looked for in the text before that read-back (`directiveText` over
-  `unquoted`), so a directive quoted inside a code element stays a quote. Two findings of the
+  `unquoted`), so a directive quoted inside a code element stays a quote.
+  `FollowUpAnalyzer.ConversationDirectives` partitions one conversation comment across both
+  `resolved` and `declined` directives together so each verb matches only its own lines and a
+  `resolved` directive does not leak into a preceding `declined` reason; when the same finding is
+  named by both verbs in one comment, `declined` wins (so it still reaches re-check rather than
+  closing unconditionally), and `DirectiveFeedback.ack` applies the same rule. Two findings of the
   stored rounds with different paths or lines whose locators post as one name
   (`sharedAcrossRounds`; the model path takes them
   through `FollowUpAnalyzer.PreviousRound.over`, the backstop and the two re-raise filters
