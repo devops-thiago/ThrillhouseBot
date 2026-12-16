@@ -139,8 +139,13 @@ class VerdictBuilderTest {
   /** Same context with a caller-supplied reviewable-file list. */
   private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(
       int lineCapOmitted, List<FileDiff> reviewableFiles) {
-    return ReviewContextLoader.ReviewContext.builder(
-            List.of(), () -> new DiffLineResolver(Map.of()))
+    return contextWithLineCapOmissions(lineCapOmitted, List.of(), reviewableFiles);
+  }
+
+  /** Same context with caller-supplied pull-request and reviewable-file lists. */
+  private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(
+      int lineCapOmitted, List<FileDiff> files, List<FileDiff> reviewableFiles) {
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
         .diff("diff")
         .omittedFiles(lineCapOmitted)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
@@ -175,6 +180,38 @@ class VerdictBuilderTest {
 
   private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
+
+  @Test
+  void summaryPurposeInputsKeepPathsForFilesOmittedFromTheWalkthrough() {
+    var visible =
+        FileDiff.builder("src/main/Fee.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("")
+            .build();
+    var omitted = FileDiff.builder("src/test/FeeTest.java").status("modified").patch("").build();
+    var ctx = contextWithLineCapOmissions(0, List.of(visible, omitted), List.of(visible, omitted));
+    var plan =
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("src/test/FeeTest.java"))
+            .build();
+
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE, List.of(), ""));
+
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
+    verify(summaryGenerator)
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(
+        List.of("src/main/Fee.java", "src/test/FeeTest.java"), sources.getValue().purposePaths());
+  }
 
   @Test
   void theSummaryGetsTheCriteriaTheStoredRoundsAndThisOneLeaveUnmet() {
