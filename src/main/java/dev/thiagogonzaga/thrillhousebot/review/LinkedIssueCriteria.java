@@ -681,6 +681,14 @@ final class LinkedIssueCriteria {
     return DescriptionGapCarryover.linkedIssueGap(gap) != null && gap.contains(FINDING_SEPARATOR);
   }
 
+  /**
+   * Whether the section says it lists more criteria than it shows: the issue's list was cut to the
+   * criteria limit or to its share of the section (#1781).
+   */
+  static boolean showsFewerThanListed(String linkedIssues) {
+    return linkedIssues.lines().anyMatch(line -> MORE_NOT_SHOWN.matcher(line.strip()).matches());
+  }
+
   /** The criteria the one issue's part of {@code linkedIssues} lists, in order. */
   static List<String> criteria(String linkedIssues) {
     var criteria = new ArrayList<String>();

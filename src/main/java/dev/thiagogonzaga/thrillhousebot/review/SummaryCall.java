@@ -383,7 +383,8 @@ public class SummaryCall {
             botIdentity,
             promptInputs.linkedIssues(),
             PromptTemplateEscaper.unfence(promptInputs.prContext()),
-            ctx.previousRoundHeadUnchanged())
+            ctx.previousRoundHeadUnchanged(),
+            ctx.priorAiResponses())
         .inLanguage(ctx.reviewLanguage());
   }
 
