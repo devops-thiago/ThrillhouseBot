@@ -51,15 +51,15 @@ class UnconfirmedDeclineAcrossRoundsTest {
       """;
 
   private static final ReviewResponse.Finding OPEN =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          FILE,
-          10,
-          "Credit subtracts the amount twice",
-          "The amount is already deducted by the caller.",
-          "long credit = account.balance() - amount;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(FILE)
+          .line(10)
+          .title("Credit subtracts the amount twice")
+          .description("The amount is already deducted by the caller.")
+          .suggestionOld("long credit = account.balance() - amount;")
+          .build();
 
   private static final ReviewResponse ROUND_ONE =
       new ReviewResponse(List.of(OPEN), List.of(), null);

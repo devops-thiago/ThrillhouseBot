@@ -85,31 +85,38 @@ class OlderRoundRecheckTest {
 
   /** The finding of {@code 6645243e}: on the code, fixed in the document. */
   private static final ReviewResponse.Finding DOCS_MISMATCH =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          CODE,
-          41,
-          "DATABASE.md lists 4 credit_transactions.type values but code writes 'reversal'",
-          "The schema reference documents purchase, usage, refund and bonus only.",
-          "        + \" VALUES (:u, :c, 'reversal', :d)\";",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file(CODE)
+          .line(41)
+          .title("DATABASE.md lists 4 credit_transactions.type values but code writes 'reversal'")
+          .description("The schema reference documents purchase, usage, refund and bonus only.")
+          .suggestionOld("        + \" VALUES (:u, :c, 'reversal', :d)\";")
+          .build();
 
   /** The item of {@code 16d6e397}: low confidence, so listed under "Things to double-check". */
   private static final ReviewResponse.Finding DOUBLE_CHECK =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          OTHER,
-          141,
-          "Reversal may run twice when the audit call fails",
-          "A retry after a failed audit write reverses the credits again.",
-          "",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(OTHER)
+          .line(141)
+          .title("Reversal may run twice when the audit call fails")
+          .description("A retry after a failed audit write reverses the credits again.")
+          .suggestionOld("")
+          .build();
 
   private static ReviewResponse.Finding raised(int line, String title) {
-    return new ReviewResponse.Finding(
-        "high", "high", OTHER, line, title, title + ".", "audit.log(userId, credits);", null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(OTHER)
+        .line(line)
+        .title(title)
+        .description(title + ".")
+        .suggestionOld("audit.log(userId, credits);")
+        .build();
   }
 
   private final VerdictBuilder builder =

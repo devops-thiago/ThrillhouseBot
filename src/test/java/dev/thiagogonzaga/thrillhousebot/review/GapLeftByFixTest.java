@@ -456,17 +456,18 @@ class GapLeftByFixTest {
   }
 
   private static ReviewResponse.Finding finding(int line, String title, String quote) {
-    return new ReviewResponse.Finding(
-        "medium",
-        "high",
-        FILE,
-        line,
-        title,
-        "Calls on a changed file's added lines are attributed to candidate files, so a candidate"
-            + " inherits members the changed code never called on it and its excerpt is clipped"
-            + " to unrelated declarations.",
-        quote,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(FILE)
+        .line(line)
+        .title(title)
+        .description(
+            "Calls on a changed file's added lines are attributed to candidate files, so a candidate"
+                + " inherits members the changed code never called on it and its excerpt is clipped"
+                + " to unrelated declarations.")
+        .suggestionOld(quote)
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment comment(

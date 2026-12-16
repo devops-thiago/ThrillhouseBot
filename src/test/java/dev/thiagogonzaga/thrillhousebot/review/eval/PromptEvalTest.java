@@ -366,15 +366,16 @@ class PromptEvalTest {
         spec.findings().stream()
             .map(
                 f ->
-                    new ReviewResponse.Finding(
-                        f.risk(),
-                        f.confidence(),
-                        f.file(),
-                        f.line(),
-                        f.title(),
-                        f.description(),
-                        f.suggestionOld(),
-                        f.suggestionNew()))
+                    ReviewResponse.Finding.builder()
+                        .risk(f.risk())
+                        .confidence(f.confidence())
+                        .file(f.file())
+                        .line(f.line())
+                        .title(f.title())
+                        .description(f.description())
+                        .suggestionOld(f.suggestionOld())
+                        .suggestionNew(f.suggestionNew())
+                        .build())
             .toList();
     var material =
         new SummaryVerificationService.Material(
@@ -549,15 +550,16 @@ class PromptEvalTest {
   private String verifierOutcome(EvalCase evalCase) {
     var f = evalCase.spec().finding();
     var candidate =
-        new ReviewResponse.Finding(
-            f.risk(),
-            f.confidence(),
-            f.file(),
-            f.line(),
-            f.title(),
-            f.description(),
-            f.suggestionOld(),
-            f.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk(f.risk())
+            .confidence(f.confidence())
+            .file(f.file())
+            .line(f.line())
+            .title(f.title())
+            .description(f.description())
+            .suggestionOld(f.suggestionOld())
+            .suggestionNew(f.suggestionNew())
+            .build();
     var response = new ReviewResponse(List.of(candidate), List.of(), null);
     // No review session exists here; the unopened sentinel key means no ceiling ever gates the
     // call and its usage is dropped by the ledger's no-open-entry guard.

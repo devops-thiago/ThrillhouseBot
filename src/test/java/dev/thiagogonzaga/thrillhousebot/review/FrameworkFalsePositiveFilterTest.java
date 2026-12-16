@@ -62,7 +62,14 @@ class FrameworkFalsePositiveFilterTest {
       """;
 
   private static ReviewResponse.Finding finding(String file, String title, String description) {
-    return new ReviewResponse.Finding("medium", "medium", file, 12, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("medium")
+        .file(file)
+        .line(12)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse.Finding noArgClaim(String title) {

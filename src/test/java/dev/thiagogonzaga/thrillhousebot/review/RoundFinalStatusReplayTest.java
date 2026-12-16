@@ -80,8 +80,15 @@ class RoundFinalStatusReplayTest {
       """;
 
   private static ReviewResponse.Finding finding(int line, String title, String anchor) {
-    return new ReviewResponse.Finding(
-        "high", "high", FILE, line, title, title + ", which callers rely on.", anchor, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(FILE)
+        .line(line)
+        .title(title)
+        .description(title + ", which callers rely on.")
+        .suggestionOld(anchor)
+        .build();
   }
 
   /** The finding the code settles while the model still reports it unresolved. */

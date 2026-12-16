@@ -35,17 +35,18 @@ class RebuttalContradictionTest {
 
   /** The dogfood finding: PrPauseService.pause() check-then-insert under concurrent webhooks. */
   private static final ReviewResponse.Finding RACE_FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          "src/main/java/dev/thiagogonzaga/thrillhousebot/webhook/PrPauseService.java",
-          60,
-          "Race condition in pause() can cause a UniqueConstraint violation under concurrent"
-              + " webhooks",
-          "pause() checks for an existing PausedPr and then inserts one. Two deliveries can both"
-              + " pass the check before either inserts — low confidence, verify before acting.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file("src/main/java/dev/thiagogonzaga/thrillhousebot/webhook/PrPauseService.java")
+          .line(60)
+          .title(
+              "Race condition in pause() can cause a UniqueConstraint violation under concurrent"
+                  + " webhooks")
+          .description(
+              "pause() checks for an existing PausedPr and then inserts one. Two deliveries can both"
+                  + " pass the check before either inserts — low confidence, verify before acting.")
+          .build();
 
   /** The command path from the same PR: each command is handed to the shared review executor. */
   private static final String DISPATCHING_CODE =
@@ -538,8 +539,14 @@ class RebuttalContradictionTest {
   @Test
   void shouldRespectDeclineWhenTheFindingIsNotAboutConcurrency() {
     var styleFinding =
-        new ReviewResponse.Finding(
-            "low", "high", "src/A.java", 3, "Method name is misleading", "rename it", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("src/A.java")
+            .line(3)
+            .title("Method name is misleading")
+            .description("rename it")
+            .build();
 
     assertTrue(
         RebuttalContradiction.find(
@@ -764,15 +771,14 @@ class RebuttalContradictionTest {
   @Test
   void shouldReadTheConcurrencySignalFromTheDescriptionWhenTheFindingHasNoTitle() {
     var untitled =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "src/A.java",
-            7,
-            null,
-            "Two deliveries can interleave between the check and the insert — a data race.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/A.java")
+            .line(7)
+            .description(
+                "Two deliveries can interleave between the check and the insert — a data race.")
+            .build();
 
     assertTrue(
         RebuttalContradiction.find(untitled, "It runs serially.", DISPATCHING_CODE).isPresent(),
@@ -782,15 +788,13 @@ class RebuttalContradictionTest {
   @Test
   void shouldReadTheConcurrencySignalFromTheTitleWhenTheFindingHasNoDescription() {
     var undescribed =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "src/A.java",
-            7,
-            "Race condition on the paused-PR insert",
-            null,
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/A.java")
+            .line(7)
+            .title("Race condition on the paused-PR insert")
+            .build();
 
     assertTrue(
         RebuttalContradiction.find(undescribed, "It runs serially.", DISPATCHING_CODE).isPresent(),
@@ -1669,7 +1673,13 @@ class RebuttalContradictionTest {
   @Test
   void unconfirmedPremiseIsEmptyWhenAnyLegIsMissing() {
     var notConcurrency =
-        new ReviewResponse.Finding("low", "src/A.java", 1, "Typo in log line", "typo", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .file("src/A.java")
+            .line(1)
+            .title("Typo in log line")
+            .description("typo")
+            .build();
 
     assertTrue(RebuttalContradiction.unconfirmedPremise(null, "it runs serially").isEmpty());
     assertTrue(RebuttalContradiction.unconfirmedPremise(RACE_FINDING, null).isEmpty());
@@ -1731,7 +1741,14 @@ class RebuttalContradictionTest {
   @Test
   void theUnconfirmedDeclineNoteNamesThePathAsAName() {
     for (var name : PostedNames.HOSTILE_OR_INVISIBLE) {
-      var finding = new ReviewResponse.Finding("high", name, 4, "Race", "d", null, null);
+      var finding =
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file(name)
+              .line(4)
+              .title("Race")
+              .description("d")
+              .build();
 
       PostedNames.assertInert(
           RebuttalContradiction.unconfirmedDeclineNote(
@@ -1886,7 +1903,13 @@ class RebuttalContradictionTest {
   // A finding with no file is named by its line alone, as the other lists name it, not as "null".
   @Test
   void theUnconfirmedDeclineNoteNamesAFindingWithNoFileByItsLine() {
-    var finding = new ReviewResponse.Finding("high", null, 4, "Race", "d", null, null);
+    var finding =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .line(4)
+            .title("Race")
+            .description("d")
+            .build();
 
     var note =
         RebuttalContradiction.unconfirmedDeclineNote(

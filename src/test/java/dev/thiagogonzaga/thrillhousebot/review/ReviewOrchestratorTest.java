@@ -911,8 +911,13 @@ class ReviewOrchestratorTest {
               .lineResolver(resolverFor(fileDiffWithLine("src/Main.java", 10)))
               .previousFindings(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
               .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
@@ -927,7 +932,14 @@ class ReviewOrchestratorTest {
     void aSummaryOnlyRerunThatSupersededAFindingStillPostsTheBodyThatNamesIt() {
       // #1318: a superseded finding is its own count now. On a summary-only re-run of a head the
       // bot already approved, the body is the surface that names the closure, so it is not skipped.
-      var gone = new ReviewResponse.Finding("high", "src/Gone.java", 7, "Gone", "d", null, null);
+      var gone =
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file("src/Gone.java")
+              .line(7)
+              .title("Gone")
+              .description("d")
+              .build();
       var result =
           ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
               .previousStatuses(
@@ -989,8 +1001,13 @@ class ReviewOrchestratorTest {
               .lineResolver(resolverFor())
               .previousFindings(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
               .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
@@ -1027,10 +1044,20 @@ class ReviewOrchestratorTest {
               .lineResolver(resolverFor())
               .previousFindings(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null),
-                      new ReviewResponse.Finding(
-                          "medium", "src/Open.java", 7, "Still open", "d", null, null)))
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build(),
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .file("src/Open.java")
+                          .line(7)
+                          .title("Still open")
+                          .description("d")
+                          .build()))
               .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
@@ -1061,8 +1088,13 @@ class ReviewOrchestratorTest {
               .lineResolver(resolverFor())
               .previousFindings(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
               .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
@@ -1101,8 +1133,13 @@ class ReviewOrchestratorTest {
               .summaryPosted(true)
               .previousFindings(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null)))
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
               .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
@@ -1189,8 +1226,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "medium", "src/Main.java", 10, "Bug", "desc", "old", "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("src/Main.java")
+                      .line(10)
+                      .title("Bug")
+                      .description("desc")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
       var result =
@@ -1251,15 +1295,16 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "critical",
-                      "medium",
-                      "src/Auth.java",
-                      10,
-                      "Speculative framework claim",
-                      "Might fail at runtime",
-                      "old",
-                      "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("critical")
+                      .confidence("medium")
+                      .file("src/Auth.java")
+                      .line(10)
+                      .title("Speculative framework claim")
+                      .description("Might fail at runtime")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
 
@@ -1283,14 +1328,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "critical",
-                      "src/Auth.java",
-                      10,
-                      "SQL Injection",
-                      "Unsanitized input",
-                      "old",
-                      "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("critical")
+                      .file("src/Auth.java")
+                      .line(10)
+                      .title("SQL Injection")
+                      .description("Unsanitized input")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
 
@@ -1316,14 +1362,13 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "high",
-                      "src/Service.java",
-                      20,
-                      "NPE Risk",
-                      "Missing null check",
-                      null,
-                      null)),
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("src/Service.java")
+                      .line(20)
+                      .title("NPE Risk")
+                      .description("Missing null check")
+                      .build()),
               List.of(),
               null);
 
@@ -1347,14 +1392,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "medium",
-                      "src/Util.java",
-                      5,
-                      "Naming",
-                      "Poor variable name",
-                      "oldName",
-                      "newName")),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("src/Util.java")
+                      .line(5)
+                      .title("Naming")
+                      .description("Poor variable name")
+                      .suggestionOld("oldName")
+                      .suggestionNew("newName")
+                      .build()),
               List.of(),
               null);
 
@@ -1378,14 +1424,14 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "low",
-                      "src/Style.java",
-                      1,
-                      "Formatting",
-                      "Missing trailing newline",
-                      null,
-                      "\n")),
+                  ReviewResponse.Finding.builder()
+                      .risk("low")
+                      .file("src/Style.java")
+                      .line(1)
+                      .title("Formatting")
+                      .description("Missing trailing newline")
+                      .suggestionNew("\n")
+                      .build()),
               List.of(),
               null);
 
@@ -1409,11 +1455,38 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding("low", "f1", 1, "Low risk", "desc", null, null),
-                  new ReviewResponse.Finding(
-                      "critical", "f2", 2, "Critical risk", "desc", "old", "new"),
-                  new ReviewResponse.Finding("medium", "f3", 3, "Medium risk", "desc", null, null),
-                  new ReviewResponse.Finding("high", "f4", 4, "High risk", "desc", "old", "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("low")
+                      .file("f1")
+                      .line(1)
+                      .title("Low risk")
+                      .description("desc")
+                      .build(),
+                  ReviewResponse.Finding.builder()
+                      .risk("critical")
+                      .file("f2")
+                      .line(2)
+                      .title("Critical risk")
+                      .description("desc")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build(),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("f3")
+                      .line(3)
+                      .title("Medium risk")
+                      .description("desc")
+                      .build(),
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("f4")
+                      .line(4)
+                      .title("High risk")
+                      .description("desc")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
 
@@ -1453,8 +1526,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/X.java", 1, "Old issue", "Still present", "old", "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("src/X.java")
+                      .line(1)
+                      .title("Old issue")
+                      .description("Still present")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               aiStatuses,
               null);
 
@@ -1480,8 +1560,13 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "medium", "src/Y.java", 12, "Issue", "Description", null, null)),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("src/Y.java")
+                      .line(12)
+                      .title("Issue")
+                      .description("Description")
+                      .build()),
               List.of(),
               null);
 
@@ -1524,14 +1609,13 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "unknown-severity",
-                      "src/Z.java",
-                      5,
-                      "Weird",
-                      "Unknown risk level from AI",
-                      null,
-                      null)),
+                  ReviewResponse.Finding.builder()
+                      .risk("unknown-severity")
+                      .file("src/Z.java")
+                      .line(5)
+                      .title("Weird")
+                      .description("Unknown risk level from AI")
+                      .build()),
               List.of(),
               null);
 
@@ -3415,8 +3499,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
         orchestrator.review(
@@ -3476,14 +3565,14 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium",
-                            "src/Main.java",
-                            10,
-                            "Style",
-                            "Improve naming\n\n" + FindingVerificationService.UNVERIFIED_NOTE,
-                            null,
-                            null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description(
+                                "Improve naming\n\n" + FindingVerificationService.UNVERIFIED_NOTE)
+                            .build()),
                     List.of(),
                     null));
         orchestrator.review(
@@ -3565,8 +3654,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -3632,8 +3726,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -3728,8 +3827,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -3831,8 +3935,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -4108,8 +4217,13 @@ class ReviewOrchestratorTest {
           forceSummary,
           failRendering,
           List.of(
-              new ReviewResponse.Finding(
-                  "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)));
+              ReviewResponse.Finding.builder()
+                  .risk("medium")
+                  .file("src/Main.java")
+                  .line(10)
+                  .title("Style")
+                  .description("Improve naming")
+                  .build()));
     }
 
     private ReviewSession reviewAFollowUpWithASupersededPrevious(
@@ -4164,10 +4278,20 @@ class ReviewOrchestratorTest {
               List.of(
                   new ReviewResponse(
                       List.of(
-                          new ReviewResponse.Finding(
-                              "medium", "src/Main.java", 5, "Null check", "Guard it", null, null),
-                          new ReviewResponse.Finding(
-                              "low", "src/Old.java", 20, "Dead branch", "Drop it", null, null)),
+                          ReviewResponse.Finding.builder()
+                              .risk("medium")
+                              .file("src/Main.java")
+                              .line(5)
+                              .title("Null check")
+                              .description("Guard it")
+                              .build(),
+                          ReviewResponse.Finding.builder()
+                              .risk("low")
+                              .file("src/Old.java")
+                              .line(20)
+                              .title("Dead branch")
+                              .description("Drop it")
+                              .build()),
                       List.of(),
                       null)));
       when(followUpAnalyzer.toStatuses(any()))
@@ -4351,8 +4475,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
         lenient()
@@ -4658,15 +4787,14 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium",
-                            "low",
-                            "src/Main.java",
-                            10,
-                            "Possible NPE",
-                            "verify the caller",
-                            null,
-                            null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .confidence("low")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Possible NPE")
+                            .description("verify the caller")
+                            .build()),
                     List.of(),
                     null));
         if (summaryFails) {
@@ -4751,8 +4879,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -4973,14 +5106,15 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "critical",
-                            "src/Main.java",
-                            10,
-                            "SQLi",
-                            "Unsanitized input",
-                            "old",
-                            "new")),
+                        ReviewResponse.Finding.builder()
+                            .risk("critical")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("SQLi")
+                            .description("Unsanitized input")
+                            .suggestionOld("old")
+                            .suggestionNew("new")
+                            .build()),
                     List.of(),
                     null));
 
@@ -7828,17 +7962,47 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var findingWithAnchor =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 11, "Title", "Desc", "existing_anchor", "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(11)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("existing_anchor")
+              .suggestionNew("new_line()")
+              .build();
       var findingWithoutAnchor =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 11, "Title", "Desc", null, "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(11)
+              .title("Title")
+              .description("Desc")
+              .suggestionNew("new_line()")
+              .build();
       var findingOnContextLine =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 10, "Title", "Desc", "   ", "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(10)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("   ")
+              .suggestionNew("new_line()")
+              .build();
       var findingOutsideDiff =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 99, "Title", "Desc", null, "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(99)
+              .title("Title")
+              .description("Desc")
+              .suggestionNew("new_line()")
+              .build();
 
       var response =
           new ReviewResponse(
@@ -7875,11 +8039,23 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var near =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 15, "Near", "Called at `main.py:15`.", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(15)
+              .title("Near")
+              .description("Called at `main.py:15`.")
+              .build();
       var far =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 30, "Far", "main.py:30", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(30)
+              .title("Far")
+              .description("main.py:30")
+              .build();
 
       var updated =
           findingPipeline.populateMissingAnchors(
@@ -7905,15 +8081,15 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var finding =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "main.py",
-              10,
-              "Quoted",
-              "The call at main.py:10 drops the result; main.py:100 is fine.",
-              "added_line()",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(10)
+              .title("Quoted")
+              .description("The call at main.py:10 drops the result; main.py:100 is fine.")
+              .suggestionOld("added_line()")
+              .build();
 
       var placed =
           findingPipeline
@@ -7947,8 +8123,16 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var finding =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 11, "Title", "Desc", "  new_line()  ", "fixed_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(11)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("  new_line()  ")
+              .suggestionNew("fixed_line()")
+              .build();
       var response = new ReviewResponse(List.of(finding), List.of(), null);
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
       assertSame(response, updated);
@@ -7965,8 +8149,15 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var finding =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 2, "Title", "Desc", null, "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(2)
+              .title("Title")
+              .description("Desc")
+              .suggestionNew("new_line()")
+              .build();
       var response = new ReviewResponse(List.of(finding), List.of(), null);
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
       assertSame(response, updated);
@@ -7985,11 +8176,24 @@ class ReviewOrchestratorTest {
                   "External/container",
                   "@@ -1 +1 @@\n-Subproject commit 5f8c7cb\n+Subproject commit 498e11b"));
       var exact =
-          new ReviewResponse.Finding(
-              "high", "high", "External/container", 1, "Exact", "Desc", "kept", null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("External/container")
+              .line(1)
+              .title("Exact")
+              .description("Desc")
+              .suggestionOld("kept")
+              .build();
       var miscased =
-          new ReviewResponse.Finding(
-              "high", "high", "external/container", 1, "Bump", "Desc", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("external/container")
+              .line(1)
+              .title("Bump")
+              .description("Desc")
+              .build();
       var response = new ReviewResponse(List.of(exact, miscased), List.of(), null);
 
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
@@ -8011,8 +8215,14 @@ class ReviewOrchestratorTest {
               Map.of("docs/CONFIG-CSHARP.md", "@@ -6,0 +7,1 @@\n+| `PERMIT_TTL` | 30 |"),
               List.of("docs/CONFIG-CSHARP.md", "csharp/src/Program.cs"));
       var finding =
-          new ReviewResponse.Finding(
-              "medium", "high", "csharp/docs/CONFIG-CSHARP.md", 7, "Doc", "Desc", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("csharp/docs/CONFIG-CSHARP.md")
+              .line(7)
+              .title("Doc")
+              .description("Desc")
+              .build();
 
       var updated =
           findingPipeline.populateMissingAnchors(
@@ -8037,8 +8247,16 @@ class ReviewOrchestratorTest {
                       + " Branch. |\n+"
                       + row));
       var finding =
-          new ReviewResponse.Finding(
-              "low", "high", "docs/CONFIG-REACT.md", 1, "Unit", "Desc", row, "| a | b |");
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("high")
+              .file("docs/CONFIG-REACT.md")
+              .line(1)
+              .title("Unit")
+              .description("Desc")
+              .suggestionOld(row)
+              .suggestionNew("| a | b |")
+              .build();
 
       var updated =
           findingPipeline.populateMissingAnchors(
@@ -8053,8 +8271,15 @@ class ReviewOrchestratorTest {
       var lineResolver =
           new DiffLineResolver(Map.of("Src/Main.java", "@@ -1 +1 @@\n-old()\n+new()"));
       var finding =
-          new ReviewResponse.Finding(
-              "high", "high", "src/main.java", 1, "Title", "Desc", "new()", null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/main.java")
+              .line(1)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("new()")
+              .build();
       var response = new ReviewResponse(List.of(finding), List.of(), null);
 
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
@@ -8649,8 +8874,14 @@ class ReviewOrchestratorTest {
                 List.of(
                     new FollowUpAnalyzer.HeldPrevious(
                         new ReviewResult.PreviousFindingStatus(1, "unresolved", "still present"),
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Dropped finding", "d", "new", null))));
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Dropped finding")
+                            .description("d")
+                            .suggestionOld("new")
+                            .build())));
 
         orchestrator.review(followUpRequest());
 
@@ -8684,7 +8915,14 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
         var gone =
-            new ReviewResponse.Finding("high", "src/Old.java", 3, "Gone finding", "d", "x", null);
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .file("src/Old.java")
+                .line(3)
+                .title("Gone finding")
+                .description("d")
+                .suggestionOld("x")
+                .build();
         when(followUpAnalyzer.heldPreviousFindings(
                 any(ReviewContextLoader.ReviewContext.class),
                 any(),
@@ -9209,7 +9447,14 @@ class ReviewOrchestratorTest {
      */
     @Test
     void shouldResolveAnEarlierRoundDeclineOnlyThroughItsOwnThread() {
-      var finding = new ReviewResponse.Finding("high", "f", 1, "t", "d", null, null);
+      var finding =
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file("f")
+              .line(1)
+              .title("t")
+              .description("d")
+              .build();
       var statuses =
           List.of(
               new ReviewResult.PreviousFindingStatus(
@@ -10099,15 +10344,15 @@ class ReviewOrchestratorTest {
                           "@@ -0,0 +1,3 @@\n+fn rms(v: &[f64]) -> f64 {\n+    v[1..].len() as f64\n+}")
                       .build()));
       var offByOne =
-          new ReviewResponse.Finding(
-              "high",
-              "low",
-              "src/ingest.rs",
-              2,
-              "Window arithmetic is off by one",
-              "The window drops a sample, and the failing \"test\" check fails on exactly this.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("low")
+              .file("src/ingest.rs")
+              .line(2)
+              .title("Window arithmetic is off by one")
+              .description(
+                  "The window drops a sample, and the failing \"test\" check fails on exactly this.")
+              .build();
       when(aiReviewService.review(any(ReviewSession.class), any()))
           .thenReturn(new ReviewResponse(List.of(offByOne), List.of(), null));
       ciFailureContext =
@@ -10176,16 +10421,16 @@ class ReviewOrchestratorTest {
                       +}""")
                       .build()));
       var offByOne =
-          new ReviewResponse.Finding(
-              "high",
-              "low",
-              "tests/ingest_test.rs",
-              2,
-              "rms_of_last window arithmetic is off by one",
-              "The assertion `assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got {rms}\");` fails"
-                  + " as written.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("low")
+              .file("tests/ingest_test.rs")
+              .line(2)
+              .title("rms_of_last window arithmetic is off by one")
+              .description(
+                  "The assertion `assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got {rms}\");` fails"
+                      + " as written.")
+              .build();
       when(aiReviewService.review(any(ReviewSession.class), any()))
           .thenReturn(new ReviewResponse(List.of(offByOne), List.of(), null));
       ciFailureContext =
@@ -11099,15 +11344,16 @@ class ReviewOrchestratorTest {
 
     /** A finding the superseded run generated, verified and then never posted (#806). */
     private static final ReviewResponse.Finding VERIFIED_BY_SUPERSEDED_RUN =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/Main.java",
-            10,
-            "Carried null dereference",
-            "the guard was removed",
-            "new",
-            "fixed");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Carried null dereference")
+            .description("the guard was removed")
+            .suggestionOld("new")
+            .suggestionNew("fixed")
+            .build();
 
     private static GitHubPullRequestClient.PullRequestDetails headAt(String sha) {
       return new GitHubPullRequestClient.PullRequestDetails(
@@ -11356,15 +11602,16 @@ class ReviewOrchestratorTest {
 
     /** What the superseded run verified on {@link #TAIL_LINE}, with the fix it proposed. */
     private static ReviewResponse.Finding verifiedOnTheTail(String file, int line) {
-      return new ReviewResponse.Finding(
-          "high",
-          "high",
-          file,
-          line,
-          "Carried null dereference",
-          "the entry can be absent",
-          TAIL_LINE.strip(),
-          "return cache.getOrDefault(key, EMPTY).value();");
+      return ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(file)
+          .line(line)
+          .title("Carried null dereference")
+          .description("the entry can be absent")
+          .suggestionOld(TAIL_LINE.strip())
+          .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+          .build();
     }
 
     /** The files as GitHub lists them: each with the blob SHA of its content, here of its patch. */
@@ -11641,15 +11888,16 @@ class ReviewOrchestratorTest {
       budgetEachCallTo(20_000);
       var file = largeFile("src/Main.java", 4_900, 12);
       var again =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "src/Main.java",
-              12,
-              "Cache lookup result may be null",
-              "the lookup can return null",
-              TAIL_LINE.strip(),
-              "return cache.getOrDefault(key, EMPTY).value();");
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Cache lookup result may be null")
+              .description("the lookup can return null")
+              .suggestionOld(TAIL_LINE.strip())
+              .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+              .build();
 
       var findings =
           replacementFindings(
@@ -11669,15 +11917,16 @@ class ReviewOrchestratorTest {
     void aFindingOfTheSameNameInTheSentPartDoesNotStandInForTheCarriedOneInTheClippedPart() {
       budgetEachCallTo(20_000);
       var elsewhere =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "src/Main.java",
-              12,
-              "Carried null dereference",
-              "step12 can return null",
-              "step12(input);",
-              "requireNonNull(step12(input));");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Carried null dereference")
+              .description("step12 can return null")
+              .suggestionOld("step12(input);")
+              .suggestionNew("requireNonNull(step12(input));")
+              .build();
 
       var findings =
           replacementFindings(
@@ -11972,15 +12221,16 @@ class ReviewOrchestratorTest {
     }
 
     private static ReviewResponse.Finding raisedAgain(int line) {
-      return new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/Main.java",
-          line,
-          "Cache lookup result may be null",
-          "the lookup can return null",
-          TAIL_LINE.strip(),
-          "return cache.getOrDefault(key, EMPTY).value();");
+      return ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/Main.java")
+          .line(line)
+          .title("Cache lookup result may be null")
+          .description("the lookup can return null")
+          .suggestionOld(TAIL_LINE.strip())
+          .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+          .build();
     }
 
     /** Row 1: the call got the finding's code and the verifier keeps it: posted as verified. */
@@ -12283,16 +12533,18 @@ class ReviewOrchestratorTest {
     void aCarriedFindingNoCallGotIsPostedAsVerifiedWhenACallRaisedItBlind() {
       budgetEachCallTo(20_000);
       var raisedBlind =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "src/Main.java",
-              4_800,
-              CARRIED,
-              "a much longer account of the same defect, written without the code in front of the"
-                  + " call that raised it, which the quote screen cannot place in what it got",
-              TAIL_LINE.strip(),
-              "return cache.getOrDefault(key, OTHER).value();");
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(4_800)
+              .title(CARRIED)
+              .description(
+                  "a much longer account of the same defect, written without the code in front of the"
+                      + " call that raised it, which the quote screen cannot place in what it got")
+              .suggestionOld(TAIL_LINE.strip())
+              .suggestionNew("return cache.getOrDefault(key, OTHER).value();")
+              .build();
 
       var findings =
           replacementFindings(
@@ -12361,25 +12613,25 @@ class ReviewOrchestratorTest {
       lines.set(11, secretLine);
       var files = filesOf(lane, addedFile("src/Main.java", lines));
       var carried =
-          new ReviewResponse.Finding(
-              "critical",
-              "high",
-              "src/Main.java",
-              12,
-              "Hardcoded credential in apiToken",
-              "the token is committed",
-              "String apiToken = \"[redacted: ghp_\u2026, 40 chars]\";",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("critical")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Hardcoded credential in apiToken")
+              .description("the token is committed")
+              .suggestionOld("String apiToken = \"[redacted: ghp_\u2026, 40 chars]\";")
+              .build();
       var fresh =
-          new ReviewResponse.Finding(
-              "critical",
-              "high",
-              "src/Main.java",
-              12,
-              "Hardcoded secret assigned to apiToken",
-              "a credential is committed in source",
-              secretLine.strip(),
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("critical")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Hardcoded secret assigned to apiToken")
+              .description("a credential is committed in source")
+              .suggestionOld(secretLine.strip())
+              .build();
       Answer<ReviewResponse> raisesItAgain =
           invocation ->
               new ReviewResponse(
@@ -12432,15 +12684,16 @@ class ReviewOrchestratorTest {
               addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
               addedFile("src/Other.java", joinedLines(reviewedLines(), fillerLines(1_400))));
       var inOther =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "src/Other.java",
-              80,
-              "Rejected in the other file",
-              "the entry can be absent",
-              TAIL_LINE.strip(),
-              "return cache.getOrDefault(key, EMPTY).value();");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/Other.java")
+              .line(80)
+              .title("Rejected in the other file")
+              .description("the entry can be absent")
+              .suggestionOld(TAIL_LINE.strip())
+              .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+              .build();
       when(findingVerificationService.verify(anyLong(), any(), any(), any()))
           .thenAnswer(
               invocation -> {
@@ -12489,25 +12742,27 @@ class ReviewOrchestratorTest {
       var reviewed =
           fileChanged ? filesOf(lane, fileWithALineWrittenTwice("    before(input);")) : files;
       var carried =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "src/Main.java",
-              15,
-              CARRIED,
-              "the entry can be absent",
-              "dup();",
-              "x();");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(15)
+              .title(CARRIED)
+              .description("the entry can be absent")
+              .suggestionOld("dup();")
+              .suggestionNew("x();")
+              .build();
       var own =
-          new ReviewResponse.Finding(
-              "high",
-              ownConfidence,
-              "src/Main.java",
-              17,
-              CARRIED,
-              "raised on this head",
-              "step17(input);",
-              "guarded(step17(input));");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence(ownConfidence)
+              .file("src/Main.java")
+              .line(17)
+              .title(CARRIED)
+              .description("raised on this head")
+              .suggestionOld("step17(input);")
+              .suggestionNew("guarded(step17(input));")
+              .build();
       ownAnswer =
           invocation ->
               new ReviewResponse(
@@ -12725,8 +12980,16 @@ class ReviewOrchestratorTest {
             .thenReturn(session);
         stubTwoRuns();
         var own =
-            new ReviewResponse.Finding(
-                "medium", "high", "src/Main.java", 10, "Unclosed stream", "leaks", "new", "x");
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("src/Main.java")
+                .line(10)
+                .title("Unclosed stream")
+                .description("leaks")
+                .suggestionOld("new")
+                .suggestionNew("x")
+                .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
             .thenReturn(new ReviewResponse(List.of(own), List.of(), null))
@@ -13065,15 +13328,16 @@ class ReviewOrchestratorTest {
               new ReviewLearnings.Settings(true, 100, 10, 3000));
       orchestrator = newOrchestrator();
       var raw =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "b/Dockerfile",
-              1,
-              "Base image is not pinned by digest",
-              "The python image is referenced by a mutable tag, so rebuilding can use different image contents.",
-              "FROM python:3-slim",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("b/Dockerfile")
+              .line(1)
+              .title("Base image is not pinned by digest")
+              .description(
+                  "The python image is referenced by a mutable tag, so rebuilding can use different image contents.")
+              .suggestionOld("FROM python:3-slim")
+              .build();
       var session =
           runReview(
               new ReviewResponse(List.of(raw), List.of(), null),
@@ -13116,15 +13380,16 @@ class ReviewOrchestratorTest {
     private ReviewResponse.Finding imageFindingWithCurrentLearnings() throws Exception {
       orchestrator = newOrchestrator();
       var raw =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "b/Dockerfile",
-              1,
-              "Base image is not pinned by digest",
-              "The python image is referenced by a mutable tag, so rebuilding can use different image contents.",
-              "FROM python:3-slim",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("b/Dockerfile")
+              .line(1)
+              .title("Base image is not pinned by digest")
+              .description(
+                  "The python image is referenced by a mutable tag, so rebuilding can use different image contents.")
+              .suggestionOld("FROM python:3-slim")
+              .build();
       var session =
           runReview(
               new ReviewResponse(List.of(raw), List.of(), null),
@@ -13478,8 +13743,14 @@ class ReviewOrchestratorTest {
           .thenReturn(
               new ReviewResponse(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "high", "high", "src/Main.java", 10, "Bug", "Null deref", null, null)),
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .confidence("high")
+                          .file("src/Main.java")
+                          .line(10)
+                          .title("Bug")
+                          .description("Null deref")
+                          .build()),
                   List.of(),
                   null));
       when(findingVerificationService.verify(anyLong(), any(), any(), any()))
@@ -13776,15 +14047,14 @@ class ReviewOrchestratorTest {
     private static ReviewResponse blockingFinding() {
       return new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "high",
-                  "high",
-                  FILE,
-                  LINE,
-                  FINDING_TITLE,
-                  "The new line dereferences a null receiver.",
-                  null,
-                  null)),
+              ReviewResponse.Finding.builder()
+                  .risk("high")
+                  .confidence("high")
+                  .file(FILE)
+                  .line(LINE)
+                  .title(FINDING_TITLE)
+                  .description("The new line dereferences a null receiver.")
+                  .build()),
           List.of(),
           null);
     }
@@ -13869,15 +14139,14 @@ class ReviewOrchestratorTest {
               new RepoSettings(
                   List.of(), List.of(), "", "medium", ".github/thrillhousebot.yml", ""));
       var mediumFinding =
-          new ReviewResponse.Finding(
-              "medium",
-              "low",
-              "Main.java",
-              1,
-              "Non-null assumption",
-              "The parameter may be null here.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("low")
+              .file("Main.java")
+              .line(1)
+              .title("Non-null assumption")
+              .description("The parameter may be null here.")
+              .build();
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(mediumFinding), List.of(), null),
@@ -13905,15 +14174,14 @@ class ReviewOrchestratorTest {
           new VerdictBuilder(summaryGenerator, followUpAnalyzer, BOT_ID, CheckFailOn.ANY);
       orchestrator = newOrchestrator();
       var lowFinding =
-          new ReviewResponse.Finding(
-              "low",
-              "high",
-              "Main.java",
-              1,
-              "Minor naming nit",
-              "Use a clearer local name.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("high")
+              .file("Main.java")
+              .line(1)
+              .title("Minor naming nit")
+              .description("Use a clearer local name.")
+              .build();
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(lowFinding), List.of(), null),

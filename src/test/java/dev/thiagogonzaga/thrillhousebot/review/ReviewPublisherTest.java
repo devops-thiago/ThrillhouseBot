@@ -1378,8 +1378,13 @@ class ReviewPublisherTest {
    * its own, and closed this round by an {@code @thrillhousebot resolved} directive.
    */
   private static final ReviewResponse.Finding THREADLESS_PREVIOUS =
-      new ReviewResponse.Finding(
-          "high", "src/main/java/A.java", 42, "Unbounded retry", "d", null, null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .file("src/main/java/A.java")
+          .line(42)
+          .title("Unbounded retry")
+          .description("d")
+          .build();
 
   @Test
   void clearedThreadlessFindingIsNamedOnTheReviewBodyADefaultInstallPosts() {

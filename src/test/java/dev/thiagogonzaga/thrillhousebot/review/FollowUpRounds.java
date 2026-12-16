@@ -114,7 +114,14 @@ final class FollowUpRounds {
 
   static ReviewResponse.Finding finding(
       String risk, String confidence, String file, int line, String title, String description) {
-    return new ReviewResponse.Finding(risk, confidence, file, line, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   static String key(ReviewResponse.Finding finding) {

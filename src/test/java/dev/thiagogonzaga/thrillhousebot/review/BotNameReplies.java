@@ -106,7 +106,15 @@ final class BotNameReplies {
       new Finding(RiskLevel.MEDIUM, Confidence.LOW, FILE, 3, "Check me", "d", null, null);
 
   private static final List<ReviewResponse.Finding> EARLIER =
-      List.of(new ReviewResponse.Finding("high", "high", FILE, 5, "Old leak", "d", null, null));
+      List.of(
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file(FILE)
+              .line(5)
+              .title("Old leak")
+              .description("d")
+              .build());
 
   private static final ReviewLearningService.LearningView LEARNING =
       new ReviewLearningService.LearningView(

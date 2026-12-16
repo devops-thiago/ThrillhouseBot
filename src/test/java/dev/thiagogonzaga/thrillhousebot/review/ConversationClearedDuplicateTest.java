@@ -241,6 +241,13 @@ class ConversationClearedDuplicateTest {
   }
 
   private static ReviewResponse.Finding finding(String title, String description) {
-    return new ReviewResponse.Finding("medium", "low", FILE, 45, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("low")
+        .file(FILE)
+        .line(45)
+        .title(title)
+        .description(description)
+        .build();
   }
 }

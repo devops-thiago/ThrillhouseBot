@@ -194,15 +194,14 @@ class FindingPipelineSecurityScanTest {
     var token = fake.githubToken();
     var secretFile = added("deploy/app.env", "GITHUB_TOKEN=" + token);
     var modelFinding =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/App.java",
-            3,
-            "Missing null check",
-            "The token " + token + " is read without a null check.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/App.java")
+            .line(3)
+            .title("Missing null check")
+            .description("The token " + token + " is read without a null check.")
+            .build();
     when(aiReviewService.review(any(), any()))
         .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
     var session = session();
@@ -244,15 +243,14 @@ class FindingPipelineSecurityScanTest {
     // #926: the round-12 ARG/ENV decoy.
     var dockerfile = added("go/Dockerfile", "ENV FUELRECON_API_TOKEN=${FUELRECON_API_TOKEN}");
     var modelFinding =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            "go/Dockerfile",
-            1,
-            "API token passed as build arg is persisted in the image config via ENV",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file("go/Dockerfile")
+            .line(1)
+            .title("API token passed as build arg is persisted in the image config via ENV")
+            .description("d")
+            .build();
     when(aiReviewService.review(any(), any()))
         .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(dockerfile)), true).build();

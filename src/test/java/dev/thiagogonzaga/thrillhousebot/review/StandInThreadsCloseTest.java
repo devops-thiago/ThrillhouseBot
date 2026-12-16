@@ -103,15 +103,14 @@ class StandInThreadsCloseTest {
   @ValueSource(booleans = {true, false})
   void aFindingOnABareBuildArgumentSayingTheValueIsPersistentIsClosed(boolean earlierRound) {
     var persistent =
-        new ReviewResponse.Finding(
-            RAIL_TOKEN.risk(),
-            RAIL_TOKEN.confidence(),
-            RUST,
-            8,
-            "Build-arg token is promoted to a persistent ENV in the runtime image",
-            RAIL_TOKEN.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(RAIL_TOKEN.risk())
+            .confidence(RAIL_TOKEN.confidence())
+            .file(RUST)
+            .line(8)
+            .title("Build-arg token is promoted to a persistent ENV in the runtime image")
+            .description(RAIL_TOKEN.description())
+            .build();
     for (var model : MODELS) {
       var pullRequest = new PullRequest().adds(RUST, RUST_LINES).carried(persistent, earlierRound);
 
@@ -167,15 +166,14 @@ class StandInThreadsCloseTest {
   void aFindingOnALineHoldingAWrittenOutValueStaysOpen(boolean earlierRound) {
     var lines = withLine(ANGULAR_LINES, 10, "ENV VET_BOARD_API_TOKEN=" + fake.genericSecret(32));
     var hardcoded =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            ANGULAR,
-            10,
-            "Hardcoded API token is baked into the image",
-            "The ENV line writes the credential out.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(ANGULAR)
+            .line(10)
+            .title("Hardcoded API token is baked into the image")
+            .description("The ENV line writes the credential out.")
+            .build();
 
     for (var model : MODELS) {
       var pullRequest = new PullRequest().adds(ANGULAR, lines).carried(hardcoded, earlierRound);

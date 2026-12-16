@@ -34,7 +34,8 @@ class DescriptionSourcesBuilderTest {
           3, 0, 0, List.of(), false, false, 0, false, false, "", false, false, 0, false, 0, 0, "",
           false);
 
-  private static final Finding PREVIOUS = new Finding("high", "f", 1, "t", "d", null, null);
+  private static final Finding PREVIOUS =
+      Finding.builder().risk("high").file("f").line(1).title("t").description("d").build();
 
   private static final CriterionVerdict VERDICT = new CriterionVerdict("judged", "unmet", "note");
 
@@ -110,7 +111,8 @@ class DescriptionSourcesBuilderTest {
   void eachNamedCopyChangesOnlyWhatItNames() {
     var original = full();
     var other = new CriterionVerdict("other", "unmet", "note");
-    var earlier = new Finding("low", "g", 2, "t", "d", null, null);
+    var earlier =
+        Finding.builder().risk("low").file("g").line(2).title("t").description("d").build();
     var scope =
         new CheckedScope(
             9, 0, 0, List.of(), false, false, 0, false, false, "", false, false, 0, false, 0, 0, "",

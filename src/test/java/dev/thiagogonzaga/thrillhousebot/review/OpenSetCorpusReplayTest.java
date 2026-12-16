@@ -612,15 +612,14 @@ class OpenSetCorpusReplayTest {
     var limit = finding(pullRequest, "go/manifest.go", 49, "maxManifestRecords size limit");
     var pagination = finding(pullRequest, "go/manifest.go", 26, "Manifest fetch reads only page 1");
     var raised =
-        new ReviewResponse.Finding(
-            limit.risk(),
-            pagination.confidence(),
-            pagination.file(),
-            pagination.line(),
-            pagination.title(),
-            pagination.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(limit.risk())
+            .confidence(pagination.confidence())
+            .file(pagination.file())
+            .line(pagination.line())
+            .title(pagination.title())
+            .description(pagination.description())
+            .build();
     // The round that raised it is the third; the size-limit thread is the second round's.
     var round = 3;
     assertTrue(pullRequest.rounds().get(round).findings().contains(pagination));
@@ -664,16 +663,17 @@ class OpenSetCorpusReplayTest {
   }
 
   private static ReviewResponse.Finding cooldown(String risk, String suggestionOld, String title) {
-    return new ReviewResponse.Finding(
-        risk,
-        "high",
-        "rust/src/main.rs",
-        29,
-        title,
-        "The diff shows the cooldown literal 300 passed to Ingester::new while threshold and poll"
-            + " interval come from Config, so it is not tunable as the PR's other settings are.",
-        suggestionOld,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file("rust/src/main.rs")
+        .line(29)
+        .title(title)
+        .description(
+            "The diff shows the cooldown literal 300 passed to Ingester::new while threshold and poll"
+                + " interval come from Config, so it is not tunable as the PR's other settings are.")
+        .suggestionOld(suggestionOld)
+        .build();
   }
 
   /**
@@ -757,35 +757,37 @@ class OpenSetCorpusReplayTest {
     var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
     var prior = quoted ? quoting(webhook, SINK_LINE) : webhook;
     var reworded =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            "rust/src/main.rs",
-            29,
-            "On-call webhook URL is a placeholder literal with no setting to configure it",
-            "main.rs builds the on-call WebhookSink with the literal URL"
-                + " \"https://oncall.example.net/hook\", a reserved example domain no real on-call"
-                + " service answers. Config::from_env() offers no webhook setting and"
-                + " docs/CONFIG-RUST.md documents none, so an operator has no way to point alerts"
-                + " at the real endpoint. Add a RAIL_WEBHOOK_URL variable in rust/src/config.rs,"
-                + " use it here, and document it.",
-            quoted ? INGESTER_LINE : null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file("rust/src/main.rs")
+            .line(29)
+            .title("On-call webhook URL is a placeholder literal with no setting to configure it")
+            .description(
+                "main.rs builds the on-call WebhookSink with the literal URL"
+                    + " \"https://oncall.example.net/hook\", a reserved example domain no real on-call"
+                    + " service answers. Config::from_env() offers no webhook setting and"
+                    + " docs/CONFIG-RUST.md documents none, so an operator has no way to point alerts"
+                    + " at the real endpoint. Add a RAIL_WEBHOOK_URL variable in rust/src/config.rs,"
+                    + " use it here, and document it.")
+            .suggestionOld(quoted ? INGESTER_LINE : null)
+            .build();
     assertTrue(FollowUpAnalyzer.isRepeat(reworded, prior));
     assertEquals(List.of(), guardedBesideThread(pullRequest, prior, reworded).findings());
 
     var cooldown = cooldown("medium", quoted ? INGESTER_LINE : null);
     var cooldownAgain =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            "rust/src/main.rs",
-            31,
-            "Alert cooldown is a fixed 300-second literal the operator cannot tune",
-            "The cooldown literal 300 is passed to Ingester::new while threshold and poll interval"
-                + " come from Config, so it is not tunable as the other settings are.",
-            quoted ? "        cfg.poll_interval," : null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file("rust/src/main.rs")
+            .line(31)
+            .title("Alert cooldown is a fixed 300-second literal the operator cannot tune")
+            .description(
+                "The cooldown literal 300 is passed to Ingester::new while threshold and poll interval"
+                    + " come from Config, so it is not tunable as the other settings are.")
+            .suggestionOld(quoted ? "        cfg.poll_interval," : null)
+            .build();
     assertTrue(FollowUpAnalyzer.isRepeat(cooldownAgain, cooldown));
     assertTrue(FollowUpAnalyzer.duplicatesOpenThread(cooldownAgain, cooldown));
   }
@@ -815,11 +817,23 @@ class OpenSetCorpusReplayTest {
             + " environment variable is never consulted by the service at startup.";
     for (var risk : List.of("medium", "low")) {
       var open =
-          new ReviewResponse.Finding(
-              risk, "high", "src/app.rs", 40, without, description, null, null);
+          ReviewResponse.Finding.builder()
+              .risk(risk)
+              .confidence("high")
+              .file("src/app.rs")
+              .line(40)
+              .title(without)
+              .description(description)
+              .build();
       var again =
-          new ReviewResponse.Finding(
-              risk, "high", "src/app.rs", 42, withValue, description, null, null);
+          ReviewResponse.Finding.builder()
+              .risk(risk)
+              .confidence("high")
+              .file("src/app.rs")
+              .line(42)
+              .title(withValue)
+              .description(description)
+              .build();
       assertTrue(FollowUpAnalyzer.isRepeat(again, open), risk + " " + withValue);
       assertTrue(FollowUpAnalyzer.isRepeat(open, again), risk + " " + without);
       assertTrue(FollowUpAnalyzer.duplicatesOpenThread(again, open), risk + " " + withValue);
@@ -843,16 +857,16 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var raised =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            webhook.file(),
-            29,
-            "Alerts are hardwired to a placeholder webhook domain on port 443 and cannot be"
-                + " configured",
-            webhook.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(webhook.file())
+            .line(29)
+            .title(
+                "Alerts are hardwired to a placeholder webhook domain on port 443 and cannot be"
+                    + " configured")
+            .description(webhook.description())
+            .build();
 
     var kept = keptAfterAReplyAndAfterAClear(webhook, thread.id(), thread.marker(), raised);
 
@@ -870,25 +884,24 @@ class OpenSetCorpusReplayTest {
   void aShortRewordedCopyIsStillARepeatByItsTokens(String risk) {
     var file = "src/stats.py";
     var open =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            file,
-            10,
-            "Unused variable count",
-            "The variable count is assigned but it is never read anywhere in this function.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(file)
+            .line(10)
+            .title("Unused variable count")
+            .description(
+                "The variable count is assigned but it is never read anywhere in this function.")
+            .build();
     var again =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            file,
-            15,
-            "Variable count is never read",
-            "count is assigned here but it is never used afterwards.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(file)
+            .line(15)
+            .title("Variable count is never read")
+            .description("count is assigned here but it is never used afterwards.")
+            .build();
     assertEquals(0.0, FindingDeduplicator.contentWordOverlap(again, open), "too few to measure");
     assertTrue(FollowUpAnalyzer.isRepeat(again, open));
     assertTrue(FollowUpAnalyzer.duplicatesOpenThread(again, open));
@@ -933,8 +946,14 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var raised =
-        new ReviewResponse.Finding(
-            risk, "high", webhook.file(), 29, title, description, null, null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(webhook.file())
+            .line(29)
+            .title(title)
+            .description(description)
+            .build();
     assertFalse(FollowUpAnalyzer.isRepeat(raised, webhook));
     assertEquals(List.of(raised), guardedBesideThread(pullRequest, webhook, raised).findings());
 
@@ -952,16 +971,16 @@ class OpenSetCorpusReplayTest {
   void aShortFindingWithJustEnoughContentWordsCanStillReadAsTheLongOne() throws IOException {
     var webhook = finding(load(296), "rust/src/main.rs", 27, "Alerts are hardwired");
     var raised =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            webhook.file(),
-            29,
-            "Cooldown hardcoded",
-            "The cooldown is a literal 300 and it is not read from the config as the others are,"
-                + " so operators lose it.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(webhook.file())
+            .line(29)
+            .title("Cooldown hardcoded")
+            .description(
+                "The cooldown is a literal 300 and it is not read from the config as the others are,"
+                    + " so operators lose it.")
+            .build();
 
     assertTrue(
         FindingDeduplicator.contentWordOverlap(raised, webhook)
@@ -1016,15 +1035,16 @@ class OpenSetCorpusReplayTest {
   }
 
   private static ReviewResponse.Finding quoting(ReviewResponse.Finding finding, String line) {
-    return new ReviewResponse.Finding(
-        finding.risk(),
-        finding.confidence(),
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        line,
-        finding.suggestionNew());
+    return ReviewResponse.Finding.builder()
+        .risk(finding.risk())
+        .confidence(finding.confidence())
+        .file(finding.file())
+        .line(finding.line())
+        .title(finding.title())
+        .description(finding.description())
+        .suggestionOld(line)
+        .suggestionNew(finding.suggestionNew())
+        .build();
   }
 
   /** What the open-thread guard keeps of {@code raised} with {@code prior} open on its thread. */
@@ -1181,15 +1201,16 @@ class OpenSetCorpusReplayTest {
 
   private static ReviewResponse.Finding regraded(
       ReviewResponse.Finding finding, String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        finding.suggestionOld(),
-        finding.suggestionNew());
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(finding.file())
+        .line(finding.line())
+        .title(finding.title())
+        .description(finding.description())
+        .suggestionOld(finding.suggestionOld())
+        .suggestionNew(finding.suggestionNew())
+        .build();
   }
 
   /**

@@ -475,8 +475,14 @@ class FindingStateLifecycleTest {
 
     var previous =
         List.of(
-            new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
-                "medium", "src/A.java", 1, "B is wrong", "d", "b();", null));
+            dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding.builder()
+                .risk("medium")
+                .file("src/A.java")
+                .line(1)
+                .title("B is wrong")
+                .description("d")
+                .suggestionOld("b();")
+                .build());
     var holds =
         result(List.of(), List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "n")));
     var round2 = states.prepare(request("head2"), context(previous), holds);

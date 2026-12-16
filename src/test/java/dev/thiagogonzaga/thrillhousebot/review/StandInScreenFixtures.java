@@ -81,8 +81,15 @@ final class StandInScreenFixtures {
 
   static ReviewResponse.Finding finding(
       String file, int line, String title, String description, String suggestionOld) {
-    return new ReviewResponse.Finding(
-        "high", "medium", file, line, title, description, suggestionOld, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .suggestionOld(suggestionOld)
+        .build();
   }
 
   static DiffLineResolver resolver(FileDiff... files) {

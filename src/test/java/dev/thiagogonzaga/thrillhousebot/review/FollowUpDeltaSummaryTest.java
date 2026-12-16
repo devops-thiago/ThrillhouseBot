@@ -68,7 +68,13 @@ class FollowUpDeltaSummaryTest {
   }
 
   private static ReviewResponse.Finding previous(String file, int line, String title) {
-    return new ReviewResponse.Finding("medium", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   /** A follow-up round whose summary also lists the earlier findings still open. */
@@ -93,13 +99,25 @@ class FollowUpDeltaSummaryTest {
   }
 
   private static ReviewResponse.Finding listed(String file, int line, String title) {
-    return new ReviewResponse.Finding(
-        "medium", "low", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("low")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   private static ReviewResponse.Finding inline(String file, int line, String title) {
-    return new ReviewResponse.Finding(
-        "medium", "medium", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   /** The section's lines as a release before the markers posted them (#1260). */
@@ -377,8 +395,14 @@ class FollowUpDeltaSummaryTest {
     var item = listed("src/A.java", 10, "Retry loop never backs off");
     var lower =
         Finding.fromAiResponse(
-            new ReviewResponse.Finding(
-                "low", "low", "src/A.java", 10, "Retry loop never backs off", "d", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("low")
+                .file("src/A.java")
+                .line(10)
+                .title("Retry loop never backs off")
+                .description("d")
+                .build());
     var restated = Finding.fromAiResponse(listed("src/A.java", 10, "Retry loop never backs off"));
     var thread = Finding.fromAiResponse(inline("src/A.java", 10, "Retry loop never backs off"));
     var open = List.of(Finding.fromAiResponse(item));
