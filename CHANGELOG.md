@@ -210,8 +210,14 @@ Check these before you upgrade an existing installation:
   English function words. When both are shorter, all their words count, as before. When only one is
   shorter, the new finding is posted unless its title is like the open one's within three lines, so
   a much shorter rewording of an open finding may now be posted as a second finding. A reworded copy
-  with at least eight content words is still dropped. With `review.language: pt-BR`, Portuguese
-  function words still count as shared content.
+  with at least eight content words is still dropped.
+- **Portuguese function words no longer make two findings one** (#1774): in a pt-BR review, the
+  words two nearby findings share are counted without Portuguese function words ("que", "com",
+  "como", "para", "seja") as well as English ones, so a finding about a different defect is no
+  longer dropped as a re-raise because the two read alike in function words. A reworded copy of an
+  open Portuguese finding is still dropped. Whether two findings have enough words to be measured is
+  still counted with the English stop words, so a short pair is not measured by the raw token
+  overlap only because Portuguese function words were left out. English reviews are unchanged.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
