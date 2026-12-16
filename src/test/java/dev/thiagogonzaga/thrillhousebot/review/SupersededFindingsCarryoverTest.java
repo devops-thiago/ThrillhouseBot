@@ -231,7 +231,13 @@ class SupersededFindingsCarryoverTest {
   private static final ReviewDiffFormatter FORMATTER = new ReviewDiffFormatter(List.of(), 5000);
 
   private static GitHubPullRequestClient.FileDiff diff(String name, String patch) {
-    return new GitHubPullRequestClient.FileDiff(name, "modified", 3, 2, 5, patch);
+    return GitHubPullRequestClient.FileDiff.builder(name)
+        .status("modified")
+        .additions(3)
+        .deletions(2)
+        .changes(5)
+        .patch(patch)
+        .build();
   }
 
   /** The file's section as a review call gets it whole. */
@@ -357,7 +363,13 @@ class SupersededFindingsCarryoverTest {
   }
 
   private static GitHubPullRequestClient.FileDiff blob(String name, String patch, String sha) {
-    return new GitHubPullRequestClient.FileDiff(name, "modified", 1, 0, 1, patch, null, sha);
+    return GitHubPullRequestClient.FileDiff.builder(name)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch(patch)
+        .sha(sha)
+        .build();
   }
 
   /** What the replacement finds of {@code finding}, stashed by a run that reviewed {@code then}. */
@@ -675,7 +687,7 @@ class SupersededFindingsCarryoverTest {
     assertFalse(
         SupersededFindingsCarryover.received(
             IN_FIRST_HUNK,
-            sent("", new GitHubPullRequestClient.FileDiff(A, "modified", 0, 0, 0, null)),
+            sent("", GitHubPullRequestClient.FileDiff.builder(A).status("modified").build()),
             resolver),
         "no patch");
   }
@@ -1184,8 +1196,13 @@ class SupersededFindingsCarryoverTest {
         SUPERSEDED,
         List.of(doubted, other),
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "src/Main.java", "modified", 1, 0, 1, "", null, "blob")),
+            GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .sha("blob")
+                .build()),
         SupersededFindingsCarryover.Carried.NONE);
     var took = takenFor(SUPERSEDING);
     var placed = allPlaced(took);

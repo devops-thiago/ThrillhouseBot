@@ -111,7 +111,9 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<String> jsons,
       List<ReviewResponse> priorRounds,
       List<GitHubReviewClient.PullRequestComment> replies) {
-    var files = List.of(new FileDiff(FILE, "modified", 1, 0, 1, PATCH));
+    var files =
+        List.of(
+            FileDiff.builder(FILE).status("modified").additions(1).changes(1).patch(PATCH).build());
     var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
     comments.add(root());
     comments.addAll(replies);

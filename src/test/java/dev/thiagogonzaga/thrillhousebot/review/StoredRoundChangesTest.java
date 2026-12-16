@@ -132,12 +132,29 @@ class StoredRoundChangesTest {
   void onlyFilesWithABlobShaAreListedAtTheHead() {
     var files =
         List.of(
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                FILE, "modified", 1, 1, 2, "", null, "sha-a"),
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                OTHER, "modified", 1, 1, 2, ""),
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                null, "modified", 1, 1, 2, "", null, "sha-c"));
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(FILE)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("sha-a")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(OTHER)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(null)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("sha-c")
+                .build());
 
     assertEquals(Map.of(FILE, "sha-a"), FindingStates.headBlobs(files));
   }

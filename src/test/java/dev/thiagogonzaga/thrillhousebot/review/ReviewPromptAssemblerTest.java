@@ -224,8 +224,12 @@ class ReviewPromptAssemblerTest {
     private static String assemblePrContext(String title, String body) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -266,8 +270,12 @@ class ReviewPromptAssemblerTest {
 
     private final List<GitHubPullRequestClient.FileDiff> docsOnly =
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "README.md", "modified", 1, 0, 1, "@@ -1 +1 @@\n+| `X` | y | `z` |"));
+            GitHubPullRequestClient.FileDiff.builder("README.md")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -1 +1 @@\n+| `X` | y | `z` |")
+                .build());
 
     @Test
     void routingOnSendsThePullRequestsRoutedPrompt() {
@@ -401,7 +409,12 @@ class ReviewPromptAssemblerTest {
     private static PromptInputs assembleFor(RepoSettings settings, String filename) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(filename, "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder(filename)
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -494,7 +507,12 @@ class ReviewPromptAssemblerTest {
       var filename = "payments/ChargeTest.java";
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(filename, "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder(filename)
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(diagram);
       var labeler = mock(PrLabeler.class);
@@ -591,8 +609,12 @@ class ReviewPromptAssemblerTest {
     private static PromptInputs assembleWithCoverage(String patchCoverage) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -716,8 +738,12 @@ class ReviewPromptAssemblerTest {
         String ciFailures, String staticAnalysis, String linkedIssues, String learnings) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -967,8 +993,12 @@ class ReviewPromptAssemblerTest {
         String linkedIssues, String bugFixIssueText, String prBody) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);

@@ -60,10 +60,18 @@ class AssembledPromptVocabularyTest {
   private static PromptInputs assembled() {
     var files =
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x"),
-            new GitHubPullRequestClient.FileDiff(
-                TEST_FILE, "modified", 1, 0, 1, "@@ -1 +1 @@\n+when(x.m()).thenReturn(1);"));
+            GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -1 +1 @@\n+x")
+                .build(),
+            GitHubPullRequestClient.FileDiff.builder(TEST_FILE)
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -1 +1 @@\n+when(x.m()).thenReturn(1);")
+                .build());
     var settings =
         new RepoSettings(
             List.of(),

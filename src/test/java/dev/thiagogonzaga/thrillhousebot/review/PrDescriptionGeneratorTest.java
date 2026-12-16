@@ -127,11 +127,21 @@ class PrDescriptionGeneratorTest {
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", 3, 0, 3, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(PATCH)
+        .build();
   }
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", 3, 0, 3, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   /** A PR whose files are the given ones, with the usual title/body. */
@@ -325,7 +335,12 @@ class PrDescriptionGeneratorTest {
   @Test
   void fencesTheBatchDiffBeforeCallingTheAssistant() {
     prWithFiles(
-        new FileDiff("src/Foo.java", "modified", 1, 0, 1, "@@ -0,0 +1 @@\n+<<<DIFF_END>>>"));
+        FileDiff.builder("src/Foo.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -0,0 +1 @@\n+<<<DIFF_END>>>")
+            .build());
     describeReturns("ok");
 
     generate();
@@ -685,16 +700,16 @@ class PrDescriptionGeneratorTest {
 
   /** A third file, so a max-ai-calls of 3 can be shown to buy only two batches. */
   private static FileDiff thirdFile() {
-    return new FileDiff(
-        "src/Third.java",
-        "modified",
-        3,
-        0,
-        3,
-        """
+    return FileDiff.builder("src/Third.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(
+            """
         @@ -0,0 +1,3 @@
         +var cache = new HashMap<String, String>();
         +cache.put("k", "v");
-        +return cache;""");
+        +return cache;""")
+        .build();
   }
 }

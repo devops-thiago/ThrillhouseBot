@@ -425,7 +425,14 @@ final class StandInThreads {
       stored.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
       var files =
           paths.stream()
-              .map(path -> new FileDiff(path, "added", 1, 0, 1, patches.get(path)))
+              .map(
+                  path ->
+                      FileDiff.builder(path)
+                          .status("added")
+                          .additions(1)
+                          .changes(1)
+                          .patch(patches.get(path))
+                          .build())
               .toList();
       var resolver = new DiffLineResolver(patches, paths, headFiles, changes);
       var ctx =

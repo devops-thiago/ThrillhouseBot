@@ -296,6 +296,11 @@ class RedactedSecretAcrossRoundsTest {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(FILE, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(FILE)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 }

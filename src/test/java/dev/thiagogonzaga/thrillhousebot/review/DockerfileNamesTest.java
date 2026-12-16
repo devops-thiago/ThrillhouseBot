@@ -121,8 +121,12 @@ class DockerfileNamesTest {
   @Test
   void theIacScanReportsTheRootFinalStageOfADockerfileProd() {
     var file =
-        new FileDiff(
-            "angular/Dockerfile-prod", "added", LINES.length, 0, LINES.length, added(LINES));
+        FileDiff.builder("angular/Dockerfile-prod")
+            .status("added")
+            .additions(LINES.length)
+            .changes(LINES.length)
+            .patch(added(LINES))
+            .build();
 
     var result = new SecurityScan(false, true, 3.5, List.of()).scan(List.of(file));
 

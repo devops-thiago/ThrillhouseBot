@@ -55,7 +55,8 @@ class PriorOverviewCarryoverTest {
 
   private static ReviewContextLoader.ReviewContext context(
       List<ReviewResponse> priorRounds, boolean headUnchanged) {
-    var file = new FileDiff("src/lib.rs", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("src/lib.rs").status("modified").additions(1).changes(1).patch("").build();
     return ReviewContextLoader.ReviewContext.builder(
             List.of(file), () -> new DiffLineResolver(Map.of()))
         .priorAiResponses(priorRounds)

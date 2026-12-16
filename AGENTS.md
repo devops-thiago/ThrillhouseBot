@@ -446,6 +446,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   `provenance` share a type, as `summaryPosted` and `summaryListsDoubleCheck` do, so each is set
   by name; left unset they are `NO_BASIS`, `NO_PROVENANCE` and false.
   `PostReviewRequestBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `GitHubPullRequestClient.FileDiff.builder(filename)` (#1759) names the file as GitHub does.
+  The three line counts are adjacent `int`s, and the patch, the rename source and the blob SHA
+  adjacent strings, so each is set by name; left unset a file has no status, no counts, no
+  patch, no rename source and no SHA. The component names stay GitHub's field names.
+  `FileDiffBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

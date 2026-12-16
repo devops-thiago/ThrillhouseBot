@@ -123,8 +123,14 @@ class FindingStateLifecycleTest {
     store(SCOPE, PR, "aaaa0002");
     var unchanged =
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "src/A.java", "modified", 1, 1, 2, "", null, "blob"));
+            GitHubPullRequestClient.FileDiff.builder("src/A.java")
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("blob")
+                .build());
 
     var changes =
         states.roundChanges(
@@ -441,15 +447,14 @@ class FindingStateLifecycleTest {
     when(ctx.files())
         .thenReturn(
             List.of(
-                new GitHubPullRequestClient.FileDiff(
-                    "src/A.java",
-                    "modified",
-                    1,
-                    1,
-                    2,
-                    "@@ -1 +1 @@\n-a();\n+b();",
-                    null,
-                    "blob-h")));
+                GitHubPullRequestClient.FileDiff.builder("src/A.java")
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch("@@ -1 +1 @@\n-a();\n+b();")
+                    .sha("blob-h")
+                    .build()));
     when(ctx.lineResolver())
         .thenReturn(new DiffLineResolver(Map.of("src/A.java", "@@ -1 +1 @@\n-a();\n+b();")));
     when(ctx.inlineComments()).thenReturn(List.of());

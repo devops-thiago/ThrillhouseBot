@@ -100,13 +100,12 @@ class ConfigKeyContextResolverTest {
   }
 
   private static FileDiff docDiff(String filename, String addedLine) {
-    return new FileDiff(
-        filename,
-        "modified",
-        1,
-        0,
-        1,
-        "@@ -10,2 +10,3 @@\n context line\n+" + addedLine + "\n more context");
+    return FileDiff.builder(filename)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -10,2 +10,3 @@\n context line\n+" + addedLine + "\n more context")
+        .build();
   }
 
   private String resolve(List<FileDiff> files) {
@@ -155,10 +154,17 @@ class ConfigKeyContextResolverTest {
     @Test
     void shouldIgnoreNonDocumentationFilesAndContextLines() {
       var javaFile =
-          new FileDiff(
-              "src/main/java/Service.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+ENV_VAR_HERE");
+          FileDiff.builder("src/main/java/Service.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+ENV_VAR_HERE")
+              .build();
       var contextOnly =
-          new FileDiff("README.md", "modified", 0, 0, 0, "@@ -1 +1 @@\n UNCHANGED_DOC_KEY");
+          FileDiff.builder("README.md")
+              .status("modified")
+              .patch("@@ -1 +1 @@\n UNCHANGED_DOC_KEY")
+              .build();
 
       assertEquals(List.of(), ConfigKeyContextResolver.extractTokens(List.of(javaFile)));
       assertEquals(List.of(), ConfigKeyContextResolver.extractTokens(List.of(contextOnly)));
@@ -307,7 +313,13 @@ class ConfigKeyContextResolverTest {
       // Inside a hunk "+++" is the added marker and content that starts with "++", such as
       // a "+++" front-matter delimiter line, not the file header.
       var patch = "@@ -1 +1,3 @@\n intro\n+++ `FRONT_MATTER_KEY` +++\n+`REAL_DOC_KEY` matters";
-      var doc = new FileDiff("README.md", "modified", 2, 0, 2, patch);
+      var doc =
+          FileDiff.builder("README.md")
+              .status("modified")
+              .additions(2)
+              .changes(2)
+              .patch(patch)
+              .build();
 
       assertEquals(
           List.of("FRONT_MATTER_KEY", "REAL_DOC_KEY"),
@@ -317,13 +329,13 @@ class ConfigKeyContextResolverTest {
     @Test
     void shouldIgnoreThePatchFileHeaderLine() {
       var withHeader =
-          new FileDiff(
-              "README.md",
-              "modified",
-              1,
-              0,
-              1,
-              "--- a/README.md\n+++ b/DOC_HEADER_KEY.md\n@@ -1 +1 @@\n+`REAL_DOC_KEY` matters");
+          FileDiff.builder("README.md")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch(
+                  "--- a/README.md\n+++ b/DOC_HEADER_KEY.md\n@@ -1 +1 @@\n+`REAL_DOC_KEY` matters")
+              .build();
 
       assertEquals(
           List.of("REAL_DOC_KEY"), ConfigKeyContextResolver.extractTokens(List.of(withHeader)));
@@ -446,25 +458,33 @@ class ConfigKeyContextResolverTest {
     @Test
     void shouldFindEnvironmentReadsOnAddedAndContextLinesOnly() {
       var added =
-          new FileDiff(
-              "a.cs",
-              "modified",
-              1,
-              0,
-              1,
-              "@@ -1 +1 @@\n+var v =" + " Environment.GetEnvironmentVariable(\"X_Y\");");
-      var context = new FileDiff("b.py", "modified", 0, 0, 0, "@@ -1 +1 @@\n x = os.getenv('X')");
-      var removed = new FileDiff("c.rs", "modified", 0, 1, 1, "@@ -1 +1 @@\n-env::var(\"X\")");
-      var noPatch = new FileDiff("d.go", "renamed", 0, 0, 0, null, "old.go");
+          FileDiff.builder("a.cs")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+var v =" + " Environment.GetEnvironmentVariable(\"X_Y\");")
+              .build();
+      var context =
+          FileDiff.builder("b.py")
+              .status("modified")
+              .patch("@@ -1 +1 @@\n x = os.getenv('X')")
+              .build();
+      var removed =
+          FileDiff.builder("c.rs")
+              .status("modified")
+              .deletions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n-env::var(\"X\")")
+              .build();
+      var noPatch = FileDiff.builder("d.go").status("renamed").previousFilename("old.go").build();
       // A hunk header's section text is neither an added nor a context line.
       var header =
-          new FileDiff(
-              "e.ts",
-              "modified",
-              1,
-              0,
-              1,
-              "@@ -30,6 +31,7 @@ const cfg = process.env.APP;\n const x = 1;\n+const y = 2;");
+          FileDiff.builder("e.ts")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -30,6 +31,7 @@ const cfg = process.env.APP;\n const x = 1;\n+const y = 2;")
+              .build();
 
       assertEquals(
           java.util.Set.of("a.cs", "b.py"),
@@ -479,29 +499,29 @@ class ConfigKeyContextResolverTest {
     @Test
     void shouldNotReadTheFileHeaderBeforeTheFirstHunkAsContent() {
       var pathOnly =
-          new FileDiff(
-              "src/process.env.ts",
-              "modified",
-              1,
-              0,
-              1,
-              """
+          FileDiff.builder("src/process.env.ts")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch(
+                  """
               --- a/src/process.env.ts
               +++ b/src/process.env.ts
               @@ -1 +1,2 @@
                const x = 1;
-              +const y = 2;""");
+              +const y = 2;""")
+              .build();
       var inHunk =
-          new FileDiff(
-              "counter.js",
-              "modified",
-              1,
-              0,
-              1,
-              """
+          FileDiff.builder("counter.js")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch(
+                  """
               @@ -1 +1,2 @@
                let n = 0;
-              +++n; const cap = process.env.CAP;""");
+              +++n; const cap = process.env.CAP;""")
+              .build();
 
       assertEquals(
           java.util.Set.of("counter.js"),
@@ -542,7 +562,13 @@ class ConfigKeyContextResolverTest {
           "+s := \"say \\\"os.Getenv(X)\\\" here\""
         })
     void shouldNotTakeAReadNamedInACommentOrLiteralForOne(String line) {
-      var file = new FileDiff("a.go", "modified", 1, 0, 1, "@@ -1 +1 @@\n" + line);
+      var file =
+          FileDiff.builder("a.go")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n" + line)
+              .build();
 
       assertTrue(ConfigKeyContextResolver.environmentReaders(List.of(file)).isEmpty());
     }
@@ -576,7 +602,13 @@ class ConfigKeyContextResolverTest {
           "+/* a\n+*/ x = 1 /* b\n+getenv(1)\n+*/"
         })
     void shouldNotTakeAReadNamedInsideAMultiLineLiteralOrCommentForOne(String lines) {
-      var file = new FileDiff("a.py", "modified", 1, 0, 1, "@@ -1 +1,6 @@\n" + lines);
+      var file =
+          FileDiff.builder("a.py")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1,6 @@\n" + lines)
+              .build();
 
       assertTrue(ConfigKeyContextResolver.environmentReaders(List.of(file)).isEmpty());
     }
@@ -611,7 +643,13 @@ class ConfigKeyContextResolverTest {
           "+v = os.getenv(\"X\")\n@@ -9 +9 @@\n+x = 1"
         })
     void shouldKeepAReadMadeBesideAMultiLineLiteralOrComment(String lines) {
-      var file = new FileDiff("a.py", "modified", 1, 0, 1, "@@ -1 +1,6 @@\n" + lines);
+      var file =
+          FileDiff.builder("a.py")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1,6 @@\n" + lines)
+              .build();
 
       assertEquals(
           java.util.Set.of("a.py"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
@@ -627,7 +665,13 @@ class ConfigKeyContextResolverTest {
           "+*limit = getenv(\"LIMIT\");"
         })
     void shouldKeepCodeThatOpensLikeAComment(String lines) {
-      var file = new FileDiff("a.c", "modified", 1, 0, 1, "@@ -1 +1 @@\n" + lines);
+      var file =
+          FileDiff.builder("a.c")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n" + lines)
+              .build();
 
       assertEquals(
           java.util.Set.of("a.c"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
@@ -637,8 +681,12 @@ class ConfigKeyContextResolverTest {
     @Test
     void shouldKeepAReadThatATrailingCommentFollows() {
       var file =
-          new FileDiff(
-              "a.go", "modified", 1, 0, 1, "@@ -1 +1 @@\n+v := os.Getenv(\"X\") // the limit");
+          FileDiff.builder("a.go")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+v := os.Getenv(\"X\") // the limit")
+              .build();
 
       assertEquals(
           java.util.Set.of("a.go"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
@@ -672,7 +720,13 @@ class ConfigKeyContextResolverTest {
           "+if c == '{' { v = getenv(\"X\") }"
         })
     void shouldKeepAReadInAnInterpolationOrBesideAStrayQuote(String line) {
-      var file = new FileDiff("a.x", "modified", 1, 0, 1, "@@ -1 +1 @@\n" + line);
+      var file =
+          FileDiff.builder("a.x")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n" + line)
+              .build();
 
       assertEquals(
           java.util.Set.of("a.x"), ConfigKeyContextResolver.environmentReaders(List.of(file)));
@@ -682,16 +736,26 @@ class ConfigKeyContextResolverTest {
     @Test
     void shouldFindTheEnvironmentReadsOfSwiftScalaAndPhp() {
       var swift =
-          new FileDiff(
-              "App.swift",
-              "modified",
-              1,
-              0,
-              1,
-              "@@ -1 +1 @@\n+let v = ProcessInfo.processInfo.environment[\"X_Y\"]");
+          FileDiff.builder("App.swift")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+let v = ProcessInfo.processInfo.environment[\"X_Y\"]")
+              .build();
       var scala =
-          new FileDiff("Boot.scala", "modified", 1, 0, 1, "@@ -1 +1 @@\n+val v = sys.env(\"X_Y\")");
-      var php = new FileDiff("boot.php", "modified", 1, 0, 1, "@@ -1 +1 @@\n+$v = $_ENV['X_Y'];");
+          FileDiff.builder("Boot.scala")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+val v = sys.env(\"X_Y\")")
+              .build();
+      var php =
+          FileDiff.builder("boot.php")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+$v = $_ENV['X_Y'];")
+              .build();
 
       assertEquals(
           java.util.Set.of("App.swift", "Boot.scala", "boot.php"),
@@ -1005,13 +1069,12 @@ class ConfigKeyContextResolverTest {
       givenRepository(path, "README.md");
       givenFile(path, "package limits\n\nvar max = os.Getenv(\"RATE_LIMIT_MAX\")\n");
       var change =
-          new FileDiff(
-              path,
-              "modified",
-              1,
-              0,
-              1,
-              "@@ -1,2 +1,3 @@\n package limits\n+var max = os.Getenv(\"RATE_LIMIT_MAX\")");
+          FileDiff.builder(path)
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,2 +1,3 @@\n package limits\n+var max = os.Getenv(\"RATE_LIMIT_MAX\")")
+              .build();
 
       var context =
           resolve(List.of(docDiff("README.md", "| `RATE_LIMIT_MAX` | max requests |"), change));
@@ -1091,8 +1154,12 @@ class ConfigKeyContextResolverTest {
       var context =
           resolve(
               List.of(
-                  new FileDiff(
-                      "src/main/java/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+int x = 1;")));
+                  FileDiff.builder("src/main/java/App.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch("@@ -1 +1 @@\n+int x = 1;")
+                      .build()));
 
       assertEquals("", context);
       verifyNoInteractions(prClient);
@@ -1296,7 +1363,8 @@ class ConfigKeyContextResolverTest {
 
     @Test
     void shouldSkipADocFileThatCarriesNoPatch() {
-      var noPatch = new FileDiff("README.md", "renamed", 0, 0, 0, null, "OLD.md");
+      var noPatch =
+          FileDiff.builder("README.md").status("renamed").previousFilename("OLD.md").build();
 
       assertEquals(List.of(), ConfigKeyContextResolver.extractTokens(List.of(noPatch)));
     }
@@ -1353,21 +1421,19 @@ class ConfigKeyContextResolverTest {
                       new TreeEntry("docs/README.md", "blob", 10)),
                   false));
       var reader =
-          new FileDiff(
-              "internal/server/routes.go",
-              "modified",
-              1,
-              0,
-              1,
-              "@@ -1,2 +1,3 @@\n package server\n+var limit = os.Getenv(\"RATE_LIMIT_MAX\")");
+          FileDiff.builder("internal/server/routes.go")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,2 +1,3 @@\n package server\n+var limit = os.Getenv(\"RATE_LIMIT_MAX\")")
+              .build();
       var docMentioningEnvironment =
-          new FileDiff(
-              "docs/README.md",
-              "modified",
-              1,
-              0,
-              1,
-              "@@ -1 +1 @@\n+    const limit = process.env.RATE_LIMIT_MAX;");
+          FileDiff.builder("docs/README.md")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+    const limit = process.env.RATE_LIMIT_MAX;")
+              .build();
 
       var candidates =
           resolver.candidatePaths(
