@@ -1689,7 +1689,11 @@ public class FollowUpAnalyzer {
     int end;
     if (i + 1 < spans.size()) {
       var next = spans.get(i + 1);
-      end = next.firstLine() == span.lastLine() ? next.at() : lineStarts[next.firstLine()] - 1;
+      // namingLine stops at or before next.firstLine(); <= and Math.max keep the slice valid
+      // locally without inspecting namingLine.
+      var boundary =
+          next.firstLine() <= span.lastLine() ? next.at() : lineStarts[next.firstLine()] - 1;
+      end = Math.max(start, boundary);
     } else {
       end = body.length();
     }
