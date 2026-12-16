@@ -9153,5 +9153,14 @@ class FollowUpAnalyzerTest {
     assertTrue(empty.clears().isEmpty());
     assertTrue(empty.declines().isEmpty());
     assertFalse(empty.namesPathAndLine("src/R.java", 10, "Resolved one"));
+
+    var wrappedBeforeDeclined =
+        "@thrillhousebot resolved\n"
+            + "@thrillhousebot declined `src/D.java:20` — Declined one\n"
+            + "Because.";
+    var dWrapped = FollowUpAnalyzer.ConversationDirectives.of(wrappedBeforeDeclined, BOT_ID);
+    assertFalse(dWrapped.clears("src/D.java", 20, "Declined one"));
+    assertTrue(dWrapped.declines("src/D.java", 20, "Declined one"));
+    assertEquals(List.of("Because."), dWrapped.declines().stream().map(c -> c.reason()).toList());
   }
 }
