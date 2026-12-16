@@ -53,8 +53,16 @@ class ContextEvidenceResolverTest {
       "Every renderer must escape untrusted text before it reaches the DOM.";
 
   private static ReviewResponse.Finding finding(String file, int line, String description) {
-    return new ReviewResponse.Finding(
-        "medium", "high", file, line, "Untested branch", description, "x", "y");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("Untested branch")
+        .description(description)
+        .suggestionOld("x")
+        .suggestionNew("y")
+        .build();
   }
 
   private static ContextEvidenceResolver.Round round(
@@ -526,8 +534,10 @@ class ContextEvidenceResolverTest {
   @Test
   void toleratesAScopeWithNoRulesAndAFindingWithNoProse() {
     var round = round(COVERAGE_SECTION, scoped("src/**", null, PATH));
-    var measured = new ReviewResponse.Finding("low", "low", PATH, 42, null, null, null, null);
-    var unmeasured = new ReviewResponse.Finding("low", "low", PATH, 12, null, null, null, null);
+    var measured =
+        ReviewResponse.Finding.builder().risk("low").confidence("low").file(PATH).line(42).build();
+    var unmeasured =
+        ReviewResponse.Finding.builder().risk("low").confidence("low").file(PATH).line(12).build();
 
     var onMeasured = evidence(round, measured);
     var onUnmeasured = evidence(round, unmeasured);

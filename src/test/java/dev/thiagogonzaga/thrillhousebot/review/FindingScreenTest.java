@@ -240,8 +240,16 @@ class FindingScreenTest {
   }
 
   private static ReviewResponse.Finding finding(String title) {
-    return new ReviewResponse.Finding(
-        "medium", "high", "a.java", 1, title, "desc", "old line", "new line");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file("a.java")
+        .line(1)
+        .title(title)
+        .description("desc")
+        .suggestionOld("old line")
+        .suggestionNew("new line")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {

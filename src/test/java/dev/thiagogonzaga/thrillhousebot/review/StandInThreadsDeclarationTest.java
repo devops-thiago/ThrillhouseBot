@@ -568,15 +568,14 @@ class StandInThreadsDeclarationTest {
   @ValueSource(booleans = {true, false})
   void aCarriedFindingIsReadOnItsOwnFileOnly(boolean earlierRound) {
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "svc/Dockerfile",
-            2,
-            "API token passed as build ARG is persisted in image metadata",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("svc/Dockerfile")
+            .line(2)
+            .title("API token passed as build ARG is persisted in image metadata")
+            .description("d")
+            .build();
     for (var model : MODELS) {
       var pullRequest =
           new PullRequest()

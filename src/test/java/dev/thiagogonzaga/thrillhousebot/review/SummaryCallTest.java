@@ -94,8 +94,16 @@ class SummaryCallTest {
   private static ReviewResponse oneFinding() {
     return new ReviewResponse(
         List.of(
-            new ReviewResponse.Finding(
-                "medium", "high", "a.java", 1, "A", "desc", "old line", "new line")),
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("a.java")
+                .line(1)
+                .title("A")
+                .description("desc")
+                .suggestionOld("old line")
+                .suggestionNew("new line")
+                .build()),
         List.of(),
         null);
   }
@@ -277,7 +285,16 @@ class SummaryCallTest {
   }
 
   private static ReviewResponse.Finding withRisk(String risk) {
-    return new ReviewResponse.Finding(risk, "high", "a.java", 1, "A", "desc", "old", "new");
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file("a.java")
+        .line(1)
+        .title("A")
+        .description("desc")
+        .suggestionOld("old")
+        .suggestionNew("new")
+        .build();
   }
 
   @Test

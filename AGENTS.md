@@ -451,6 +451,17 @@ also posts a finding through the publisher and finds its thread from the stored 
   adjacent strings, so each is set by name; left unset a file has no status, no counts, no
   patch, no rename source and no SHA. The component names stay GitHub's field names.
   `FileDiffBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `ReviewResponse.Finding.builder()` (#1757) takes no argument: seven of the nine components are
+  strings, with the risk beside the confidence, the title beside the description and the two
+  suggestion fields together, so each is set by name. `toBuilder()` carries the carried record
+  (`carriedId`) with the eight fields, and `with` and `carriedAs` copy through it. Two findings
+  that differ only in the carried record are equal, so
+  `FindingBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` compares the copy component by
+  component. A step that changes a finding copies it, with `with` or `toBuilder()`; only a place
+  that has no finding to start from calls `Finding.builder()`, and
+  `CarriedFindingIdentityTest.noStepOfTheReviewBuildsAChangedFindingAnew` lists those places.
+  Jackson still reads a finding through the canonical constructor, with `carriedId` ignored
+  (`FindingBuilderTest.aStoredFindingIsReadAndWrittenBackUnchanged`).
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
@@ -1421,9 +1432,10 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   A carried finding has its record's identity on it for the whole run
   (`ReviewResponse.Finding.carriedId`, set when it is placed, never read from or written to
   JSON, and no part of `equals`, `hashCode` or `toString`). **A step that changes a finding
-  builds the result with `Finding.with`, never with `new ReviewResponse.Finding(...)`**: the
-  constructor drops the identity, and the summary would then count a posted finding as left
-  out (`CarriedFindingIdentityTest` lists the three places that make a finding from nothing).
+  builds the result with `Finding.with` or a copy through `toBuilder()`, never with
+  `ReviewResponse.Finding.builder()` or `new ReviewResponse.Finding(...)`**: a finding built
+  from nothing has no identity, and the summary would then count a posted finding as left out
+  (`CarriedFindingIdentityTest` lists the three places that make a finding from nothing).
   What became of each record is read at the end, off the findings the review ended with
   (`NotGot.outcomeOf`), never from a finding's title, line or grade, which later steps
   change. A run that is superseded hands each finding on as one record (`Verified`: the

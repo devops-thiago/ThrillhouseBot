@@ -246,7 +246,15 @@ class DiffLineResolverBothSidesTest {
     void aQuoteOfADeletedFileStandsAtItsFirstLine() {
       var resolver = new DiffLineResolver(Map.of(FILE, "@@ -1,3 +0,0 @@\n-a();\n-b();\n-c();"));
       var cited =
-          new ReviewResponse.Finding("high", "high", FILE, 0, "T", "D", "b();\nc();", "x();");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file(FILE)
+              .title("T")
+              .description("D")
+              .suggestionOld("b();\nc();")
+              .suggestionNew("x();")
+              .build();
 
       assertEquals(
           Optional.of(new RemovedRange(2, 3, 1, 1)),

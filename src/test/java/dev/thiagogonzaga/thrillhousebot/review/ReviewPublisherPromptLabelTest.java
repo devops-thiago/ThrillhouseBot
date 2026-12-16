@@ -127,8 +127,13 @@ class ReviewPublisherPromptLabelTest {
         SummaryRequests.of("auth", "o", "r", 1, result(true, leakedSummary), false));
     var previous =
         List.of(
-            new ReviewResponse.Finding(
-                "high", "rust/Dockerfile", 9, LEAKED.title(), LEAKED.description(), null, null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .file("rust/Dockerfile")
+                .line(9)
+                .title(LEAKED.title())
+                .description(LEAKED.description())
+                .build());
     var delta =
         publisher.followUpDeltaSection(
             result(false, leakedSummary), false, previous, new DiffLineResolver(Map.of()));

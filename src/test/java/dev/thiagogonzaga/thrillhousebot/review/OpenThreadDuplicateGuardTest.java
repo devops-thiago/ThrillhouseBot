@@ -161,19 +161,24 @@ class OpenThreadDuplicateGuardTest {
   @Test
   void aListedRestatementOfAnOpenThreadOnAnotherFileIsDropped() {
     var listed =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "rust/src/main.rs",
-            3,
-            "sync_sensors fetches only the first page of the registry",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("rust/src/main.rs")
+            .line(3)
+            .title("sync_sensors fetches only the first page of the registry")
+            .description("d")
+            .build();
     // The same restatement, confident enough to post inline: the guard keeps it.
     var inline =
-        new ReviewResponse.Finding(
-            "medium", "high", listed.file(), 3, listed.title(), "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(listed.file())
+            .line(3)
+            .title(listed.title())
+            .description("d")
+            .build();
     // The open thread it restates is round one's pagination finding, on another file.
     assertEquals(CLIENT, pagination.file());
     assertFalse(FilePaths.same(pagination.file(), listed.file()));
@@ -198,35 +203,34 @@ class OpenThreadDuplicateGuardTest {
     // Identity (file, line, title) is PrSummaryGenerator.reRaises, the summary's fold: always a
     // duplicate. A reworded restatement is one only when it is no more severe than the open thread.
     var escalated =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            offByOneAgain.file(),
-            offByOneAgain.line(),
-            offByOneAgain.title(),
-            offByOneAgain.description(),
-            offByOneAgain.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file(offByOneAgain.file())
+            .line(offByOneAgain.line())
+            .title(offByOneAgain.title())
+            .description(offByOneAgain.description())
+            .suggestionOld(offByOneAgain.suggestionOld())
+            .build();
     var identical =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            offByOne.file(),
-            offByOne.line(),
-            "  " + offByOne.title().toUpperCase(java.util.Locale.ROOT) + " ",
-            "Different words entirely.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file(offByOne.file())
+            .line(offByOne.line())
+            .title("  " + offByOne.title().toUpperCase(java.util.Locale.ROOT) + " ")
+            .description("Different words entirely.")
+            .build();
     var lower =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            offByOneAgain.file(),
-            offByOneAgain.line(),
-            offByOneAgain.title(),
-            offByOneAgain.description(),
-            offByOneAgain.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file(offByOneAgain.file())
+            .line(offByOneAgain.line())
+            .title(offByOneAgain.title())
+            .description(offByOneAgain.description())
+            .suggestionOld(offByOneAgain.suggestionOld())
+            .build();
 
     var guarded =
         guard(new ReviewResponse(List.of(escalated, identical, lower), List.of(), null), threads);
@@ -252,15 +256,15 @@ class OpenThreadDuplicateGuardTest {
   }
 
   private static ReviewResponse.Finding withRisk(ReviewResponse.Finding f, String risk) {
-    return new ReviewResponse.Finding(
-        risk,
-        f.confidence(),
-        f.file(),
-        f.line(),
-        f.title(),
-        f.description(),
-        f.suggestionOld(),
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(f.confidence())
+        .file(f.file())
+        .line(f.line())
+        .title(f.title())
+        .description(f.description())
+        .suggestionOld(f.suggestionOld())
+        .build();
   }
 
   @Test
@@ -607,8 +611,15 @@ class OpenThreadDuplicateGuardTest {
 
   private static ReviewResponse.Finding finding(
       String file, int line, String title, String anchor) {
-    return new ReviewResponse.Finding(
-        "high", "high", file, line, title, title + ", described.", anchor, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(title + ", described.")
+        .suggestionOld(anchor)
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment thread(

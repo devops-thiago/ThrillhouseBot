@@ -160,8 +160,14 @@ class VerdictBuilderTest {
     var findings = new ArrayList<ReviewResponse.Finding>();
     for (var i = 0; i < posted; i++) {
       var finding =
-          new ReviewResponse.Finding(
-              "low", "medium", "a.java", i + 1, "Finding " + i, "d", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("medium")
+              .file("a.java")
+              .line(i + 1)
+              .title("Finding " + i)
+              .description("d")
+              .build();
       findings.add(i < verified ? finding : FindingVerificationService.markUnscreened(finding));
     }
     return new ReviewResponse(findings, List.of(), null);
@@ -1264,8 +1270,14 @@ class VerdictBuilderTest {
   private static final ReviewResponse PRIOR_RESPONSE =
       new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "high", "src/Gone.java", 10, "Unsafe regex", "d", "quote(label)", null)),
+              ReviewResponse.Finding.builder()
+                  .risk("high")
+                  .file("src/Gone.java")
+                  .line(10)
+                  .title("Unsafe regex")
+                  .description("d")
+                  .suggestionOld("quote(label)")
+                  .build()),
           List.of(),
           null);
 
@@ -1371,16 +1383,17 @@ class VerdictBuilderTest {
   private static final ReviewResponse RACE_PRIOR_RESPONSE =
       new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "medium",
-                  "low",
-                  RACE_FILE,
-                  60,
-                  RACE_TITLE,
-                  "pause() checks for an existing PausedPr and then inserts one; two deliveries"
-                      + " can both pass the check before either inserts.",
-                  "if (repository.find(pr) == null) {",
-                  null)),
+              ReviewResponse.Finding.builder()
+                  .risk("medium")
+                  .confidence("low")
+                  .file(RACE_FILE)
+                  .line(60)
+                  .title(RACE_TITLE)
+                  .description(
+                      "pause() checks for an existing PausedPr and then inserts one; two deliveries"
+                          + " can both pass the check before either inserts.")
+                  .suggestionOld("if (repository.find(pr) == null) {")
+                  .build()),
           List.of(),
           null);
 
@@ -2137,7 +2150,14 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             config);
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var response = new ReviewResponse(List.of(hedged), List.of(), null);
 
     var result =
@@ -2165,7 +2185,14 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             config);
     var hedged =
-        new ReviewResponse.Finding("critical", "medium", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("medium")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var response = new ReviewResponse(List.of(hedged), List.of(), null);
 
     var result =
@@ -2189,7 +2216,14 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.COMMENT, held.reviewState());
 
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var nonBlocking =
         defaults.build(
             contextWithLineCapOmissions(0),
@@ -2392,8 +2426,22 @@ class VerdictBuilderTest {
     var carried =
         new SupersededFindingsCarryover.Carried(
             Stream.of(
-                    new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null),
-                    new ReviewResponse.Finding("low", "low", "b.java", 2, "u", "d", null, null))
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("t")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .confidence("low")
+                        .file("b.java")
+                        .line(2)
+                        .title("u")
+                        .description("d")
+                        .build())
                 .map(VerdictBuilderTest::verifiedEarlier)
                 .toList());
     // What the round did with them: a call got the first and its verifier turned it down; the
@@ -2527,7 +2575,15 @@ class VerdictBuilderTest {
   void everyScopeNoteSharesOneBlockquoteInAFixedOrder() {
     var carried =
         new SupersededFindingsCarryover.Carried(
-            Stream.of(new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null))
+            Stream.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("t")
+                        .description("d")
+                        .build())
                 .map(VerdictBuilderTest::verifiedEarlier)
                 .toList());
     var ctx = scopedContext(List.of("payments/"), carried, "it could not be read as a zip archive");
@@ -2648,7 +2704,14 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             (BlockingStrictness) null);
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var response = new ReviewResponse(List.of(hedged), List.of(), null);
 
     var result =
@@ -2678,8 +2741,14 @@ class VerdictBuilderTest {
   private static final ReviewResponse CARRIED_ROUND =
       new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "medium", CARRIED_FILE, 166, "Undecodable content", "d", CARRIED_ANCHOR, null)),
+              ReviewResponse.Finding.builder()
+                  .risk("medium")
+                  .file(CARRIED_FILE)
+                  .line(166)
+                  .title("Undecodable content")
+                  .description("d")
+                  .suggestionOld(CARRIED_ANCHOR)
+                  .build()),
           List.of(),
           null);
 
@@ -2781,8 +2850,14 @@ class VerdictBuilderTest {
   private static final VerdictBuilder.DiffStats ONE_FILE = new VerdictBuilder.DiffStats(1, 1, 0);
 
   private static ReviewResponse.Finding aiFinding(String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "a.java", 1, "sink", "reaches a sink", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("a.java")
+        .line(1)
+        .title("sink")
+        .description("reaches a sink")
+        .build();
   }
 
   private static ReviewResponse responseWithFindings(ReviewResponse.Finding... findings) {
@@ -2999,19 +3074,23 @@ class VerdictBuilderTest {
   @Test
   void aDisclosureWhoseUnverifiedFindingsAllLeftDisclosesNothing() {
     var secret =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "Config.java",
-            3,
-            SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (ghp_…, 40 chars)",
-            "d\n\n" + SecurityScan.PROVENANCE,
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Config.java")
+            .line(3)
+            .title(SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (ghp_…, 40 chars)")
+            .description("d\n\n" + SecurityScan.PROVENANCE)
+            .build();
     var posted = new ArrayList<>(postedFindings(1, 1).findings());
     posted.add(
-        new ReviewResponse.Finding(
-            "low", "medium", "a.java", 9, "No description", null, null, null));
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("medium")
+            .file("a.java")
+            .line(9)
+            .title("No description")
+            .build());
     posted.add(secret);
 
     var coverage =
@@ -3028,7 +3107,14 @@ class VerdictBuilderTest {
   void aFindingTheVerifierLeftUnscreenedCountsAsUncoveredThoughItHadNoDescription() {
     // The fail-open path gives a finding with no description the note itself, so a null
     // description on a posted finding never hides an unverified one.
-    var bare = new ReviewResponse.Finding("low", "high", "a.java", 4, "Bare", null, null, null);
+    var bare =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("a.java")
+            .line(4)
+            .title("Bare")
+            .build();
 
     var coverage =
         VerdictBuilder.postedCoverage(
@@ -3044,15 +3130,14 @@ class VerdictBuilderTest {
     // one is still a model finding the verifier screened.
     var lookalike =
         FindingVerificationService.markUnscreened(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "Config.java",
-                3,
-                SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (from the model)",
-                "The model's own words.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("Config.java")
+                .line(3)
+                .title(SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (from the model)")
+                .description("The model's own words.")
+                .build());
 
     assertEquals(
         new VerificationCoverage(1, 0),
@@ -3369,10 +3454,32 @@ class VerdictBuilderTest {
   @Test
   void checkFailOnModesControlConclusionWithoutChangingReviewState() {
     var medium =
-        new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "desc", null, null);
-    var low = new ReviewResponse.Finding("low", "high", "a.java", 2, "Low", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("desc")
+            .build();
+    var low =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("a.java")
+            .line(2)
+            .title("Low")
+            .description("desc")
+            .build();
     var highLowConf =
-        new ReviewResponse.Finding("high", "low", "a.java", 3, "Hedged", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("a.java")
+            .line(3)
+            .title("Hedged")
+            .description("desc")
+            .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
 
     var mediumResult =
@@ -3454,8 +3561,14 @@ class VerdictBuilderTest {
                 contextWithRepoCheckFailOn(CheckFailOn.ANY),
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "low", "high", "a.java", 2, "Low", "d", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("low")
+                            .confidence("high")
+                            .file("a.java")
+                            .line(2)
+                            .title("Low")
+                            .description("d")
+                            .build()),
                     List.of(),
                     null),
                 CI_CLEAR,
@@ -3469,8 +3582,14 @@ class VerdictBuilderTest {
                 contextWithRepoCheckFailOn(CheckFailOn.BLOCKING),
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "low", "high", "a.java", 2, "Low", "d", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("low")
+                            .confidence("high")
+                            .file("a.java")
+                            .line(2)
+                            .title("Low")
+                            .description("d")
+                            .build()),
                     List.of(),
                     null),
                 CI_CLEAR,
@@ -3488,7 +3607,15 @@ class VerdictBuilderTest {
     when(review.blockingStrictness()).thenReturn("balanced");
     when(review.checkFailOn()).thenReturn("medium");
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
-    var med = new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "d", null, null);
+    var med =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("d")
+            .build();
 
     var mediumBuilder =
         new VerdictBuilder(
@@ -3530,7 +3657,15 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             (CheckFailOn) null);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
-    var med = new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "d", null, null);
+    var med =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("d")
+            .build();
     var res =
         nullBuilder.build(
             contextWithRepoCheckFailOn(null),
@@ -3570,15 +3705,27 @@ class VerdictBuilderTest {
     var prior =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "medium", "low", "src/Gone.java", 10, "Unsafe regex", "d", null, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("medium")
+                    .confidence("low")
+                    .file("src/Gone.java")
+                    .line(10)
+                    .title("Unsafe regex")
+                    .description("d")
+                    .build()),
             List.of(),
             null);
     var current =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "high", "high", "src/Gone.java", 10, "Unsafe regex", "d", null, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("high")
+                    .file("src/Gone.java")
+                    .line(10)
+                    .title("Unsafe regex")
+                    .description("d")
+                    .build()),
             List.of(),
             null);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
@@ -3631,7 +3778,15 @@ class VerdictBuilderTest {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
     var low =
         new ReviewResponse(
-            List.of(new ReviewResponse.Finding("low", "high", "a.java", 1, "Low", "d", null, null)),
+            List.of(
+                ReviewResponse.Finding.builder()
+                    .risk("low")
+                    .confidence("high")
+                    .file("a.java")
+                    .line(1)
+                    .title("Low")
+                    .description("d")
+                    .build()),
             List.of(),
             null);
 

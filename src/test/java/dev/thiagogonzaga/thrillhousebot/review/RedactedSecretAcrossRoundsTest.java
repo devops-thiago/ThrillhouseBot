@@ -95,18 +95,20 @@ class RedactedSecretAcrossRoundsTest {
 
   /** The model's own finding on the secret's line, quoting it — a defect the scan does not own. */
   private ReviewResponse.Finding modelFinding() {
-    return new ReviewResponse.Finding(
-        "critical",
-        "high",
-        FILE,
-        5,
-        TITLE,
-        "Docs promise operators configure PAYMENT_API_KEY through deployment variables;"
-            + " config.py hardcodes `"
-            + secretLine
-            + "` instead.",
-        secretLine,
-        "PAYMENT_API_KEY = os.environ[\"PAYMENT_API_KEY\"]");
+    return ReviewResponse.Finding.builder()
+        .risk("critical")
+        .confidence("high")
+        .file(FILE)
+        .line(5)
+        .title(TITLE)
+        .description(
+            "Docs promise operators configure PAYMENT_API_KEY through deployment variables;"
+                + " config.py hardcodes `"
+                + secretLine
+                + "` instead.")
+        .suggestionOld(secretLine)
+        .suggestionNew("PAYMENT_API_KEY = os.environ[\"PAYMENT_API_KEY\"]")
+        .build();
   }
 
   @Test
@@ -152,15 +154,16 @@ class RedactedSecretAcrossRoundsTest {
     var drifted =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    unlocatable.risk(),
-                    unlocatable.confidence(),
-                    unlocatable.file(),
-                    unlocatable.line(),
-                    unlocatable.title(),
-                    unlocatable.description(),
-                    "PAYMENT_KEY = settings.get(\"key\")",
-                    unlocatable.suggestionNew()),
+                ReviewResponse.Finding.builder()
+                    .risk(unlocatable.risk())
+                    .confidence(unlocatable.confidence())
+                    .file(unlocatable.file())
+                    .line(unlocatable.line())
+                    .title(unlocatable.title())
+                    .description(unlocatable.description())
+                    .suggestionOld("PAYMENT_KEY = settings.get(\"key\")")
+                    .suggestionNew(unlocatable.suggestionNew())
+                    .build(),
                 stored.findings().get(1)),
             List.of(),
             null);

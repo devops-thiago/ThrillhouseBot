@@ -49,8 +49,14 @@ class WriteAccessGatesTest {
   private static final VerifiedWriters UNCONFIRMED = VerifiedWriters.none();
 
   private static final ReviewResponse.Finding INJECTION =
-      new ReviewResponse.Finding(
-          "critical", "high", "src/A.java", 10, "SQL injection", "raw query", null, null);
+      ReviewResponse.Finding.builder()
+          .risk("critical")
+          .confidence("high")
+          .file("src/A.java")
+          .line(10)
+          .title("SQL injection")
+          .description("raw query")
+          .build();
 
   private static final String PREVIOUS_JSON =
       """

@@ -1463,8 +1463,16 @@ class ReviewContextLoaderTest {
   class SupersededRunCarryover {
 
     private static final ReviewResponse.Finding CARRIED =
-        new ReviewResponse.Finding(
-            "high", "high", "src/Main.java", 10, "Carried finding", "d", "guard(x)", "guard(x, y)");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Carried finding")
+            .description("d")
+            .suggestionOld("guard(x)")
+            .suggestionNew("guard(x, y)")
+            .build();
 
     private static final String POSTED_ROUND_JSON =
         """
@@ -2537,13 +2545,30 @@ class ReviewContextLoaderTest {
           List.of(
               new ReviewResponse(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "medium", "high", "a.java", 1, "T", "d", "o", "n")),
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .confidence("high")
+                          .file("a.java")
+                          .line(1)
+                          .title("T")
+                          .description("d")
+                          .suggestionOld("o")
+                          .suggestionNew("n")
+                          .build()),
                   List.of(),
                   null),
               new ReviewResponse(
                   List.of(
-                      new ReviewResponse.Finding("low", "high", "b.java", 2, "U", "d", "o", "n")),
+                      ReviewResponse.Finding.builder()
+                          .risk("low")
+                          .confidence("high")
+                          .file("b.java")
+                          .line(2)
+                          .title("U")
+                          .description("d")
+                          .suggestionOld("o")
+                          .suggestionNew("n")
+                          .build()),
                   List.of(),
                   null));
       when(followUpAnalyzer.parsePreviousResponses(List.of(priorJson, olderJson)))

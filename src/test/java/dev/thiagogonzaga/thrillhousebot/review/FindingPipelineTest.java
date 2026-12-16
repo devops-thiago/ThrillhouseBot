@@ -163,8 +163,16 @@ class FindingPipelineTest {
   }
 
   private static ReviewResponse.Finding finding(String file, String title) {
-    return new ReviewResponse.Finding(
-        "medium", "high", file, 1, title, "desc", "old line", "new line");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(file)
+        .line(1)
+        .title(title)
+        .description("desc")
+        .suggestionOld("old line")
+        .suggestionNew("new line")
+        .build();
   }
 
   private static DiffBudgetPlanner.DiffBatch batch(String name) {
@@ -209,9 +217,30 @@ class FindingPipelineTest {
    */
   private static final List<ReviewResponse.Finding> PRIOR =
       List.of(
-          new ReviewResponse.Finding("high", "b.java", 1, "P1", "d", "p1();", null),
-          new ReviewResponse.Finding("high", "a.java", 1, "P2", "d", "p2();", null),
-          new ReviewResponse.Finding("high", "c.java", 1, "P3", "d", "p3();", null));
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file("b.java")
+              .line(1)
+              .title("P1")
+              .description("d")
+              .suggestionOld("p1();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file("a.java")
+              .line(1)
+              .title("P2")
+              .description("d")
+              .suggestionOld("p2();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file("c.java")
+              .line(1)
+              .title("P3")
+              .description("d")
+              .suggestionOld("p3();")
+              .build());
 
   /** The default context on a follow-up round after {@link #PRIOR}. */
   private static ReviewContextLoader.ReviewContext reviewContextAfterPrior() {
@@ -552,7 +581,14 @@ class FindingPipelineTest {
 
   /** A finding the review routes to "Things to double-check": low confidence, risk below high. */
   private static ReviewResponse.Finding doubleCheckFinding(String file, int line, String title) {
-    return new ReviewResponse.Finding("medium", "low", file, line, title, title, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("low")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(title)
+        .build();
   }
 
   /** A prior round that raised exactly {@code finding}. */
@@ -782,15 +818,14 @@ class FindingPipelineTest {
           .thenReturn(
               new ReviewResponse(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "medium",
-                          "high",
-                          "src/A.java",
-                          12,
-                          "Teto ignorado",
-                          description,
-                          null,
-                          null)),
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .confidence("high")
+                          .file("src/A.java")
+                          .line(12)
+                          .title("Teto ignorado")
+                          .description(description)
+                          .build()),
                   List.of(),
                   null));
 
@@ -836,15 +871,14 @@ class FindingPipelineTest {
             .build();
     var plan = singleBatchPlan(batch("a.java"), List.of());
     var confident =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/A.java",
-            12,
-            "Reworded message drops the 30s floor",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/A.java")
+            .line(12)
+            .title("Reworded message drops the 30s floor")
+            .description("d")
+            .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
             new ReviewResponse(
@@ -875,27 +909,27 @@ class FindingPipelineTest {
   @Test
   void anAnchoredClassIsPlacedTheSameOnBothLanes() {
     var hedged =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "Dockerfile",
-            7,
-            "container image finding",
-            "The Dockerfile never adds a USER directive, so the published service runs as root.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("Dockerfile")
+            .line(7)
+            .title("container image finding")
+            .description(
+                "The Dockerfile never adds a USER directive, so the published service runs as root.")
+            .build();
     // An unpinned base image, the class whose anchored line the calibrator reads (#926).
     var unpinned =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "Dockerfile",
-            1,
-            "Base image is not pinned",
-            "FROM node:20-alpine is an unpinned base image: the tag moves, so two builds of this"
-                + " commit can resolve to different images. Pin it by digest.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("Dockerfile")
+            .line(1)
+            .title("Base image is not pinned")
+            .description(
+                "FROM node:20-alpine is an unpinned base image: the tag moves, so two builds of this"
+                    + " commit can resolve to different images. Pin it by digest.")
+            .build();
     var template =
         PromptInputs.builder()
             .diff("d")
@@ -2639,7 +2673,15 @@ class FindingPipelineTest {
 
   /** Verified against the superseded head. It quotes no line, so any diff of b.java holds it. */
   private static final ReviewResponse.Finding CARRIED_ON_B =
-      new ReviewResponse.Finding("high", "high", "b.java", 0, "Carried on b", "d", "", "fix();");
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file("b.java")
+          .title("Carried on b")
+          .description("d")
+          .suggestionOld("")
+          .suggestionNew("fix();")
+          .build();
 
   private static List<FileDiff> filesWithBOf(String blobOfB) {
     return List.of(
@@ -3107,19 +3149,28 @@ class FindingPipelineTest {
   }
 
   private static final ReviewResponse.Finding CARRIED_REFUND_WITHOUT_AUTHORIZATION =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          "b.java",
-          1,
-          "Missing authorization check before issuing the refund",
-          "Any signed-in user can call issueRefund for an order of another account: the handler"
-              + " never compares the order's owner with the caller.",
-          "",
-          "requireOwner(order, caller);");
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file("b.java")
+          .line(1)
+          .title("Missing authorization check before issuing the refund")
+          .description(
+              "Any signed-in user can call issueRefund for an order of another account: the handler"
+                  + " never compares the order's owner with the caller.")
+          .suggestionOld("")
+          .suggestionNew("requireOwner(order, caller);")
+          .build();
 
   private static ReviewResponse.Finding onB(String risk, int line, String title, String text) {
-    return new ReviewResponse.Finding(risk, "high", "b.java", line, title, text, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file("b.java")
+        .line(line)
+        .title(title)
+        .description(text)
+        .build();
   }
 
   private static final String PAID_TWICE =
@@ -3193,15 +3244,16 @@ class FindingPipelineTest {
   }
 
   private static final ReviewResponse.Finding CARRIED_CARD_NUMBER_IN_THE_LOG =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "b.java",
-          1,
-          "Refund amount is logged with the card number",
-          "The log line prints the full card number beside the refund amount.",
-          "",
-          "log.info(masked);");
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("b.java")
+          .line(1)
+          .title("Refund amount is logged with the card number")
+          .description("The log line prints the full card number beside the refund amount.")
+          .suggestionOld("")
+          .suggestionNew("log.info(masked);")
+          .build();
 
   /**
    * A rejection on this head under the carried HIGH finding's title, in other words and anywhere in
@@ -3263,8 +3315,16 @@ class FindingPipelineTest {
   /** A carried finding as the earlier run left it: it quotes no line, and suggests a fix. */
   private static ReviewResponse.Finding carriedOnB(
       String risk, int line, String title, String description) {
-    return new ReviewResponse.Finding(
-        risk, "high", "b.java", line, title, description, "", "fix();");
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file("b.java")
+        .line(line)
+        .title(title)
+        .description(description)
+        .suggestionOld("")
+        .suggestionNew("fix();")
+        .build();
   }
 
   private static final String MAY_BE_NULL =
@@ -3289,27 +3349,28 @@ class FindingPipelineTest {
                 40,
                 "Missing null check",
                 "`user` can be null here when the session has expired, and it is dereferenced."),
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "b.java",
-                200,
-                "Missing null check",
-                "`config.get(key)` returns null for an unknown key and the result is dereferenced.",
-                "var limit = config.get(key).intValue();",
-                null)),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("b.java")
+                .line(200)
+                .title("Missing null check")
+                .description(
+                    "`config.get(key)` returns null for an unknown key and the result is dereferenced.")
+                .suggestionOld("var limit = config.get(key).intValue();")
+                .build()),
         Arguments.of(
             carriedOnB(
                 "high", 40, "Exception swallowed", "loadConfig hides a failed read of the file."),
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "b.java",
-                120,
-                "Exception swallowed",
-                "saveConfig reports success after a failed write.",
-                "} catch (IOException e) {",
-                null)),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("b.java")
+                .line(120)
+                .title("Exception swallowed")
+                .description("saveConfig reports success after a failed write.")
+                .suggestionOld("} catch (IOException e) {")
+                .build()),
         Arguments.of(
             carriedOnB("high", 40, "User may be absent", "This value can be null."),
             onB("high", 200, "Config key may be absent", "This value can be null.")),
@@ -3322,15 +3383,16 @@ class FindingPipelineTest {
                 40,
                 "Retry limit is never validated",
                 "The key `payments.retry.max` is read as an int and never checked against zero."),
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "b.java",
-                90,
-                "Retry limit is never validated",
-                "The key `refunds.retry.max` is read as an int and never checked against zero.",
-                "int max = cfg.getInt(\"refunds.retry.max\");",
-                null)));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("b.java")
+                .line(90)
+                .title("Retry limit is never validated")
+                .description(
+                    "The key `refunds.retry.max` is read as an int and never checked against zero.")
+                .suggestionOld("int max = cfg.getInt(\"refunds.retry.max\");")
+                .build()));
   }
 
   @ParameterizedTest
@@ -3440,8 +3502,15 @@ class FindingPipelineTest {
   @Test
   void aCarriedFindingALaterStepRetitlesIsCountedAsPosted() {
     var carried =
-        new ReviewResponse.Finding(
-            "high", "high", "b.java", 0, "Breaks what the linked issue asks", "d", "", "fix();");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("b.java")
+            .title("Breaks what the linked issue asks")
+            .description("d")
+            .suggestionOld("")
+            .suggestionNew("fix();")
+            .build();
 
     var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", LINKED_228);
 
@@ -3451,16 +3520,17 @@ class FindingPipelineTest {
   }
 
   private static final ReviewResponse.Finding CARRIED_UNMET_CRITERION =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          "b.java",
-          0,
-          "Charges outside the renewal month",
-          "The acceptance criterion for annual-plan subscribers charged only in their renewal"
-              + " month is unmet.",
-          "",
-          "fix();");
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file("b.java")
+          .title("Charges outside the renewal month")
+          .description(
+              "The acceptance criterion for annual-plan subscribers charged only in their renewal"
+                  + " month is unmet.")
+          .suggestionOld("")
+          .suggestionNew("fix();")
+          .build();
 
   /**
    * A carried finding no call got, on a changed file, reports an unmet criterion of the linked
@@ -3488,15 +3558,16 @@ class FindingPipelineTest {
   void aLowRiskCarriedFindingThisReviewCouldNotConfirmIsRaisedInRiskOnlyAndCountedAsRegraded() {
     var c = CARRIED_UNMET_CRITERION;
     var lowRisk =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            c.file(),
-            c.line(),
-            c.title(),
-            c.description(),
-            c.suggestionOld(),
-            c.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file(c.file())
+            .line(c.line())
+            .title(c.title())
+            .description(c.description())
+            .suggestionOld(c.suggestionOld())
+            .suggestionNew(c.suggestionNew())
+            .build();
 
     var result = onlyAJavaIsRead(lowRisk, "blob-b", "blob-b2", LINKED_228);
 
@@ -3543,16 +3614,17 @@ class FindingPipelineTest {
   @Test
   void aCarriedFindingWhoseRiskALaterStepRaisesIsNotSaidToBeAsItWasLeft() {
     var carried =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            "b.java",
-            0,
-            "Charges outside the renewal month",
-            "The acceptance criterion for annual-plan subscribers charged only in their renewal"
-                + " month is unmet.",
-            "",
-            "fix();");
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("b.java")
+            .title("Charges outside the renewal month")
+            .description(
+                "The acceptance criterion for annual-plan subscribers charged only in their renewal"
+                    + " month is unmet.")
+            .suggestionOld("")
+            .suggestionNew("fix();")
+            .build();
 
     var result = onlyAJavaIsRead(carried, "blob-b", "blob-b", LINKED_228);
 
@@ -3589,8 +3661,16 @@ class FindingPipelineTest {
   @Test
   void aCarriedFindingIsHeldToTheLitigatedAnchorAtTheGradeItWasVerifiedWith() {
     var carried =
-        new ReviewResponse.Finding(
-            "medium", "high", "b.java", 10, "Reworded message drops the floor", "d", "", "fix();");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("b.java")
+            .line(10)
+            .title("Reworded message drops the floor")
+            .description("d")
+            .suggestionOld("")
+            .suggestionNew("fix();")
+            .build();
 
     var result = onlyAJavaIsReadWithBLitigated(carried);
 
@@ -3603,8 +3683,16 @@ class FindingPipelineTest {
   @Test
   void aCarriedFindingVerifiedAtLowConfidenceIsWithheldOnALitigatedAnchor() {
     var carried =
-        new ReviewResponse.Finding(
-            "medium", "low", "b.java", 10, "Reworded message drops the floor", "d", "", "fix();");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("b.java")
+            .line(10)
+            .title("Reworded message drops the floor")
+            .description("d")
+            .suggestionOld("")
+            .suggestionNew("fix();")
+            .build();
 
     var result = onlyAJavaIsReadWithBLitigated(carried);
 
@@ -3621,7 +3709,15 @@ class FindingPipelineTest {
           + " is unmet.";
 
   private static ReviewResponse.Finding carriedOn(String file, String title, String description) {
-    return new ReviewResponse.Finding("high", "high", file, 0, title, description, "", "fix();");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .title(title)
+        .description(description)
+        .suggestionOld("")
+        .suggestionNew("fix();")
+        .build();
   }
 
   /** Six findings a superseded run left: b.java is unchanged since, c.java changed. */
@@ -3632,8 +3728,16 @@ class FindingPipelineTest {
           carriedOn("b.java", "Turned down by this review's verifier", "d"),
           carriedOn("c.java", "Cannot be confirmed here", "d"),
           carriedOn("c.java", "Charges outside the renewal month", UNMET),
-          new ReviewResponse.Finding(
-              "high", "high", "b.java", 3, "Its code is gone", "d", "nowhere();", "fix();"));
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("b.java")
+              .line(3)
+              .title("Its code is gone")
+              .description("d")
+              .suggestionOld("nowhere();")
+              .suggestionNew("fix();")
+              .build());
 
   private static List<FileDiff> threeFiles(String blobOfC) {
     return List.of(
@@ -4013,15 +4117,15 @@ class FindingPipelineTest {
             .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("Dockerfile")), true).build();
     var raised =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            "Dockerfile",
-            1,
-            "container runs as root",
-            "The Dockerfile never adds a USER directive, so the published service runs as root.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file("Dockerfile")
+            .line(1)
+            .title("container runs as root")
+            .description(
+                "The Dockerfile never adds a USER directive, so the published service runs as root.")
+            .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
@@ -4029,15 +4133,14 @@ class FindingPipelineTest {
             inv ->
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "low",
-                            "low",
-                            raised.file(),
-                            raised.line(),
-                            raised.title(),
-                            raised.description(),
-                            null,
-                            null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("low")
+                            .confidence("low")
+                            .file(raised.file())
+                            .line(raised.line())
+                            .title(raised.title())
+                            .description(raised.description())
+                            .build()),
                     List.of(),
                     null));
 
@@ -4070,15 +4173,14 @@ class FindingPipelineTest {
             .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("Dockerfile")), true).build();
     var raised =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            "dockerfile",
-            2,
-            "busybox image is unpinned",
-            "COPY --from=busybox:1.36 names an image with no digest, a mutable tag.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file("dockerfile")
+            .line(2)
+            .title("busybox image is unpinned")
+            .description("COPY --from=busybox:1.36 names an image with no digest, a mutable tag.")
+            .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
@@ -4955,15 +5057,15 @@ class FindingPipelineTest {
       boolean batched, boolean clipped) throws Exception {
     var session = persistedSession();
     var code =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "src/main/java/Foo.java",
-            10,
-            "Null check missing",
-            "d",
-            "x();",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("src/main/java/Foo.java")
+            .line(10)
+            .title("Null check missing")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
     var files =
         List.of(
             FileDiff.builder("pom.xml")
@@ -5323,10 +5425,49 @@ class FindingPipelineTest {
     // below leaves room for exactly one, and the overview keeps its own (larger) share unclamped.
     var desc =
         "this description exists to make one serialized finding the dominant cost ".repeat(3);
-    var high = new ReviewResponse.Finding("high", "high", "a.java", 1, "H", desc, "o", "n");
-    var medium = new ReviewResponse.Finding("medium", "high", "a.java", 3, "M", desc, "o", "n");
-    var nullRisk = new ReviewResponse.Finding(null, "high", "a.java", 2, "N", desc, "o", "n");
-    var critical = new ReviewResponse.Finding("critical", "high", "b.java", 1, "C", desc, "o", "n");
+    var high =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("H")
+            .description(desc)
+            .suggestionOld("o")
+            .suggestionNew("n")
+            .build();
+    var medium =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(3)
+            .title("M")
+            .description(desc)
+            .suggestionOld("o")
+            .suggestionNew("n")
+            .build();
+    var nullRisk =
+        ReviewResponse.Finding.builder()
+            .confidence("high")
+            .file("a.java")
+            .line(2)
+            .title("N")
+            .description(desc)
+            .suggestionOld("o")
+            .suggestionNew("n")
+            .build();
+    var critical =
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("b.java")
+            .line(1)
+            .title("C")
+            .description(desc)
+            .suggestionOld("o")
+            .suggestionNew("n")
+            .build();
 
     var tokenCounter = new TokenCounter();
     // The overview the pipeline will build (scope header + per-file rows), so the budget below is
@@ -6589,15 +6730,16 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     var raised =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "a.java",
-            2,
-            "Unescaped splice",
-            "purpose reaches the sink raw",
-            "render(purpose);",
-            "render(escape(purpose));");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("a.java")
+            .line(2)
+            .title("Unescaped splice")
+            .description("purpose reaches the sink raw")
+            .suggestionOld("render(purpose);")
+            .suggestionNew("render(escape(purpose));")
+            .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
         .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
     when(aiReviewService.summarize(eq(session), any()))
@@ -6663,8 +6805,14 @@ class FindingPipelineTest {
     var stripped = new ArrayList<ReviewResponse.Finding>();
     for (var f : response.findings()) {
       stripped.add(
-          new ReviewResponse.Finding(
-              f.risk(), "low", f.file(), f.line(), f.title(), f.description(), null, null));
+          ReviewResponse.Finding.builder()
+              .risk(f.risk())
+              .confidence("low")
+              .file(f.file())
+              .line(f.line())
+              .title(f.title())
+              .description(f.description())
+              .build());
     }
     return new ReviewResponse(stripped, response.previousFindingsStatus(), response.summary());
   }

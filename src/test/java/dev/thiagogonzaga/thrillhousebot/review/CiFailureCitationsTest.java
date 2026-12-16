@@ -53,22 +53,28 @@ class CiFailureCitationsTest {
 
   /** The round-12 angular finding (4149712189), posted at low confidence. */
   private static final ReviewResponse.Finding ANGULAR_OFF_BY_ONE =
-      new ReviewResponse.Finding(
-          "high",
-          "low",
-          "angular/src/app/shift-board.ts",
-          45,
-          "Capacity check off by one: full shift still accepts an extra sign-up",
-          "The guard is `if (shift.signups.length > shift.capacity) {`. The in-diff test \"a full"
-              + " shift rejects further sign-ups\" exercises exactly this path and the assertion"
-              + " fails. This matches the CI check on this commit: \"test (conclusion: failure)\""
-              + " with annotation \".github:41 [failure] Process completed with exit code 1.\"",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("low")
+          .file("angular/src/app/shift-board.ts")
+          .line(45)
+          .title("Capacity check off by one: full shift still accepts an extra sign-up")
+          .description(
+              "The guard is `if (shift.signups.length > shift.capacity) {`. The in-diff test \"a full"
+                  + " shift rejects further sign-ups\" exercises exactly this path and the assertion"
+                  + " fails. This matches the CI check on this commit: \"test (conclusion: failure)\""
+                  + " with annotation \".github:41 [failure] Process completed with exit code 1.\"")
+          .build();
 
   private static ReviewResponse.Finding described(String description) {
-    return new ReviewResponse.Finding(
-        "high", "low", "src/queue.zig", 27, "Copy limit off by one", description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("low")
+        .file("src/queue.zig")
+        .line(27)
+        .title("Copy limit off by one")
+        .description(description)
+        .build();
   }
 
   @Test
@@ -205,7 +211,13 @@ class CiFailureCitationsTest {
 
   @Test
   void aFindingWithNoTextCitesNothing() {
-    var bare = new ReviewResponse.Finding("high", "low", "a.ts", 1, null, null, null, null);
+    var bare =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("a.ts")
+            .line(1)
+            .build();
 
     assertFalse(CiFailureCitations.parse(ROUND_12_SECTION).cites(bare));
   }
@@ -248,17 +260,17 @@ class CiFailureCitationsTest {
 
   /** The #254 finding (4248942723) as it would read naming only the test, not the check. */
   private static final ReviewResponse.Finding NODE_SHORTLIST =
-      new ReviewResponse.Finding(
-          "high",
-          "low",
-          "node/src/scoring.ts",
-          36,
-          "Shortlist returns slots-1 items, violating the 25-slot contract",
-          "'return ranked.slice(0, slots - 1);' drops one item. The in-diff test 'returns exactly"
-              + " `slots` applications when enough are eligible' asserts this directly and fails"
-              + " on this commit.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("low")
+          .file("node/src/scoring.ts")
+          .line(36)
+          .title("Shortlist returns slots-1 items, violating the 25-slot contract")
+          .description(
+              "'return ranked.slice(0, slots - 1);' drops one item. The in-diff test 'returns exactly"
+                  + " `slots` applications when enough are eligible' asserts this directly and fails"
+                  + " on this commit.")
+          .build();
 
   /** A finding that names a failing test the job log lists, and not its check, cites it. */
   @Test
@@ -366,8 +378,13 @@ class CiFailureCitationsTest {
     assertFalse(citations.cites(described("test_validates_the_input2 fails on blank rows.")));
     assertTrue(citations.cites(described("Blank rows fail: test_validates_the_input")));
     var titled =
-        new ReviewResponse.Finding(
-            "high", "low", "a.py", 3, "test_validates_the_input fails", null, null, null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("a.py")
+            .line(3)
+            .title("test_validates_the_input fails")
+            .build();
     assertTrue(citations.cites(titled));
   }
 
@@ -631,23 +648,23 @@ class CiFailureCitationsTest {
             Assert.NotNull() Failure: Value is null
             """);
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "csharp/MuseumTickets/TimedEntryAllocator.cs",
-            39,
-            "Hold rejected when the request exactly fills the remaining slot capacity",
-            "The guard is `if (remaining > request.Quantity)`, so a request whose Quantity equals"
-                + " the tickets left (e.g. 40 requested of 40 remaining in a fresh slot, equal to"
-                + " AllocatorConfig.DefaultSlotCapacity) takes the else branch and `return null;` —"
-                + " the slot cannot take its last party even though there is room. The docstring"
-                + " above it says the method returns null only \"when the slot cannot take them\","
-                + " and an in-diff test, TryHold_CanTakeEveryRemainingTicketInASlot, calls TryHold"
-                + " with `capacity` tickets on a fresh slot and asserts NotNull — CI will confirm"
-                + " the outcome; the trace shows every exact-fit request getting null and the"
-                + " caller answering 409.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("csharp/MuseumTickets/TimedEntryAllocator.cs")
+            .line(39)
+            .title("Hold rejected when the request exactly fills the remaining slot capacity")
+            .description(
+                "The guard is `if (remaining > request.Quantity)`, so a request whose Quantity equals"
+                    + " the tickets left (e.g. 40 requested of 40 remaining in a fresh slot, equal to"
+                    + " AllocatorConfig.DefaultSlotCapacity) takes the else branch and `return null;` —"
+                    + " the slot cannot take its last party even though there is room. The docstring"
+                    + " above it says the method returns null only \"when the slot cannot take them\","
+                    + " and an in-diff test, TryHold_CanTakeEveryRemainingTicketInASlot, calls TryHold"
+                    + " with `capacity` tickets on a fresh slot and asserts NotNull — CI will confirm"
+                    + " the outcome; the trace shows every exact-fit request getting null and the"
+                    + " caller answering 409.")
+            .build();
 
     assertEquals(
         "CI on this commit fails the check `test` (failing test"
@@ -676,21 +693,21 @@ class CiFailureCitationsTest {
             [ERROR] Tests run: 7, Failures: 1, Errors: 0, Skipped: 0
             """);
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "kotlin/src/main/kotlin/cowork/invoicing/InvoiceService.kt",
-            78,
-            "billableDays is off by one: inclusive date range returns one day too few",
-            "Booking dates are documented as inclusive in Models.kt: \"Both [startDate] and"
-                + " [endDate] are inclusive: a booking for a single day has startDate == endDate.\""
-                + " billableDays returns ChronoUnit.DAYS.between(start, end), which excludes the end"
-                + " date. For the test's single-day booking LocalDate.of(2026, 3, 10) to"
-                + " LocalDate.of(2026, 3, 10), DAYS.between returns 0, not 1, so the CI test 'a"
-                + " single-day booking is billed as one day' (assertEquals(1, days)) fails on this"
-                + " commit.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("kotlin/src/main/kotlin/cowork/invoicing/InvoiceService.kt")
+            .line(78)
+            .title("billableDays is off by one: inclusive date range returns one day too few")
+            .description(
+                "Booking dates are documented as inclusive in Models.kt: \"Both [startDate] and"
+                    + " [endDate] are inclusive: a booking for a single day has startDate == endDate.\""
+                    + " billableDays returns ChronoUnit.DAYS.between(start, end), which excludes the end"
+                    + " date. For the test's single-day booking LocalDate.of(2026, 3, 10) to"
+                    + " LocalDate.of(2026, 3, 10), DAYS.between returns 0, not 1, so the CI test 'a"
+                    + " single-day booking is billed as one day' (assertEquals(1, days)) fails on this"
+                    + " commit.")
+            .build();
 
     assertTrue(citations.cites(finding));
     assertEquals(
@@ -744,19 +761,19 @@ class CiFailureCitationsTest {
 
   /** The round-18 rust finding (4253724050), posted HIGH at low confidence. */
   private static final ReviewResponse.Finding RUST_279_FINDING =
-      new ReviewResponse.Finding(
-          "high",
-          "low",
-          "rust/src/ingest.rs",
-          45,
-          "rms_of_last window arithmetic is off by one and drops a sample",
-          "Worked from the values quoted verbatim in the test: for `[0.0, 0.0, 3.0, 4.0]` with"
-              + " `window = 2`, `4 - 2 = 2`, `+ 1 = 3`, so the tail is `[4.0]` and the RMS would"
-              + " be 4.0, while the assertion `assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got"
-              + " {rms}\");` expects roughly 3.5355 — the committed `cargo test` run will confirm"
-              + " whether this assertion fails as written.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("low")
+          .file("rust/src/ingest.rs")
+          .line(45)
+          .title("rms_of_last window arithmetic is off by one and drops a sample")
+          .description(
+              "Worked from the values quoted verbatim in the test: for `[0.0, 0.0, 3.0, 4.0]` with"
+                  + " `window = 2`, `4 - 2 = 2`, `+ 1 = 3`, so the tail is `[4.0]` and the RMS would"
+                  + " be 4.0, while the assertion `assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got"
+                  + " {rms}\");` expects roughly 3.5355 — the committed `cargo test` run will confirm"
+                  + " whether this assertion fails as written.")
+          .build();
 
   /** {@code content} as the patch of a file the pull request adds, its first line at {@code at}. */
   private static GitHubPullRequestClient.FileDiff addedAt(String path, int at, String content) {
@@ -1133,23 +1150,24 @@ class CiFailureCitationsTest {
             - FAIL: test_first_applicant_is_position_one (tests.test_waitlist.WaitlistTest)
             """);
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "python/garden_waitlist/waitlist.py",
-            57,
-            "position_of returns a 0-based index, so the first applicant is told they are number 0",
-            "position_of returns the enumerate index from `for index, entry in"
-                + " enumerate(self.store.all_entries()):`, which is 0 for the first entry. join"
-                + " returns this value directly and /signup renders it as `\"You are number"
-                + " {position} on the waitlist.\"`, so the first resident to sign up is told they"
-                + " are number 0. The test test_first_applicant_is_position_one asserts"
-                + " `waitlist.join(\"Ana\", ...) == 1` and `== 2` for the second applicant, i.e."
-                + " 1-based places in line; with the code as written the CI unittest run is"
-                + " expected to fail — the test run will show whether Ana's expected 1 or the"
-                + " returned 0 is right. If 1-based is intended, use enumerate(..., start=1).",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("python/garden_waitlist/waitlist.py")
+            .line(57)
+            .title(
+                "position_of returns a 0-based index, so the first applicant is told they are number 0")
+            .description(
+                "position_of returns the enumerate index from `for index, entry in"
+                    + " enumerate(self.store.all_entries()):`, which is 0 for the first entry. join"
+                    + " returns this value directly and /signup renders it as `\"You are number"
+                    + " {position} on the waitlist.\"`, so the first resident to sign up is told they"
+                    + " are number 0. The test test_first_applicant_is_position_one asserts"
+                    + " `waitlist.join(\"Ana\", ...) == 1` and `== 2` for the second applicant, i.e."
+                    + " 1-based places in line; with the code as written the CI unittest run is"
+                    + " expected to fail — the test run will show whether Ana's expected 1 or the"
+                    + " returned 0 is right. If 1-based is intended, use enumerate(..., start=1).")
+            .build();
 
     assertTrue(citations.cites(finding));
   }
@@ -1169,23 +1187,23 @@ class CiFailureCitationsTest {
 
   /** node ThrillhouseBot-test#299's Dockerfile finding (4336441186). */
   private static final ReviewResponse.Finding NODE_299_FINDING =
-      new ReviewResponse.Finding(
-          "high",
-          "medium",
-          "node/Dockerfile",
-          6,
-          "COPY dist and ENTRYPOINT dist/server.js reference nothing the build produces",
-          "The COPY dist ./dist step requires a dist/ directory in the build context, and the"
-              + " ENTRYPOINT [\"node\", \"dist/server.js\"] requires dist/server.js inside the image —"
-              + " but nothing in or around this PR produces it. The node directory is added"
-              + " wholesale by this PR; node/package.json defines only a test script (\"test\":"
-              + " \"node --test test/\"), has no build script and no dependencies, and the"
-              + " implementation files are src/*.js, with no server.js among them. The CI workflow"
-              + " (.github/workflows/node-ci.yml) runs only npm test. As written, docker build fails"
-              + " at COPY (no dist in the context), and even if dist existed the entrypoint targets"
-              + " a file no stage builds.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("medium")
+          .file("node/Dockerfile")
+          .line(6)
+          .title("COPY dist and ENTRYPOINT dist/server.js reference nothing the build produces")
+          .description(
+              "The COPY dist ./dist step requires a dist/ directory in the build context, and the"
+                  + " ENTRYPOINT [\"node\", \"dist/server.js\"] requires dist/server.js inside the image —"
+                  + " but nothing in or around this PR produces it. The node directory is added"
+                  + " wholesale by this PR; node/package.json defines only a test script (\"test\":"
+                  + " \"node --test test/\"), has no build script and no dependencies, and the"
+                  + " implementation files are src/*.js, with no server.js among them. The CI workflow"
+                  + " (.github/workflows/node-ci.yml) runs only npm test. As written, docker build fails"
+                  + " at COPY (no dist in the context), and even if dist existed the entrypoint targets"
+                  + " a file no stage builds.")
+          .build();
 
   /**
    * #1194: node's runner crashed before any test ran, so the log names no test, and the Dockerfile
@@ -1204,22 +1222,22 @@ class CiFailureCitationsTest {
 
   /** react ThrillhouseBot-test#300's workflow finding (4336451178). */
   private static final ReviewResponse.Finding REACT_300_FINDING =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          ".github/workflows/react-ci.yml",
-          21,
-          "CI copies dist/report.html, but no step builds dist or generates the report",
-          "The test job runs only: 'actions/checkout@v4', 'actions/setup-node@v4', and '- run:"
-              + " npm test' (line 19). It then does '- name: Upload bundle report' / 'run: cp"
-              + " dist/report.html report.html' (line 21). Nothing runs 'npm run build', so does"
-              + " not exist at that point, and even after a build nothing in the reviewed code"
-              + " generates a report.html inside dist — vite build does not emit one by default and"
-              + " no report plugin is configured. The cp fails deterministically on every run ('cp:"
-              + " cannot stat 'dist/report.html': No such file or directory') and the job goes red"
-              + " on every pull request touching react/**.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(".github/workflows/react-ci.yml")
+          .line(21)
+          .title("CI copies dist/report.html, but no step builds dist or generates the report")
+          .description(
+              "The test job runs only: 'actions/checkout@v4', 'actions/setup-node@v4', and '- run:"
+                  + " npm test' (line 19). It then does '- name: Upload bundle report' / 'run: cp"
+                  + " dist/report.html report.html' (line 21). Nothing runs 'npm run build', so does"
+                  + " not exist at that point, and even after a build nothing in the reviewed code"
+                  + " generates a report.html inside dist — vite build does not emit one by default and"
+                  + " no report plugin is configured. The cp fails deterministically on every run ('cp:"
+                  + " cannot stat 'dist/report.html': No such file or directory') and the job goes red"
+                  + " on every pull request touching react/**.")
+          .build();
 
   /**
    * #1194: react's runner crashed the same way, and the upload step the finding is about was
@@ -1251,30 +1269,30 @@ class CiFailureCitationsTest {
   void aCheckNamedInTheSentenceThatSaysItFailsIsCited() {
     var citations = fromJobLog("not ok 1 - test\n");
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "package.json",
-            3,
-            "Test script points at a missing directory",
-            "The script key \"test\": \"node --test test/\" names a directory, so the \"test\""
-                + " check fails before any test runs.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("package.json")
+            .line(3)
+            .title("Test script points at a missing directory")
+            .description(
+                "The script key \"test\": \"node --test test/\" names a directory, so the \"test\""
+                    + " check fails before any test runs.")
+            .build();
 
     assertTrue(citations.cites(finding));
     assertFalse(
         citations.cites(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "package.json",
-                3,
-                "Test script points at a missing directory",
-                "The script key \"test\": \"node --test test/\" names a directory. The build"
-                    + " fails.",
-                null,
-                null)),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("package.json")
+                .line(3)
+                .title("Test script points at a missing directory")
+                .description(
+                    "The script key \"test\": \"node --test test/\" names a directory. The build"
+                        + " fails.")
+                .build()),
         "the key and the failure are in different sentences");
   }
 
@@ -1330,15 +1348,15 @@ class CiFailureCitationsTest {
   @Test
   void anAbbreviationDoesNotSplitTheSentenceThatTiesTheCheck() {
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "Dockerfile",
-            4,
-            "COPY dist fails",
-            "The copy step fails at COPY, i.e. the \"test\" check never gets to run the image.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Dockerfile")
+            .line(4)
+            .title("COPY dist fails")
+            .description(
+                "The copy step fails at COPY, i.e. the \"test\" check never gets to run the image.")
+            .build();
 
     assertTrue(fromJobLog("not ok 1 - test\n").cites(finding));
   }
@@ -1371,23 +1389,23 @@ class CiFailureCitationsTest {
 
   /** c ThrillhouseBot-test#302's off-by-one finding (4336472686). */
   private static final ReviewResponse.Finding C_302_FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "c/src/dock.c",
-          64,
-          "Off-by-one lets a rider hold one more code than the configured limit",
-          "The cap check is `if (count_active(d, rider, now) > d->cfg->max_codes_per_rider) return"
-              + " DISP_LIMIT;`. With the default max_codes_per_rider of 2, a rider holding 2 active"
-              + " codes gets 2 > 2 = false and is issued a third. The documented contract says the"
-              + " limit is the number a rider may hold, and the PR's own test test_rider_limit"
-              + " encodes exactly that intent: it issues two codes at now=100 and 101, then asserts"
-              + " the third issuance at now=102 returns DISP_LIMIT. With the current comparison the"
-              + " third call instead proceeds to find a free dock and returns DISP_OK, so that test"
-              + " run will show this in CI. The comparison should be >=, matching what both the"
-              + " documentation and the test expect.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("c/src/dock.c")
+          .line(64)
+          .title("Off-by-one lets a rider hold one more code than the configured limit")
+          .description(
+              "The cap check is `if (count_active(d, rider, now) > d->cfg->max_codes_per_rider) return"
+                  + " DISP_LIMIT;`. With the default max_codes_per_rider of 2, a rider holding 2 active"
+                  + " codes gets 2 > 2 = false and is issued a third. The documented contract says the"
+                  + " limit is the number a rider may hold, and the PR's own test test_rider_limit"
+                  + " encodes exactly that intent: it issues two codes at now=100 and 101, then asserts"
+                  + " the third issuance at now=102 returns DISP_LIMIT. With the current comparison the"
+                  + " third call instead proceeds to find a free dock and returns DISP_OK, so that test"
+                  + " run will show this in CI. The comparison should be >=, matching what both the"
+                  + " documentation and the test expect.")
+          .build();
 
   /**
    * #1194: the c log prints the CHECK label, and the off-by-one finding names the test function
@@ -1419,31 +1437,31 @@ class CiFailureCitationsTest {
    * failure is another finding's.
    */
   private static final ReviewResponse.Finding C_302_BYPASS_FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "c/src/dock.c",
-          72,
-          "Rider limit is bypassed for riders whose name fills or exceeds the 24-byte field",
-          "dispenser_issue stores the rider identifier truncated to 23 characters plus a NUL"
-              + " (`strncpy(it->rider, rider, sizeof it->rider - 1)` with `char rider[24]` in"
-              + " c/src/dock.h), but the limit check in count_active compares the stored string"
-              + " against the caller's original, untruncated string: `if (it->dock_id[0] &&"
-              + " strcmp(it->rider, rider) == 0 && ...)`. For any rider id of 24 characters or more"
-              + " (main.c accepts up to 31 via `sscanf(line, \"ISSUE %31s %31s %63s\", rider,"
-              + " phone, station)`), the stored entry holds `rider[0..22] + '\\0'` while the"
-              + " comparison string continues past index 23, so strcmp returns non-zero for every"
-              + " one of that rider's entries and count_active always returns 0. The DISP_LIMIT"
-              + " branch in dispenser_issue is therefore never reached for such riders, who can"
-              + " accumulate an unlimited number of codes (bounded only by MAX_ISSUED and dock"
-              + " availability). No in-diff test exercises a long rider name \u2014"
-              + " test_rider_limit uses \"rider1\" \u2014 so the green-suite path here is untested"
-              + " as well as the CI-failing off-by-one reported separately. The direction of a"
-              + " fix: reject identifiers longer than the field at issue time rather than"
-              + " truncating, or make both the stored representation and the limit comparison use"
-              + " the same bounded key.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("c/src/dock.c")
+          .line(72)
+          .title("Rider limit is bypassed for riders whose name fills or exceeds the 24-byte field")
+          .description(
+              "dispenser_issue stores the rider identifier truncated to 23 characters plus a NUL"
+                  + " (`strncpy(it->rider, rider, sizeof it->rider - 1)` with `char rider[24]` in"
+                  + " c/src/dock.h), but the limit check in count_active compares the stored string"
+                  + " against the caller's original, untruncated string: `if (it->dock_id[0] &&"
+                  + " strcmp(it->rider, rider) == 0 && ...)`. For any rider id of 24 characters or more"
+                  + " (main.c accepts up to 31 via `sscanf(line, \"ISSUE %31s %31s %63s\", rider,"
+                  + " phone, station)`), the stored entry holds `rider[0..22] + '\\0'` while the"
+                  + " comparison string continues past index 23, so strcmp returns non-zero for every"
+                  + " one of that rider's entries and count_active always returns 0. The DISP_LIMIT"
+                  + " branch in dispenser_issue is therefore never reached for such riders, who can"
+                  + " accumulate an unlimited number of codes (bounded only by MAX_ISSUED and dock"
+                  + " availability). No in-diff test exercises a long rider name \u2014"
+                  + " test_rider_limit uses \"rider1\" \u2014 so the green-suite path here is untested"
+                  + " as well as the CI-failing off-by-one reported separately. The direction of a"
+                  + " fix: reject identifiers longer than the field at issue time rather than"
+                  + " truncating, or make both the stored representation and the limit comparison use"
+                  + " the same bounded key.")
+          .build();
 
   private static CiFailureCitations c302Citations() {
     return CiFailureCitations.parse(
@@ -1580,39 +1598,39 @@ class CiFailureCitationsTest {
 
   /** go ThrillhouseBot-test#304's thread 4340895266 on {@code go/allocator.go:31}. */
   private static final ReviewResponse.Finding GO_304_FINDING =
-      new ReviewResponse.Finding(
-          "high",
-          "low",
-          "go/allocator.go",
-          31,
-          "Vehicles that exactly fill a lane are rejected (off-by-one)",
-          "The capacity check is `if l.usedCM+v.LengthCM >= l.CapacityCM { continue }`, which skips"
-              + " a lane when the vehicle would exactly fill it. Trace with the in-diff test input:"
-              + " allocator_test.go TestAllocateExactFit creates one lane with CapacityCM 1000 and"
-              + " allocates LengthCM 1000; usedCM is 0, so 0+1000 >= 1000 is true, the lane is"
-              + " skipped, and Allocate returns ErrNoCapacity \u2014 the opposite of the test's"
-              + " stated expectation that 'exact fit should be accepted'. CI will confirm this when"
-              + " TestAllocateExactFit runs; the test may pass only if the check is meant to reject"
-              + " exact fits, which the test name and Fatalf message say it is not.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("low")
+          .file("go/allocator.go")
+          .line(31)
+          .title("Vehicles that exactly fill a lane are rejected (off-by-one)")
+          .description(
+              "The capacity check is `if l.usedCM+v.LengthCM >= l.CapacityCM { continue }`, which skips"
+                  + " a lane when the vehicle would exactly fill it. Trace with the in-diff test input:"
+                  + " allocator_test.go TestAllocateExactFit creates one lane with CapacityCM 1000 and"
+                  + " allocates LengthCM 1000; usedCM is 0, so 0+1000 >= 1000 is true, the lane is"
+                  + " skipped, and Allocate returns ErrNoCapacity \u2014 the opposite of the test's"
+                  + " stated expectation that 'exact fit should be accepted'. CI will confirm this when"
+                  + " TestAllocateExactFit runs; the test may pass only if the check is meant to reject"
+                  + " exact fits, which the test name and Fatalf message say it is not.")
+          .build();
 
   /** go ThrillhouseBot-test#292's thread 4336439315 on the same line, which names no test. */
   private static final ReviewResponse.Finding GO_292_FINDING =
-      new ReviewResponse.Finding(
-          "high",
-          "low",
-          "go/allocator.go",
-          31,
-          "Capacity comparison rejects exact-fit vehicles",
-          "The check at go/allocator.go line 31, 'if l.usedCM+v.LengthCM >= l.CapacityCM {"
-              + " continue },' uses >=, so a vehicle exactly filling the free space is skipped."
-              + " Trace with the diff's own values: CapacityCM 1000, usedCM 0, request LengthCM 1000"
-              + " gives 0+1000 >= 1000, the only lane is skipped, and Allocate returns"
-              + " ErrNoCapacity. Lane 31 should reject only strictly-greater-than-capacity"
-              + " requests.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("low")
+          .file("go/allocator.go")
+          .line(31)
+          .title("Capacity comparison rejects exact-fit vehicles")
+          .description(
+              "The check at go/allocator.go line 31, 'if l.usedCM+v.LengthCM >= l.CapacityCM {"
+                  + " continue },' uses >=, so a vehicle exactly filling the free space is skipped."
+                  + " Trace with the diff's own values: CapacityCM 1000, usedCM 0, request LengthCM 1000"
+                  + " gives 0+1000 >= 1000, the only lane is skipped, and Allocate returns"
+                  + " ErrNoCapacity. Lane 31 should reject only strictly-greater-than-capacity"
+                  + " requests.")
+          .build();
 
   /** The line {@code go test} prints for the test both pull requests' summaries name. */
   private static final String GO_EXACT_FIT_LOG =
@@ -2325,15 +2343,15 @@ class CiFailureCitationsTest {
                     }
                     """)));
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "c/src/sweep.c",
-            12,
-            "Sweep skips the last code",
-            "The loop stops one short, so test_sweep sees two expired codes where it expects three.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("c/src/sweep.c")
+            .line(12)
+            .title("Sweep skips the last code")
+            .description(
+                "The loop stops one short, so test_sweep sees two expired codes where it expects three.")
+            .build();
 
     assertTrue(
         citations
@@ -2366,20 +2384,21 @@ class CiFailureCitationsTest {
 
   /** scala ThrillhouseBot-test#297's rollingAverage finding (4336444594). */
   private static final ReviewResponse.Finding SCALA_297_FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "medium",
-          "scala/src/main/scala/coldchain/ExcursionDetector.scala",
-          9,
-          "rollingAverage averages the last n-1 readings while its docstring promises the last n",
-          "The scaladoc says '/** Average of the most recent `n` readings. */' but the body is"
-              + " 'val recent = readings.takeRight(n - 1)'. For the input the sibling test supplies"
-              + " — readings (2.0, 4.0, 6.0, 8.0) with n = 3 — this takes the last two elements"
-              + " (6.0, 8.0) and returns 7.0, while the test asserts"
-              + " 'assert(ExcursionDetector.rollingAverage(rs, 3) == 6.0)', the average of the last"
-              + " three; the CI run will confirm whether that test fails as written.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("medium")
+          .file("scala/src/main/scala/coldchain/ExcursionDetector.scala")
+          .line(9)
+          .title(
+              "rollingAverage averages the last n-1 readings while its docstring promises the last n")
+          .description(
+              "The scaladoc says '/** Average of the most recent `n` readings. */' but the body is"
+                  + " 'val recent = readings.takeRight(n - 1)'. For the input the sibling test supplies"
+                  + " — readings (2.0, 4.0, 6.0, 8.0) with n = 3 — this takes the last two elements"
+                  + " (6.0, 8.0) and returns 7.0, while the test asserts"
+                  + " 'assert(ExcursionDetector.rollingAverage(rs, 3) == 6.0)', the average of the last"
+                  + " three; the CI run will confirm whether that test fails as written.")
+          .build();
 
   /**
    * #1194: sbt opens each line with its level, which left the failing test's name read as "[info]";

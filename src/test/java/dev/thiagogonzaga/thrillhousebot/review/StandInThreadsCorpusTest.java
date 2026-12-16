@@ -408,15 +408,16 @@ class StandInThreadsCorpusTest {
                         .map(
                             f ->
                                 quotes.containsKey(FollowUpRounds.key(f))
-                                    ? new ReviewResponse.Finding(
-                                        f.risk(),
-                                        f.confidence(),
-                                        f.file(),
-                                        f.line(),
-                                        f.title(),
-                                        f.description(),
-                                        quotes.get(FollowUpRounds.key(f)),
-                                        f.suggestionNew())
+                                    ? ReviewResponse.Finding.builder()
+                                        .risk(f.risk())
+                                        .confidence(f.confidence())
+                                        .file(f.file())
+                                        .line(f.line())
+                                        .title(f.title())
+                                        .description(f.description())
+                                        .suggestionOld(quotes.get(FollowUpRounds.key(f)))
+                                        .suggestionNew(f.suggestionNew())
+                                        .build()
                                     : f)
                         .toList(),
                     round.previousFindingsStatus(),

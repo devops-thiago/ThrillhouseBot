@@ -185,19 +185,6 @@ public record ReviewResponse(
       @JsonProperty("suggestion_new") String suggestionNew,
       @JsonIgnore String carriedId) {
 
-    /** A finding of this review's own: one no superseded review handed over. */
-    public Finding(
-        String risk,
-        String confidence,
-        String file,
-        int line,
-        String title,
-        String description,
-        String suggestionOld,
-        String suggestionNew) {
-      this(risk, confidence, file, line, title, description, suggestionOld, suggestionNew, null);
-    }
-
     /**
      * The title and the description are prose that word-boundary patterns read, so their runs of
      * combining marks are cut here ({@link CombiningMarks}), on every path that builds a finding: a
@@ -211,16 +198,106 @@ public record ReviewResponse(
       description = CombiningMarks.bounded(description);
     }
 
-    /** Convenience constructor for callers that predate the confidence field. */
-    public Finding(
-        String risk,
-        String file,
-        int line,
-        String title,
-        String description,
-        String suggestionOld,
-        String suggestionNew) {
-      this(risk, null, file, line, title, description, suggestionOld, suggestionNew);
+    /**
+     * Starts a finding of this review's own with nothing set: no risk, confidence, file, title,
+     * description or suggestion, line 0, and no carried record, so it is one no superseded review
+     * handed over. Seven of the nine components are strings, with the risk beside the confidence,
+     * the title beside the description and the two suggestion fields together, so none is an
+     * argument here and each is set by name.
+     */
+    public static Builder builder() {
+      return new Builder();
+    }
+
+    /**
+     * A builder holding every component of this finding, the carried record included, for a copy
+     * that changes some of them. A component added to the record must be added here too, or a copy
+     * carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder()
+          .risk(risk)
+          .confidence(confidence)
+          .file(file)
+          .line(line)
+          .title(title)
+          .description(description)
+          .suggestionOld(suggestionOld)
+          .suggestionNew(suggestionNew)
+          .carriedId(carriedId);
+    }
+
+    /** Builds a {@link Finding} by component name; see {@link Finding#builder}. */
+    public static final class Builder {
+      private String risk;
+      private String confidence;
+      private String file;
+      private int line;
+      private String title;
+      private String description;
+      private String suggestionOld;
+      private String suggestionNew;
+      private String carriedId;
+
+      private Builder() {}
+
+      public Builder risk(String risk) {
+        this.risk = risk;
+        return this;
+      }
+
+      public Builder confidence(String confidence) {
+        this.confidence = confidence;
+        return this;
+      }
+
+      public Builder file(String file) {
+        this.file = file;
+        return this;
+      }
+
+      public Builder line(int line) {
+        this.line = line;
+        return this;
+      }
+
+      public Builder title(String title) {
+        this.title = title;
+        return this;
+      }
+
+      public Builder description(String description) {
+        this.description = description;
+        return this;
+      }
+
+      public Builder suggestionOld(String suggestionOld) {
+        this.suggestionOld = suggestionOld;
+        return this;
+      }
+
+      public Builder suggestionNew(String suggestionNew) {
+        this.suggestionNew = suggestionNew;
+        return this;
+      }
+
+      public Builder carriedId(String carriedId) {
+        this.carriedId = carriedId;
+        return this;
+      }
+
+      public Finding build() {
+        return new Finding(
+            risk,
+            confidence,
+            file,
+            line,
+            title,
+            description,
+            suggestionOld,
+            suggestionNew,
+            carriedId);
+      }
     }
 
     /**
@@ -236,22 +313,21 @@ public record ReviewResponse(
         String description,
         String suggestionOld,
         String suggestionNew) {
-      return new Finding(
-          risk,
-          confidence,
-          file,
-          line,
-          title,
-          description,
-          suggestionOld,
-          suggestionNew,
-          carriedId);
+      return toBuilder()
+          .risk(risk)
+          .confidence(confidence)
+          .file(file)
+          .line(line)
+          .title(title)
+          .description(description)
+          .suggestionOld(suggestionOld)
+          .suggestionNew(suggestionNew)
+          .build();
     }
 
     /** This finding as the carried record {@code id}, or as no carried record for {@code null}. */
     public Finding carriedAs(String id) {
-      return new Finding(
-          risk, confidence, file, line, title, description, suggestionOld, suggestionNew, id);
+      return toBuilder().carriedId(id).build();
     }
 
     @Override

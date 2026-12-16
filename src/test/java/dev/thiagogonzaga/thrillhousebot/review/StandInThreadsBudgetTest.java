@@ -46,15 +46,14 @@ class StandInThreadsBudgetTest {
       lines.add("ENV K" + i + "_TOKEN=${API_TOKEN}");
     }
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            DOCKERFILE,
-            2,
-            "API_TOKEN is baked into the image",
-            "The secret token is persisted in the image config.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(DOCKERFILE)
+            .line(2)
+            .title("API_TOKEN is baked into the image")
+            .description("The secret token is persisted in the image config.")
+            .build();
     var read = StandInLines.of(finding, StandInThreadsCostTest.resolver(DOCKERFILE, lines));
     long parses = SecretScanner.ASSIGNMENT_PARSES.get();
 

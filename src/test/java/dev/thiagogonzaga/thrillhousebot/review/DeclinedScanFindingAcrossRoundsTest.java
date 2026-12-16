@@ -145,15 +145,15 @@ class DeclinedScanFindingAcrossRoundsTest {
 
     // Round three raises one model finding of its own: that finding alone decides the verdict.
     var own =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            SCANNER,
-            1,
-            "Scanner class is never registered with the pipeline",
-            "The new scanner is not wired into the review pipeline, so it never runs.",
-            "final class SecretScanner {",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(SCANNER)
+            .line(1)
+            .title("Scanner class is never registered with the pipeline")
+            .description("The new scanner is not wired into the review pipeline, so it never runs.")
+            .suggestionOld("final class SecretScanner {")
+            .build();
     var ctx = context(files, List.of(roundTwo, roundOne), threads);
     var roundThree = scan.merge(new ReviewResponse(List.of(own), List.of(), null), ctx, BOT);
 

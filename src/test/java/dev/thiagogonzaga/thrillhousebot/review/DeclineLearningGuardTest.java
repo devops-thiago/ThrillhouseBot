@@ -62,7 +62,15 @@ class DeclineLearningGuardTest {
   private static ReviewResponse response(String path, String title, String description) {
     return new ReviewResponse(
         List.of(
-            new ReviewResponse.Finding("low", "medium", path, 1, title, description, LINE, null)),
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("medium")
+                .file(path)
+                .line(1)
+                .title(title)
+                .description(description)
+                .suggestionOld(LINE)
+                .build()),
         List.of(),
         null);
   }
@@ -239,8 +247,15 @@ class DeclineLearningGuardTest {
     var high =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "high", "medium", "b/Dockerfile", 1, TITLE, DESCRIPTION, LINE, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("medium")
+                    .file("b/Dockerfile")
+                    .line(1)
+                    .title(TITLE)
+                    .description(DESCRIPTION)
+                    .suggestionOld(LINE)
+                    .build()),
             List.of(),
             null);
     assertSame(high, apply(high, selected(), LINE));
@@ -547,15 +562,16 @@ class DeclineLearningGuardTest {
     var low =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    finding.risk(),
-                    "low",
-                    finding.file(),
-                    finding.line(),
-                    finding.title(),
-                    finding.description(),
-                    finding.suggestionOld(),
-                    finding.suggestionNew())),
+                ReviewResponse.Finding.builder()
+                    .risk(finding.risk())
+                    .confidence("low")
+                    .file(finding.file())
+                    .line(finding.line())
+                    .title(finding.title())
+                    .description(finding.description())
+                    .suggestionOld(finding.suggestionOld())
+                    .suggestionNew(finding.suggestionNew())
+                    .build()),
             List.of(),
             null);
     var held = apply(low, selected(), LINE);

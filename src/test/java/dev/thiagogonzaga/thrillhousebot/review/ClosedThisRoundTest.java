@@ -46,7 +46,14 @@ class ClosedThisRoundTest {
   private static final BotIdentity BOT = new BotIdentity(Set.of("thrillhousebot[bot]"));
 
   private static ReviewResponse.Finding finding(String file, int line, String title) {
-    return new ReviewResponse.Finding("high", "high", file, line, title, "d", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("d")
+        .build();
   }
 
   private static ReviewResult.PreviousFindingStatus status(int id, String status, String note) {

@@ -118,15 +118,14 @@ class PathMentionsTest {
   }
 
   private static ReviewResponse.Finding finding(String description) {
-    return new ReviewResponse.Finding(
-        "low",
-        "medium",
-        "angular/src/app/app-config.ts",
-        28,
-        "Setting is never read",
-        description,
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk("low")
+        .confidence("medium")
+        .file("angular/src/app/app-config.ts")
+        .line(28)
+        .title("Setting is never read")
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse.Summary summary(
@@ -457,15 +456,16 @@ class PathMentionsTest {
   @Test
   void aSuggestionNamingAStemGlobKeepsItsNewCode() {
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "c/Makefile",
-            3,
-            "Sources are listed by hand",
-            "List them by stem.",
-            "SRC = c/src/main.c",
-            "SRC = $(wildcard c/src/dock.* c/src/nothing.*)");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("c/Makefile")
+            .line(3)
+            .title("Sources are listed by hand")
+            .description("List them by stem.")
+            .suggestionOld("SRC = c/src/main.c")
+            .suggestionNew("SRC = $(wildcard c/src/dock.* c/src/nothing.*)")
+            .build();
     var response = new ReviewResponse(List.of(finding), List.of(), null);
 
     assertSame(response, mentions(C_302, "", C_302_TREE).screen(response));
@@ -1087,15 +1087,16 @@ class PathMentionsTest {
 
   private static ReviewResponse.Finding findingOn(
       String file, String description, String suggestionOld, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "high",
-        "medium",
-        file,
-        14,
-        "Image never builds",
-        description,
-        suggestionOld,
-        suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file(file)
+        .line(14)
+        .title("Image never builds")
+        .description(description)
+        .suggestionOld(suggestionOld)
+        .suggestionNew(suggestionNew)
+        .build();
   }
 
   /** The c pull request (ThrillhouseBot-test#277): its README links the docs relatively. */

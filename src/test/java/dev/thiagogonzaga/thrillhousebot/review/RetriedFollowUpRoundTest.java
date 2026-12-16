@@ -354,15 +354,14 @@ class RetriedFollowUpRoundTest {
     var anchorless = new ArrayList<ReviewResponse.Finding>();
     for (var f : scanned.findings()) {
       anchorless.add(
-          new ReviewResponse.Finding(
-              f.risk(),
-              f.confidence(),
-              f.file(),
-              f.line(),
-              f.title(),
-              f.description(),
-              null,
-              null));
+          ReviewResponse.Finding.builder()
+              .risk(f.risk())
+              .confidence(f.confidence())
+              .file(f.file())
+              .line(f.line())
+              .title(f.title())
+              .description(f.description())
+              .build());
     }
     var roundOne = persisted(new ReviewResponse(anchorless, List.of(), null));
     var roundTwo = persisted(new ReviewResponse(List.of(artifact), List.of(), null));
@@ -446,7 +445,15 @@ class RetriedFollowUpRoundTest {
 
   private static ReviewResponse.Finding finding(
       String file, int line, String title, String description, String anchor) {
-    return new ReviewResponse.Finding("high", "high", file, line, title, description, anchor, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .suggestionOld(anchor)
+        .build();
   }
 
   private static FileDiff added(String name, String... lines) {

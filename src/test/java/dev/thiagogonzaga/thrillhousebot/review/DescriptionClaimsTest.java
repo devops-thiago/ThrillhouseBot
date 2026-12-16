@@ -51,58 +51,62 @@ class DescriptionClaimsTest {
 
   /** A code defect that quotes another artifact's description: an action input's. */
   static final ReviewResponse.Finding INPUT_DESCRIPTION =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/main.js",
-          10,
-          "Timeout input is applied as milliseconds",
-          "The `timeout` input's description says \"in seconds\", but `run()` passes the value"
-              + " straight to `setTimeout`, which takes milliseconds, so `timeout: 30` aborts the"
-              + " upload after 30 ms.",
-          "setTimeout(abort, core.getInput('timeout'));",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/main.js")
+          .line(10)
+          .title("Timeout input is applied as milliseconds")
+          .description(
+              "The `timeout` input's description says \"in seconds\", but `run()` passes the value"
+                  + " straight to `setTimeout`, which takes milliseconds, so `timeout: 30` aborts the"
+                  + " upload after 30 ms.")
+          .suggestionOld("setTimeout(abort, core.getInput('timeout'));")
+          .build();
 
   /** A code defect that quotes the code's own message after a clause-leading "says". */
   static final ReviewResponse.Finding CODE_MESSAGE =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/save.js",
-          22,
-          "Upload failure is reported as success",
-          "The linked issue asks for failures to surface. `save()` catches the upload error and"
-              + " drops it, but says \"Saved successfully\" to the user anyway.",
-          "} catch (e) { notify('Saved successfully'); }",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/save.js")
+          .line(22)
+          .title("Upload failure is reported as success")
+          .description(
+              "The linked issue asks for failures to surface. `save()` catches the upload error and"
+                  + " drops it, but says \"Saved successfully\" to the user anyway.")
+          .suggestionOld("} catch (e) { notify('Saved successfully'); }")
+          .build();
 
   /** An unmet linked-issue criterion that quotes a sentence the author deleted. */
   static final ReviewResponse.Finding LINKED_ISSUE =
-      new ReviewResponse.Finding(
-          "medium",
-          "medium",
-          "src/upload.js",
-          40,
-          "Linked issue #12: uploads are not retried on 503",
-          "The linked issue requires a retry on a 503, and the PR description says \"retries the"
-              + " upload\", but `upload()` returns on the first failed response and never"
-              + " retries.",
-          "if (!res.ok) return res;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("medium")
+          .file("src/upload.js")
+          .line(40)
+          .title("Linked issue #12: uploads are not retried on 503")
+          .description(
+              "The linked issue requires a retry on a 503, and the PR description says \"retries the"
+                  + " upload\", but `upload()` returns on the first failed response and never"
+                  + " retries.")
+          .suggestionOld("if (!res.ok) return res;")
+          .build();
 
   /** A race that quotes the author's reply on a thread as the author's claim. */
   static final ReviewResponse.Finding RACE =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/Server.java",
-          55,
-          "Request counter is updated without synchronization",
-          "The author claims \"handlers never run concurrently\", but `Server.start` hands each"
-              + " request to a cached thread pool, so `count++` in `handle()` races and loses"
-              + " updates.",
-          "count++;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/Server.java")
+          .line(55)
+          .title("Request counter is updated without synchronization")
+          .description(
+              "The author claims \"handlers never run concurrently\", but `Server.start` hands each"
+                  + " request to a cached thread pool, so `count++` in `handle()` races and loses"
+                  + " updates.")
+          .suggestionOld("count++;")
+          .build();
 
   private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
   private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -139,8 +143,15 @@ class DescriptionClaimsTest {
   }
 
   private static ReviewResponse.Finding titled(String title, String description) {
-    return new ReviewResponse.Finding(
-        "medium", "high", "src/main.js", 10, title, description, "run();", null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file("src/main.js")
+        .line(10)
+        .title(title)
+        .description(description)
+        .suggestionOld("run();")
+        .build();
   }
 
   // --- L3-V1-01: a code finding's resolved is held as before ---
@@ -371,15 +382,15 @@ class DescriptionClaimsTest {
   @Test
   void aPrNamingTitleThatQuotesWhatThePrNeverSaidReadsAsWithdrawn() {
     var invented =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "src/Cache.java",
-            12,
-            "Cache is unbounded although the PR description says \"bounded by size\"",
-            "`Cache.put` never evicts, so memory grows with every distinct key.",
-            "map.put(key, value);",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("src/Cache.java")
+            .line(12)
+            .title("Cache is unbounded although the PR description says \"bounded by size\"")
+            .description("`Cache.put` never evicts, so memory grows with every distinct key.")
+            .suggestionOld("map.put(key, value);")
+            .build();
 
     assertTrue(DescriptionClaims.withdrawn(invented, PR_TEXT));
   }
@@ -388,18 +399,19 @@ class DescriptionClaimsTest {
 
   /** A finding quoting two passages of the description: one word, then a phrase. */
   private static ReviewResponse.Finding cacheClaims(String word) {
-    return new ReviewResponse.Finding(
-        "low",
-        "high",
-        "src/Cache.java",
-        3,
-        "PR description states cache behaviour the code does not have",
-        "The PR description says the cache is \""
-            + word
-            + "\", and the PR description says it \"drains on shutdown\". `Cache` evicts at 100"
-            + " entries and never drains.",
-        "evictAt(100);",
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk("low")
+        .confidence("high")
+        .file("src/Cache.java")
+        .line(3)
+        .title("PR description states cache behaviour the code does not have")
+        .description(
+            "The PR description says the cache is \""
+                + word
+                + "\", and the PR description says it \"drains on shutdown\". `Cache` evicts at 100"
+                + " entries and never drains.")
+        .suggestionOld("evictAt(100);")
+        .build();
   }
 
   /**

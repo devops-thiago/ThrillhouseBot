@@ -31,7 +31,16 @@ class FindingDeduplicatorTest {
 
   private static ReviewResponse.Finding finding(
       String risk, String file, int line, String title, String description) {
-    return new ReviewResponse.Finding(risk, "high", file, line, title, description, "old", "new");
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .suggestionOld("old")
+        .suggestionNew("new")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
@@ -135,8 +144,13 @@ class FindingDeduplicatorTest {
             finding("high", "src/A.java", 5, "Unbounded recursion in parser", "first"),
             finding("medium", "src/A.java", 6, "Unbounded recursion in parser", null),
             finding("low", "src/B.java", 90, "Unrelated finding", "kept as is"),
-            new ReviewResponse.Finding(
-                "low", "high", null, 1, "No file on this one", "kept too", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .line(1)
+                .title("No file on this one")
+                .description("kept too")
+                .build());
 
     var result = deduplicator.dedupe(response);
 
@@ -151,8 +165,13 @@ class FindingDeduplicatorTest {
   void filelessFindingFirstNeverAnchorsACluster() {
     var response =
         response(
-            new ReviewResponse.Finding(
-                "low", "high", null, 1, "No file on this one", "kept", null, null),
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .line(1)
+                .title("No file on this one")
+                .description("kept")
+                .build(),
             finding("high", "src/A.java", 5, "Unbounded recursion in parser", "first"),
             finding("medium", "src/A.java", 6, "Unbounded recursion in parser", null));
 
@@ -166,24 +185,26 @@ class FindingDeduplicatorTest {
   void mergePreservesBlockingConfidenceOfTheMedianRisk() {
     var response =
         response(
-            new ReviewResponse.Finding(
-                "critical",
-                "high",
-                "src/A.java",
-                5,
-                "Auth bypass in token check",
-                "terse",
-                "o",
-                "n"),
-            new ReviewResponse.Finding(
-                "critical",
-                "low",
-                "src/A.java",
-                6,
-                "Auth bypass in token check",
-                "a very long hedged description of the same defect",
-                "o",
-                "n"));
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("high")
+                .file("src/A.java")
+                .line(5)
+                .title("Auth bypass in token check")
+                .description("terse")
+                .suggestionOld("o")
+                .suggestionNew("n")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("low")
+                .file("src/A.java")
+                .line(6)
+                .title("Auth bypass in token check")
+                .description("a very long hedged description of the same defect")
+                .suggestionOld("o")
+                .suggestionNew("n")
+                .build());
 
     var result = deduplicator.dedupe(response);
 
@@ -199,19 +220,36 @@ class FindingDeduplicatorTest {
   void mergeDoesNotPairMedianRiskWithAnotherMembersConfidence() {
     var response =
         response(
-            new ReviewResponse.Finding(
-                "critical",
-                "low",
-                "src/A.java",
-                5,
-                "Race condition in cache",
-                "longest text here",
-                "o",
-                "n"),
-            new ReviewResponse.Finding(
-                "critical", "low", "src/A.java", 6, "Race condition in cache", "short", "o", "n"),
-            new ReviewResponse.Finding(
-                "medium", "high", "src/A.java", 7, "Race condition in cache", "mid", "o", "n"));
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("low")
+                .file("src/A.java")
+                .line(5)
+                .title("Race condition in cache")
+                .description("longest text here")
+                .suggestionOld("o")
+                .suggestionNew("n")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("low")
+                .file("src/A.java")
+                .line(6)
+                .title("Race condition in cache")
+                .description("short")
+                .suggestionOld("o")
+                .suggestionNew("n")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("src/A.java")
+                .line(7)
+                .title("Race condition in cache")
+                .description("mid")
+                .suggestionOld("o")
+                .suggestionNew("n")
+                .build());
 
     var result = deduplicator.dedupe(response);
 
@@ -237,24 +275,24 @@ class FindingDeduplicatorTest {
   void mergeTakesSiblingSuggestionWhenRichestHasNone() {
     var response =
         response(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "src/A.java",
-                5,
-                "Unbounded recursion in parser",
-                "much longer richest description",
-                null,
-                null),
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "src/A.java",
-                5,
-                "Unbounded recursion in parser",
-                "short",
-                "verbatim old",
-                "verbatim new"));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("src/A.java")
+                .line(5)
+                .title("Unbounded recursion in parser")
+                .description("much longer richest description")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("src/A.java")
+                .line(5)
+                .title("Unbounded recursion in parser")
+                .description("short")
+                .suggestionOld("verbatim old")
+                .suggestionNew("verbatim new")
+                .build());
 
     var result = deduplicator.dedupe(response);
 
@@ -268,17 +306,22 @@ class FindingDeduplicatorTest {
   void mergeKeepsNoSuggestionWhenNoMemberHasOne() {
     var response =
         response(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "src/A.java",
-                5,
-                "Unbounded recursion in parser",
-                "longer",
-                null,
-                null),
-            new ReviewResponse.Finding(
-                "high", "high", "src/A.java", 5, "Unbounded recursion in parser", "s", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("src/A.java")
+                .line(5)
+                .title("Unbounded recursion in parser")
+                .description("longer")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("src/A.java")
+                .line(5)
+                .title("Unbounded recursion in parser")
+                .description("s")
+                .build());
 
     var result = deduplicator.dedupe(response);
 
@@ -319,38 +362,38 @@ class FindingDeduplicatorTest {
   @Test
   void contentOverlapSeparatesParaphrasesFromDistinctClaims() {
     var raised =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "f",
-            144,
-            "Deduplicator may throw NullPointerException for unrecognized risk strings",
-            "merge maps each risk string via RiskLevel.fromString which may return null;"
-                + " sorted can then throw NullPointerException",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("f")
+            .line(144)
+            .title("Deduplicator may throw NullPointerException for unrecognized risk strings")
+            .description(
+                "merge maps each risk string via RiskLevel.fromString which may return null;"
+                    + " sorted can then throw NullPointerException")
+            .build();
     var paraphrase =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "f",
-            115,
-            "Potential NullPointerException if risk string is not a recognized enum value",
-            "merge calls RiskLevel.fromString then sorts the list; fromString may return null"
-                + " and sorting a null throws NullPointerException",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("f")
+            .line(115)
+            .title("Potential NullPointerException if risk string is not a recognized enum value")
+            .description(
+                "merge calls RiskLevel.fromString then sorts the list; fromString may return null"
+                    + " and sorting a null throws NullPointerException")
+            .build();
     var distinct =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "f",
-            60,
-            "Cluster anchor comparison misses chained duplicates",
-            "deduplication compares each finding only to the first cluster member so chains"
-                + " split into several clusters",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("f")
+            .line(60)
+            .title("Cluster anchor comparison misses chained duplicates")
+            .description(
+                "deduplication compares each finding only to the first cluster member so chains"
+                    + " split into several clusters")
+            .build();
 
     assertTrue(
         FindingDeduplicator.contentOverlap(raised, paraphrase)
@@ -361,7 +404,13 @@ class FindingDeduplicatorTest {
     assertEquals(
         0.0,
         FindingDeduplicator.contentOverlap(
-            raised, new ReviewResponse.Finding("low", "high", "f", 1, null, null, null, null)));
+            raised,
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .build()));
   }
 
   @Test
@@ -444,25 +493,23 @@ class FindingDeduplicatorTest {
     // says something about the round, not the defect, so two distinct claims must not look alike
     // because both carry it.
     var first =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "f",
-            60,
-            "Cluster anchor comparison misses chained duplicates",
-            "deduplication compares each finding only to the first cluster member",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("f")
+            .line(60)
+            .title("Cluster anchor comparison misses chained duplicates")
+            .description("deduplication compares each finding only to the first cluster member")
+            .build();
     var second =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "f",
-            61,
-            "Token spend is recorded before the response is unwrapped",
-            "a truncated response was billed, so the ledger counts its usage first",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("f")
+            .line(61)
+            .title("Token spend is recorded before the response is unwrapped")
+            .description("a truncated response was billed, so the ledger counts its usage first")
+            .build();
 
     assertEquals(
         FindingDeduplicator.contentOverlap(first, second),

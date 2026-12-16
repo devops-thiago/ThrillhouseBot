@@ -65,7 +65,14 @@ final class BotNameCensus {
   /** The finding of an earlier round the findings round closes. */
   private static final List<ReviewResponse.Finding> EARLIER =
       List.of(
-          new ReviewResponse.Finding("high", "high", "src/C.java", 5, "Old leak", "d", null, null));
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/C.java")
+              .line(5)
+              .title("Old leak")
+              .description("d")
+              .build());
 
   private static final List<PrSummaryGenerator.ChangedFile> CHANGED =
       List.of(

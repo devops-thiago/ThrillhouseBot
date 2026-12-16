@@ -49,104 +49,111 @@ class DefectIdentityTest {
 
   /** ThrillhouseBot-test#176 round 1, a LOW double-check item on the doc table's row 9. */
   static final ReviewResponse.Finding POLL_INTERVAL =
-      new ReviewResponse.Finding(
-          "low",
-          "low",
-          DOC,
-          9,
-          "POLL_INTERVAL documented without its unit (seconds)",
-          "The doc row reads \"POLL_INTERVAL | How often the carrier feed is polled | 30\" "
-              + "with no unit, while the definition in Config.scala is \"pollIntervalSeconds = "
-              + "env.get(\"POLL_INTERVAL\").map(_.toLong).getOrElse(30L)\" and its consumer is "
-              + "\"scheduleAtFixedRate(() => tracker.sync(), 0L, config.pollIntervalSeconds, "
-              + "TimeUnit.SECONDS)\" — the value is seconds. An operator who assumes "
-              + "milliseconds or another unit polls at the wrong rate; state the unit in the "
-              + "description.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("low")
+          .file(DOC)
+          .line(9)
+          .title("POLL_INTERVAL documented without its unit (seconds)")
+          .description(
+              "The doc row reads \"POLL_INTERVAL | How often the carrier feed is polled | 30\" "
+                  + "with no unit, while the definition in Config.scala is \"pollIntervalSeconds = "
+                  + "env.get(\"POLL_INTERVAL\").map(_.toLong).getOrElse(30L)\" and its consumer is "
+                  + "\"scheduleAtFixedRate(() => tracker.sync(), 0L, config.pollIntervalSeconds, "
+                  + "TimeUnit.SECONDS)\" — the value is seconds. An operator who assumes "
+                  + "milliseconds or another unit polls at the wrong rate; state the unit in the "
+                  + "description.")
+          .build();
 
   /** ThrillhouseBot-test#176 round 3, a MEDIUM double-check item about another key, row 8. */
   static final ReviewResponse.Finding TRACKED_PORTS =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          DOC,
-          8,
-          "TRACKED_PORTS doc example is space-separated but the code splits on commas",
-          "The configuration table documents the value with a space-separated example: "
-              + "\"| `TRACKED_PORTS` | UN/LOCODE port list to keep events for, e.g. `NLRTM "
-              + "SGSIN` | empty |\" (docs/CONFIG-SCALA.md line 8). The definition line that "
-              + "reads this key splits it on commas: \"trackedPorts = "
-              + "env.getOrElse(\"TRACKED_PORTS\", "
-              + "\"\").split(\",\").map(_.trim).filter(_.nonEmpty).toList\" "
-              + "(scala/src/main/scala/port/Config.scala, Config.fromEnv). An operator who "
-              + "copies the documented example verbatim sets a value containing no comma, so "
-              + "split(\",\") yields a single element \"NLRTM SGSIN\" and trackedPorts becomes "
-              + "List(\"NLRTM SGSIN\"). The consumer in Tracker.sync — "
-              + "\"ingest(page.items.filter(e => config.trackedPorts.contains(e.portCode)))\" — "
-              + "then never matches a real UN/LOCODE port code, and every carrier event is "
-              + "silently dropped with no error. The documentation states neither the "
-              + "separator nor that the example is wrong, and this plausible reading of the "
-              + "doc as written produces a configuration that keeps no events. The comma-split "
-              + "behavior is itself confirmed by the diff's own test \"config splits tracked "
-              + "ports on commas\" asserting Config.fromEnv(Map(\"TRACKED_PORTS\" -> \"NLRTM, "
-              + "SGSIN\")).trackedPorts == List(\"NLRTM\", \"SGSIN\"), while the doc's example uses "
-              + "a space.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(DOC)
+          .line(8)
+          .title("TRACKED_PORTS doc example is space-separated but the code splits on commas")
+          .description(
+              "The configuration table documents the value with a space-separated example: "
+                  + "\"| `TRACKED_PORTS` | UN/LOCODE port list to keep events for, e.g. `NLRTM "
+                  + "SGSIN` | empty |\" (docs/CONFIG-SCALA.md line 8). The definition line that "
+                  + "reads this key splits it on commas: \"trackedPorts = "
+                  + "env.getOrElse(\"TRACKED_PORTS\", "
+                  + "\"\").split(\",\").map(_.trim).filter(_.nonEmpty).toList\" "
+                  + "(scala/src/main/scala/port/Config.scala, Config.fromEnv). An operator who "
+                  + "copies the documented example verbatim sets a value containing no comma, so "
+                  + "split(\",\") yields a single element \"NLRTM SGSIN\" and trackedPorts becomes "
+                  + "List(\"NLRTM SGSIN\"). The consumer in Tracker.sync — "
+                  + "\"ingest(page.items.filter(e => config.trackedPorts.contains(e.portCode)))\" — "
+                  + "then never matches a real UN/LOCODE port code, and every carrier event is "
+                  + "silently dropped with no error. The documentation states neither the "
+                  + "separator nor that the example is wrong, and this plausible reading of the "
+                  + "doc as written produces a configuration that keeps no events. The comma-split "
+                  + "behavior is itself confirmed by the diff's own test \"config splits tracked "
+                  + "ports on commas\" asserting Config.fromEnv(Map(\"TRACKED_PORTS\" -> \"NLRTM, "
+                  + "SGSIN\")).trackedPorts == List(\"NLRTM\", \"SGSIN\"), while the doc's example uses "
+                  + "a space.")
+          .build();
 
   /** ThrillhouseBot-test#176 round 1, a LOW double-check item on Main.scala:46. */
   static final ReviewResponse.Finding SCHEMA =
-      new ReviewResponse.Finding(
-          "low",
-          "low",
-          MAIN,
-          46,
-          "Verify the port_events schema is actually created",
-          "The handler at line 46 queries repo.findByContainer against a connection "
-              + "opened as \"DriverManager.getConnection(sys.env.getOrElse(\"DB_URL\", "
-              + "\"jdbc:h2:mem:port\"))\". Nothing in the shown diff creates the port_events "
-              + "table the query depends on, nor any rows, so the first GET "
-              + "/containers/{id}/events against the default in-memory database would fail "
-              + "with table-not-found unless a schema initializer exists elsewhere. The pom "
-              + "for this module was withheld from this review, so this may be settled there — "
-              + "please verify that a schema/seed initializer runs at startup (e.g. a "
-              + "Flyway/Liquibase step or a CREATE TABLE in the build's dependencies) before "
-              + "merging.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("low")
+          .file(MAIN)
+          .line(46)
+          .title("Verify the port_events schema is actually created")
+          .description(
+              "The handler at line 46 queries repo.findByContainer against a connection "
+                  + "opened as \"DriverManager.getConnection(sys.env.getOrElse(\"DB_URL\", "
+                  + "\"jdbc:h2:mem:port\"))\". Nothing in the shown diff creates the port_events "
+                  + "table the query depends on, nor any rows, so the first GET "
+                  + "/containers/{id}/events against the default in-memory database would fail "
+                  + "with table-not-found unless a schema initializer exists elsewhere. The pom "
+                  + "for this module was withheld from this review, so this may be settled there — "
+                  + "please verify that a schema/seed initializer runs at startup (e.g. a "
+                  + "Flyway/Liquibase step or a CREATE TABLE in the build's dependencies) before "
+                  + "merging.")
+          .build();
 
   /** ThrillhouseBot-test#176 round 3, the same defect posted inline as a MEDIUM, same line. */
   static final ReviewResponse.Finding EVENTS_TABLE =
-      new ReviewResponse.Finding(
-          "medium",
-          "medium",
-          MAIN,
-          46,
-          "GET /containers/{id}/events queries a table nothing in the service writes",
-          "Producer→consumer trace across the new files: the consumer gate is \"case "
-              + "(\"GET\", Some(\"events\")) => ... reply(ex, 200, repo.findByContainer(id, "
-              + "q).mkString(\"\\n\"))\" (Main.scala lines 44-46), which executes "
-              + "EventRepository.findByContainer's \"SELECT id, status FROM port_events WHERE "
-              + "container_id = '\" + containerId + \"' AND port_code = '\" + port + \"'\" "
-              + "(EventRepository.scala line 15). The only producer for port_events rows would "
-              + "have to be this same diff, and nothing in it writes any: the sole ingest "
-              + "paths — the POST /events handler \"reply(ex, 202, s\"accepted "
-              + "${tracker.ingest(lines.map(PortEvent.parse))}\")\" and Tracker.sync feeding "
-              + "Tracker.ingest — persist events only into the in-memory "
-              + "\"history(e.containerId) += e\" (Tracker.scala line 51), and the sole reference "
-              + "to the repository in the service is repo.findByContainer itself. Unless an "
-              + "out-of-repo system populates port_events, the endpoint deterministically "
-              + "returns an empty body for every container this service ingests, which "
-              + "contradicts the stated endpoint \"GET /containers/{id}/events\" in the PR "
-              + "description. Verify whether port_events is populated externally; otherwise "
-              + "persist on ingest or serve the events from the tracker's history.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("medium")
+          .file(MAIN)
+          .line(46)
+          .title("GET /containers/{id}/events queries a table nothing in the service writes")
+          .description(
+              "Producer→consumer trace across the new files: the consumer gate is \"case "
+                  + "(\"GET\", Some(\"events\")) => ... reply(ex, 200, repo.findByContainer(id, "
+                  + "q).mkString(\"\\n\"))\" (Main.scala lines 44-46), which executes "
+                  + "EventRepository.findByContainer's \"SELECT id, status FROM port_events WHERE "
+                  + "container_id = '\" + containerId + \"' AND port_code = '\" + port + \"'\" "
+                  + "(EventRepository.scala line 15). The only producer for port_events rows would "
+                  + "have to be this same diff, and nothing in it writes any: the sole ingest "
+                  + "paths — the POST /events handler \"reply(ex, 202, s\"accepted "
+                  + "${tracker.ingest(lines.map(PortEvent.parse))}\")\" and Tracker.sync feeding "
+                  + "Tracker.ingest — persist events only into the in-memory "
+                  + "\"history(e.containerId) += e\" (Tracker.scala line 51), and the sole reference "
+                  + "to the repository in the service is repo.findByContainer itself. Unless an "
+                  + "out-of-repo system populates port_events, the endpoint deterministically "
+                  + "returns an empty body for every container this service ingests, which "
+                  + "contradicts the stated endpoint \"GET /containers/{id}/events\" in the PR "
+                  + "description. Verify whether port_events is populated externally; otherwise "
+                  + "persist on ingest or serve the events from the tracker's history.")
+          .build();
 
   private static ReviewResponse.Finding at(
       String risk, String confidence, String file, int line, String title, String description) {
-    return new ReviewResponse.Finding(risk, confidence, file, line, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   @Test

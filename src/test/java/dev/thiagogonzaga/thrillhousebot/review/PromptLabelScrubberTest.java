@@ -257,15 +257,16 @@ class PromptLabelScrubberTest {
     var response =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "high",
-                    "medium",
-                    "c/linkc.c",
-                    12,
-                    "Overflow (dimension 1)",
-                    "Dimension 1 correctness gap: no bounds check.",
-                    "strcpy(buf, (dimension 1));",
-                    "")),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("medium")
+                    .file("c/linkc.c")
+                    .line(12)
+                    .title("Overflow (dimension 1)")
+                    .description("Dimension 1 correctness gap: no bounds check.")
+                    .suggestionOld("strcpy(buf, (dimension 1));")
+                    .suggestionNew("")
+                    .build()),
             List.of(
                 new ReviewResponse.PreviousFindingStatus(
                     1, "unresolved", "Still open (dimension 4).")),
@@ -514,15 +515,16 @@ class PromptLabelScrubberTest {
     var response =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "medium",
-                    "medium",
-                    ".github/workflows/ci.yml",
-                    9,
-                    "Unpinned actions despite [L51]",
-                    LEARNING_ID_LEAK,
-                    "- uses: actions/checkout@v4 # [L51]",
-                    "")),
+                ReviewResponse.Finding.builder()
+                    .risk("medium")
+                    .confidence("medium")
+                    .file(".github/workflows/ci.yml")
+                    .line(9)
+                    .title("Unpinned actions despite [L51]")
+                    .description(LEARNING_ID_LEAK)
+                    .suggestionOld("- uses: actions/checkout@v4 # [L51]")
+                    .suggestionNew("")
+                    .build()),
             List.of(new ReviewResponse.PreviousFindingStatus(2, "unresolved", SECTION_NAME_LEAK)),
             ReviewResponse.Summary.builder()
                 .totalFindings(1)
@@ -861,15 +863,16 @@ class PromptLabelScrubberTest {
     var response =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "high",
-                    "medium",
-                    "rust/src/lib.rs",
-                    12,
-                    "Off-by-one",
-                    CONFIDENCE_RULE_LEAK,
-                    "let start = x + 1;",
-                    "let start = x;")),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("medium")
+                    .file("rust/src/lib.rs")
+                    .line(12)
+                    .title("Off-by-one")
+                    .description(CONFIDENCE_RULE_LEAK)
+                    .suggestionOld("let start = x + 1;")
+                    .suggestionNew("let start = x;")
+                    .build()),
             List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", IGNORE_LIST_LEAK)),
             ReviewResponse.Summary.builder()
                 .totalFindings(1)
@@ -1127,15 +1130,14 @@ class PromptLabelScrubberTest {
     var response =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "critical",
-                    "low",
-                    "angular/src/app/shifts.component.ts",
-                    24,
-                    "XSS",
-                    WAIT_LEAK,
-                    null,
-                    null)),
+                ReviewResponse.Finding.builder()
+                    .risk("critical")
+                    .confidence("low")
+                    .file("angular/src/app/shifts.component.ts")
+                    .line(24)
+                    .title("XSS")
+                    .description(WAIT_LEAK)
+                    .build()),
             List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", RESTART_LEAK)),
             ReviewResponse.Summary.builder()
                 .totalFindings(1)

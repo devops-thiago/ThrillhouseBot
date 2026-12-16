@@ -1098,8 +1098,14 @@ public class SecurityScan {
             + ":"
             + fingerprint
             + " -->";
-    return new ReviewResponse.Finding(
-        rule.risk(), rule.confidence(), filename, line, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(rule.risk())
+        .confidence(rule.confidence())
+        .file(filename)
+        .line(line)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse.Finding iacFinding(String filename, IacScanner.Hit hit) {
@@ -1112,15 +1118,15 @@ public class SecurityScan {
             + PROVENANCE;
     // The anchor is the line itself: infrastructure configuration, not a secret, and what lets a
     // later round judge whether the finding is still present.
-    return new ReviewResponse.Finding(
-        rule.risk(),
-        rule.confidence(),
-        filename,
-        hit.line(),
-        rule.iacTitle(),
-        description,
-        hit.text().strip(),
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(rule.risk())
+        .confidence(rule.confidence())
+        .file(filename)
+        .line(hit.line())
+        .title(rule.iacTitle())
+        .description(description)
+        .suggestionOld(hit.text().strip())
+        .build();
   }
 
   private static String keyName(String raw) {

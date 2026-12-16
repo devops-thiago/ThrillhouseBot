@@ -81,15 +81,14 @@ class SummaryVerificationServiceTest {
       """;
 
   private static final ReviewResponse.Finding FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/BillingJob.kt",
-          1,
-          "No billing_runs row is written",
-          "The job totals usage but never records a run.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/BillingJob.kt")
+          .line(1)
+          .title("No billing_runs row is written")
+          .description("The job totals usage but never records a run.")
+          .build();
 
   private final SummaryVerifier verifier = mock(SummaryVerifier.class);
   private final ThrillhouseConfig config = mock(ThrillhouseConfig.class);

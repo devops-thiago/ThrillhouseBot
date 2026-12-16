@@ -70,7 +70,16 @@ class FindingStageTest {
   void theCopiedNumberStageStripsQuotesCheckedAgainstTheCallsDiff() {
     var source = "### a.java (added, +1 -0)\n```diff\n@@ -0,0 +1,1 @@\n+x\n```\n";
     var copiedQuote =
-        new ReviewResponse.Finding("low", "high", "a.java", 1, "t", "d", "1 +x", "1 +y");
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("t")
+            .description("d")
+            .suggestionOld("1 +x")
+            .suggestionNew("1 +y")
+            .build();
     var status = new ReviewResponse.PreviousFindingStatus(1, "resolved", "n");
     var verdict = new ReviewResponse.CriterionVerdict("c", "met", "e");
     var closed = finding("closed");
@@ -180,8 +189,16 @@ class FindingStageTest {
   }
 
   private static ReviewResponse.Finding finding(String title) {
-    return new ReviewResponse.Finding(
-        "medium", "high", "a.java", 1, title, "desc", "old line", "new line");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file("a.java")
+        .line(1)
+        .title(title)
+        .description("desc")
+        .suggestionOld("old line")
+        .suggestionNew("new line")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {

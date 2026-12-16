@@ -58,7 +58,14 @@ class PostReviewRequestBuilderTest {
         RESULT,
         RESOLVER,
         true,
-        List.of(new ReviewResponse.Finding("high", "f", 1, "t", "d", null, null)),
+        List.of(
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .file("f")
+                .line(1)
+                .title("t")
+                .description("d")
+                .build()),
         "delta",
         List.of(new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha", null)),
         BASIS,

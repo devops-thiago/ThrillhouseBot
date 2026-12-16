@@ -61,15 +61,16 @@ class ReviewEvidenceTest {
   }
 
   private static ReviewResponse.Finding finding(String file) {
-    return new ReviewResponse.Finding(
-        "medium",
-        "high",
-        file,
-        1,
-        "Untested branch on " + file,
-        "The branch decides what the caller renders.",
-        "var x = \"" + "y".repeat(300) + "\";",
-        "z");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(file)
+        .line(1)
+        .title("Untested branch on " + file)
+        .description("The branch decides what the caller renders.")
+        .suggestionOld("var x = \"" + "y".repeat(300) + "\";")
+        .suggestionNew("z")
+        .build();
   }
 
   /**

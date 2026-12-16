@@ -129,8 +129,14 @@ class LinkedIssueCitationsTest {
 
   private static ReviewResponse.Finding finding(
       String risk, String confidence, String title, String description) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "src/Billing.kt", 49, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("src/Billing.kt")
+        .line(49)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse responseOf(ReviewResponse.Finding... findings) {

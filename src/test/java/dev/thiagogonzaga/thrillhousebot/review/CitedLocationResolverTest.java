@@ -88,8 +88,16 @@ class CitedLocationResolverTest {
   }
 
   private static ReviewResponse.Finding finding(String file, int line, String quote) {
-    return new ReviewResponse.Finding(
-        "high", "high", file, line, "Unescaped splice", "purpose reaches the sink raw", quote, "x");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("Unescaped splice")
+        .description("purpose reaches the sink raw")
+        .suggestionOld(quote)
+        .suggestionNew("x")
+        .build();
   }
 
   private String resolve(CitedLocationResolver.Round round, ReviewResponse.Finding finding) {

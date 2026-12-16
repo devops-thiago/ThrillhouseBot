@@ -52,8 +52,16 @@ class SupersededFindingsCarryoverTest {
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
 
   private static ReviewResponse.Finding finding(String title) {
-    return new ReviewResponse.Finding(
-        "high", "high", "src/Main.java", 10, title, "d", "guard(x)", "guard(x, y)");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file("src/Main.java")
+        .line(10)
+        .title(title)
+        .description("d")
+        .suggestionOld("guard(x)")
+        .suggestionNew("guard(x, y)")
+        .build();
   }
 
   private static List<ReviewResponse.Finding> findings(int count) {
@@ -206,7 +214,16 @@ class SupersededFindingsCarryoverTest {
   }
 
   private static ReviewResponse.Finding quoting(String file, String quote) {
-    return new ReviewResponse.Finding("high", "high", file, 2, "Quotes " + quote, "d", quote, "");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(2)
+        .title("Quotes " + quote)
+        .description("d")
+        .suggestionOld(quote)
+        .suggestionNew("")
+        .build();
   }
 
   private static final String A = "src/A.java";
@@ -251,8 +268,16 @@ class SupersededFindingsCarryoverTest {
   }
 
   private static ReviewResponse.Finding at(String file, int line, String quote) {
-    return new ReviewResponse.Finding(
-        "high", "high", file, line, "Quotes " + quote, "d", quote, "fix");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("Quotes " + quote)
+        .description("d")
+        .suggestionOld(quote)
+        .suggestionNew("fix")
+        .build();
   }
 
   private static SupersededFindingsCarryover.Sent sent(
@@ -464,15 +489,15 @@ class SupersededFindingsCarryoverTest {
   }
 
   private static ReviewResponse.Finding demoted(ReviewResponse.Finding finding) {
-    return new ReviewResponse.Finding(
-        finding.risk(),
-        "low",
-        finding.file(),
-        finding.line() + 5,
-        finding.title(),
-        finding.description(),
-        finding.suggestionOld(),
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(finding.risk())
+        .confidence("low")
+        .file(finding.file())
+        .line(finding.line() + 5)
+        .title(finding.title())
+        .description(finding.description())
+        .suggestionOld(finding.suggestionOld())
+        .build();
   }
 
   /**
@@ -488,8 +513,16 @@ class SupersededFindingsCarryoverTest {
     var first = verifiedRecord(at(A, 2, "flagged();"), "sha-a1", "head-one");
     var second =
         verifiedRecord(
-            new ReviewResponse.Finding(
-                "high", "high", A, 30, "Quotes flagged();", "d", "flagged();\nmore();", "fix"),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file(A)
+                .line(30)
+                .title("Quotes flagged();")
+                .description("d")
+                .suggestionOld("flagged();\nmore();")
+                .suggestionNew("fix")
+                .build(),
             "sha-a1",
             "head-one");
     assertEquals(first.finding().title(), second.finding().title(), "one title, one file");
@@ -500,8 +533,16 @@ class SupersededFindingsCarryoverTest {
     // What this run posted of the two it did not get: one unable to block, one standing, moved.
     var firstAsPosted = demoted(first.finding()).carriedAs(first.id());
     var secondAsPosted =
-        new ReviewResponse.Finding(
-                "high", "high", A, 35, "Quotes flagged();", "d", "flagged();\nmore();", "fix")
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(A)
+            .line(35)
+            .title("Quotes flagged();")
+            .description("d")
+            .suggestionOld("flagged();\nmore();")
+            .suggestionNew("fix")
+            .build()
             .carriedAs(second.id());
     carriedIn
         .notGot()
@@ -513,7 +554,15 @@ class SupersededFindingsCarryoverTest {
             new SupersededFindingsCarryover.Placed(secondAsPosted, true, second), secondAsPosted);
     // A call got this one, and its quote screen lowered it: this run's to answer for now.
     var loweredHere =
-        new ReviewResponse.Finding("high", "low", "src/D.java", 4, "Quotes d();", "d", "d();", null)
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("src/D.java")
+            .line(4)
+            .title("Quotes d();")
+            .description("d")
+            .suggestionOld("d();")
+            .build()
             .carriedAs(screenedHere.id());
     var own = at("src/B.java", 1, "a();");
     var ownOnTheFirstsFile = at(A, 60, "flagged();");
@@ -749,8 +798,16 @@ class SupersededFindingsCarryoverTest {
   }
 
   private static ReviewResponse.Finding nullDereference(String file, int line, String quote) {
-    return new ReviewResponse.Finding(
-        "high", "high", file, line, "Null dereference in lookup", "d", quote, "fix");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("Null dereference in lookup")
+        .description("d")
+        .suggestionOld(quote)
+        .suggestionNew("fix")
+        .build();
   }
 
   @Test
@@ -759,15 +816,16 @@ class SupersededFindingsCarryoverTest {
     var resolver = new DiffLineResolver(Map.of(A, A_PATCH));
     var carried = nullDereference(A, 3, "var name = lookup(id).name();");
     var again =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            A,
-            42,
-            "Lookup result may be null",
-            "d",
-            "var name = lookup(id).name();",
-            "");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(A)
+            .line(42)
+            .title("Lookup result may be null")
+            .description("d")
+            .suggestionOld("var name = lookup(id).name();")
+            .suggestionNew("")
+            .build();
     var response = new ReviewResponse(List.of(again), List.of(), null);
 
     var joined =
@@ -810,15 +868,15 @@ class SupersededFindingsCarryoverTest {
     assertEquals(
         List.of(
             IN_SECOND_HUNK,
-            new ReviewResponse.Finding(
-                "high",
-                "low",
-                "src/Unsent.java",
-                7,
-                "Quotes elsewhere();",
-                "d",
-                "elsewhere();",
-                null)),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("low")
+                .file("src/Unsent.java")
+                .line(7)
+                .title("Quotes elsewhere();")
+                .description("d")
+                .suggestionOld("elsewhere();")
+                .build()),
         joined.findings(),
         "the first hunk's finding was the call's: the verifier turned it down, and it stays out");
     assertEquals(
@@ -867,8 +925,16 @@ class SupersededFindingsCarryoverTest {
       "@@ -0,0 +1,8 @@\n+l1();\n+l2();\n+l3();\n+l4();\n+l5();\n+l6();\n+l7();\n+l8();";
 
   private static ReviewResponse.Finding graded(String confidence, int line, String quote) {
-    return new ReviewResponse.Finding(
-        "high", confidence, A, line, "Null dereference in lookup", "raised here", quote, "fix");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence(confidence)
+        .file(A)
+        .line(line)
+        .title("Null dereference in lookup")
+        .description("raised here")
+        .suggestionOld(quote)
+        .suggestionNew("fix")
+        .build();
   }
 
   /** The findings posted when {@code carried}, on line 5 that no call got, meets {@code own}. */
@@ -898,8 +964,15 @@ class SupersededFindingsCarryoverTest {
   void aFindingOfThisRunStaysAndACarriedOneOnItsLinesIsPostedOnlyWhenItIsTheStrongerOfTheTwo() {
     var carried = graded("high", 5, "l5();");
     var lowered =
-        new ReviewResponse.Finding(
-            "high", "low", A, 5, "Null dereference in lookup", "raised here", "l5();", null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file(A)
+            .line(5)
+            .title("Null dereference in lookup")
+            .description("raised here")
+            .suggestionOld("l5();")
+            .build();
     // Three lines off: the most the deduplicator takes as one place.
     var high = graded("high", 2, "l2();");
     var low = graded("low", 2, "l2();");
@@ -930,11 +1003,25 @@ class SupersededFindingsCarryoverTest {
     var carried = graded("high", 5, "l5();");
     var fourOff = graded("high", 1, "l1();");
     var otherDefect =
-        new ReviewResponse.Finding(
-            "high", "high", A, 2, "SQL injection through other", "d", "l2();", null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(A)
+            .line(2)
+            .title("SQL injection through other")
+            .description("d")
+            .suggestionOld("l2();")
+            .build();
     var otherFile =
-        new ReviewResponse.Finding(
-            "high", "high", "src/B.java", 5, "Null dereference in lookup", "d", "l5();", null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/B.java")
+            .line(5)
+            .title("Null dereference in lookup")
+            .description("d")
+            .suggestionOld("l5();")
+            .build();
 
     assertEquals(
         List.of(carried, fourOff, otherDefect, otherFile),
@@ -976,12 +1063,39 @@ class SupersededFindingsCarryoverTest {
     var stands = unchanged(graded("high", 5, "l5();"));
     var demotedOne =
         changed(
-            new ReviewResponse.Finding("high", "high", A, 8, "Leak of handle", "d", "l8();", "x"));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file(A)
+                .line(8)
+                .title("Leak of handle")
+                .description("d")
+                .suggestionOld("l8();")
+                .suggestionNew("x")
+                .build());
     var leftOut =
         changed(
-            new ReviewResponse.Finding("high", "high", A, 7, "Race on counter", "d", "l7();", "x"));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file(A)
+                .line(7)
+                .title("Race on counter")
+                .description("d")
+                .suggestionOld("l7();")
+                .suggestionNew("x")
+                .build());
     var raisedHere =
-        new ReviewResponse.Finding("high", "high", A, 7, "Race on counter", "d", "l2();", "x");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(A)
+            .line(7)
+            .title("Race on counter")
+            .description("d")
+            .suggestionOld("l2();")
+            .suggestionNew("x")
+            .build();
     var notGot = new SupersededFindingsCarryover.NotGot();
 
     var joined =
@@ -1026,8 +1140,14 @@ class SupersededFindingsCarryoverTest {
             .findings());
     assertEquals(
         List.of(
-            new ReviewResponse.Finding(
-                "high", "low", A, 3, "Null dereference in lookup", "d", null, null)),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("low")
+                .file(A)
+                .line(3)
+                .title("Null dereference in lookup")
+                .description("d")
+                .build()),
         unscreened(
                 new ReviewResponse(List.of(), List.of(), null),
                 List.of(changed(unquoted)),
@@ -1507,9 +1627,27 @@ class SupersededFindingsCarryoverTest {
   @Test
   void twoRecordsOfOneFileLineAndTitleAreCountedAndHandedOnEachForItself() {
     var one =
-        new ReviewResponse.Finding("high", "high", A, 7, "Race on counter", "d", "l7();", "x");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(A)
+            .line(7)
+            .title("Race on counter")
+            .description("d")
+            .suggestionOld("l7();")
+            .suggestionNew("x")
+            .build();
     var other =
-        new ReviewResponse.Finding("high", "high", A, 7, "Race on counter", "d", "l8();", "x");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(A)
+            .line(7)
+            .title("Race on counter")
+            .description("d")
+            .suggestionOld("l8();")
+            .suggestionNew("x")
+            .build();
     var carried =
         new SupersededFindingsCarryover.Carried(
             List.of(
@@ -1551,8 +1689,16 @@ class SupersededFindingsCarryoverTest {
   }
 
   private static ReviewResponse.Finding graded(String risk, String confidence, String title) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "src/Main.java", 10, title, "d", "guard(x)", "guard(x, y)");
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("src/Main.java")
+        .line(10)
+        .title(title)
+        .description("d")
+        .suggestionOld("guard(x)")
+        .suggestionNew("guard(x, y)")
+        .build();
   }
 
   /**
@@ -1592,7 +1738,15 @@ class SupersededFindingsCarryoverTest {
   @Test
   void aFindingNoCallGotIsRegradedOnlyWhenItsConfidenceDiffersInTheEnd() {
     var ungraded =
-        new ReviewResponse.Finding("high", null, "src/Main.java", 10, "Ungraded", "d", "q", "x");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Ungraded")
+            .description("d")
+            .suggestionOld("q")
+            .suggestionNew("x")
+            .build();
     var carried =
         new SupersededFindingsCarryover.Carried(
             List.of(verifiedEarlier(finding("Lost")), verifiedEarlier(ungraded)));
@@ -1653,7 +1807,16 @@ class SupersededFindingsCarryoverTest {
     var stands = unchanged(graded("high", 5, "l5();"));
     var onAChangedFile =
         changed(
-            new ReviewResponse.Finding("high", "high", A, 8, "Leak of handle", "d", "l8();", "x"));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file(A)
+                .line(8)
+                .title("Leak of handle")
+                .description("d")
+                .suggestionOld("l8();")
+                .suggestionNew("x")
+                .build());
 
     var noCallGot =
         SupersededFindingsCarryover.gotByNoCall(

@@ -184,7 +184,14 @@ class StoredRoundChangesTest {
   private static final String PATCH = "@@ -5,2 +5,2 @@\n context();\n-old();\n+new();\n";
 
   private static ReviewResponse.Finding finding(String quote) {
-    return new ReviewResponse.Finding("high", FILE, 6, "Title", "d", quote, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .file(FILE)
+        .line(6)
+        .title("Title")
+        .description("d")
+        .suggestionOld(quote)
+        .build();
   }
 
   private static DiffLineResolver resolver(String key, RaisedAnchor anchor) {

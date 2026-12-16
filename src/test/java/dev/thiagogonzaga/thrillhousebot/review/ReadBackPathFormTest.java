@@ -94,8 +94,14 @@ class ReadBackPathFormTest {
   @Test
   void aConversationClearDirectiveCoversTheFindingRaisedAgain() {
     var prior =
-        new ReviewResponse.Finding(
-            "medium", "high", PATH, 5, TITLE, "Entries are kept after a write.", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(PATH)
+            .line(5)
+            .title(TITLE)
+            .description("Entries are kept after a write.")
+            .build();
     var cleared =
         List.of(
             IssueComments.of(

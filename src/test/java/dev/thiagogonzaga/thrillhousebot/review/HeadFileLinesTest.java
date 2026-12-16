@@ -126,15 +126,14 @@ class HeadFileLinesTest {
     var scan = SecurityScan.disabled();
     for (int i = 0; i < dockerfiles; i++) {
       scan.reportsStandInSecret(
-          new ReviewResponse.Finding(
-              "high",
-              "medium",
-              "svc" + i + "/Dockerfile",
-              2,
-              "API token passed as build ARG is persisted in image metadata",
-              "d",
-              null,
-              null),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("medium")
+              .file("svc" + i + "/Dockerfile")
+              .line(2)
+              .title("API token passed as build ARG is persisted in image metadata")
+              .description("d")
+              .build(),
           resolver);
     }
 
