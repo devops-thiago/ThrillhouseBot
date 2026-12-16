@@ -76,6 +76,13 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A comment mixing `resolved` and `declined` directives no longer clears the declined findings**
+  (#1725): `FollowUpAnalyzer.ConversationDirectives` now partitions a PR conversation comment
+  across both `resolved` and `declined` directives so each directive matches only its own lines and
+  a `resolved` directive below a `declined` one does not enter its reason; when the same finding is
+  named by both verbs in one comment, `declined` wins so it still undergoes the decline re-check.
+  `DirectiveFeedback.ack` and `MaintainerReplyService` now list matched `resolved` and `declined`
+  findings under separate headings while keeping single-verb acknowledgements unchanged.
 - **A re-raised double-check item no longer hides the review's delta** (#1831): when a round
   posted no thread and its one finding replaced an item listed earlier under "Things to
   double-check", the review body dropped the "changes since the last review" section and the

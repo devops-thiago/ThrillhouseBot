@@ -8810,4 +8810,312 @@ class FollowUpAnalyzerTest {
     assertEquals(List.of(SQL_THREAD), threads.inlineComments());
     assertNull(new FollowUpAnalyzer.ReplyThreads(null, BOT_ID, KnownWriters.ALL).inlineComments());
   }
+
+  @Test
+  void mixedCommentAppliesEachDirectiveWithItsOwnVerb() {
+    var f1 =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/R1.java")
+            .line(11)
+            .title("Resolved one")
+            .description("d1")
+            .build();
+    var f2 =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(PAUSE_FILE)
+            .line(60)
+            .title(RACE_TITLE)
+            .description("d2")
+            .build();
+    var f3 =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/R2.java")
+            .line(22)
+            .title("Resolved two")
+            .description("d3")
+            .build();
+    var f4 =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/D2.java")
+            .line(33)
+            .title("Declined two")
+            .description("d4")
+            .build();
+    var findings = List.of(f1, f2, f3, f4);
+    var mixedBody =
+        "@thrillhousebot resolved `src/R1.java:11` — Resolved one\n"
+            + "Fixed in commit abc.\n\n"
+            + DECLINES_RACE
+            + "\n"
+            + ASYNC_AFTER_ACK
+            + "\n\n@thrillhousebot resolved `src/R2.java:22` — Resolved two\n"
+            + "Done.\n\n"
+            + "@thrillhousebot declined `src/D2.java:33` — Declined two\n"
+            + "Accepted risk for this release.";
+
+    var declines = FollowUpAnalyzer.conversationDeclines(mixedBody, BOT_ID);
+    assertEquals(2, declines.size(), declines.toString());
+    assertEquals(DECLINES_RACE, declines.get(0).naming());
+    assertEquals(
+        ASYNC_AFTER_ACK,
+        declines.get(0).reason(),
+        "a resolved directive below a declined one must not leak into its reason");
+    assertEquals(
+        "@thrillhousebot declined `src/D2.java:33` — Declined two", declines.get(1).naming());
+    assertEquals("Accepted risk for this release.", declines.get(1).reason());
+
+    var conversation = List.of(declines(901L, mixedBody));
+    assertTrue(FollowUpAnalyzer.namedByClearDirective(f1, conversation, BOT_ID, KnownWriters.ALL));
+    assertFalse(FollowUpAnalyzer.namedByClearDirective(f2, conversation, BOT_ID, KnownWriters.ALL));
+    assertTrue(FollowUpAnalyzer.namedByClearDirective(f3, conversation, BOT_ID, KnownWriters.ALL));
+    assertFalse(FollowUpAnalyzer.namedByClearDirective(f4, conversation, BOT_ID, KnownWriters.ALL));
+
+    var unresolved =
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still"),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still"),
+            new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still"),
+            new ReviewResponse.PreviousFindingStatus(4, "unresolved", "still"));
+
+    var clearedOnly =
+        analyzer.clearNamedInConversation(
+            findings, unresolved, conversation, BOT_ID, KnownWriters.ALL);
+    assertEquals(
+        List.of("resolved", "unresolved", "resolved", "unresolved"),
+        clearedOnly.stream().map(ReviewResponse.PreviousFindingStatus::status).toList());
+
+    var round = FollowUpAnalyzer.PreviousRound.of(findings);
+    var rechecked =
+        analyzer.recheckDeclines(
+            round,
+            unresolved,
+            List.of(),
+            conversation,
+            BOT_ID,
+            KnownWriters.ALL,
+            () -> DISPATCHING_DIFF);
+    var combined =
+        analyzer.clearNamedInConversation(
+            round, rechecked, conversation, List.of(), BOT_ID, KnownWriters.ALL);
+    assertEquals(
+        List.of("resolved", "unresolved", "resolved", "justified"),
+        combined.stream().map(ReviewResponse.PreviousFindingStatus::status).toList(),
+        "only the resolved findings close; the contradicted decline stays unresolved and the valid"
+            + " decline becomes justified");
+
+    var resolver =
+        new DiffLineResolver(
+            Map.of(
+                "src/R1.java",
+                patch(11),
+                PAUSE_FILE,
+                patch(60),
+                "src/R2.java",
+                patch(22),
+                "src/D2.java",
+                patch(33)));
+    var held =
+        analyzer.heldPreviousFindings(
+            List.of(ReviewResponse.builder().findings(findings).build()),
+            List.of(),
+            new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
+            conversation,
+            resolver,
+            Map.of(),
+            () -> DISPATCHING_DIFF);
+    assertEquals(
+        List.of("resolved", "unresolved", "resolved", "justified"),
+        held.stream().map(h -> h.status().status()).toList());
+
+    // withoutConversationCleared drops re-raised findings named by resolved, never declined.
+    var unchanged =
+        new DiffLineResolver(
+            Map.of(),
+            List.of(),
+            DiffLineResolver.HeadFiles.NONE,
+            (priorRound, path) -> DiffLineResolver.FileChange.UNCHANGED);
+    var dropped =
+        FollowUpAnalyzer.withoutConversationCleared(
+            ReviewResponse.builder().findings(findings).build(),
+            List.of(ReviewResponse.builder().findings(findings).build()),
+            List.of(java.time.Instant.parse("2026-01-01T00:00:00Z")),
+            List.of(
+                IssueComments.of(
+                    905L,
+                    mixedBody,
+                    new GitHubReviewClient.ReviewResponse.User("maintainer"),
+                    "MEMBER",
+                    "2026-01-02T00:00:00Z")),
+            unchanged,
+            BOT_ID,
+            KnownWriters.ALL);
+    assertEquals(List.of(f2, f4), dropped.findings());
+  }
+
+  @Test
+  void mixedCommentConflictFavorsDeclinedOverResolvedRegardlessOfOrder() {
+    var other =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/Other.java")
+            .line(15)
+            .title("Other issue")
+            .description("d")
+            .build();
+    var findings = List.of(RACE_PREVIOUS.getFirst(), other);
+    var unresolved = bothUnresolved();
+
+    for (var body :
+        List.of(
+            "@thrillhousebot resolved `"
+                + RACE_LOCATOR
+                + "` — "
+                + RACE_TITLE
+                + "\nFixed\n\n"
+                + DECLINES_RACE
+                + "\n"
+                + ASYNC_AFTER_ACK
+                + "\n\n@thrillhousebot resolved `src/Other.java:15` — Other issue",
+            DECLINES_RACE
+                + "\n"
+                + ASYNC_AFTER_ACK
+                + "\n\n@thrillhousebot resolved `"
+                + RACE_LOCATOR
+                + "` — "
+                + RACE_TITLE
+                + "\nFixed\n\n@thrillhousebot resolved `src/Other.java:15` — Other issue")) {
+      var conversation = List.of(declines(902L, body));
+      assertFalse(
+          FollowUpAnalyzer.namedByClearDirective(
+              RACE_PREVIOUS.getFirst(), conversation, BOT_ID, KnownWriters.ALL));
+      assertTrue(
+          FollowUpAnalyzer.namedByClearDirective(other, conversation, BOT_ID, KnownWriters.ALL));
+
+      var clearedOnly =
+          analyzer.clearNamedInConversation(
+              findings, unresolved, conversation, BOT_ID, KnownWriters.ALL);
+      assertEquals(
+          List.of("unresolved", "resolved"),
+          clearedOnly.stream().map(ReviewResponse.PreviousFindingStatus::status).toList(),
+          body);
+
+      var round = FollowUpAnalyzer.PreviousRound.of(findings);
+      var rechecked =
+          analyzer.recheckDeclines(
+              round,
+              unresolved,
+              List.of(),
+              conversation,
+              BOT_ID,
+              KnownWriters.ALL,
+              () -> DISPATCHING_DIFF);
+      var combined =
+          analyzer.clearNamedInConversation(
+              round, rechecked, conversation, List.of(), BOT_ID, KnownWriters.ALL);
+      assertEquals(
+          List.of("unresolved", "resolved"),
+          combined.stream().map(ReviewResponse.PreviousFindingStatus::status).toList(),
+          body);
+
+      var resolver =
+          new DiffLineResolver(Map.of(PAUSE_FILE, patch(60), "src/Other.java", patch(15)));
+      var held =
+          analyzer.heldPreviousFindings(
+              List.of(ReviewResponse.builder().findings(findings).build()),
+              List.of(),
+              new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
+              conversation,
+              resolver,
+              Map.of(),
+              () -> DISPATCHING_DIFF);
+      assertEquals(
+          List.of("unresolved", "resolved"),
+          held.stream().map(h -> h.status().status()).toList(),
+          body);
+    }
+
+    // Separate comments still preserve per-comment clear matching.
+    var separate =
+        List.of(
+            declines(904L, DECLINES_RACE + "\n" + ASYNC_AFTER_ACK),
+            declines(905L, "@thrillhousebot resolved `" + RACE_LOCATOR + "` — " + RACE_TITLE));
+    assertTrue(
+        FollowUpAnalyzer.namedByClearDirective(
+            RACE_PREVIOUS.getFirst(), separate, BOT_ID, KnownWriters.ALL));
+
+    // When the reason holds, the conflicted finding becomes justified (not resolved) and still
+    // passes through the decline path.
+    var validConflict =
+        List.of(
+            declines(
+                903L,
+                "@thrillhousebot resolved `"
+                    + RACE_LOCATOR
+                    + "` — "
+                    + RACE_TITLE
+                    + "\n\n"
+                    + DECLINES_RACE
+                    + "\nAccepted risk for this release."));
+    var round = FollowUpAnalyzer.PreviousRound.of(RACE_PREVIOUS);
+    var recheckedValid =
+        analyzer.recheckDeclines(
+            round,
+            unresolvedRace(),
+            List.of(),
+            validConflict,
+            BOT_ID,
+            KnownWriters.ALL,
+            () -> DISPATCHING_DIFF);
+    var combinedValid =
+        analyzer.clearNamedInConversation(
+            round, recheckedValid, validConflict, List.of(), BOT_ID, KnownWriters.ALL);
+    assertEquals("justified", combinedValid.getFirst().status());
+  }
+
+  @Test
+  void mixedCommentOnOneLineAndWithCustomBotIdentityPartitionsBothVerbs() {
+    var resolvedFirst =
+        "@thrillhousebot resolved `src/R.java:10` — Resolved one and"
+            + " @thrillhousebot declined `src/D.java:20` — Declined one\nBecause.";
+    var d1 = FollowUpAnalyzer.ConversationDirectives.of(resolvedFirst, BOT_ID);
+    assertTrue(d1.clears("src/R.java", 10, "Resolved one"));
+    assertFalse(d1.clears("src/D.java", 20, "Declined one"));
+    assertTrue(d1.declines("src/D.java", 20, "Declined one"));
+    assertFalse(d1.declines("src/R.java", 10, "Resolved one"));
+    assertEquals(List.of("Because."), d1.declines().stream().map(c -> c.reason()).toList());
+
+    var declinedFirst =
+        "@thrillhousebot declined `src/D.java:20` — Declined one and"
+            + " @thrillhousebot resolved `src/R.java:10` — Resolved one\nDone.";
+    var d2 = FollowUpAnalyzer.ConversationDirectives.of(declinedFirst, BOT_ID);
+    assertTrue(d2.clears("src/R.java", 10, "Resolved one"));
+    assertFalse(d2.clears("src/D.java", 20, "Declined one"));
+    assertTrue(d2.declines("src/D.java", 20, "Declined one"));
+    assertFalse(d2.declines("src/R.java", 10, "Resolved one"));
+    assertEquals(List.of(""), d2.declines().stream().map(c -> c.reason()).toList());
+
+    var custom = BotIdentity.of("my-review-bot[bot]");
+    var customMixed =
+        "@my-review-bot resolved `src/R.java:10` — Resolved one\n"
+            + "@my-review-bot declined `src/D.java:20` — Declined one\nIntentional.";
+    var dCustom = FollowUpAnalyzer.ConversationDirectives.of(customMixed, custom);
+    assertTrue(dCustom.clears("src/R.java", 10, "Resolved one"));
+    assertTrue(dCustom.declines("src/D.java", 20, "Declined one"));
+    assertFalse(dCustom.clears("src/D.java", 20, "Declined one"));
+    assertTrue(FollowUpAnalyzer.ConversationDirectives.of(customMixed, BOT_ID).clears().isEmpty());
+
+    var empty = FollowUpAnalyzer.ConversationDirectives.of(null, BOT_ID);
+    assertTrue(empty.clears().isEmpty());
+    assertTrue(empty.declines().isEmpty());
+    assertFalse(empty.namesPathAndLine("src/R.java", 10, "Resolved one"));
+  }
 }
