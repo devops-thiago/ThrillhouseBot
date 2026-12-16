@@ -488,6 +488,123 @@ class FindingDeduplicatorTest {
   }
 
   @Test
+  void aPortugueseFindingDoesNotShareItsFunctionWordsWithAnotherDefect() {
+    var open =
+        finding(
+            "medium",
+            "f",
+            1,
+            "Host do webhook provisório",
+            "Isso faz com que o host do webhook seja definido como estava no construtor do destino"
+                + " e que ele nunca seja lido da configuração para uso.");
+    var otherDefect =
+        finding(
+            "medium",
+            "f",
+            3,
+            "Atraso de nova tentativa fixo",
+            "Isso faz com que o atraso de nova tentativa seja definido como estava no agendador e"
+                + " que ele nunca seja lido do armazenamento para uso.");
+    var reworded =
+        finding(
+            "medium",
+            "f",
+            3,
+            "Webhook usa host provisório no construtor",
+            "O host do webhook é definido no construtor do destino e a configuração nunca é lida"
+                + " para ele.");
+
+    assertTrue(
+        FindingDeduplicator.contentWordOverlap(otherDefect, open)
+            < FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD,
+        "3 of 9 content words");
+    assertFalse(FindingDeduplicator.sharesContent(otherDefect, open));
+    assertFalse(FollowUpAnalyzer.isRepeat(otherDefect, open));
+
+    assertTrue(FindingDeduplicator.sharesContent(reworded, open), "8 of 10 content words");
+    assertTrue(FollowUpAnalyzer.isRepeat(reworded, open));
+  }
+
+  @Test
+  void thePortugueseListHoldsTheUnaccentedFormsOfBeHaveAndDoNotOnlyTheCommonOnes() {
+    for (var word :
+        List.of(
+            "sido", "sendo", "somos", "temos", "tenho", "tendo", "teve", "fez", "estou", "houve",
+            "aqueles", "aquelas", "ter", "tenha", "tenham", "haver", "haja", "hajam", "esteja",
+            "estejam")) {
+      assertTrue(SummarySurfaceDeduplicator.PORTUGUESE_STOPWORDS.contains(word), word);
+    }
+  }
+
+  @Test
+  void aShortPortuguesePairIsKeptWhenOnlyOneSideHasEnoughContentWords() {
+    var timeout =
+        finding(
+            "medium",
+            "f",
+            1,
+            "Timeout fixo",
+            "O timeout do cliente é fixo e não é lido da configuração para o ambiente.");
+    var port =
+        finding(
+            "medium",
+            "f",
+            3,
+            "Porta fixa",
+            "A porta do servidor é fixa e não é lida do arquivo para o ambiente.");
+
+    assertFalse(FindingDeduplicator.sharesContent(port, timeout));
+    assertFalse(FindingDeduplicator.sharesContent(timeout, port));
+    assertFalse(FollowUpAnalyzer.isRepeat(port, timeout));
+  }
+
+  @Test
+  void aPortuguesePairWithTooFewContentWordsLeftIsKept() {
+    var cache =
+        finding(
+            "medium",
+            "f",
+            1,
+            "Cache fixo",
+            "Isso faz com que ele seja fixo pelo servidor e que esse valor tem sido na carga.");
+    var port =
+        finding(
+            "medium",
+            "f",
+            3,
+            "Porta aberta",
+            "Isso faz com que ele seja aberta pelo servidor e que esse valor tem lido na carga.");
+
+    assertFalse(FindingDeduplicator.sharesContent(port, cache));
+    assertFalse(FindingDeduplicator.sharesContent(cache, port));
+  }
+
+  @Test
+  void aPairIsMeasuredTheSameWhicheverFindingIsTheOnlyPortugueseOne() {
+    var portuguese =
+        finding(
+            "medium",
+            "f",
+            1,
+            "Host do webhook provisório",
+            "Isso faz com que o host do webhook seja definido como estava no construtor do destino"
+                + " e que ele nunca seja lido da configuração para uso.");
+    var english =
+        finding(
+            "medium",
+            "f",
+            3,
+            "Retry delay is fixed",
+            "This makes the retry delay stay fixed in the scheduler and never read from storage.");
+
+    assertEquals(
+        FindingDeduplicator.contentWordOverlap(english, portuguese),
+        FindingDeduplicator.contentWordOverlap(portuguese, english));
+    assertFalse(FindingDeduplicator.sharesContent(english, portuguese));
+    assertFalse(FindingDeduplicator.sharesContent(portuguese, english));
+  }
+
+  @Test
   void contentOverlapDoesNotReadTheSharedUnverifiedNoteAsCommonSubstance() {
     // #885: a whole round on the verifier's fail-open path gives every finding the same note. It
     // says something about the round, not the defect, so two distinct claims must not look alike

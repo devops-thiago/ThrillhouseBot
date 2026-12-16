@@ -85,13 +85,43 @@ final class SummarySurfaceDeduplicator {
    * Function words carrying no claim content. Dropping them keeps "the PR says X" from looking like
    * "the docs say Y", and keeps the phrase runs aligned across two paraphrases of one claim.
    */
-  private static final Set<String> STOPWORDS =
+  static final Set<String> STOPWORDS =
       Set.of(
           "all", "also", "an", "and", "any", "are", "as", "at", "be", "been", "but", "by", "can",
           "could", "did", "do", "does", "each", "for", "from", "has", "have", "if", "in", "into",
           "is", "it", "its", "just", "more", "of", "on", "only", "or", "other", "per", "should",
           "so", "still", "than", "that", "the", "their", "them", "then", "there", "these", "this",
           "to", "was", "were", "when", "which", "while", "with", "would");
+
+  /**
+   * Portuguese function words, the counterparts of {@link #STOPWORDS} for a finding written in
+   * Portuguese (#1774): articles, prepositions, pronouns and the forms of "be", "have" and "do".
+   * Spelled unaccented, as {@link #claim} matches them: an accented letter splits a word, so "não"
+   * never reaches this list whole.
+   */
+  private static final Set<String> PORTUGUESE_FUNCTION_WORDS =
+      Set.of(
+          "ao", "aos", "ate", "apos", "com", "como", "contra", "da", "das", "de", "desde", "do",
+          "dos", "em", "entre", "na", "nas", "no", "nos", "num", "numa", "os", "pela", "pelas",
+          "pelo", "pelos", "para", "por", "sem", "sob", "sobre", "um", "uma", "uns", "umas", "que",
+          "quem", "onde", "quando", "porque", "pois", "mas", "ou", "se", "nem", "nao", "nunca",
+          "ainda", "mais", "muito", "isso", "isto", "aquilo", "ele", "ela", "eles", "elas", "este",
+          "esta", "estes", "estas", "esse", "essa", "esses", "essas", "aquele", "aquela", "seu",
+          "sua", "seus", "suas", "dele", "dela", "deles", "delas", "faz", "fazem", "ser", "seja",
+          "sejam", "sao", "era", "eram", "foi", "foram", "estava", "estavam", "estao", "estar",
+          "tem", "tinha", "tinham", "havia", "haviam", "ha", "ja", "sera", "fui", "fosse", "pode",
+          "podem", "deve", "devem", "sou", "somos", "sido", "sendo", "tenho", "temos", "tendo",
+          "teve", "tiveram", "fez", "fizeram", "estou", "estamos", "estando", "esteve", "houve",
+          "aqueles", "aquelas", "ter", "tenha", "tenham", "haver", "haja", "hajam", "esteja",
+          "estejam");
+
+  /**
+   * {@link #STOPWORDS} with {@link #PORTUGUESE_FUNCTION_WORDS} added: the function words a finding
+   * written in Portuguese drops, so "com" and "para" stop being shared content in a pt-BR review.
+   */
+  static final Set<String> PORTUGUESE_STOPWORDS =
+      Stream.concat(STOPWORDS.stream(), PORTUGUESE_FUNCTION_WORDS.stream())
+          .collect(Collectors.toUnmodifiableSet());
 
   /**
    * Syntactic negators. A negator flips what a sentence asserts while contributing a single token,
@@ -503,6 +533,11 @@ final class SummarySurfaceDeduplicator {
    * negators it dropped set the polarity instead of vanishing.
    */
   static Claim claim(String text) {
+    return claim(text, STOPWORDS);
+  }
+
+  /** {@link #claim(String)} with {@code stopwords} as the function words its content words drop. */
+  static Claim claim(String text, Set<String> stopwords) {
     if (text == null) {
       return new Claim(List.of(), false);
     }
@@ -513,7 +548,7 @@ final class SummarySurfaceDeduplicator {
       if (NEGATIONS.contains(word)) {
         negated = true;
       } else if (word.length() > 1
-          && !STOPWORDS.contains(word)
+          && !stopwords.contains(word)
           && !Character.isDigit(word.charAt(0))) {
         words.add(stem(word));
       }

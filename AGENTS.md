@@ -1151,9 +1151,17 @@ also posts a finding through the publisher and finds its thread from the stored 
     words shared half its tokens. On the corpus the true repeats the token count took share at
     least 0.423 of their content words (#303 `zig/Dockerfile:2`), and the one pair that changed
     is #303 `zig/src/reading.zig:17`/`:19`, two different defects at 0.400, now two findings at
-    every grade. The stop words are English only: with `review.language: pt-BR`, "que", "com",
-    "como" and "para" count as content words, so two different Portuguese findings written in
-    the same phrasing are still taken for one. Known and left: two different MEDIUM or LOW
+    every grade. The stop words are English, and Portuguese too (`SummarySurfaceDeduplicator.PORTUGUESE_STOPWORDS`,
+    #1774) when either finding reads as Portuguese by `ProseLanguage` on its own text: the review
+    language does not reach these static comparisons, so "que", "com", "como" and "para" are not
+    content words in a pt-BR review, and the #1774 pair (two defects, 3 of 9 content words) stays
+    two findings while a reworded copy (8 of 10) is still dropped. Whether a side has enough
+    content words to be measured is counted with the English stop words alone, as before, so a
+    short pt-BR pair whose Portuguese function words would take a side under eight is not sent to
+    the raw token overlap, which counts them again: "Timeout fixo" (8 words) and "Porta fixa"
+    (7) stay two findings. An accented letter still
+    splits a word (`claim` splits on non-ASCII), so "também" leaves "tamb" as a content word. Known
+    and left: two different MEDIUM or LOW
     findings inside the window that share enough content words are still taken for one (#298
     `:42`/`:34` at its posted grade); so is a different finding with just enough content words,
     eight or nine, beside a long one when a few generic stems reach 0.41 ("Cooldown hardcoded" /
