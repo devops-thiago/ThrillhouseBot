@@ -432,11 +432,20 @@ class FollowUpDeltaSummaryTest {
   }
 
   @Test
-  void justifiedAloneIsNotADelta() {
-    // A maintainer's decline is not a fix and moves nothing the section counts.
+  void aRoundThatOnlyJustifiedAFindingStillPostsADelta() {
+    var excused = previous("src/Excused.java", 6, "Hardcoded credential in a commented block");
     var result = followUp(List.of(), List.of(status(1, "justified")), 0);
 
-    assertEquals(Optional.empty(), render(result));
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(excused), Finding::postsInline).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **Previous findings justified:** 1
+              - `src/Excused.java:6` — Hardcoded credential in a commented block
+            """),
+        body);
   }
 
   @Test
@@ -481,6 +490,116 @@ class FollowUpDeltaSummaryTest {
                     + "\n"
                     + ClosedFindingNames.REVIEW_BODY_LEAD_IN
                     + "2 previous finding(s)"));
+  }
+
+  @Test
+  void justifiedFindingsAreCountedAndNamedOnTheirOwnLine() {
+    // #1410: a finding closed as justified left the open set with no line, so the counts did not
+    // add up to the findings carried in and the close was named nowhere.
+    var fixed = previous("src/Fixed.java", 2, "Fixed handler");
+    var excused = previous("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var result =
+        followUp(
+            List.of(),
+            List.of(status(1, "resolved"), status(2, "justified"), status(3, "unresolved")),
+            0);
+
+    var body =
+        FollowUpDeltaSummary.render(
+                result,
+                List.of(fixed, excused, previous("a.java", 1, "open")),
+                Finding::postsInline)
+            .orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **Previous findings resolved:** 1
+              - `src/Fixed.java:2` — Fixed handler
+            - **Previous findings justified:** 1
+              - `src/Excused.java:6` — Hardcoded credential in a commented block
+            - **Previous findings still open:** 1
+            """),
+        body);
+    assertEquals(
+        3,
+        result.resolvedPreviousCount()
+            + result.supersededPreviousCount()
+            + result.justifiedPreviousCount()
+            + result.unresolvedPreviousCount());
+    var lines = englishOnly(body);
+    var end = FollowUpDeltaSummary.endOfSection(lines, 0);
+    assertTrue(lines.get(end - 1).startsWith("- **Previous findings still open:** 1"), body);
+  }
+
+  @Test
+  void aStandingDeclineFromAnEarlierRoundPostsNoDelta() {
+    // #1410: the approval backstop recomputes a decline a maintainer made in an older round on
+    // every
+    // push, so counting it posted a "justified: 1" delta with no name under it each time.
+    var declined = listed("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var result =
+        followUp(
+            List.of(),
+            List.of(
+                new ReviewResult.PreviousFindingStatus(
+                    FollowUpAnalyzer.EARLIER_ROUND_ID,
+                    "justified",
+                    FollowUpAnalyzer.STANDING_DECLINE_NOTE,
+                    new ReviewResult.EarlierRound(declined, null))),
+            0);
+
+    assertEquals(0, result.justifiedPreviousCount());
+    assertEquals(Optional.empty(), render(result));
+  }
+
+  @Test
+  void aJustifiedStatusThatNamesNoFindingOfTheRoundIsNeitherCountedNorNamed() {
+    var older = listed("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var result =
+        followUp(
+            List.of(),
+            List.of(
+                status(0, "justified"),
+                new ReviewResult.PreviousFindingStatus(
+                    1, "justified", "declined", new ReviewResult.EarlierRound(older, null))),
+            0);
+
+    assertEquals(0, result.justifiedPreviousCount());
+    assertEquals(
+        List.of(),
+        ClosedFindingNames.closed(result, List.of(previous("a.java", 1, "x")), "justified"));
+  }
+
+  @Test
+  void aDeclineIsCountedInTheRoundThatClosedItAndNotAgainInTheNext() {
+    var declined = listed("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var fixed = previous("src/Fixed.java", 2, "Fixed handler");
+    var standing =
+        new ReviewResult.PreviousFindingStatus(
+            FollowUpAnalyzer.EARLIER_ROUND_ID,
+            "justified",
+            FollowUpAnalyzer.STANDING_DECLINE_NOTE,
+            new ReviewResult.EarlierRound(declined, null));
+
+    var closingRound = followUp(List.of(), List.of(status(1, "justified")), 0);
+    var laterRound = followUp(List.of(), List.of(status(1, "resolved"), standing), 0);
+
+    assertEquals(1, closingRound.justifiedPreviousCount());
+    var later =
+        FollowUpDeltaSummary.render(laterRound, List.of(fixed), Finding::postsInline).orElseThrow();
+    assertEquals(0, laterRound.justifiedPreviousCount());
+    assertTrue(later.contains("**Previous findings resolved:** 1"), later);
+    assertFalse(later.contains("Previous findings justified"), later);
+  }
+
+  @Test
+  void aRoundWithNoJustifiedFindingLeavesTheLineOut() {
+    var result = followUp(List.of(), List.of(status(1, "resolved"), status(2, "unresolved")), 0);
+
+    var body = render(result).orElseThrow();
+
+    assertFalse(body.contains("Previous findings justified"), body);
   }
 
   @Test

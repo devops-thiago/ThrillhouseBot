@@ -697,6 +697,26 @@ public record ReviewResult(
   }
 
   /**
+   * How many previous findings this round closed as justified: the {@code justified} statuses of
+   * the effective previous round's findings, each about one open finding (#1410). The approval
+   * backstop's standing declines are left out: it recomputes them every round for a finding a
+   * maintainer declined in an older round, so counting them would repeat one decline on every push
+   * with no name under it ({@link ClosedFindingNames#closures} names none of them). Not a fix and
+   * not a supersede, so the delta counts it on a line of its own and resolved, superseded,
+   * justified and still open add up to the findings carried in less the declined ones, as the
+   * delta's javadoc states.
+   */
+  public long justifiedPreviousCount() {
+    return previousStatuses.stream()
+        .filter(
+            s ->
+                s.id() >= 1
+                    && !s.fromEarlierRound()
+                    && ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(s.status()))
+        .count();
+  }
+
+  /**
    * How many previous findings this round superseded, the effective previous round's and the
    * earlier rounds', each defect once (#1318).
    */
