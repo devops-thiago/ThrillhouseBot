@@ -426,6 +426,14 @@ public final class DiffLineResolver {
   /**
    * The one run of {@code fileLines} that {@code quote} stands on, as {@link #quotedOnceOn} reads
    * it; empty for a blank quote, at a second run, and when a line was given up.
+   *
+   * <p>Every line is tried as a start, each against up to every line of the quote, so a quote that
+   * nearly matches at every start costs about the file's lines times the quote's lines. Nothing
+   * here bounds either. The stand-in screen searches a file read whole, the patch's lines when they
+   * are all of it, else the head file when it is at most {@link
+   * CitedLocationResolver#MAX_FILE_BYTES} (a larger one is not read, and nothing is searched); only
+   * within {@link StandInFile#JUDGED_CHARACTERS}, a sum of characters to which an empty line adds
+   * nothing; and once per file view and quote ({@link StandInFile.View#onlyRunOf}).
    */
   static Optional<LineRange> onlyRun(String quote, List<String> fileLines) {
     QUOTE_SEARCHES.incrementAndGet();
@@ -861,6 +869,10 @@ public final class DiffLineResolver {
    * right side, the quote is not there (a removed line is not: see {@link #locateRemovedQuote}), or
    * the runs leave the choice open: a suggestion posted on a guessed location replaces code it does
    * not quote.
+   *
+   * <p>Each call searches the right side of the file's patch again ({@link FileSide#rightRuns}): a
+   * quote that nearly matches at every line costs about the patch's non-blank right-side lines
+   * times the quote's lines, on every call for every finding.
    */
   public Optional<LineRange> locateQuote(String file, String quote, int citedLine) {
     if (file == null) {
@@ -1073,6 +1085,12 @@ public final class DiffLineResolver {
       return Math.max(1, line.rightLine());
     }
 
+    /**
+     * Every index of {@code hunk} at which {@code needle} matches line for line. Each start is
+     * compared up to the needle's length, so a needle that matches every line but its last at every
+     * start costs about the hunk's lines times the needle's lines. The patch GitHub sends for the
+     * file bounds the hunk; nothing bounds the needle, and nothing is kept between searches.
+     */
     private static List<Integer> runStarts(
         List<PatchIndex.Line> hunk, List<Predicate<String>> needle) {
       var starts = new ArrayList<Integer>();

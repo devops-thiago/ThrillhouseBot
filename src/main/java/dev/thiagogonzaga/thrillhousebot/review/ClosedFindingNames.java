@@ -84,6 +84,11 @@ final class ClosedFindingNames {
   static final String SUPERSEDED = "superseded";
 
   /**
+   * The status a finding closes under when a reply, or the model's own call, explains it (#1410).
+   */
+  static final String JUSTIFIED = "justified";
+
+  /**
    * The review-body section naming this round's closures, or an empty string when nothing can be
    * named. Renders the round's resolved and superseded counts together ({@link
    * ReviewResult#resolvedPreviousCount()}, {@link ReviewResult#supersededPreviousCount()}) above
@@ -146,8 +151,10 @@ final class ClosedFindingNames {
     var previous = previousFindings == null ? List.<ReviewResponse.Finding>of() : previousFindings;
     var closures = new ArrayList<Closure>();
     for (var status : result.previousStatuses()) {
-      // An earlier round's status carries id 0, which names no finding here.
+      // A status from an earlier round is never named here, whatever id it carries: its finding
+      // travels on the status itself.
       if (closedAs.equalsIgnoreCase(status.status())
+          && !status.fromEarlierRound()
           && status.id() >= 1
           && status.id() <= previous.size()) {
         closures.add(new Closure(previous.get(status.id() - 1), status.note()));
