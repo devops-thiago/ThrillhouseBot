@@ -17,6 +17,18 @@ Check these before you upgrade an existing installation:
 
 ### Added
 
+- **Custom App name and separate webhook/dashboard hosts in the installer** (#1460): the offline
+  (`install.html`), hosted (`website/public/install.html`) and bundled
+  (`src/main/resources/META-INF/resources/install.html`) installers now accept optional **App
+  name**, **Webhook host** and **Dashboard / OAuth callback host** fields while keeping
+  `public: false`, letting self-hosted deployments expose only `POST /api/webhook` on a public
+  host and keep the dashboard and `/api/auth/callback` on a private host. `scripts/GenEnv.java`
+  now writes `GITHUB_BOT_LOGINS=<slug>[bot]` into `.env` when the converted App slug differs from
+  the defaults (`thrillhousebot`, `thrillhouse-bot`) and refuses malformed slugs fail-closed.
+  Setup and operations docs add a short public-webhook / private-dashboard recipe (including a
+  note that `/metrics` is unauthenticated) and explain why self-hosted instances need their own
+  GitHub App.
+
 - **A rate-limited GitHub read is repeated instead of failing the review** (#25): calls made through
   `GitHubTokenRefresh` (the pull request, its files, comparison, contents and tree, the
   installation listings, and the check-run, label, reaction and GraphQL calls outside the comment
@@ -29,6 +41,7 @@ Check these before you upgrade an existing installation:
   ends with a check run that says so and asks for a re-run. Reads made through the GitHub client
   library (`GitHubClientProvider`) are not repeated, and a multi-page listing starts over from its
   first page on a repeat.
+
 - **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
   choose when the `ThrillhouseBot Review` check run concludes `failure` independently of when the
   pull request review requests changes (`blocking` default = `REQUEST_CHANGES` only, `medium` = any

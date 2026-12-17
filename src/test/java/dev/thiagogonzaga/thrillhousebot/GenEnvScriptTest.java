@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Runs {@code scripts/GenEnv.java} as the setup guide does, on a made-up manifest conversion
@@ -171,8 +172,100 @@ class GenEnvScriptTest {
     assertFalse(Files.exists(workDir.resolve(".env")), NO_ENV);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"my-bot", "acme-reviewer", "acme_bot_2", "MyCustomBot"})
+  void writesBotLoginsWhenSlugDiffersFromDefault(String slug) throws Exception {
+    var run = runWithInput(conversionWithSlug(slug), HOST, BOT_HOST);
+
+    assertEquals(0, run.exitCode(), run.output());
+    var env = Files.readString(workDir.resolve(".env"));
+    assertTrue(env.contains("\nGITHUB_BOT_LOGINS=" + slug + "[bot]\n"), env);
+    assertTrue(run.output().contains("Bot logins  : " + slug + "[bot]"), run.output());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "thrillhousebot",
+        "ThrillhouseBot",
+        "thrillhouse-bot",
+        "Thrillhouse-Bot",
+        "",
+        "   "
+      })
+  void omitsBotLoginsWhenSlugIsDefaultOrBlank(String slug) throws Exception {
+    var env = generateWithInput(conversionWithSlug(slug), HOST, BOT_HOST);
+
+    assertFalse(env.contains("GITHUB_BOT_LOGINS"), env);
+    assertTrue(env.contains("\nGITHUB_APP_ID=4242\n"), env);
+  }
+
+  @Test
+  void omitsBotLoginsWhenSlugIsAbsentOrNull() throws Exception {
+    var withoutSlug =
+        """
+        {"id": 4242, "client_id": "Iv1.abc", "client_secret": "shh",
+         "webhook_secret": "hook", "pem": "-----BEGIN KEY-----\\nline\\n-----END KEY-----\\n"}
+        """;
+    var nullSlug =
+        """
+        {"id": 4242, "slug": null, "client_id": "Iv1.abc", "client_secret": "shh",
+         "webhook_secret": "hook", "pem": "-----BEGIN KEY-----\\nline\\n-----END KEY-----\\n"}
+        """;
+
+    assertFalse(generateWithInput(withoutSlug, HOST, BOT_HOST).contains("GITHUB_BOT_LOGINS"));
+    assertFalse(generateWithInput(nullSlug, HOST, BOT_HOST).contains("GITHUB_BOT_LOGINS"));
+  }
+
+  @Test
+  void writesBothGitHubUrlAndBotLoginsForCustomSlugOnAnotherGitHub() throws Exception {
+    var env =
+        generateWithInput(
+            conversionWithSlug("acme-bot"),
+            HOST,
+            BOT_HOST,
+            GITHUB_URL,
+            "https://github.example.com");
+
+    assertTrue(env.contains(GITHUB_URL_LINE), env);
+    assertTrue(env.contains("\nGITHUB_BOT_LOGINS=acme-bot[bot]\n"), env);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "my-bot\\nEVIL=1",
+        "my-bot\\rEVIL=1",
+        "my bot",
+        "my`bot",
+        "my-bot[bot]",
+        "my/bot",
+        "my=bot"
+      })
+  void refusesInvalidSlugInManifestConversionJson(String rawJsonSlug) throws Exception {
+    var run = runWithInput(conversionWithSlug(rawJsonSlug), HOST, BOT_HOST);
+
+    assertEquals(1, run.exitCode(), run.output());
+    assertTrue(run.output().contains("Invalid \"slug\""), run.output());
+    assertTrue(run.output().contains("No .env was written."), run.output());
+    assertFalse(Files.exists(workDir.resolve(".env")), NO_ENV);
+  }
+
+  private static String conversionWithSlug(String rawJsonSlug) {
+    return """
+        {"id": 4242, "slug": "%s", "client_id": "Iv1.abc", "client_secret": "shh",
+         "webhook_secret": "hook", "pem": "-----BEGIN KEY-----\\nline\\n-----END KEY-----\\n"}
+        """
+        .formatted(rawJsonSlug);
+  }
+
   private String generate(String... args) throws IOException, InterruptedException {
-    var run = run(args);
+    return generateWithInput(CONVERSION, args);
+  }
+
+  private String generateWithInput(String input, String... args)
+      throws IOException, InterruptedException {
+    var run = runWithInput(input, args);
     assertEquals(0, run.exitCode(), run.output());
     return Files.readString(workDir.resolve(".env"));
   }
@@ -180,6 +273,10 @@ class GenEnvScriptTest {
   private record Run(int exitCode, String output) {}
 
   private Run run(String... args) throws IOException, InterruptedException {
+    return runWithInput(CONVERSION, args);
+  }
+
+  private Run runWithInput(String input, String... args) throws IOException, InterruptedException {
     var command = new ArrayList<String>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
     command.add(Path.of("scripts", "GenEnv.java").toAbsolutePath().toString());
@@ -187,7 +284,7 @@ class GenEnvScriptTest {
     var process =
         new ProcessBuilder(command).directory(workDir.toFile()).redirectErrorStream(true).start();
     try (var stdin = process.getOutputStream()) {
-      stdin.write(CONVERSION.getBytes(StandardCharsets.UTF_8));
+      stdin.write(input.getBytes(StandardCharsets.UTF_8));
     }
     var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     assertTrue(process.waitFor(60, TimeUnit.SECONDS), output);

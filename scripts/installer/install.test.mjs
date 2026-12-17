@@ -65,11 +65,15 @@ async function load(
   const el = (id) => elements.get(id);
   return {
     el,
+    appName: (text) => el("app-name").type(text),
+    webhookHost: (text) => el("webhook-host").type(text),
+    dashboardHost: (text) => el("dashboard-host").type(text),
     address: (text) => el("github-address").type(text),
     organization: (text) => el("github-organization").type(text),
     host: (text) => el("host").type(text),
     action: () => el("manifest-form").action,
     disabled: () => el("submit-btn").disabled,
+    appError: () => el("app-error").textContent,
     error: () => el("github-error").textContent,
     preview: () => el("registration-target").textContent,
     envLine: () => (el("github-env").hidden ? "" : el("github-env-line").textContent),
@@ -86,16 +90,20 @@ async function ready(name) {
 function sharedBlocks(path) {
   const html = read(path);
   return {
-    fields: /<div id="github-fields">[\s\S]*?<\/div>/.exec(html)?.[0],
-    script: /<script id="github-target">[\s\S]*?<\/script>/.exec(html)?.[0],
+    appFields: /<div id="app-fields">[\s\S]*?<\/div>/.exec(html)?.[0],
+    githubFields: /<div id="github-fields">[\s\S]*?<\/div>/.exec(html)?.[0],
+    manifestOptions: /<script id="manifest-options">[\s\S]*?<\/script>/.exec(html)?.[0],
+    githubTarget: /<script id="github-target">[\s\S]*?<\/script>/.exec(html)?.[0],
   };
 }
 
 describe("installer pages", () => {
-  it("share the same GitHub fields and target script", () => {
+  it("share the same app fields, GitHub fields, manifest options and target script", () => {
     const expected = sharedBlocks(PAGES.offline);
-    assert.ok(expected.fields);
-    assert.ok(expected.script);
+    assert.ok(expected.appFields);
+    assert.ok(expected.githubFields);
+    assert.ok(expected.manifestOptions);
+    assert.ok(expected.githubTarget);
     assert.deepEqual(sharedBlocks(PAGES.hosted), expected);
     assert.deepEqual(sharedBlocks(PAGES.bundled), expected);
   });
@@ -237,6 +245,176 @@ for (const name of Object.keys(PAGES)) {
       page.organization("acme");
       assert.equal(page.manifest(), before);
     });
+
+    it("keeps the default name, single host and public=false when optional app fields are empty", async () => {
+      const page = await ready(name);
+      const manifest = JSON.parse(page.manifest());
+      assert.equal(manifest.name, "ThrillhouseBot");
+      assert.equal(manifest.url, BOT_ORIGIN);
+      assert.equal(manifest.hook_attributes.url, `${BOT_ORIGIN}/api/webhook`);
+      assert.equal(manifest.redirect_url, BOT_ORIGIN);
+      assert.deepEqual(manifest.callback_urls, [`${BOT_ORIGIN}/api/auth/callback`]);
+      assert.equal(manifest.public, false);
+      assert.equal(page.appError(), "");
+      assert.equal(page.disabled(), false);
+    });
+
+    it("applies custom App name and separate webhook and dashboard hosts while keeping public=false", async () => {
+      const page = await ready(name);
+      const defaultManifest = page.manifest();
+
+      page.appName("  Acme Reviewer  ");
+      page.webhookHost("hooks.example.com");
+      page.dashboardHost("dash.internal.example.com");
+
+      const manifest = JSON.parse(page.manifest());
+      assert.equal(manifest.name, "Acme Reviewer");
+      assert.equal(manifest.hook_attributes.url, "https://hooks.example.com/api/webhook");
+      assert.equal(manifest.url, "https://dash.internal.example.com");
+      assert.equal(manifest.redirect_url, "https://dash.internal.example.com");
+      assert.deepEqual(manifest.callback_urls, ["https://dash.internal.example.com/api/auth/callback"]);
+      assert.equal(manifest.public, false);
+      assert.equal(page.el("preview-name").textContent, "Acme Reviewer");
+      assert.equal(page.el("preview-url").textContent, "https://dash.internal.example.com");
+      assert.equal(page.el("preview-webhook").textContent, "https://hooks.example.com/api/webhook");
+      assert.equal(page.el("preview-callback").textContent, "https://dash.internal.example.com/api/auth/callback");
+      assert.equal(page.appError(), "");
+      assert.equal(page.disabled(), false);
+
+      page.appName("");
+      page.webhookHost("");
+      page.dashboardHost("");
+      assert.equal(page.manifest(), defaultManifest);
+      assert.equal(page.disabled(), false);
+    });
+
+    it("supports explicit https origins, ports, Smee webhook channels and loopback HTTP dashboard hosts", async () => {
+      const page = await ready(name);
+
+      page.webhookHost("https://hooks.example.com:8443/");
+      let manifest = JSON.parse(page.manifest());
+      assert.equal(manifest.hook_attributes.url, "https://hooks.example.com:8443/api/webhook");
+      assert.equal(manifest.url, BOT_ORIGIN);
+      assert.equal(manifest.redirect_url, BOT_ORIGIN);
+      assert.deepEqual(manifest.callback_urls, [`${BOT_ORIGIN}/api/auth/callback`]);
+      assert.equal(page.disabled(), false);
+
+      page.webhookHost("https://smee.io/AbCd1234/");
+      manifest = JSON.parse(page.manifest());
+      assert.equal(manifest.hook_attributes.url, "https://smee.io/AbCd1234");
+      assert.equal(page.disabled(), false);
+
+      page.webhookHost("");
+      page.dashboardHost("http://localhost:8080/");
+      manifest = JSON.parse(page.manifest());
+      assert.equal(manifest.hook_attributes.url, `${BOT_ORIGIN}/api/webhook`);
+      assert.equal(manifest.url, "http://localhost:8080");
+      assert.equal(manifest.redirect_url, "http://localhost:8080");
+      assert.deepEqual(manifest.callback_urls, ["http://localhost:8080/api/auth/callback"]);
+      assert.equal(manifest.public, false);
+      assert.equal(page.disabled(), false);
+
+      page.dashboardHost("https://bot.tail1234.ts.net:8443");
+      manifest = JSON.parse(page.manifest());
+      assert.equal(manifest.url, "https://bot.tail1234.ts.net:8443");
+      assert.equal(manifest.redirect_url, "https://bot.tail1234.ts.net:8443");
+      assert.deepEqual(manifest.callback_urls, ["https://bot.tail1234.ts.net:8443/api/auth/callback"]);
+      assert.equal(page.disabled(), false);
+    });
+
+    it("disables the button for an invalid App name and re-enables once fixed", async () => {
+      const page = await ready(name);
+      const invalid = [
+        "-acme",
+        "acme-",
+        "_acme",
+        "acme_",
+        "---",
+        "acme/bot",
+        "acme@bot",
+        "acme<script>",
+        "acme\nbot",
+        "a".repeat(35),
+      ];
+      for (const bad of invalid) {
+        page.appName(bad);
+        assert.equal(page.disabled(), true, bad);
+        assert.match(page.appError(), /^Enter a valid App name/, bad);
+      }
+      page.appName("a".repeat(34));
+      assert.equal(page.disabled(), false);
+      assert.equal(page.appError(), "");
+    });
+
+    it("disables the button for an invalid webhook host and re-enables once fixed", async () => {
+      const page = await ready(name);
+      const invalid = [
+        "http://hooks.example.com",
+        "http://localhost:8080",
+        "ftp://hooks.example.com",
+        "javascript:alert(1)",
+        "https:hooks.example.com",
+        "//hooks.example.com",
+        "https:////hooks.example.com",
+        "https://user:secret@hooks.example.com",
+        "user@hooks.example.com",
+        "https://hooks.example.com/api/webhook",
+        "https://hooks.example.com//",
+        "https://hooks.example.com/.",
+        "https://hooks.example.com\\path",
+        "https://hooks.example.com?a=1",
+        "https://hooks.example.com#top",
+        "https://hooks example.com",
+        "https://hooks.example.com:99999",
+        "https://hooks.example.com%2Ffoo",
+        "https://smee.io",
+        "https://smee.io/",
+        "https://smee.io/a/b",
+        "nonsense",
+      ];
+      for (const bad of invalid) {
+        page.webhookHost(bad);
+        assert.equal(page.disabled(), true, bad);
+        assert.notEqual(page.appError(), "", bad);
+      }
+      page.webhookHost("hooks.example.com");
+      assert.equal(page.disabled(), false);
+      assert.equal(page.appError(), "");
+    });
+
+    it("disables the button for an invalid dashboard host and re-enables once fixed", async () => {
+      const page = await ready(name);
+      const invalid = [
+        "http://dash.example.com",
+        "ftp://dash.example.com",
+        "javascript:alert(1)",
+        "https:dash.example.com",
+        "//dash.example.com",
+        "https:////dash.example.com",
+        "https://user:secret@dash.example.com",
+        "user@dash.example.com",
+        "https://dash.example.com/api/auth/callback",
+        "https://dash.example.com//",
+        "https://dash.example.com/.",
+        "https://dash.example.com\\path",
+        "https://dash.example.com?a=1",
+        "https://dash.example.com#top",
+        "https://dash example.com",
+        "https://dash.example.com:99999",
+        "https://dash.example.com%2Ffoo",
+        "https://smee.io/AbCd1234",
+        "smee.io",
+        "nonsense",
+      ];
+      for (const bad of invalid) {
+        page.dashboardHost(bad);
+        assert.equal(page.disabled(), true, bad);
+        assert.notEqual(page.appError(), "", bad);
+      }
+      page.dashboardHost("dash.internal.example.com");
+      assert.equal(page.disabled(), false);
+      assert.equal(page.appError(), "");
+    });
   });
 }
 
@@ -254,6 +432,20 @@ describe("offline installer readiness", () => {
     assert.equal(page.disabled(), true);
     assert.match(page.el("status").textContent, /^Could not load manifest.json/);
   });
+
+  it("enables submit over an unedited manifest.json once both webhook and dashboard hosts are set", async () => {
+    const page = await load("offline", { manifest: JSON.parse(read("manifest.json")) });
+    page.webhookHost("hooks.example.com");
+    assert.equal(page.disabled(), true);
+    page.dashboardHost("dash.internal.example.com");
+    assert.equal(page.disabled(), false);
+    const manifest = JSON.parse(page.manifest());
+    assert.equal(manifest.hook_attributes.url, "https://hooks.example.com/api/webhook");
+    assert.equal(manifest.url, "https://dash.internal.example.com");
+    assert.equal(manifest.redirect_url, "https://dash.internal.example.com");
+    assert.deepEqual(manifest.callback_urls, ["https://dash.internal.example.com/api/auth/callback"]);
+    assert.equal(manifest.public, false);
+  });
 });
 
 describe("hosted installer readiness", () => {
@@ -266,6 +458,20 @@ describe("hosted installer readiness", () => {
     page.host("nonsense");
     page.organization("other");
     assert.equal(page.disabled(), true);
+  });
+
+  it("allows leaving the main host empty when both webhook and dashboard hosts are filled", async () => {
+    const page = await load("hosted");
+    page.webhookHost("hooks.example.com");
+    assert.equal(page.disabled(), true);
+    page.dashboardHost("dash.internal.example.com");
+    assert.equal(page.disabled(), false);
+    const manifest = JSON.parse(page.manifest());
+    assert.equal(manifest.hook_attributes.url, "https://hooks.example.com/api/webhook");
+    assert.equal(manifest.url, "https://dash.internal.example.com");
+    assert.equal(manifest.redirect_url, "https://dash.internal.example.com");
+    assert.deepEqual(manifest.callback_urls, ["https://dash.internal.example.com/api/auth/callback"]);
+    assert.equal(manifest.public, false);
   });
 });
 
@@ -296,6 +502,18 @@ describe("hosted installer and a Smee channel", () => {
     const manifest = JSON.parse(page.manifest());
     assert.equal(manifest.redirect_url, BOT_ORIGIN);
     assert.equal(manifest.hook_attributes.url, `${BOT_ORIGIN}/api/webhook`);
+  });
+
+  it("overrides the dashboard and callback host over a Smee main host", async () => {
+    const page = await load("hosted");
+    page.host(channel);
+    page.dashboardHost("dash.internal.example.com");
+    const manifest = JSON.parse(page.manifest());
+    assert.equal(manifest.hook_attributes.url, channel);
+    assert.equal(manifest.url, "https://dash.internal.example.com");
+    assert.equal(manifest.redirect_url, "https://dash.internal.example.com");
+    assert.deepEqual(manifest.callback_urls, ["https://dash.internal.example.com/api/auth/callback"]);
+    assert.equal(manifest.public, false);
   });
 });
 
