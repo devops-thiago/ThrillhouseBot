@@ -354,6 +354,21 @@ same diff.
   serves, coalesced ones and a `/review` the running review covers included, rather than continuing
   the webhook's trace: the review outlives the delivery's 200 by minutes. Links stop at
   `MAX_LINKED_TRIGGERS`; `thrillhouse.review.requests` counts every request the run serves.
+- **The review executor is drained on `ShutdownEvent`, not in its disposer** (`ReviewExecutorDrain`).
+  Quarkus runs the shutdown tasks in reverse registration order, and the event is registered after
+  the database and the GitHub clients, so the drain runs while they are still open. The
+  `@Disposes` method of `ReviewExecutorProducer` runs last, after they have closed, and only calls
+  `shutdownNow()`. Keep the drain on the event: an interrupted review has to record its failure
+  (`ReviewOrchestrator.endUnpublishedRun` clears the interrupt flag for that, failure and
+  superseded run alike, since the GitHub calls would otherwise fail on it). `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` is the wait before the
+  interrupt; the interrupted reviews get `ReviewExecutorDrain.FAILURE_RECORDING_WINDOW` more. Once
+  the executor is shut down, `ReviewDispatcher` refuses new dispatches, and a worker starts no
+  queued review or slot-waiting review: it retires after the one it is running, still taking an
+  approval withdrawal that waits. `ReviewCiReadings.start` runs its read
+  inline when the executor refuses it, so a review that reaches its CI re-read during the drain does
+  not fail. No `quarkus.shutdown.*` property is set, so
+  `/q/health/ready` does not answer 503 for shutdown: the HTTP listener closes first and the probe
+  fails to connect. The platform's grace period is `stop_grace_period: 45s` in `docker-compose.yml`.
 
 ## Follow-up round invariants
 

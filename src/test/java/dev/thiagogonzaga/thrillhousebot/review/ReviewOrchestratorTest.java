@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
 import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
@@ -2541,6 +2542,80 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void shouldRecordAFailureWithTheInterruptClearedAndKeepTheFlagAfterwards() {
+      var interruptSeenByCheckRun = new AtomicReference<Boolean>();
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        doAnswer(
+                invocation -> {
+                  interruptSeenByCheckRun.set(Thread.currentThread().isInterrupted());
+                  return null;
+                })
+            .when(checkRunClient)
+            .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(
+                List.of(
+                    GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                        .status("modified")
+                        .additions(5)
+                        .deletions(3)
+                        .changes(8)
+                        .patch("@@ patch")
+                        .build()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenAnswer(
+                invocation -> {
+                  Thread.currentThread().interrupt();
+                  throw new AiReviewException(
+                      "AI review interrupted", 1, new InterruptedException());
+                });
+
+        try {
+          orchestrator.review(
+              ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                  .commitSha("abcdefgh")
+                  .prTitle("Test PR")
+                  .prDescription("")
+                  .baseSha("base1234567")
+                  .defaultBranch("main")
+                  .installationId(123L)
+                  .repositoryId(TestScopes.REPOSITORY_ID)
+                  .build());
+
+          assertEquals(Boolean.FALSE, interruptSeenByCheckRun.get());
+          assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+          Thread.interrupted();
+        }
+        verify(session).setStatus(ReviewSession.STATUS_FAILED);
+      }
+    }
+
+    @Test
     void shouldPersistFailedStatusAndBroadcastWhenPrReviewerThrows() {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
@@ -3054,6 +3129,140 @@ class ReviewOrchestratorTest {
         verify(session, never()).setStatus(ReviewSession.STATUS_FAILED);
         // The notification was attempted and refused, and the review stayed completed.
         verify(refusing).execute(any());
+      }
+    }
+
+    @Test
+    void aShutdownInterruptDuringThePostDoesNotReachThePostResultSteps() {
+      var interruptSeenByNotification = new AtomicReference<Boolean>();
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        doAnswer(
+                invocation -> {
+                  Thread.currentThread().interrupt();
+                  return null;
+                })
+            .when(reviewClient)
+            .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+        doAnswer(
+                invocation -> {
+                  interruptSeenByNotification.set(Thread.currentThread().isInterrupted());
+                  return null;
+                })
+            .when(notifier)
+            .reviewCompleted(any(), any(), any(), any());
+
+        try {
+          orchestrator.review(
+              ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                  .commitSha("abcdefgh")
+                  .prTitle("Test PR")
+                  .prDescription("")
+                  .baseSha("base1234567")
+                  .defaultBranch("main")
+                  .installationId(123L)
+                  .repositoryId(TestScopes.REPOSITORY_ID)
+                  .build());
+
+          assertEquals(Boolean.FALSE, interruptSeenByNotification.get());
+          assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+          Thread.interrupted();
+        }
+        verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
+      }
+    }
+
+    @Test
+    void aShutdownInterruptDuringTheCheckRunConclusionDoesNotReachTheNextPostResultStep() {
+      var interruptSeenByNotification = new AtomicReference<Boolean>();
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        doAnswer(
+                invocation -> {
+                  Thread.currentThread().interrupt();
+                  return null;
+                })
+            .when(checkRunClient)
+            .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
+        doAnswer(
+                invocation -> {
+                  interruptSeenByNotification.set(Thread.currentThread().isInterrupted());
+                  return null;
+                })
+            .when(notifier)
+            .reviewCompleted(any(), any(), any(), any());
+
+        try {
+          orchestrator.review(
+              ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                  .commitSha("abcdefgh")
+                  .prTitle("Test PR")
+                  .prDescription("")
+                  .baseSha("base1234567")
+                  .defaultBranch("main")
+                  .installationId(123L)
+                  .repositoryId(TestScopes.REPOSITORY_ID)
+                  .build());
+
+          assertEquals(Boolean.FALSE, interruptSeenByNotification.get());
+          assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+          Thread.interrupted();
+        }
+        verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
       }
     }
 
@@ -5356,6 +5565,43 @@ class ReviewOrchestratorTest {
         verify(outcomeMetrics, never()).recordFailed();
         assertEquals(2, lifecycleBroadcasts().size());
         verifyNoInteractions(notifier);
+      }
+    }
+
+    @Test
+    void aSupersededRunInterruptedByTheShutdownDrainIsConcludedWithTheInterruptCleared() {
+      var interruptSeenByCheckRun = new AtomicReference<Boolean>();
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref("d4389d2aa"));
+        when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenAnswer(
+                invocation -> {
+                  Thread.currentThread().interrupt();
+                  return new GitHubPullRequestClient.PullRequestDetails(
+                      "Test PR",
+                      "",
+                      new GitHubPullRequestClient.Ref("d4389d2aa"),
+                      new GitHubPullRequestClient.Ref("base-sha"),
+                      1,
+                      1,
+                      1);
+                });
+        doAnswer(
+                invocation -> {
+                  interruptSeenByCheckRun.set(Thread.currentThread().isInterrupted());
+                  return null;
+                })
+            .when(checkRunClient)
+            .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
+
+        try {
+          assertFalse(orchestrator.review(headRequest()).isPresent());
+
+          assertEquals(Boolean.FALSE, interruptSeenByCheckRun.get());
+          assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+          Thread.interrupted();
+        }
       }
     }
 
