@@ -69,6 +69,7 @@ Check these before you upgrade an existing installation:
   gone or the bot may not edit it), and the review of that round says the summary comment could
   not be updated for its head. Reads made while a webhook delivery is handled keep a single
   attempt.
+- **The delta comment counts and names the findings a round closed as justified** (#1410): a finding closed as justified left "Previous findings still open" with no line of its own, so the delta's counts stopped adding up to the findings carried in, on a large pull request by 7 in one round. The delta now has a "Previous findings justified" line with the count and the names, like resolved and superseded, and leaves it out when the round justified none. A round that only justified findings now posts the delta too, and a decline a maintainer made in an older round, which the approval backstop recomputes every round, is neither counted nor posted again. The other two parts of the issue, accepting a claimed maintainer decision only when a maintainer replied and labelling a model-only close, are not part of this change.
 - **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
   issue's criterion was listed beside that criterion's line in two shapes. A gap without the
   `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it
