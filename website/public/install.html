@@ -439,6 +439,27 @@
     const previewWebhook = document.getElementById("preview-webhook");
     const previewCallback = document.getElementById("preview-callback");
 
+    function normalizeOrigin(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : "https://" + trimmed;
+      let url;
+      try {
+        url = new URL(withScheme);
+      } catch {
+        return null;
+      }
+      if (!url.hostname || !url.hostname.includes(".")) return null;
+      // Keep a path (e.g. a Smee channel) but drop any trailing slash.
+      const base = url.origin + url.pathname;
+      // Smee delivers webhooks only at the channel root; the smee client
+      // forwards them to the bot's local /api/webhook. A Smee URL without a
+      // channel path would register a webhook GitHub delivers into the void.
+      const isSmee = /(^|\.)smee\.io$/i.test(url.hostname);
+      if (isSmee && url.pathname.replace(/\/+$/, "") === "") return { smeeMissingChannel: true };
+      return { base: base.replace(/\/+$/, ""), isSmee };
+    }
+
     function clearPreview() {
       previewName.textContent = previewUrl.textContent = previewWebhook.textContent = previewCallback.textContent = "—";
     }
@@ -446,11 +467,14 @@
     function update() {
       const options = readManifestOptions();
       const rawHost = hostInput.value.trim();
-      const parsedMain = rawHost ? parseWebhookHost(rawHost) : null;
-      if (parsedMain && parsedMain.error) {
+      const normalized = rawHost ? normalizeOrigin(rawHost) : null;
+      const mainBase = normalized && normalized.base;
+      if (rawHost && !mainBase) {
         setManifestReady(false);
         clearPreview();
-        status.textContent = parsedMain.error;
+        status.textContent = normalized && normalized.smeeMissingChannel
+          ? "Enter your full Smee channel URL, e.g. https://smee.io/AbCd1234"
+          : "Enter a valid hostname, e.g. bot.example.com";
         return;
       }
       if (options.error) {
@@ -459,30 +483,37 @@
         status.textContent = "";
         return;
       }
-      if (!parsedMain && (!options.webhook || !options.dashboard)) {
+      if (!mainBase && (!options.webhook || !options.dashboard)) {
         setManifestReady(false);
         clearPreview();
         status.textContent = "";
         return;
       }
-      const base = parsedMain ? parsedMain.origin : options.dashboard.origin;
-      const isSmeeMain = Boolean(parsedMain && parsedMain.isSmee);
+      const base = mainBase || options.dashboard.origin;
+      const isSmeeMain = Boolean(mainBase && normalized.isSmee);
+      const webhookUrl = mainBase
+        ? (isSmeeMain ? mainBase : mainBase + "/api/webhook")
+        : options.webhook.webhookUrl;
       // Smee only relays webhook POSTs; OAuth redirects happen in the
       // operator's browser, which reaches the local bot directly.
+      const callbackUrl = isSmeeMain
+        ? "http://localhost:8080/api/auth/callback"
+        : base + "/api/auth/callback";
       // GitHub sends the browser here with the one-time ?code= that converts
       // into the App's private key and secrets. A Smee channel is a public
       // third-party page, so the code goes to the local bot's address instead.
+      const redirectUrl = isSmeeMain ? "http://localhost:8080" : base;
       const baseManifest = {
         name: "ThrillhouseBot",
         url: base,
         description: "AI-powered GitHub PR reviewer",
         hook_attributes: {
-          url: parsedMain ? parsedMain.webhookUrl : options.webhook.webhookUrl,
+          url: webhookUrl,
           active: true
         },
-        redirect_url: isSmeeMain ? "http://localhost:8080" : base,
+        redirect_url: redirectUrl,
         callback_urls: [
-          isSmeeMain ? "http://localhost:8080/api/auth/callback" : base + "/api/auth/callback"
+          callbackUrl
         ],
         public: false,
         default_events: [

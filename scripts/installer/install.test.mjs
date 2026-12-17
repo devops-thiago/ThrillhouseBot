@@ -473,6 +473,28 @@ describe("hosted installer readiness", () => {
     assert.deepEqual(manifest.callback_urls, ["https://dash.internal.example.com/api/auth/callback"]);
     assert.equal(manifest.public, false);
   });
+
+  it("preserves the main host field's previous normalization and error wording", async () => {
+    const page = await load("hosted");
+    page.host("nonsense");
+    assert.equal(page.disabled(), true);
+    assert.equal(page.el("status").textContent, "Enter a valid hostname, e.g. bot.example.com");
+
+    page.host("https://smee.io/");
+    assert.equal(page.disabled(), true);
+    assert.equal(
+      page.el("status").textContent,
+      "Enter your full Smee channel URL, e.g. https://smee.io/AbCd1234",
+    );
+
+    page.host("http://bot.local/thrillhouse/");
+    assert.equal(page.disabled(), false);
+    const manifest = JSON.parse(page.manifest());
+    assert.equal(manifest.url, "http://bot.local/thrillhouse");
+    assert.equal(manifest.hook_attributes.url, "http://bot.local/thrillhouse/api/webhook");
+    assert.equal(manifest.redirect_url, "http://bot.local/thrillhouse");
+    assert.deepEqual(manifest.callback_urls, ["http://bot.local/thrillhouse/api/auth/callback"]);
+  });
 });
 
 describe("hosted installer and a Smee channel", () => {
