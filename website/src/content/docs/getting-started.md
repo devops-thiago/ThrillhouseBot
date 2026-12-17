@@ -30,8 +30,8 @@ Five fields are optional:
 - **App name** (default `ThrillhouseBot`) sets the GitHub App name. GitHub
   derives the App slug from it; when the slug differs from the default
   (`thrillhousebot` / `thrillhouse-bot`), set `GITHUB_BOT_LOGINS=<slug>[bot]`
-  in `.env` so loop protection, `/resolve` and summary deduplication recognize
-  the bot's own activity.
+  in `.env` (multiple logins are comma-separated) so loop protection,
+  `/resolve` and summary deduplication recognize the bot's own activity.
 - **Webhook host** overrides the public HTTPS host (or Smee channel URL) where
   GitHub delivers `/api/webhook`.
 - **Dashboard / OAuth callback host** overrides the host used for the App URL,

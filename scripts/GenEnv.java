@@ -10,8 +10,9 @@
 ///
 /// When the App slug in the conversion JSON differs from the defaults covered
 /// by application.properties (`thrillhousebot`, `thrillhouse-bot`), the script
-/// also writes `GITHUB_BOT_LOGINS=<slug>[bot]` so loop protection, `/resolve`
-/// and summary deduplication recognize the bot's own activity.
+/// also writes `GITHUB_BOT_LOGINS=<slug>[bot]` (the setting accepts a
+/// comma-separated list when combining multiple logins) so loop protection,
+/// `/resolve` and summary deduplication recognize the bot's own activity.
 ///
 /// For an app registered on GitHub Enterprise Server or GHE.com, ask that GitHub
 /// for the conversion and pass its web address, so the bot calls the same one:
