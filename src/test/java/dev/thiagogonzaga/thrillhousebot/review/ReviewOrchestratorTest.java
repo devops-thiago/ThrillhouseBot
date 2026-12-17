@@ -5852,6 +5852,37 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void aGitHubThrottleThatOutlastedItsRetriesFailsTheCheckRunWithTheRateLimitTitle() {
+      var session = failureSession();
+      var throttle =
+          new WebApplicationException(
+              Response.status(403)
+                  .entity("{\"message\":\"You have exceeded a secondary rate limit.\"}")
+                  .build());
+
+      orchestrator.handleReviewFailure(
+          "Bearer tok",
+          reviewRequest(),
+          session,
+          99L,
+          new IllegalStateException("wrapped", throttle));
+
+      var checkCaptor = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient)
+          .updateCheckRun(
+              eq("Bearer tok"),
+              anyString(),
+              eq("owner"),
+              eq("repo"),
+              eq(99L),
+              checkCaptor.capture());
+      var output = checkCaptor.getValue().output();
+      assertNotNull(output, "the FAILED check run must carry a rate-limit title/summary");
+      assertTrue(output.title().contains("rate limit"), output.title());
+      assertTrue(output.summary().contains("/review"), output.summary());
+    }
+
+    @Test
     void aTruncationFailurePostsTheCapNamingNoticeInsteadOfTheBareRetryAdvice() {
       // #500 scope B: a truncation is deterministic — advising a bare `/review` retry is exactly
       // the knowably-futile call #495 exists to prevent. The notice must name the cap and the

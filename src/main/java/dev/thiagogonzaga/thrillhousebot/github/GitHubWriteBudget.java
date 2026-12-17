@@ -38,15 +38,16 @@ import org.slf4j.LoggerFactory;
  * before the round's first read; the publication, the approval withdrawals and the hiding of
  * outdated output rejoin it (#1799). Before, only those opened one, each its own, so a round's
  * reads and its summary write were charged to none. The dispatcher opens one too for each run of a
- * withdrawal after a push, over all its attempts. A read on any other thread, such as the CI
- * reading a round starts beside its context load, is bounded per call only. The wait that crosses
- * the ceiling is still served — the overrun is bounded by one clamped wait, and refusing it would
- * throw away waiting already paid for — and it is warned about once, naming the review. Every
- * throttled write after it is given up on without a wait: the retry treats the refusal as it treats
- * spent attempts, so the write falls to the routes and disclosures that already exist for a write
- * GitHub outlasted, and the review body says the budget is why (see {@code ReviewPublisher}). A
- * first attempt is never withheld — GitHub may have reopened, and a write that lands is a finding
- * saved — only the repeats are.
+ * withdrawal after a push, over all its attempts. A task the review hands to another thread, such
+ * as the CI reading a round starts beside its context load, joins the same ledger through {@link
+ * #carrying}; a read on any other thread is bounded per call only. The wait that crosses the
+ * ceiling is still served — the overrun is bounded by one clamped wait, and refusing it would throw
+ * away waiting already paid for — and it is warned about once, naming the review. Every throttled
+ * write after it is given up on without a wait: the retry treats the refusal as it treats spent
+ * attempts, so the write falls to the routes and disclosures that already exist for a write GitHub
+ * outlasted, and the review body says the budget is why (see {@code ReviewPublisher}). A first
+ * attempt is never withheld — GitHub may have reopened, and a write that lands is a finding saved —
+ * only the repeats are.
  *
  * <p>What is charged is the waiting the retry serves, not wall-clock time: the model calls before
  * publication and the HTTP round trips themselves are not what #734 measured, and a pacing wait in
@@ -117,6 +118,33 @@ public final class GitHubWriteBudget {
   }
 
   /**
+   * {@code work} bound to the review open on this thread, for a task the review hands to another
+   * thread (#25): a batch's reads on a virtual thread, or the CI reading the round starts beside
+   * its context load. The task spends the same ledger the review does, so a read throttled there
+   * cannot wait on its own after the review's budget is spent. With no review open here the work is
+   * returned as it is. The thread's own ledger, if it has one, is put back when the task ends.
+   */
+  public static <T> Supplier<T> carrying(Supplier<T> work) {
+    var ledger = OPEN.get();
+    if (ledger == null) {
+      return work;
+    }
+    return () -> {
+      var previous = OPEN.get();
+      OPEN.set(ledger);
+      try {
+        return work.get();
+      } finally {
+        if (previous == null) {
+          OPEN.remove();
+        } else {
+          OPEN.set(previous);
+        }
+      }
+    };
+  }
+
+  /**
    * Runs {@code work} with no wait on a server error (#1799): a call {@link GitHubWriteRetry} would
    * repeat on a 5xx fails on its first one instead, as every call did before. For the webhook
    * observers, which run on the thread that took the delivery: a read there that waited out a
@@ -155,23 +183,25 @@ public final class GitHubWriteBudget {
     if (ledger == null) {
       return true;
     }
-    if (ledger.exhausted) {
-      return false;
+    synchronized (ledger) {
+      if (ledger.exhausted) {
+        return false;
+      }
+      ledger.spent = ledger.spent.plus(wait);
+      if (ledger.spent.compareTo(ledger.budget) >= 0) {
+        ledger.exhausted = true;
+        log.warn(
+            "The review of {} has spent its {}s write-retry budget waiting on GitHub's rate limit"
+                + " or server errors ({}s, the wait for {} included) — later throttled writes and"
+                + " failed reads in this review are not retried, and the review body names the"
+                + " findings they carried",
+            ledger.review,
+            ledger.budget.toSeconds(),
+            ledger.spent.toSeconds(),
+            operation);
+      }
+      return true;
     }
-    ledger.spent = ledger.spent.plus(wait);
-    if (ledger.spent.compareTo(ledger.budget) >= 0) {
-      ledger.exhausted = true;
-      log.warn(
-          "The review of {} has spent its {}s write-retry budget waiting on GitHub's rate limit"
-              + " or server errors ({}s, the wait for {} included) — later throttled writes and"
-              + " failed reads in this review are not retried, and the review body names the"
-              + " findings they carried",
-          ledger.review,
-          ledger.budget.toSeconds(),
-          ledger.spent.toSeconds(),
-          operation);
-    }
-    return true;
   }
 
   /**
@@ -181,6 +211,11 @@ public final class GitHubWriteBudget {
    */
   public static Optional<Duration> exhausted() {
     var ledger = OPEN.get();
-    return ledger != null && ledger.exhausted ? Optional.of(ledger.budget) : Optional.empty();
+    if (ledger == null) {
+      return Optional.empty();
+    }
+    synchronized (ledger) {
+      return ledger.exhausted ? Optional.of(ledger.budget) : Optional.empty();
+    }
   }
 }

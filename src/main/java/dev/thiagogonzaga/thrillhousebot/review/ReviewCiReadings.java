@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -70,7 +71,8 @@ public class ReviewCiReadings {
    */
   CompletableFuture<CiStatusEvaluator.CiEvaluation> start(
       String auth, ReviewOrchestrator.ReviewRequest req) {
-    return CompletableFuture.supplyAsync(() -> resolve(auth, req), reviewExecutor);
+    return CompletableFuture.supplyAsync(
+        GitHubWriteBudget.carrying(() -> resolve(auth, req)), reviewExecutor);
   }
 
   private CiStatusEvaluator.CiEvaluation resolve(

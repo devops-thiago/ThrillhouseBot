@@ -20,6 +20,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutorProducer;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
@@ -479,7 +480,10 @@ public class FindingPipeline {
     try (ExecutorService executor = ReviewExecutorProducer.tracedVirtualThreads()) {
       var futures =
           IntStream.range(0, batches.size())
-              .mapToObj(i -> CompletableFuture.supplyAsync(() -> processBatch(i, run), executor))
+              .mapToObj(
+                  i ->
+                      CompletableFuture.supplyAsync(
+                          GitHubWriteBudget.carrying(() -> processBatch(i, run)), executor))
               .toList();
       joinBatchOutcomes(futures, run, outcomesByIndex, failedIndices);
     }

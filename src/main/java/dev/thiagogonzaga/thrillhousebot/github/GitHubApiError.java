@@ -446,6 +446,18 @@ public final class GitHubApiError {
   }
 
   /**
+   * Whether GitHub named the wait itself, with a {@code Retry-After} or with an {@code
+   * x-ratelimit-reset} instant of a window that is spent ({@code x-ratelimit-remaining: 0}). A
+   * secondary-limit refusal carries the primary window's headers too, with calls to spare, so its
+   * reset says nothing about when the refusal lifts. Without a named wait the caller has to choose
+   * its own backoff, and {@link GitHubTokenRefresh} does (#25).
+   */
+  public boolean namesWhenToRetry() {
+    return retryAfterSeconds().isPresent()
+        || ("0".equals(rateLimitRemaining) && rateLimitResetInstant().isPresent());
+  }
+
+  /**
    * Whether GitHub refused the call for want of permission: a 403 that {@link #isThrottled()} does
    * not read as a primary or secondary rate limit. The same refusal would meet a second call of the
    * same kind, which is not true of a throttle or of a 404 or 422 about one resource.
