@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.github;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,7 +25,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -176,6 +181,50 @@ class GitHubWriteBudgetTest {
         });
 
     assertEquals(List.of(true, true, false, false), admitted);
+    assertEquals(Optional.empty(), GitHubWriteBudget.exhausted());
+  }
+
+  @Test
+  void aTaskHandedToAnotherThreadSpendsTheSameLedger() throws Exception {
+    var onOtherThread = new ArrayList<Boolean>();
+    GitHubWriteBudget.within(
+        REVIEW,
+        SIX_SECONDS,
+        () -> {
+          assertTrue(GitHubWriteBudget.admits(OPERATION, SIX_SECONDS));
+          try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var carried =
+                CompletableFuture.supplyAsync(
+                    GitHubWriteBudget.carrying(
+                        () -> GitHubWriteBudget.admits(OPERATION, FOUR_SECONDS)),
+                    executor);
+            var bare =
+                CompletableFuture.supplyAsync(
+                    () -> GitHubWriteBudget.admits(OPERATION, FOUR_SECONDS), executor);
+            onOtherThread.add(carried.join());
+            onOtherThread.add(bare.join());
+          }
+        });
+
+    assertEquals(List.of(false, true), onOtherThread);
+  }
+
+  @Test
+  void aCarriedTaskPutsTheThreadsOwnLedgerBackAndIsTheWorkItselfWithNoReviewOpen() {
+    Supplier<Boolean> work = () -> GitHubWriteBudget.admits(OPERATION, SIX_SECONDS);
+    assertSame(work, GitHubWriteBudget.carrying(work));
+
+    var carried = new AtomicReference<Supplier<Boolean>>();
+    GitHubWriteBudget.within(
+        REVIEW, SIX_SECONDS, () -> carried.set(GitHubWriteBudget.carrying(work)));
+
+    GitHubWriteBudget.within(
+        "another review",
+        Duration.ofSeconds(100),
+        () -> {
+          assertTrue(carried.get().get());
+          assertEquals(Optional.empty(), GitHubWriteBudget.exhausted());
+        });
     assertEquals(Optional.empty(), GitHubWriteBudget.exhausted());
   }
 

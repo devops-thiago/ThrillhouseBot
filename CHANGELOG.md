@@ -17,6 +17,18 @@ Check these before you upgrade an existing installation:
 
 ### Added
 
+- **A rate-limited GitHub read is repeated instead of failing the review** (#25): calls made through
+  `GitHubTokenRefresh` (the pull request, its files, comparison, contents and tree, the
+  installation listings, and the check-run, label, reaction and GraphQL calls outside the comment
+  and review writes) were sent once, so a burst of 403 or 429 answers failed the review. Such a call
+  is now repeated up to three more times. A wait GitHub names with `Retry-After`, or with the reset
+  of a spent `x-ratelimit-remaining: 0` window, is honoured when it is 30 seconds or less and fails
+  the call at once when longer. Otherwise the repeat backs off for one, two and four seconds plus
+  jitter, and no wait is shorter than one second. The waits count against the review's
+  `GITHUB_WRITE_RETRY_BUDGET` together with its writes. A review that GitHub's rate limit stops
+  ends with a check run that says so and asks for a re-run. Reads made through the GitHub client
+  library (`GitHubClientProvider`) are not repeated, and a multi-page listing starts over from its
+  first page on a repeat.
 - **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
   choose when the `ThrillhouseBot Review` check run concludes `failure` independently of when the
   pull request review requests changes (`blocking` default = `REQUEST_CHANGES` only, `medium` = any
