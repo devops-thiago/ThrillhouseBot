@@ -142,6 +142,9 @@ public class ReviewContextLoader {
    *     use by the ignore-glob check or the evidence round, whichever asks first (#1659); {@link
    *     CitedLocationResolver.RepositoryListing#NONE} when the context was built without one, and
    *     the evidence round then lists the tree itself
+   * @param priorReviewsRead false when the pull request's reviews could not be listed, so an empty
+   *     {@code priorReviews} says nothing; a review found later cannot then be told apart from one
+   *     posted before this round began (#1767)
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -175,7 +178,8 @@ public class ReviewContextLoader {
       List<Instant> priorRoundStarts,
       RepoSettings repoSettings,
       boolean inlineCommentsComplete,
-      CitedLocationResolver.RepositoryListing repositoryListing) {
+      CitedLocationResolver.RepositoryListing repositoryListing,
+      boolean priorReviewsRead) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -258,7 +262,8 @@ public class ReviewContextLoader {
           .priorRoundStarts(priorRoundStarts)
           .repoSettings(repoSettings)
           .inlineCommentsComplete(inlineCommentsComplete)
-          .repositoryListing(repositoryListing);
+          .repositoryListing(repositoryListing)
+          .priorReviewsRead(priorReviewsRead);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -298,6 +303,7 @@ public class ReviewContextLoader {
       private boolean inlineCommentsComplete = true;
       private CitedLocationResolver.RepositoryListing repositoryListing =
           CitedLocationResolver.RepositoryListing.NONE;
+      private boolean priorReviewsRead = true;
 
       private Builder(
           List<GitHubPullRequestClient.FileDiff> files,
@@ -480,6 +486,12 @@ public class ReviewContextLoader {
         return this;
       }
 
+      /** Unset, the reviews were listed, so an empty {@code priorReviews} means there are none. */
+      public Builder priorReviewsRead(boolean priorReviewsRead) {
+        this.priorReviewsRead = priorReviewsRead;
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -513,7 +525,8 @@ public class ReviewContextLoader {
             priorRoundStarts,
             repoSettings,
             inlineCommentsComplete,
-            repositoryListing);
+            repositoryListing,
+            priorReviewsRead);
       }
     }
 
@@ -653,7 +666,8 @@ public class ReviewContextLoader {
     // #1321: presence reads a changed file at the head when an anchor runs past its patch.
     var headFiles = new HeadFileLines(prClient, auth, req.owner(), req.repo(), req.commitSha());
 
-    var priorReviews = fetchPriorReviews(auth, req.owner(), req.repo(), req.prNumber());
+    var listedReviews = fetchPriorReviews(auth, req.owner(), req.repo(), req.prNumber());
+    var priorReviews = listedReviews.orElse(List.of());
     // isFirstVisibleReview keys off the summary comment directly, not reviews alone: a first
     // round held back only by pending CI posts the summary comment but no review.
     List<String> priorAiResponseJsons =
@@ -804,6 +818,7 @@ public class ReviewContextLoader {
             .baseComparison(baseComparisonResult.text())
             .omittedFiles(omittedFiles)
             .priorReviews(priorReviews)
+            .priorReviewsRead(listedReviews.isPresent())
             .priorAiResponseJsons(priorAiResponseJsons)
             .priorAiResponses(priorAiResponses)
             .firstVisibleReview(isFirstVisibleReview)
@@ -1158,14 +1173,14 @@ public class ReviewContextLoader {
   }
 
   /**
-   * The pull request's reviews, oldest first, or an empty list when they could not be listed. A
-   * pull request with no review yet lists as empty without failing, so a failure here is never the
+   * The pull request's reviews, oldest first, or nothing when they could not be listed. A pull
+   * request with no review yet lists as empty without failing, so a failure here is never the
    * ordinary first review: it is logged at warn with what the round loses, because the publisher
    * takes the approvals it dismisses from this one listing ({@code ApprovalWithdrawals.afterRound})
    * and an empty one dismisses nothing. {@link ReviewListing} reads them: the newest ones when
    * there are more than it lists, with the bot's own older approvals in front.
    */
-  List<GitHubReviewClient.ReviewResponse> fetchPriorReviews(
+  Optional<List<GitHubReviewClient.ReviewResponse>> fetchPriorReviews(
       String auth, String owner, String repo, int prNumber) {
     List<GitHubReviewClient.ReviewResponse> reviews;
     try {
@@ -1179,9 +1194,9 @@ public class ReviewContextLoader {
           owner,
           repo,
           prNumber);
-      return List.of();
+      return Optional.empty();
     }
-    return reviews;
+    return Optional.of(reviews);
   }
 
   /**

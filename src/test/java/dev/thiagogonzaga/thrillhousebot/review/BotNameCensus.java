@@ -65,7 +65,14 @@ final class BotNameCensus {
   /** The finding of an earlier round the findings round closes. */
   private static final List<ReviewResponse.Finding> EARLIER =
       List.of(
-          new ReviewResponse.Finding("high", "high", "src/C.java", 5, "Old leak", "d", null, null));
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/C.java")
+              .line(5)
+              .title("Old leak")
+              .description("d")
+              .build());
 
   private static final List<PrSummaryGenerator.ChangedFile> CHANGED =
       List.of(
@@ -259,8 +266,7 @@ final class BotNameCensus {
     var config = configFor(identity, agentBlock);
     var sources =
         findings
-            ? new PrSummaryGenerator.DescriptionSources(
-                "", Set.of(), "", BaseCodeCitations.NONE, List.of(), EARLIER, "")
+            ? PrSummaryGenerator.DescriptionSources.builder().previousFindings(EARLIER).build()
             : PrSummaryGenerator.DescriptionSources.NONE.withChecked(CHECKED);
     var summary =
         new PrSummaryGenerator(config)
@@ -330,7 +336,8 @@ final class BotNameCensus {
   /** The notice the publisher posts when a review fails. */
   static String failureNotice(BotIdentity identity) {
     var comments = mock(GitHubCommentClient.class);
-    publisher(configFor(identity, true), identity, comments).postFailureNotice("auth", "o", "r", 1);
+    publisher(configFor(identity, true), identity, comments)
+        .postFailureNotice("auth", "o", "r", 1, 0);
     return posted(comments);
   }
 
@@ -345,7 +352,8 @@ final class BotNameCensus {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(mock(GitHubReviewClient.class), identity, new WithdrawalTiming()));
   }
 
   /** The one comment posted through {@code comments}, as GitHub gets it. */

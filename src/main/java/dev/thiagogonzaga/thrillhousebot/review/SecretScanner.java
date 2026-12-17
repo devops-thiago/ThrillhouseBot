@@ -320,6 +320,16 @@ final class SecretScanner {
   /** A run between angle brackets, or one the end of the text cuts off: {@code <your}. */
   private static final Pattern BRACKETED = Pattern.compile("<[^>]*+(?:>|$)");
 
+  /** A YAML block scalar indicator: {@code |} or {@code >}, with its chomping and indentation. */
+  static final String BLOCK_INDICATOR = "[|>](?:[-+][1-9]?|[1-9][-+]?)?";
+
+  /**
+   * A value that is only a block scalar indicator ({@code >-}): the value sits on the lines below
+   * it, which the screen does not read, so the indicator is written out and never a stand-in
+   * (#1729).
+   */
+  private static final Pattern BLOCK_HEADER = Pattern.compile(BLOCK_INDICATOR);
+
   /** A {@link #BRACKETED_NAME} in upper case: {@code GITHUB_TOKEN}. */
   private static final String UPPER_CASE_NAME = "[A-Z]{2,}+\\d{0,2}+(?:[_.-][A-Z]{2,}+\\d{0,2}+)*+";
 
@@ -845,9 +855,13 @@ final class SecretScanner {
    * other value holding them read as it would be with a {@code #} for each (#1631). A shell default
    * ({@code ${API_TOKEN:-…}}) is written out, so it counts only when the default is empty or itself
    * a stand-in: {@code ${API_TOKEN:-changeme}} is one, and a default that writes a credential out
-   * is a committed credential.
+   * is a committed credential. A block scalar indicator ({@code >-}) is never one: its value is the
+   * lines below it, which the screen does not read (#1729).
    */
   private static boolean isStandIn(String value) {
+    if (BLOCK_HEADER.matcher(value).matches()) {
+      return false;
+    }
     Matcher shellDefault = SHELL_DEFAULT.matcher(value);
     if (shellDefault.matches()) {
       var fallback = shellDefault.group(1);

@@ -60,6 +60,18 @@ class TruncationReportTest {
   }
 
   @Test
+  void theFailureExplanationAddsTheRetryAdviceOnlyWhenASettingChangeIsAdvised() {
+    var atCap = active(8192, 1000, 8192);
+    var shortOfCap = active(96_000, 163_342, 65_536);
+    var advice =
+        " Retrying without that change would be cut the same way; make it, then run `/review`"
+            + " again.";
+
+    assertEquals(atCap.describe(TruncationReport.MARKDOWN) + advice, atCap.failureExplanation());
+    assertEquals(shortOfCap.describe(TruncationReport.MARKDOWN), shortOfCap.failureExplanation());
+  }
+
+  @Test
   void aStopShortOfTheCapSaysItIsAProviderBoundAndDoesNotAdviseRaisingIt() {
     // Production, #895: max_tokens=96000 on the request, completion_tokens=65536 billed.
     var report = active(96_000, 163_342, 65_536);

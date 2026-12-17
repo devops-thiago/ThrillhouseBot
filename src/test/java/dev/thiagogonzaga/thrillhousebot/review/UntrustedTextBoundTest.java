@@ -161,11 +161,19 @@ class UntrustedTextBoundTest {
   void textWithNoLongRunAndAbsentTextAreKeptAsTheyAre() {
     var stacked = "e" + "́".repeat(CombiningMarks.MAX_RUN) + " and x́ý";
     var finding =
-        new ReviewResponse.Finding("high", "a.java", 1, stacked, stacked, stacked, stacked);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("a.java")
+            .line(1)
+            .title(stacked)
+            .description(stacked)
+            .suggestionOld(stacked)
+            .suggestionNew(stacked)
+            .build();
     assertEquals(stacked, finding.title());
     assertEquals(stacked, finding.description());
 
-    var empty = new ReviewResponse.Finding("high", null, 1, null, null, null, null);
+    var empty = ReviewResponse.Finding.builder().risk("high").line(1).build();
     assertNull(empty.title());
     assertNull(empty.description());
     assertNull(new ReviewResponse.PreviousFindingStatus(1, "resolved", null).note());

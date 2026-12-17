@@ -62,15 +62,16 @@ class FindingRevisionsTest {
           api.fetchPage(flight, None).bags""";
 
   private static ReviewResponse.Finding finding(String description, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "high",
-        "high",
-        "scala/src/main/scala/baggage/ManifestClient.scala",
-        47,
-        "transferBags reads only the first manifest page",
-        description,
-        OLD,
-        suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file("scala/src/main/scala/baggage/ManifestClient.scala")
+        .line(47)
+        .title("transferBags reads only the first manifest page")
+        .description(description)
+        .suggestionOld(OLD)
+        .suggestionNew(suggestionNew)
+        .build();
   }
 
   private static VerificationResponse.Verdict verdict(

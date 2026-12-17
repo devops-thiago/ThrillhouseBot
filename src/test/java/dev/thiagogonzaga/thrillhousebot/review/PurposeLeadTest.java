@@ -40,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -486,7 +487,7 @@ class PurposeLeadTest {
     var followUp = mock(FollowUpAnalyzer.class);
     when(followUp.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(0));
-    return new FindingPipeline(
+    return FindingPipelines.of(
         aiReviewService,
         FindingScreens.of(
             quoteValidator,
@@ -510,13 +511,24 @@ class PurposeLeadTest {
         mock(ModelRouter.class));
   }
 
-  private static AiReviewService.PromptInputs inputs() {
-    return new AiReviewService.PromptInputs(
-        "d", "Title: Round 20", "base", "stack", "tests", "", "");
+  private static PromptInputs inputs() {
+    return PromptInputs.builder()
+        .diff("d")
+        .prContext("Title: Round 20")
+        .baseComparison("base")
+        .projectStack("stack")
+        .relatedTests("tests")
+        .build();
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
-    var file = new FileDiff("zig/src/main.zig", "modified", 3, 0, 3, "@@ -1 +1 @@\n+x\n");
+    var file =
+        FileDiff.builder("zig/src/main.zig")
+            .status("modified")
+            .additions(3)
+            .changes(3)
+            .patch("@@ -1 +1 @@\n+x\n")
+            .build();
     return DiffBudgetPlanner.BudgetPlan.builder(
             List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
             true)
@@ -525,7 +537,14 @@ class PurposeLeadTest {
 
   private static List<FileDiff> files(String... paths) {
     return Stream.of(paths)
-        .map(path -> new FileDiff(path, "added", 5, 0, 5, "@@ -0,0 +1 @@\n+x\n"))
+        .map(
+            path ->
+                FileDiff.builder(path)
+                    .status("added")
+                    .additions(5)
+                    .changes(5)
+                    .patch("@@ -0,0 +1 @@\n+x\n")
+                    .build())
         .toList();
   }
 

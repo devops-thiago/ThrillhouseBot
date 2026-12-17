@@ -454,7 +454,7 @@ public class PrSummaryGenerator {
       List<ReviewResponse.CriterionVerdict> records,
       CheckedScope checked) {
 
-    static final DescriptionSources NONE = new DescriptionSources("", Set.of());
+    static final DescriptionSources NONE = builder().build();
 
     DescriptionSources {
       claimText = claimText == null ? "" : claimText;
@@ -468,96 +468,127 @@ public class PrSummaryGenerator {
       checked = Objects.requireNonNullElse(checked, CheckedScope.NONE);
     }
 
-    /** Sources with no record of an earlier verdict and no checked scope attached. */
-    DescriptionSources(
-        String claimText,
-        Set<String> previouslyNamed,
-        String linkedIssues,
-        BaseCodeCitations baseCode,
-        List<ReviewResponse.CriterionVerdict> criterionVerdicts,
-        List<ReviewResponse.Finding> previousFindings,
-        String addedCode) {
-      this(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previousFindings,
-          addedCode,
-          List.of(),
-          CheckedScope.NONE);
+    /**
+     * Starts sources with nothing known: no claim text, no finding named by the previous round, no
+     * linked issue, no citation, verdict, previous finding, added code or record, and no checked
+     * scope. Every component has that empty value and {@link #NONE} is built from it, so none is an
+     * argument here; the two verdict lists share a type and are set by name.
+     */
+    static Builder builder() {
+      return new Builder();
+    }
+
+    /**
+     * A builder holding every component of these sources, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    Builder toBuilder() {
+      return new Builder()
+          .claimText(claimText)
+          .previouslyNamed(previouslyNamed)
+          .linkedIssues(linkedIssues)
+          .baseCode(baseCode)
+          .criterionVerdicts(criterionVerdicts)
+          .previousFindings(previousFindings)
+          .addedCode(addedCode)
+          .records(records)
+          .checked(checked);
+    }
+
+    /**
+     * Builds {@link DescriptionSources} by component name; see {@link DescriptionSources#builder}.
+     */
+    static final class Builder {
+      private String claimText = "";
+      private Set<String> previouslyNamed = Set.of();
+      private String linkedIssues = "";
+      private BaseCodeCitations baseCode = BaseCodeCitations.NONE;
+      private List<ReviewResponse.CriterionVerdict> criterionVerdicts = List.of();
+      private List<ReviewResponse.Finding> previousFindings = List.of();
+      private String addedCode = "";
+      private List<ReviewResponse.CriterionVerdict> records = List.of();
+      private CheckedScope checked = CheckedScope.NONE;
+
+      private Builder() {}
+
+      /** A null text is read as none, as the record reads it. */
+      Builder claimText(String claimText) {
+        this.claimText = claimText;
+        return this;
+      }
+
+      Builder previouslyNamed(Set<String> previouslyNamed) {
+        this.previouslyNamed = Set.copyOf(previouslyNamed);
+        return this;
+      }
+
+      Builder linkedIssues(String linkedIssues) {
+        this.linkedIssues = linkedIssues;
+        return this;
+      }
+
+      Builder baseCode(BaseCodeCitations baseCode) {
+        this.baseCode = baseCode;
+        return this;
+      }
+
+      /** A null list is read as no verdict, as the record reads it. */
+      Builder criterionVerdicts(List<ReviewResponse.CriterionVerdict> criterionVerdicts) {
+        this.criterionVerdicts =
+            criterionVerdicts == null ? List.of() : List.copyOf(criterionVerdicts);
+        return this;
+      }
+
+      /** A null list is read as no previous finding, as the record reads it. */
+      Builder previousFindings(List<ReviewResponse.Finding> previousFindings) {
+        this.previousFindings =
+            previousFindings == null ? List.of() : List.copyOf(previousFindings);
+        return this;
+      }
+
+      Builder addedCode(String addedCode) {
+        this.addedCode = addedCode;
+        return this;
+      }
+
+      /** A null list is read as no record, as the record reads it. */
+      Builder records(List<ReviewResponse.CriterionVerdict> records) {
+        this.records = records == null ? List.of() : List.copyOf(records);
+        return this;
+      }
+
+      Builder checked(CheckedScope checked) {
+        this.checked = checked;
+        return this;
+      }
+
+      DescriptionSources build() {
+        return new DescriptionSources(
+            claimText,
+            previouslyNamed,
+            linkedIssues,
+            baseCode,
+            criterionVerdicts,
+            previousFindings,
+            addedCode,
+            records,
+            checked);
+      }
     }
 
     /** These sources with {@code unmet} as the criteria the stored verdicts leave unmet. */
     DescriptionSources withRecords(List<ReviewResponse.CriterionVerdict> unmet) {
-      return new DescriptionSources(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previousFindings,
-          addedCode,
-          unmet,
-          checked);
-    }
-
-    /** Sources with no previous findings and no added code known. */
-    DescriptionSources(
-        String claimText,
-        Set<String> previouslyNamed,
-        String linkedIssues,
-        BaseCodeCitations baseCode,
-        List<ReviewResponse.CriterionVerdict> criterionVerdicts) {
-      this(claimText, previouslyNamed, linkedIssues, baseCode, criterionVerdicts, List.of(), "");
-    }
-
-    /** Sources with no criterion verdicts. */
-    DescriptionSources(
-        String claimText,
-        Set<String> previouslyNamed,
-        String linkedIssues,
-        BaseCodeCitations baseCode) {
-      this(claimText, previouslyNamed, linkedIssues, baseCode, List.of());
+      return toBuilder().records(unmet).build();
     }
 
     /** These sources with the round's previous findings and the pull request's added lines. */
     DescriptionSources withRound(List<ReviewResponse.Finding> previous, String added) {
-      return new DescriptionSources(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previous,
-          added,
-          records,
-          checked);
+      return toBuilder().previousFindings(previous).addedCode(added).build();
     }
 
     /** These sources with the round's deterministic checked scope (#1586). */
     DescriptionSources withChecked(CheckedScope checkedScope) {
-      return new DescriptionSources(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previousFindings,
-          addedCode,
-          records,
-          checkedScope);
-    }
-
-    /** Sources with no description citations read. */
-    DescriptionSources(String claimText, Set<String> previouslyNamed, String linkedIssues) {
-      this(claimText, previouslyNamed, linkedIssues, BaseCodeCitations.NONE);
-    }
-
-    /** Sources with no linked-issue section known. */
-    DescriptionSources(String claimText, Set<String> previouslyNamed) {
-      this(claimText, previouslyNamed, "");
+      return toBuilder().checked(checkedScope).build();
     }
 
     /** Whether {@code finding} quotes or paraphrases the claim text; always with none known. */

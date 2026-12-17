@@ -231,7 +231,16 @@ class Pr1315ReplayTest {
       Map<String, String> patches) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var files = new ArrayList<FileDiff>();
-    patches.forEach((path, patch) -> files.add(new FileDiff(path, "modified", 1, 1, 2, patch)));
+    patches.forEach(
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch(patch)
+                    .build()));
     var roundChanges = roundChanges(heads, head, patches);
     return ReviewContextLoader.ReviewContext.builder(
             files,
@@ -446,16 +455,19 @@ class Pr1315ReplayTest {
     var deadBranch = titled(stored3, "Dead 404 classification");
     var raised4 =
         List.of(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                RESOLVER,
-                192,
-                "404 catch is keyed on java.io.FileNotFoundException, not the hub4j 404 type",
-                "fetchAndParse classifies a missing config file with catch"
-                    + " (java.io.FileNotFoundException e).",
-                "",
-                ""));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file(RESOLVER)
+                .line(192)
+                .title(
+                    "404 catch is keyed on java.io.FileNotFoundException, not the hub4j 404 type")
+                .description(
+                    "fetchAndParse classifies a missing config file with catch"
+                        + " (java.io.FileNotFoundException e).")
+                .suggestionOld("")
+                .suggestionNew("")
+                .build());
     var r4 =
         replay(
             List.of(r3.stored(), r2.stored(), round1),

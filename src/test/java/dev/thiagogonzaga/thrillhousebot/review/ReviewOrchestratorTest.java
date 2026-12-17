@@ -38,6 +38,7 @@ import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -235,14 +236,15 @@ class ReviewOrchestratorTest {
             labeler,
             config,
             BOT_ID,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviewClient, BOT_ID, new WithdrawalTiming()));
     verdictBuilder =
         new VerdictBuilder(summaryGenerator, followUpAnalyzer, BOT_ID, BlockingStrictness.BALANCED);
     var budgetPlanner =
         new DiffBudgetPlanner(
             diffFormatter, new TokenCounter(), config, new ActiveModelSettings(config, "m"));
     findingPipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,
@@ -497,7 +499,13 @@ class ReviewOrchestratorTest {
       String filename, int lineInPatch) {
     // Plain concatenation: patches always use \n regardless of platform, so %n would be wrong
     var patch = "@@ -" + lineInPatch + ",1 +" + lineInPatch + ",1 @@\n-old\n+new";
-    return new GitHubPullRequestClient.FileDiff(filename, "modified", 1, 1, 2, patch);
+    return GitHubPullRequestClient.FileDiff.builder(filename)
+        .status("modified")
+        .additions(1)
+        .deletions(1)
+        .changes(2)
+        .patch(patch)
+        .build();
   }
 
   @Nested
@@ -896,18 +904,21 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(fileDiffWithLine("src/Main.java", 10)),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor(fileDiffWithLine("src/Main.java", 10)))
+              .previousFindings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -921,7 +932,14 @@ class ReviewOrchestratorTest {
     void aSummaryOnlyRerunThatSupersededAFindingStillPostsTheBodyThatNamesIt() {
       // #1318: a superseded finding is its own count now. On a summary-only re-run of a head the
       // bot already approved, the body is the surface that names the closure, so it is not skipped.
-      var gone = new ReviewResponse.Finding("high", "src/Gone.java", 7, "Gone", "d", null, null);
+      var gone =
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file("src/Gone.java")
+              .line(7)
+              .title("Gone")
+              .description("d")
+              .build();
       var result =
           ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
               .previousStatuses(
@@ -929,24 +947,22 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(fileDiffWithLine("src/Main.java", 10)),
-              true,
-              List.of(gone),
-              "",
-              List.of(
-                  new GitHubReviewClient.ReviewResponse(
-                      1L,
-                      "",
-                      "APPROVED",
-                      "sha",
-                      new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN)))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor(fileDiffWithLine("src/Main.java", 10)))
+              .summaryPosted(true)
+              .previousFindings(List.of(gone))
+              .priorReviews(
+                  List.of(
+                      new GitHubReviewClient.ReviewResponse(
+                          1L,
+                          "",
+                          "APPROVED",
+                          "sha",
+                          new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -978,18 +994,21 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .previousFindings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1018,20 +1037,28 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null),
-                  new ReviewResponse.Finding(
-                      "medium", "src/Open.java", 7, "Still open", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .previousFindings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build(),
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .file("src/Open.java")
+                          .line(7)
+                          .title("Still open")
+                          .description("d")
+                          .build()))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1054,18 +1081,21 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              false,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .previousFindings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1095,18 +1125,22 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "sha",
-              result,
-              resolverFor(),
-              true,
-              List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/Retry.java", 42, "Unbounded retry", "d", null, null))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .previousFindings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Retry.java")
+                          .line(42)
+                          .title("Unbounded retry")
+                          .description("d")
+                          .build()))
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -1192,8 +1226,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "medium", "src/Main.java", 10, "Bug", "desc", "old", "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("src/Main.java")
+                      .line(10)
+                      .title("Bug")
+                      .description("desc")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
       var result =
@@ -1254,15 +1295,16 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "critical",
-                      "medium",
-                      "src/Auth.java",
-                      10,
-                      "Speculative framework claim",
-                      "Might fail at runtime",
-                      "old",
-                      "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("critical")
+                      .confidence("medium")
+                      .file("src/Auth.java")
+                      .line(10)
+                      .title("Speculative framework claim")
+                      .description("Might fail at runtime")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
 
@@ -1286,14 +1328,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "critical",
-                      "src/Auth.java",
-                      10,
-                      "SQL Injection",
-                      "Unsanitized input",
-                      "old",
-                      "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("critical")
+                      .file("src/Auth.java")
+                      .line(10)
+                      .title("SQL Injection")
+                      .description("Unsanitized input")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
 
@@ -1319,14 +1362,13 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "high",
-                      "src/Service.java",
-                      20,
-                      "NPE Risk",
-                      "Missing null check",
-                      null,
-                      null)),
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("src/Service.java")
+                      .line(20)
+                      .title("NPE Risk")
+                      .description("Missing null check")
+                      .build()),
               List.of(),
               null);
 
@@ -1350,14 +1392,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "medium",
-                      "src/Util.java",
-                      5,
-                      "Naming",
-                      "Poor variable name",
-                      "oldName",
-                      "newName")),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("src/Util.java")
+                      .line(5)
+                      .title("Naming")
+                      .description("Poor variable name")
+                      .suggestionOld("oldName")
+                      .suggestionNew("newName")
+                      .build()),
               List.of(),
               null);
 
@@ -1381,14 +1424,14 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "low",
-                      "src/Style.java",
-                      1,
-                      "Formatting",
-                      "Missing trailing newline",
-                      null,
-                      "\n")),
+                  ReviewResponse.Finding.builder()
+                      .risk("low")
+                      .file("src/Style.java")
+                      .line(1)
+                      .title("Formatting")
+                      .description("Missing trailing newline")
+                      .suggestionNew("\n")
+                      .build()),
               List.of(),
               null);
 
@@ -1412,11 +1455,38 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding("low", "f1", 1, "Low risk", "desc", null, null),
-                  new ReviewResponse.Finding(
-                      "critical", "f2", 2, "Critical risk", "desc", "old", "new"),
-                  new ReviewResponse.Finding("medium", "f3", 3, "Medium risk", "desc", null, null),
-                  new ReviewResponse.Finding("high", "f4", 4, "High risk", "desc", "old", "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("low")
+                      .file("f1")
+                      .line(1)
+                      .title("Low risk")
+                      .description("desc")
+                      .build(),
+                  ReviewResponse.Finding.builder()
+                      .risk("critical")
+                      .file("f2")
+                      .line(2)
+                      .title("Critical risk")
+                      .description("desc")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build(),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("f3")
+                      .line(3)
+                      .title("Medium risk")
+                      .description("desc")
+                      .build(),
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("f4")
+                      .line(4)
+                      .title("High risk")
+                      .description("desc")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               List.of(),
               null);
 
@@ -1456,8 +1526,15 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "high", "src/X.java", 1, "Old issue", "Still present", "old", "new")),
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("src/X.java")
+                      .line(1)
+                      .title("Old issue")
+                      .description("Still present")
+                      .suggestionOld("old")
+                      .suggestionNew("new")
+                      .build()),
               aiStatuses,
               null);
 
@@ -1483,8 +1560,13 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "medium", "src/Y.java", 12, "Issue", "Description", null, null)),
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file("src/Y.java")
+                      .line(12)
+                      .title("Issue")
+                      .description("Description")
+                      .build()),
               List.of(),
               null);
 
@@ -1527,14 +1609,13 @@ class ReviewOrchestratorTest {
       var aiResponse =
           new ReviewResponse(
               List.of(
-                  new ReviewResponse.Finding(
-                      "unknown-severity",
-                      "src/Z.java",
-                      5,
-                      "Weird",
-                      "Unknown risk level from AI",
-                      null,
-                      null)),
+                  ReviewResponse.Finding.builder()
+                      .risk("unknown-severity")
+                      .file("src/Z.java")
+                      .line(5)
+                      .title("Weird")
+                      .description("Unknown risk level from AI")
+                      .build()),
               List.of(),
               null);
 
@@ -1832,7 +1913,7 @@ class ReviewOrchestratorTest {
                 .repositoryId(TestScopes.REPOSITORY_ID)
                 .build());
 
-        var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var inputsCaptor = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
         var instructionsSection = inputsCaptor.getValue().repoInstructions();
         assertTrue(instructionsSection.contains(PromptTemplateEscaper.escape("Focus on security")));
@@ -1861,17 +1942,18 @@ class ReviewOrchestratorTest {
     void shouldInjectMockFidelityCheckWhenPrChangesTests() {
       assertTrue(
           captureRepoInstructions(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/test/java/dev/thiagogonzaga/thrillhousebot/webhook/WebhookEventsTest.java",
-                      "modified",
-                      1,
-                      0,
-                      1,
-                      """
+                  GitHubPullRequestClient.FileDiff.builder(
+                          "src/test/java/dev/thiagogonzaga/thrillhousebot/webhook/WebhookEventsTest.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch(
+                          """
                       @@
                       +doThrow(new RuntimeException("executor saturated")).when(reviewDispatcher)\
                       .dispatch(any());
-                      """))
+                      """)
+                      .build())
               .contains("Mock Fidelity Check"));
     }
 
@@ -1879,8 +1961,12 @@ class ReviewOrchestratorTest {
     void shouldNotInjectMockFidelityCheckWhenPrHasNoTests() {
       assertFalse(
           captureRepoInstructions(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/main/java/Foo.java", "modified", 1, 0, 1, "@@\n+class Foo {}\n"))
+                  GitHubPullRequestClient.FileDiff.builder("src/main/java/Foo.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch("@@\n+class Foo {}\n")
+                      .build())
               .contains("Mock Fidelity Check"));
     }
 
@@ -2235,8 +2321,12 @@ class ReviewOrchestratorTest {
     }
 
     private static final GitHubPullRequestClient.FileDiff FOO =
-        new GitHubPullRequestClient.FileDiff(
-            "src/main/java/Foo.java", "modified", 1, 0, 1, "@@\n+class Foo {}\n");
+        GitHubPullRequestClient.FileDiff.builder("src/main/java/Foo.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@\n+class Foo {}\n")
+            .build();
 
     @Test
     void anAnnotatedPassingCheckReachesTheReviewPromptFencedWhenStaticAnalysisIsOn() {
@@ -2373,7 +2463,7 @@ class ReviewOrchestratorTest {
         var sources = ArgumentCaptor.forClass(VerdictBuilder.RoundSources.class);
         verify(verdictBuilder).build(any(), any(), any(), any(), sources.capture());
         assertEquals(text, sources.getValue().prText());
-        var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var inputs = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputs.capture());
         assertEquals(text, PromptTemplateEscaper.unfence(inputs.getValue().prContext()));
       }
@@ -2402,8 +2492,7 @@ class ReviewOrchestratorTest {
     }
 
     /** Runs review() far enough to capture the prompt inputs the review call was given. */
-    private AiReviewService.PromptInputs capturePromptInputs(
-        GitHubPullRequestClient.FileDiff... files) {
+    private PromptInputs capturePromptInputs(GitHubPullRequestClient.FileDiff... files) {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
         session.id = 1L;
@@ -2445,7 +2534,7 @@ class ReviewOrchestratorTest {
                 .repositoryId(TestScopes.REPOSITORY_ID)
                 .build());
 
-        var inputsCaptor = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var inputsCaptor = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService).review(eq(session), inputsCaptor.capture());
         return inputsCaptor.getValue();
       }
@@ -2477,8 +2566,13 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubPullRequestClient.FileDiff(
-                        "src/Main.java", "modified", 5, 3, 8, "@@ patch")));
+                    GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                        .status("modified")
+                        .additions(5)
+                        .deletions(3)
+                        .changes(8)
+                        .patch("@@ patch")
+                        .build()));
         when(prClient.compareCommits(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
@@ -3405,8 +3499,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
         orchestrator.review(
@@ -3466,14 +3565,14 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium",
-                            "src/Main.java",
-                            10,
-                            "Style",
-                            "Improve naming\n\n" + FindingVerificationService.UNVERIFIED_NOTE,
-                            null,
-                            null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description(
+                                "Improve naming\n\n" + FindingVerificationService.UNVERIFIED_NOTE)
+                            .build()),
                     List.of(),
                     null));
         orchestrator.review(
@@ -3555,8 +3654,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -3622,8 +3726,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -3718,8 +3827,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -3821,8 +3935,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -4098,8 +4217,13 @@ class ReviewOrchestratorTest {
           forceSummary,
           failRendering,
           List.of(
-              new ReviewResponse.Finding(
-                  "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)));
+              ReviewResponse.Finding.builder()
+                  .risk("medium")
+                  .file("src/Main.java")
+                  .line(10)
+                  .title("Style")
+                  .description("Improve naming")
+                  .build()));
     }
 
     private ReviewSession reviewAFollowUpWithASupersededPrevious(
@@ -4154,10 +4278,20 @@ class ReviewOrchestratorTest {
               List.of(
                   new ReviewResponse(
                       List.of(
-                          new ReviewResponse.Finding(
-                              "medium", "src/Main.java", 5, "Null check", "Guard it", null, null),
-                          new ReviewResponse.Finding(
-                              "low", "src/Old.java", 20, "Dead branch", "Drop it", null, null)),
+                          ReviewResponse.Finding.builder()
+                              .risk("medium")
+                              .file("src/Main.java")
+                              .line(5)
+                              .title("Null check")
+                              .description("Guard it")
+                              .build(),
+                          ReviewResponse.Finding.builder()
+                              .risk("low")
+                              .file("src/Old.java")
+                              .line(20)
+                              .title("Dead branch")
+                              .description("Drop it")
+                              .build()),
                       List.of(),
                       null)));
       when(followUpAnalyzer.toStatuses(any()))
@@ -4341,8 +4475,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
         lenient()
@@ -4535,6 +4674,70 @@ class ReviewOrchestratorTest {
       }
     }
 
+    /**
+     * #1799: the round's reads, its summary write and its review post wait on one ledger, so a
+     * round of reads GitHub keeps failing cannot hold the pull request's slot past the budget.
+     */
+    @Test
+    void theRoundsReadsAreChargedToTheReviewsBudget() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(checkRunClient.getRequiredStatusChecks(
+                anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubCheckRunClient.RequiredStatusChecks(List.of(), List.of()));
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        var duringTheRound = new ArrayList<Optional<Duration>>();
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenAnswer(
+                _ -> {
+                  // A read that waited past the whole budget: only a ledger open on the round's
+                  // thread notices.
+                  RetryBudgets.charge("a read of owner/repo #42", Duration.ofMinutes(10));
+                  duringTheRound.add(GitHubWriteBudget.exhausted());
+                  return InstructionsResolver.ResolvedInstructions.EMPTY;
+                });
+        when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
+            .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+
+        orchestrator.review(
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("t")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
+
+        assertEquals(List.of(Optional.of(Duration.ofMinutes(5))), duringTheRound);
+        // The ledger is the round's: nothing is left open on the thread once it has ended.
+        assertEquals(Optional.empty(), GitHubWriteBudget.exhausted());
+      }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void shouldNameTheSummaryInTheReviewBodyOnlyWhenItWasWritten(boolean summaryFails) {
@@ -4584,15 +4787,14 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium",
-                            "low",
-                            "src/Main.java",
-                            10,
-                            "Possible NPE",
-                            "verify the caller",
-                            null,
-                            null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .confidence("low")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Possible NPE")
+                            .description("verify the caller")
+                            .build()),
                     List.of(),
                     null));
         if (summaryFails) {
@@ -4623,6 +4825,11 @@ class ReviewOrchestratorTest {
         assertTrue(posted.contains("Possible NPE"), posted);
         assertEquals(!summaryFails, posted.contains("in the PR summary"), posted);
         assertEquals(summaryFails, posted.contains("listed here"), posted);
+        // #1799: a summary that was not written is said so on the pull request, not only logged.
+        assertEquals(
+            summaryFails,
+            posted.contains(ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE.strip()),
+            posted);
       }
     }
 
@@ -4672,8 +4879,13 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Style", "Improve naming", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Style")
+                            .description("Improve naming")
+                            .build()),
                     List.of(),
                     null));
 
@@ -4749,8 +4961,13 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubPullRequestClient.FileDiff(
-                        "src/Main.java", "modified", 5, 3, 8, "@@ patch")));
+                    GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                        .status("modified")
+                        .additions(5)
+                        .deletions(3)
+                        .changes(8)
+                        .patch("@@ patch")
+                        .build()));
         when(prClient.compareCommits(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenThrow(new RuntimeException("Compare API error"));
@@ -4889,14 +5106,15 @@ class ReviewOrchestratorTest {
             .thenReturn(
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "critical",
-                            "src/Main.java",
-                            10,
-                            "SQLi",
-                            "Unsanitized input",
-                            "old",
-                            "new")),
+                        ReviewResponse.Finding.builder()
+                            .risk("critical")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("SQLi")
+                            .description("Unsanitized input")
+                            .suggestionOld("old")
+                            .suggestionNew("new")
+                            .build()),
                     List.of(),
                     null));
 
@@ -5486,6 +5704,30 @@ class ReviewOrchestratorTest {
       verify(broadcaster).broadcast(any(SessionEventBroadcaster.SessionEvent.class));
       assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
       assertEquals("boom", session.getErrorMessage());
+    }
+
+    /** #1767: the notice names the inline comments a failed review post left on the PR. */
+    @Test
+    void theFailureNoticeSaysWhenTheFailedPostLeftInlineCommentsBehind() {
+      var session = new ReviewSession();
+      session.id = 4L;
+      session.setRepository("owner/repo");
+      session.setPrNumber(42);
+      session.setPrTitle("Test PR");
+      session.setCommitSha("abcdefgh");
+      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      var lost = ReviewPostException.ambiguous("review lost", null).leavingThreads(1);
+
+      orchestrator.handleReviewFailure(
+          "Bearer tok", reviewRequest(), session, 0L, new RuntimeException("wrapped", lost));
+
+      var notice = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient)
+          .createComment(
+              eq("Bearer tok"), anyString(), eq("owner"), eq("repo"), eq(42), notice.capture());
+      assertTrue(
+          notice.getValue().body().contains("An inline comment this attempt posted may still be"),
+          notice.getValue().body());
     }
 
     @Test
@@ -7039,8 +7281,16 @@ class ReviewOrchestratorTest {
           "sha",
           result,
           resolverFor(
-              new GitHubPullRequestClient.FileDiff("empty.java", "modified", 0, 0, 0, ""),
-              new GitHubPullRequestClient.FileDiff("nopatch.java", "modified", 1, 1, 2, null),
+              GitHubPullRequestClient.FileDiff.builder("empty.java")
+                  .status("modified")
+                  .patch("")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("nopatch.java")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(1)
+                  .changes(2)
+                  .build(),
               fileDiffWithLine("src/Main.java", 10)));
 
       verify(reviewClient, times(1))
@@ -7438,8 +7688,20 @@ class ReviewOrchestratorTest {
     void shouldAggregateAdditionsAndDeletionsFromFiles() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff("a.java", "modified", 3, 2, 5, "patch"),
-              new GitHubPullRequestClient.FileDiff("b.java", "modified", 1, 4, 5, "patch"));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(3)
+                  .deletions(2)
+                  .changes(5)
+                  .patch("patch")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(4)
+                  .changes(5)
+                  .patch("patch")
+                  .build());
 
       VerdictBuilder.DiffStats stats = VerdictBuilder.DiffStats.fromFiles(files, 0);
 
@@ -7454,8 +7716,13 @@ class ReviewOrchestratorTest {
     void toChangedFilesShouldProjectPathAndStatusInOrder() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff("a.java", "added", 3, 0, 3, "patch"),
-              new GitHubPullRequestClient.FileDiff("b.java", "renamed", 0, 0, 0, null));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("added")
+                  .additions(3)
+                  .changes(3)
+                  .patch("patch")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("b.java").status("renamed").build());
 
       var changed = VerdictBuilder.toChangedFiles(files);
 
@@ -7642,7 +7909,7 @@ class ReviewOrchestratorTest {
           new DiffBudgetPlanner(
               diffFormatter, new TokenCounter(), config, new ActiveModelSettings(config, "m"));
       var failingPipeline =
-          new FindingPipeline(
+          FindingPipelines.of(
               aiReviewService,
               FindingScreens.of(
                   quoteValidator,
@@ -7695,17 +7962,47 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var findingWithAnchor =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 11, "Title", "Desc", "existing_anchor", "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(11)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("existing_anchor")
+              .suggestionNew("new_line()")
+              .build();
       var findingWithoutAnchor =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 11, "Title", "Desc", null, "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(11)
+              .title("Title")
+              .description("Desc")
+              .suggestionNew("new_line()")
+              .build();
       var findingOnContextLine =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 10, "Title", "Desc", "   ", "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(10)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("   ")
+              .suggestionNew("new_line()")
+              .build();
       var findingOutsideDiff =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 99, "Title", "Desc", null, "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(99)
+              .title("Title")
+              .description("Desc")
+              .suggestionNew("new_line()")
+              .build();
 
       var response =
           new ReviewResponse(
@@ -7742,11 +8039,23 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var near =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 15, "Near", "Called at `main.py:15`.", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(15)
+              .title("Near")
+              .description("Called at `main.py:15`.")
+              .build();
       var far =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 30, "Far", "main.py:30", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(30)
+              .title("Far")
+              .description("main.py:30")
+              .build();
 
       var updated =
           findingPipeline.populateMissingAnchors(
@@ -7772,15 +8081,15 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var finding =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "main.py",
-              10,
-              "Quoted",
-              "The call at main.py:10 drops the result; main.py:100 is fine.",
-              "added_line()",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(10)
+              .title("Quoted")
+              .description("The call at main.py:10 drops the result; main.py:100 is fine.")
+              .suggestionOld("added_line()")
+              .build();
 
       var placed =
           findingPipeline
@@ -7814,8 +8123,16 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var finding =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 11, "Title", "Desc", "  new_line()  ", "fixed_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(11)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("  new_line()  ")
+              .suggestionNew("fixed_line()")
+              .build();
       var response = new ReviewResponse(List.of(finding), List.of(), null);
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
       assertSame(response, updated);
@@ -7832,8 +8149,15 @@ class ReviewOrchestratorTest {
           """;
       var lineResolver = new DiffLineResolver(Map.of("main.py", patch));
       var finding =
-          new ReviewResponse.Finding(
-              "high", "high", "main.py", 2, "Title", "Desc", null, "new_line()");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("main.py")
+              .line(2)
+              .title("Title")
+              .description("Desc")
+              .suggestionNew("new_line()")
+              .build();
       var response = new ReviewResponse(List.of(finding), List.of(), null);
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
       assertSame(response, updated);
@@ -7852,11 +8176,24 @@ class ReviewOrchestratorTest {
                   "External/container",
                   "@@ -1 +1 @@\n-Subproject commit 5f8c7cb\n+Subproject commit 498e11b"));
       var exact =
-          new ReviewResponse.Finding(
-              "high", "high", "External/container", 1, "Exact", "Desc", "kept", null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("External/container")
+              .line(1)
+              .title("Exact")
+              .description("Desc")
+              .suggestionOld("kept")
+              .build();
       var miscased =
-          new ReviewResponse.Finding(
-              "high", "high", "external/container", 1, "Bump", "Desc", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("external/container")
+              .line(1)
+              .title("Bump")
+              .description("Desc")
+              .build();
       var response = new ReviewResponse(List.of(exact, miscased), List.of(), null);
 
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
@@ -7878,8 +8215,14 @@ class ReviewOrchestratorTest {
               Map.of("docs/CONFIG-CSHARP.md", "@@ -6,0 +7,1 @@\n+| `PERMIT_TTL` | 30 |"),
               List.of("docs/CONFIG-CSHARP.md", "csharp/src/Program.cs"));
       var finding =
-          new ReviewResponse.Finding(
-              "medium", "high", "csharp/docs/CONFIG-CSHARP.md", 7, "Doc", "Desc", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("csharp/docs/CONFIG-CSHARP.md")
+              .line(7)
+              .title("Doc")
+              .description("Desc")
+              .build();
 
       var updated =
           findingPipeline.populateMissingAnchors(
@@ -7904,8 +8247,16 @@ class ReviewOrchestratorTest {
                       + " Branch. |\n+"
                       + row));
       var finding =
-          new ReviewResponse.Finding(
-              "low", "high", "docs/CONFIG-REACT.md", 1, "Unit", "Desc", row, "| a | b |");
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("high")
+              .file("docs/CONFIG-REACT.md")
+              .line(1)
+              .title("Unit")
+              .description("Desc")
+              .suggestionOld(row)
+              .suggestionNew("| a | b |")
+              .build();
 
       var updated =
           findingPipeline.populateMissingAnchors(
@@ -7920,8 +8271,15 @@ class ReviewOrchestratorTest {
       var lineResolver =
           new DiffLineResolver(Map.of("Src/Main.java", "@@ -1 +1 @@\n-old()\n+new()"));
       var finding =
-          new ReviewResponse.Finding(
-              "high", "high", "src/main.java", 1, "Title", "Desc", "new()", null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/main.java")
+              .line(1)
+              .title("Title")
+              .description("Desc")
+              .suggestionOld("new()")
+              .build();
       var response = new ReviewResponse(List.of(finding), List.of(), null);
 
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
@@ -8077,8 +8435,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       verify(reviewClient, never())
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -8096,8 +8459,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8115,8 +8483,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8135,8 +8508,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8189,18 +8567,14 @@ class ReviewOrchestratorTest {
       var result =
           ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "head-sha",
-              result,
-              resolverFor(),
-              true,
-              List.of(),
-              "",
-              priorReviews));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("head-sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .priorReviews(priorReviews)
+              .build());
     }
 
     private GitHubReviewClient.CreateReviewRequest postedReview() {
@@ -8280,18 +8654,14 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth",
-              "owner",
-              "repo",
-              5,
-              "head-sha",
-              result,
-              resolverFor(),
-              true,
-              List.of(),
-              "",
-              List.of(priorReview(1L, "APPROVED", "head-sha", BOT_LOGIN))));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("head-sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .priorReviews(List.of(priorReview(1L, "APPROVED", "head-sha", BOT_LOGIN)))
+              .build());
 
       var posted = postedReview();
       assertEquals("COMMENT", posted.event());
@@ -8307,8 +8677,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8325,8 +8700,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8342,8 +8722,13 @@ class ReviewOrchestratorTest {
               .build();
 
       reviewPublisher.postReview(
-          new ReviewPublisher.PostReviewRequest(
-              "auth", "owner", "repo", 5, "sha", result, resolverFor(), true, List.of()));
+          ReviewPublisher.PostReviewRequest.builder("owner", "repo", 5)
+              .auth("auth")
+              .commitSha("sha")
+              .result(result)
+              .lineResolver(resolverFor())
+              .summaryPosted(true)
+              .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -8489,8 +8874,14 @@ class ReviewOrchestratorTest {
                 List.of(
                     new FollowUpAnalyzer.HeldPrevious(
                         new ReviewResult.PreviousFindingStatus(1, "unresolved", "still present"),
-                        new ReviewResponse.Finding(
-                            "medium", "src/Main.java", 10, "Dropped finding", "d", "new", null))));
+                        ReviewResponse.Finding.builder()
+                            .risk("medium")
+                            .file("src/Main.java")
+                            .line(10)
+                            .title("Dropped finding")
+                            .description("d")
+                            .suggestionOld("new")
+                            .build())));
 
         orchestrator.review(followUpRequest());
 
@@ -8524,7 +8915,14 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(), List.of(), null));
         var gone =
-            new ReviewResponse.Finding("high", "src/Old.java", 3, "Gone finding", "d", "x", null);
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .file("src/Old.java")
+                .line(3)
+                .title("Gone finding")
+                .description("d")
+                .suggestionOld("x")
+                .build();
         when(followUpAnalyzer.heldPreviousFindings(
                 any(ReviewContextLoader.ReviewContext.class),
                 any(),
@@ -9049,7 +9447,14 @@ class ReviewOrchestratorTest {
      */
     @Test
     void shouldResolveAnEarlierRoundDeclineOnlyThroughItsOwnThread() {
-      var finding = new ReviewResponse.Finding("high", "f", 1, "t", "d", null, null);
+      var finding =
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .file("f")
+              .line(1)
+              .title("t")
+              .description("d")
+              .build();
       var statuses =
           List.of(
               new ReviewResult.PreviousFindingStatus(
@@ -9277,6 +9682,43 @@ class ReviewOrchestratorTest {
             log.at(Level.INFO).stream()
                 .filter(line -> line.startsWith("Starting review") || line.startsWith("Reviewing"))
                 .toList());
+      }
+    }
+
+    /**
+     * A session write that fails once the request's details were read leaves the failure reported
+     * for the head and title read, not for the blank ones the request carried (#1799).
+     */
+    @Test
+    void aSessionWriteThatFailsAfterTheDetailsWereReadReportsTheResolvedRequest() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(7);
+        when(session.getPrTitle()).thenReturn("(manual review)");
+        when(session.getCommitSha()).thenReturn("");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
+            .thenReturn(
+                new GitHubPullRequestClient.PullRequestDetails(
+                    "add new API",
+                    "Adds a new API endpoint",
+                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
+                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+        doThrow(new IllegalStateException("session store down")).when(session).setPrTitle(any());
+
+        assertEquals(Optional.empty(), orchestrator.review(manualRequest("")));
+
+        var reported = ArgumentCaptor.forClass(ReviewOrchestrator.ReviewRequest.class);
+        verify(notifier).reviewFailed(reported.capture(), any(), any());
+        assertEquals("headsha1234", reported.getValue().commitSha());
+        assertEquals("add new API", reported.getValue().prTitle());
       }
     }
 
@@ -9760,8 +10202,12 @@ class ReviewOrchestratorTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/main/java/Foo.java", "modified", 1, 0, 1, "@@\n+class Foo {}\n")));
+                  GitHubPullRequestClient.FileDiff.builder("src/main/java/Foo.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch("@@\n+class Foo {}\n")
+                      .build()));
       when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
           .thenReturn(
               List.of(
@@ -9890,23 +10336,23 @@ class ReviewOrchestratorTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/ingest.rs",
-                      "added",
-                      3,
-                      0,
-                      3,
-                      "@@ -0,0 +1,3 @@\n+fn rms(v: &[f64]) -> f64 {\n+    v[1..].len() as f64\n+}")));
+                  GitHubPullRequestClient.FileDiff.builder("src/ingest.rs")
+                      .status("added")
+                      .additions(3)
+                      .changes(3)
+                      .patch(
+                          "@@ -0,0 +1,3 @@\n+fn rms(v: &[f64]) -> f64 {\n+    v[1..].len() as f64\n+}")
+                      .build()));
       var offByOne =
-          new ReviewResponse.Finding(
-              "high",
-              "low",
-              "src/ingest.rs",
-              2,
-              "Window arithmetic is off by one",
-              "The window drops a sample, and the failing \"test\" check fails on exactly this.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("low")
+              .file("src/ingest.rs")
+              .line(2)
+              .title("Window arithmetic is off by one")
+              .description(
+                  "The window drops a sample, and the failing \"test\" check fails on exactly this.")
+              .build();
       when(aiReviewService.review(any(ReviewSession.class), any()))
           .thenReturn(new ReviewResponse(List.of(offByOne), List.of(), null));
       ciFailureContext =
@@ -9962,29 +10408,29 @@ class ReviewOrchestratorTest {
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "tests/ingest_test.rs",
-                      "added",
-                      4,
-                      0,
-                      4,
-                      """
+                  GitHubPullRequestClient.FileDiff.builder("tests/ingest_test.rs")
+                      .status("added")
+                      .additions(4)
+                      .changes(4)
+                      .patch(
+                          """
                       @@ -0,0 +1,4 @@
                       +fn rms_uses_exactly_the_last_window_values() {
                       +    let rms = rms_of_last(&[0.0, 0.0, 3.0, 4.0], 2);
                       +    assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, "got {rms}");
-                      +}""")));
+                      +}""")
+                      .build()));
       var offByOne =
-          new ReviewResponse.Finding(
-              "high",
-              "low",
-              "tests/ingest_test.rs",
-              2,
-              "rms_of_last window arithmetic is off by one",
-              "The assertion `assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got {rms}\");` fails"
-                  + " as written.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("low")
+              .file("tests/ingest_test.rs")
+              .line(2)
+              .title("rms_of_last window arithmetic is off by one")
+              .description(
+                  "The assertion `assert!((rms - 12.5f64.sqrt()).abs() < 1e-9, \"got {rms}\");` fails"
+                      + " as written.")
+              .build();
       when(aiReviewService.review(any(ReviewSession.class), any()))
           .thenReturn(new ReviewResponse(List.of(offByOne), List.of(), null));
       ciFailureContext =
@@ -10898,15 +11344,16 @@ class ReviewOrchestratorTest {
 
     /** A finding the superseded run generated, verified and then never posted (#806). */
     private static final ReviewResponse.Finding VERIFIED_BY_SUPERSEDED_RUN =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/Main.java",
-            10,
-            "Carried null dereference",
-            "the guard was removed",
-            "new",
-            "fixed");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Carried null dereference")
+            .description("the guard was removed")
+            .suggestionOld("new")
+            .suggestionNew("fixed")
+            .build();
 
     private static GitHubPullRequestClient.PullRequestDetails headAt(String sha) {
       return new GitHubPullRequestClient.PullRequestDetails(
@@ -11005,7 +11452,7 @@ class ReviewOrchestratorTest {
         assertEquals(1L, skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
-        var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+        var prompts = ArgumentCaptor.forClass(PromptInputs.class);
         verify(aiReviewService, times(2)).review(any(ReviewSession.class), prompts.capture());
         assertEquals("", prompts.getAllValues().get(1).previousFindings());
         var comment =
@@ -11145,20 +11592,26 @@ class ReviewOrchestratorTest {
       for (int line = 1; line <= lines; line++) {
         patch.append("\n+").append(line == tailLine ? TAIL_LINE : "    step" + line + "(input);");
       }
-      return new GitHubPullRequestClient.FileDiff(name, "added", lines, 0, lines, patch.toString());
+      return GitHubPullRequestClient.FileDiff.builder(name)
+          .status("added")
+          .additions(lines)
+          .changes(lines)
+          .patch(patch.toString())
+          .build();
     }
 
     /** What the superseded run verified on {@link #TAIL_LINE}, with the fix it proposed. */
     private static ReviewResponse.Finding verifiedOnTheTail(String file, int line) {
-      return new ReviewResponse.Finding(
-          "high",
-          "high",
-          file,
-          line,
-          "Carried null dereference",
-          "the entry can be absent",
-          TAIL_LINE.strip(),
-          "return cache.getOrDefault(key, EMPTY).value();");
+      return ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(file)
+          .line(line)
+          .title("Carried null dereference")
+          .description("the entry can be absent")
+          .suggestionOld(TAIL_LINE.strip())
+          .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+          .build();
     }
 
     /** The files as GitHub lists them: each with the blob SHA of its content, here of its patch. */
@@ -11167,15 +11620,15 @@ class ReviewOrchestratorTest {
       return files.stream()
           .map(
               file ->
-                  new GitHubPullRequestClient.FileDiff(
-                      file.filename(),
-                      file.status(),
-                      file.additions(),
-                      file.deletions(),
-                      file.changes(),
-                      file.patch(),
-                      file.previousFilename(),
-                      "blob" + Integer.toHexString(String.valueOf(file.patch()).hashCode())))
+                  GitHubPullRequestClient.FileDiff.builder(file.filename())
+                      .status(file.status())
+                      .additions(file.additions())
+                      .deletions(file.deletions())
+                      .changes(file.changes())
+                      .patch(file.patch())
+                      .previousFilename(file.previousFilename())
+                      .sha("blob" + Integer.toHexString(String.valueOf(file.patch()).hashCode()))
+                      .build())
           .toList();
     }
 
@@ -11262,7 +11715,7 @@ class ReviewOrchestratorTest {
                   if (ownAnswer != null) {
                     return ownAnswer.answer(invocation);
                   }
-                  var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+                  var diff = invocation.<PromptInputs>getArgument(1).diff();
                   if (failingCallOn != null && diff.contains(failingCallOn)) {
                     failedCalls++;
                     throw new IllegalStateException("the model did not answer");
@@ -11288,11 +11741,11 @@ class ReviewOrchestratorTest {
 
     /** The diff text of each review call the model got. */
     private List<String> diffsSentToTheModel() {
-      var prompts = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var prompts = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService, atLeast(0)).review(any(ReviewSession.class), prompts.capture());
       verify(aiReviewService, atLeast(0))
           .reviewBatch(any(ReviewSession.class), prompts.capture(), anyInt(), anyInt());
-      return prompts.getAllValues().stream().map(AiReviewService.PromptInputs::diff).toList();
+      return prompts.getAllValues().stream().map(PromptInputs::diff).toList();
     }
 
     private void budgetEachCallTo(int tokens) {
@@ -11435,15 +11888,16 @@ class ReviewOrchestratorTest {
       budgetEachCallTo(20_000);
       var file = largeFile("src/Main.java", 4_900, 12);
       var again =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "src/Main.java",
-              12,
-              "Cache lookup result may be null",
-              "the lookup can return null",
-              TAIL_LINE.strip(),
-              "return cache.getOrDefault(key, EMPTY).value();");
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Cache lookup result may be null")
+              .description("the lookup can return null")
+              .suggestionOld(TAIL_LINE.strip())
+              .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+              .build();
 
       var findings =
           replacementFindings(
@@ -11463,15 +11917,16 @@ class ReviewOrchestratorTest {
     void aFindingOfTheSameNameInTheSentPartDoesNotStandInForTheCarriedOneInTheClippedPart() {
       budgetEachCallTo(20_000);
       var elsewhere =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "src/Main.java",
-              12,
-              "Carried null dereference",
-              "step12 can return null",
-              "step12(input);",
-              "requireNonNull(step12(input));");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Carried null dereference")
+              .description("step12 can return null")
+              .suggestionOld("step12(input);")
+              .suggestionNew("requireNonNull(step12(input));")
+              .build();
 
       var findings =
           replacementFindings(
@@ -11509,7 +11964,13 @@ class ReviewOrchestratorTest {
               "-}",
               "+} // end",
               "\\ No newline at end of file");
-      return new GitHubPullRequestClient.FileDiff(name, "modified", 4, 4, 8, patch);
+      return GitHubPullRequestClient.FileDiff.builder(name)
+          .status("modified")
+          .additions(4)
+          .deletions(4)
+          .changes(8)
+          .patch(patch)
+          .build();
     }
 
     /**
@@ -11607,13 +12068,12 @@ class ReviewOrchestratorTest {
     }
 
     private static GitHubPullRequestClient.FileDiff addedFile(String name, List<String> lines) {
-      return new GitHubPullRequestClient.FileDiff(
-          name,
-          "added",
-          lines.size(),
-          0,
-          lines.size(),
-          "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines));
+      return GitHubPullRequestClient.FileDiff.builder(name)
+          .status("added")
+          .additions(lines.size())
+          .changes(lines.size())
+          .patch("@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines))
+          .build();
     }
 
     /** Files the push adds, listed ahead of the others in the replacement's diff. */
@@ -11675,7 +12135,7 @@ class ReviewOrchestratorTest {
             .thenReturn(withBlobs(joinedFiles(pushedAhead, filesOf(lane, after))));
         Answer<ReviewResponse> call =
             invocation -> {
-              var diff = invocation.<AiReviewService.PromptInputs>getArgument(1).diff();
+              var diff = invocation.<PromptInputs>getArgument(1).diff();
               var raised = run == 1 ? List.of(verifiedByTheSupersededRun()) : own;
               return new ReviewResponse(
                   diff.contains("### src/Main.java") ? raised : List.of(), List.of(), null);
@@ -11738,13 +12198,12 @@ class ReviewOrchestratorTest {
           .append(body.size())
           .append(" @@");
       body.forEach(line -> patch.append(line.contains("reviewed") ? "\n " : "\n+").append(line));
-      return new GitHubPullRequestClient.FileDiff(
-          "src/Main.java",
-          "modified",
-          (int) added + fillerAbove,
-          0,
-          (int) added + fillerAbove,
-          patch.toString());
+      return GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+          .status("modified")
+          .additions((int) added + fillerAbove)
+          .changes((int) added + fillerAbove)
+          .patch(patch.toString())
+          .build();
     }
 
     /** The reviewed lines first: the replacement's call gets them, clipped or not. */
@@ -11762,15 +12221,16 @@ class ReviewOrchestratorTest {
     }
 
     private static ReviewResponse.Finding raisedAgain(int line) {
-      return new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/Main.java",
-          line,
-          "Cache lookup result may be null",
-          "the lookup can return null",
-          TAIL_LINE.strip(),
-          "return cache.getOrDefault(key, EMPTY).value();");
+      return ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/Main.java")
+          .line(line)
+          .title("Cache lookup result may be null")
+          .description("the lookup can return null")
+          .suggestionOld(TAIL_LINE.strip())
+          .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+          .build();
     }
 
     /** Row 1: the call got the finding's code and the verifier keeps it: posted as verified. */
@@ -11952,8 +12412,13 @@ class ReviewOrchestratorTest {
       for (var line : reviewedLines()) {
         patch.append(line.equals(TAIL_LINE) && flaggedLineRemoved ? "\n-" : "\n ").append(line);
       }
-      return new GitHubPullRequestClient.FileDiff(
-          "src/Main.java", "modified", added, flaggedLineRemoved ? 1 : 0, added, patch.toString());
+      return GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+          .status("modified")
+          .additions(added)
+          .deletions(flaggedLineRemoved ? 1 : 0)
+          .changes(added)
+          .patch(patch.toString())
+          .build();
     }
 
     /**
@@ -12068,16 +12533,18 @@ class ReviewOrchestratorTest {
     void aCarriedFindingNoCallGotIsPostedAsVerifiedWhenACallRaisedItBlind() {
       budgetEachCallTo(20_000);
       var raisedBlind =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "src/Main.java",
-              4_800,
-              CARRIED,
-              "a much longer account of the same defect, written without the code in front of the"
-                  + " call that raised it, which the quote screen cannot place in what it got",
-              TAIL_LINE.strip(),
-              "return cache.getOrDefault(key, OTHER).value();");
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(4_800)
+              .title(CARRIED)
+              .description(
+                  "a much longer account of the same defect, written without the code in front of the"
+                      + " call that raised it, which the quote screen cannot place in what it got")
+              .suggestionOld(TAIL_LINE.strip())
+              .suggestionNew("return cache.getOrDefault(key, OTHER).value();")
+              .build();
 
       var findings =
           replacementFindings(
@@ -12146,32 +12613,29 @@ class ReviewOrchestratorTest {
       lines.set(11, secretLine);
       var files = filesOf(lane, addedFile("src/Main.java", lines));
       var carried =
-          new ReviewResponse.Finding(
-              "critical",
-              "high",
-              "src/Main.java",
-              12,
-              "Hardcoded credential in apiToken",
-              "the token is committed",
-              "String apiToken = \"[redacted: ghp_\u2026, 40 chars]\";",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("critical")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Hardcoded credential in apiToken")
+              .description("the token is committed")
+              .suggestionOld("String apiToken = \"[redacted: ghp_\u2026, 40 chars]\";")
+              .build();
       var fresh =
-          new ReviewResponse.Finding(
-              "critical",
-              "high",
-              "src/Main.java",
-              12,
-              "Hardcoded secret assigned to apiToken",
-              "a credential is committed in source",
-              secretLine.strip(),
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("critical")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(12)
+              .title("Hardcoded secret assigned to apiToken")
+              .description("a credential is committed in source")
+              .suggestionOld(secretLine.strip())
+              .build();
       Answer<ReviewResponse> raisesItAgain =
           invocation ->
               new ReviewResponse(
-                  invocation
-                          .<AiReviewService.PromptInputs>getArgument(1)
-                          .diff()
-                          .contains("### src/Main.java")
+                  invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
                       ? List.of(fresh)
                       : List.of(),
                   List.of(),
@@ -12220,15 +12684,16 @@ class ReviewOrchestratorTest {
               addedFile("src/Main.java", joinedLines(reviewedLines(), fillerLines(4_800))),
               addedFile("src/Other.java", joinedLines(reviewedLines(), fillerLines(1_400))));
       var inOther =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "src/Other.java",
-              80,
-              "Rejected in the other file",
-              "the entry can be absent",
-              TAIL_LINE.strip(),
-              "return cache.getOrDefault(key, EMPTY).value();");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/Other.java")
+              .line(80)
+              .title("Rejected in the other file")
+              .description("the entry can be absent")
+              .suggestionOld(TAIL_LINE.strip())
+              .suggestionNew("return cache.getOrDefault(key, EMPTY).value();")
+              .build();
       when(findingVerificationService.verify(anyLong(), any(), any(), any()))
           .thenAnswer(
               invocation -> {
@@ -12277,32 +12742,31 @@ class ReviewOrchestratorTest {
       var reviewed =
           fileChanged ? filesOf(lane, fileWithALineWrittenTwice("    before(input);")) : files;
       var carried =
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              "src/Main.java",
-              15,
-              CARRIED,
-              "the entry can be absent",
-              "dup();",
-              "x();");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file("src/Main.java")
+              .line(15)
+              .title(CARRIED)
+              .description("the entry can be absent")
+              .suggestionOld("dup();")
+              .suggestionNew("x();")
+              .build();
       var own =
-          new ReviewResponse.Finding(
-              "high",
-              ownConfidence,
-              "src/Main.java",
-              17,
-              CARRIED,
-              "raised on this head",
-              "step17(input);",
-              "guarded(step17(input));");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence(ownConfidence)
+              .file("src/Main.java")
+              .line(17)
+              .title(CARRIED)
+              .description("raised on this head")
+              .suggestionOld("step17(input);")
+              .suggestionNew("guarded(step17(input));")
+              .build();
       ownAnswer =
           invocation ->
               new ReviewResponse(
-                  invocation
-                          .<AiReviewService.PromptInputs>getArgument(1)
-                          .diff()
-                          .contains("### src/Main.java")
+                  invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
                       ? List.of(own)
                       : List.of(),
                   List.of(),
@@ -12370,8 +12834,13 @@ class ReviewOrchestratorTest {
             .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)))
             .thenReturn(
                 List.of(
-                    new GitHubPullRequestClient.FileDiff(
-                        "src/Main.java", "modified", 1, 1, 2, "@@ -10,1 +10,1 @@\n-old\n+other")));
+                    GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                        .status("modified")
+                        .additions(1)
+                        .deletions(1)
+                        .changes(2)
+                        .patch("@@ -10,1 +10,1 @@\n-old\n+other")
+                        .build()));
         assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
         assertTrue(orchestrator.review(requestFor("d4389d2aa")).isPresent());
 
@@ -12511,8 +12980,16 @@ class ReviewOrchestratorTest {
             .thenReturn(session);
         stubTwoRuns();
         var own =
-            new ReviewResponse.Finding(
-                "medium", "high", "src/Main.java", 10, "Unclosed stream", "leaks", "new", "x");
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("src/Main.java")
+                .line(10)
+                .title("Unclosed stream")
+                .description("leaks")
+                .suggestionOld("new")
+                .suggestionNew("x")
+                .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
             .thenReturn(new ReviewResponse(List.of(own), List.of(), null))
@@ -12851,25 +13328,26 @@ class ReviewOrchestratorTest {
               new ReviewLearnings.Settings(true, 100, 10, 3000));
       orchestrator = newOrchestrator();
       var raw =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "b/Dockerfile",
-              1,
-              "Base image is not pinned by digest",
-              "The python image is referenced by a mutable tag, so rebuilding can use different image contents.",
-              "FROM python:3-slim",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("b/Dockerfile")
+              .line(1)
+              .title("Base image is not pinned by digest")
+              .description(
+                  "The python image is referenced by a mutable tag, so rebuilding can use different image contents.")
+              .suggestionOld("FROM python:3-slim")
+              .build();
       var session =
           runReview(
               new ReviewResponse(List.of(raw), List.of(), null),
-              new GitHubPullRequestClient.FileDiff(
-                  "b/Dockerfile",
-                  "modified",
-                  1,
-                  1,
-                  2,
-                  "@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim"));
+              GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(1)
+                  .changes(2)
+                  .patch("@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim")
+                  .build());
       var stored = ArgumentCaptor.forClass(String.class);
       verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
       var response = mapper.readValue(stored.getAllValues().getLast(), ReviewResponse.class);
@@ -12902,25 +13380,26 @@ class ReviewOrchestratorTest {
     private ReviewResponse.Finding imageFindingWithCurrentLearnings() throws Exception {
       orchestrator = newOrchestrator();
       var raw =
-          new ReviewResponse.Finding(
-              "medium",
-              "high",
-              "b/Dockerfile",
-              1,
-              "Base image is not pinned by digest",
-              "The python image is referenced by a mutable tag, so rebuilding can use different image contents.",
-              "FROM python:3-slim",
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("high")
+              .file("b/Dockerfile")
+              .line(1)
+              .title("Base image is not pinned by digest")
+              .description(
+                  "The python image is referenced by a mutable tag, so rebuilding can use different image contents.")
+              .suggestionOld("FROM python:3-slim")
+              .build();
       var session =
           runReview(
               new ReviewResponse(List.of(raw), List.of(), null),
-              new GitHubPullRequestClient.FileDiff(
-                  "b/Dockerfile",
-                  "modified",
-                  1,
-                  1,
-                  2,
-                  "@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim"));
+              GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
+                  .status("modified")
+                  .additions(1)
+                  .deletions(1)
+                  .changes(2)
+                  .patch("@@ -1 +1 @@\n-FROM python:2-slim\n+FROM python:3-slim")
+                  .build());
       var stored = ArgumentCaptor.forClass(String.class);
       verify(session, atLeastOnce()).setAiResponseJson(stored.capture());
       return mapper
@@ -12992,7 +13471,7 @@ class ReviewOrchestratorTest {
           .thenReturn(List.of(policy));
       var finding = imageFindingWithRecall(store, new ReviewLearnings.Settings(true, 100, 10, 500));
       assertImagePolicyWasNotApplied(finding);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       assertFalse(inputs.getValue().repoInstructions().contains("[L12]"));
       verify(store).listActive(new RepoScope(123L, TestScopes.REPOSITORY_ID), 100);
@@ -13007,7 +13486,7 @@ class ReviewOrchestratorTest {
           .thenReturn(List.of(policy, convention));
       var finding = imageFindingWithRecall(store, new ReviewLearnings.Settings(true, 100, 1, 3000));
       assertImagePolicyWasNotApplied(finding);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       assertTrue(inputs.getValue().repoInstructions().contains("[L13]"));
       assertFalse(inputs.getValue().repoInstructions().contains("[L12]"));
@@ -13022,7 +13501,7 @@ class ReviewOrchestratorTest {
       var finding =
           imageFindingWithRecall(store, new ReviewLearnings.Settings(true, 100, 10, 3000));
       assertImagePolicyWasNotApplied(finding);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       var guidance = inputs.getValue().repoInstructions();
       assertTrue(guidance.contains("[L12] Convention"), guidance);
@@ -13031,8 +13510,12 @@ class ReviewOrchestratorTest {
     }
 
     private static GitHubPullRequestClient.FileDiff javaFile() {
-      return new GitHubPullRequestClient.FileDiff(
-          "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+int a = 1;");
+      return GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+          .status("modified")
+          .additions(1)
+          .changes(1)
+          .patch("@@ -1 +1 @@\n+int a = 1;")
+          .build();
     }
 
     @Test
@@ -13052,7 +13535,7 @@ class ReviewOrchestratorTest {
       runReview(javaFile());
 
       verify(store).listActive(new RepoScope(123L, TestScopes.REPOSITORY_ID), 100);
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       var guidance = inputs.getValue().repoInstructions();
       assertTrue(guidance.contains(PrReviewPrompts.LEARNINGS_REQUEST), guidance);
@@ -13104,10 +13587,15 @@ class ReviewOrchestratorTest {
       orchestrator = newOrchestrator();
 
       runReview(
-          new GitHubPullRequestClient.FileDiff(
-              "b/Dockerfile", "modified", 1, 1, 2, "@@ -1 +1 @@\n-FROM x:1\n+FROM python:3-slim"));
+          GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
+              .status("modified")
+              .additions(1)
+              .deletions(1)
+              .changes(2)
+              .patch("@@ -1 +1 @@\n-FROM x:1\n+FROM python:3-slim")
+              .build());
 
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       var guidance = inputs.getValue().repoInstructions();
       assertTrue(guidance.contains(PrReviewPrompts.LEARNINGS_REQUEST), guidance);
@@ -13148,7 +13636,7 @@ class ReviewOrchestratorTest {
       runReview(javaFile());
 
       verify(learnings, never()).captureSurvivingDeclines(any());
-      var inputs = ArgumentCaptor.forClass(AiReviewService.PromptInputs.class);
+      var inputs = ArgumentCaptor.forClass(PromptInputs.class);
       verify(aiReviewService).review(any(ReviewSession.class), inputs.capture());
       assertFalse(inputs.getValue().repoInstructions().contains("Prior Maintainer Decisions"));
     }
@@ -13255,8 +13743,14 @@ class ReviewOrchestratorTest {
           .thenReturn(
               new ReviewResponse(
                   List.of(
-                      new ReviewResponse.Finding(
-                          "high", "high", "src/Main.java", 10, "Bug", "Null deref", null, null)),
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .confidence("high")
+                          .file("src/Main.java")
+                          .line(10)
+                          .title("Bug")
+                          .description("Null deref")
+                          .build()),
                   List.of(),
                   null));
       when(findingVerificationService.verify(anyLong(), any(), any(), any()))
@@ -13281,7 +13775,8 @@ class ReviewOrchestratorTest {
               labeler,
               config,
               BOT_ID,
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new StrandedThreads(reviewClient, BOT_ID, new WithdrawalTiming()));
       var realOrchestrator = newOrchestrator();
 
       realOrchestrator.review(
@@ -13357,7 +13852,8 @@ class ReviewOrchestratorTest {
               labeler,
               config,
               BOT_ID,
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new StrandedThreads(reviewClient, BOT_ID, new WithdrawalTiming()));
       orchestrator = newOrchestrator(new OutdatedOutputHider(config, visibility, BOT_ID));
       // VerdictBuilder always calls generate(SummaryRequest, SummaryInputs). The class setup stubs
       // that overload to an empty summary, which publishes no comment.
@@ -13551,15 +14047,14 @@ class ReviewOrchestratorTest {
     private static ReviewResponse blockingFinding() {
       return new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "high",
-                  "high",
-                  FILE,
-                  LINE,
-                  FINDING_TITLE,
-                  "The new line dereferences a null receiver.",
-                  null,
-                  null)),
+              ReviewResponse.Finding.builder()
+                  .risk("high")
+                  .confidence("high")
+                  .file(FILE)
+                  .line(LINE)
+                  .title(FINDING_TITLE)
+                  .description("The new line dereferences a null receiver.")
+                  .build()),
           List.of(),
           null);
     }
@@ -13644,20 +14139,23 @@ class ReviewOrchestratorTest {
               new RepoSettings(
                   List.of(), List.of(), "", "medium", ".github/thrillhousebot.yml", ""));
       var mediumFinding =
-          new ReviewResponse.Finding(
-              "medium",
-              "low",
-              "Main.java",
-              1,
-              "Non-null assumption",
-              "The parameter may be null here.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("medium")
+              .confidence("low")
+              .file("Main.java")
+              .line(1)
+              .title("Non-null assumption")
+              .description("The parameter may be null here.")
+              .build();
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(mediumFinding), List.of(), null),
-          new GitHubPullRequestClient.FileDiff(
-              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+          GitHubPullRequestClient.FileDiff.builder("Main.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,0 +1,1 @@\n+int a = 1;")
+              .build());
 
       var reviewCaptor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)
@@ -13676,20 +14174,23 @@ class ReviewOrchestratorTest {
           new VerdictBuilder(summaryGenerator, followUpAnalyzer, BOT_ID, CheckFailOn.ANY);
       orchestrator = newOrchestrator();
       var lowFinding =
-          new ReviewResponse.Finding(
-              "low",
-              "high",
-              "Main.java",
-              1,
-              "Minor naming nit",
-              "Use a clearer local name.",
-              null,
-              null);
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("high")
+              .file("Main.java")
+              .line(1)
+              .title("Minor naming nit")
+              .description("Use a clearer local name.")
+              .build();
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(lowFinding), List.of(), null),
-          new GitHubPullRequestClient.FileDiff(
-              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+          GitHubPullRequestClient.FileDiff.builder("Main.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,0 +1,1 @@\n+int a = 1;")
+              .build());
 
       verify(reviewClient).createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
       verify(reviewClient, never()).createReview(any(), any(), any(), any(), anyInt(), any());
@@ -13713,8 +14214,12 @@ class ReviewOrchestratorTest {
 
       runCheckFailOnReview(
           new ReviewResponse(List.of(), List.of(), null),
-          new GitHubPullRequestClient.FileDiff(
-              "Main.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+int a = 1;"));
+          GitHubPullRequestClient.FileDiff.builder("Main.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1,0 +1,1 @@\n+int a = 1;")
+              .build());
 
       var reviewCaptor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
       verify(reviewClient)

@@ -68,9 +68,7 @@ class VerificationCoverageTest {
 
   @Test
   void truncationDetailDefaultsANullCoverageToEmpty() {
-    var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), List.of(), SummaryDegradation.NONE, null);
+    var detail = ReviewResult.TruncationDetail.builder().verification(null).build();
 
     assertEquals(VerificationCoverage.EMPTY, detail.verification());
     assertTrue(detail.isEmpty());

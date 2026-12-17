@@ -86,7 +86,8 @@ class ThreadKeyRoundTripTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
   }
 
   /** The round as the pipeline stores it. */
@@ -98,8 +99,14 @@ class ThreadKeyRoundTripTest {
     return PromptLabelScrubber.scrub(
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "high", "high", FILE, line, title, description, null, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("high")
+                    .file(FILE)
+                    .line(line)
+                    .title(title)
+                    .description(description)
+                    .build()),
             List.of(),
             null));
   }
@@ -193,8 +200,14 @@ class ThreadKeyRoundTripTest {
     var stored = stored("Retry loop never backs off", "d");
     var comment = published(stored);
     var sameTitleElsewhere =
-        new ReviewResponse.Finding(
-            "medium", "low", FILE, 40, "Retry loop never backs off", "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(FILE)
+            .line(40)
+            .title("Retry loop never backs off")
+            .description("d")
+            .build();
     var threads = new FollowUpAnalyzer.Threads(List.of(comment), BOT, f -> false);
 
     assertTrue(threads.posted(stored.findings().get(0), 1));

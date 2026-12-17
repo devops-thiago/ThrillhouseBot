@@ -29,15 +29,16 @@ final class PrePublishGuardFixtures {
 
   /** A finding the run verified and, if it stands down for a moved head, hands on (#806). */
   static final ReviewResponse.Finding VERIFIED =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          "src/Main.java",
-          10,
-          "Carried null dereference",
-          "the guard was removed",
-          "new",
-          "fixed");
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file("src/Main.java")
+          .line(10)
+          .title("Carried null dereference")
+          .description("the guard was removed")
+          .suggestionOld("new")
+          .suggestionNew("fixed")
+          .build();
 
   private PrePublishGuardFixtures() {}
 

@@ -42,19 +42,20 @@ class AnsweredDescriptionGapsTest {
 
   /** The finding that bullet restates, as the review posted it on 457c2df8. */
   private static final ReviewResponse.Finding MEMBER_CALL_FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/main/java/dev/thiagogonzaga/thrillhousebot/review/RelatedReferences.java",
-          270,
-          "Member calls are attributed to every candidate a changed file referred to, so excerpts"
-              + " can clip to unrelated declarations",
-          "The scan collects member calls per changed file, not per candidate: the members set is"
-              + " built once per file and then applied wholesale to all candidates that file"
-              + " referred to. A candidate therefore inherits calls made on other types. The PR"
-              + " description says the picked files are 'clipped to what the changed code uses'.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/main/java/dev/thiagogonzaga/thrillhousebot/review/RelatedReferences.java")
+          .line(270)
+          .title(
+              "Member calls are attributed to every candidate a changed file referred to, so excerpts"
+                  + " can clip to unrelated declarations")
+          .description(
+              "The scan collects member calls per changed file, not per candidate: the members set is"
+                  + " built once per file and then applied wholesale to all candidates that file"
+                  + " referred to. A candidate therefore inherits calls made on other types. The PR"
+                  + " description says the picked files are 'clipped to what the changed code uses'.")
+          .build();
 
   /** The verifier bullet: it names only {@code context_evidence}. */
   private static final String CONTEXT_EVIDENCE_GAP =
@@ -259,8 +260,10 @@ class AnsweredDescriptionGapsTest {
                 List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")))
             .build();
     var sources =
-        new PrSummaryGenerator.DescriptionSources("", Set.of())
-            .withRound(List.of(MEMBER_CALL_FINDING), ADDED_CODE);
+        PrSummaryGenerator.DescriptionSources.builder()
+            .previousFindings(List.of(MEMBER_CALL_FINDING))
+            .addedCode(ADDED_CODE)
+            .build();
 
     var generator = new PrSummaryGenerator(true);
     var before =
@@ -271,7 +274,7 @@ class AnsweredDescriptionGapsTest {
             List.of(),
             new CiFailureOverview.Overview(summary, ""),
             round,
-            new PrSummaryGenerator.DescriptionSources("", Set.of()));
+            PrSummaryGenerator.DescriptionSources.NONE);
     var rendered =
         generator.generate(
             1, 1, 0, List.of(), new CiFailureOverview.Overview(summary, ""), round, sources);
@@ -287,11 +290,23 @@ class AnsweredDescriptionGapsTest {
   }
 
   private static ReviewResponse.Finding finding(String title, String description) {
-    return new ReviewResponse.Finding(
-        "medium", "high", "docs/A.md", 8, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file("docs/A.md")
+        .line(8)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static GitHubPullRequestClient.FileDiff file(String patch) {
-    return new GitHubPullRequestClient.FileDiff("src/A.java", "modified", 1, 1, 2, patch, null);
+    return GitHubPullRequestClient.FileDiff.builder("src/A.java")
+        .status("modified")
+        .additions(1)
+        .deletions(1)
+        .changes(2)
+        .patch(patch)
+        .build();
   }
 }

@@ -95,15 +95,14 @@ class DockerfileNamesTest {
   void aNewFindingOnTheBareBuildArgumentOfADockerfileProdIsDropped() {
     var path = "angular/Dockerfile-prod";
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            path,
-            9,
-            "API token passed as a build arg is persisted in the image",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(path)
+            .line(9)
+            .title("API token passed as a build arg is persisted in the image")
+            .description("d")
+            .build();
     var resolver = new DiffLineResolver(Map.of(path, added(LINES)));
     for (var scan :
         List.of(SecurityScan.disabled(), new SecurityScan(true, true, 3.5, List.of()))) {
@@ -121,8 +120,12 @@ class DockerfileNamesTest {
   @Test
   void theIacScanReportsTheRootFinalStageOfADockerfileProd() {
     var file =
-        new FileDiff(
-            "angular/Dockerfile-prod", "added", LINES.length, 0, LINES.length, added(LINES));
+        FileDiff.builder("angular/Dockerfile-prod")
+            .status("added")
+            .additions(LINES.length)
+            .changes(LINES.length)
+            .patch(added(LINES))
+            .build();
 
     var result = new SecurityScan(false, true, 3.5, List.of()).scan(List.of(file));
 

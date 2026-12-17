@@ -112,8 +112,14 @@ class ReviewLanguageDownstreamReadersTest {
       """;
 
   private static ReviewResponse.Finding finding(String description) {
-    return new ReviewResponse.Finding(
-        "low", "low", "src/Listings.java", 12, "Listing cap", description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("low")
+        .confidence("low")
+        .file("src/Listings.java")
+        .line(12)
+        .title("Listing cap")
+        .description(description)
+        .build();
   }
 
   private static List<ReviewResponse.Finding> held(String description, String issue) {

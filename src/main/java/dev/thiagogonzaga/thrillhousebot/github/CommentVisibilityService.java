@@ -172,7 +172,8 @@ public class CommentVisibilityService {
 
   /**
    * Minimizes a comment or review as outdated. The write is paced and backed off on a throttle as
-   * the other writes are.
+   * the other writes are. It sets a state and creates nothing, so a repeat after a first attempt
+   * that landed sets the same state again: it is also repeated on a gateway failure (#1799).
    *
    * @throws GitHubGraphQLException when GitHub answers with {@code errors} and no confirmation
    */
@@ -181,7 +182,7 @@ public class CommentVisibilityService {
     Function<String, Boolean> attempt =
         credential -> confirmed(graphQLClient.executeOnce(credential, request));
     try {
-      writeRetry.call("minimizing an outdated comment", auth, attempt);
+      writeRetry.callIdempotent("minimizing an outdated comment", auth, attempt);
     } catch (WebApplicationException e) {
       if (e.getCause() instanceof GitHubGraphQLException refusal) {
         throw refusal;

@@ -51,15 +51,15 @@ class UnconfirmedDeclineAcrossRoundsTest {
       """;
 
   private static final ReviewResponse.Finding OPEN =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          FILE,
-          10,
-          "Credit subtracts the amount twice",
-          "The amount is already deducted by the caller.",
-          "long credit = account.balance() - amount;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(FILE)
+          .line(10)
+          .title("Credit subtracts the amount twice")
+          .description("The amount is already deducted by the caller.")
+          .suggestionOld("long credit = account.balance() - amount;")
+          .build();
 
   private static final ReviewResponse ROUND_ONE =
       new ReviewResponse(List.of(OPEN), List.of(), null);
@@ -111,7 +111,9 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<String> jsons,
       List<ReviewResponse> priorRounds,
       List<GitHubReviewClient.PullRequestComment> replies) {
-    var files = List.of(new FileDiff(FILE, "modified", 1, 0, 1, PATCH));
+    var files =
+        List.of(
+            FileDiff.builder(FILE).status("modified").additions(1).changes(1).patch(PATCH).build());
     var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
     comments.add(root());
     comments.addAll(replies);

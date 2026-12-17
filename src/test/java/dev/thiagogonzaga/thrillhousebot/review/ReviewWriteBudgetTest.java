@@ -84,7 +84,9 @@ class ReviewWriteBudgetTest {
         mock(PrLabeler.class),
         config,
         BotIdentity.of("thrillhousebot[bot]"),
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(
+            reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   /**
@@ -111,8 +113,10 @@ class ReviewWriteBudgetTest {
     assertEquals(3, reviewClient.attempts.get(), "attempts: " + reviewClient.attempts);
     var body = reviewClient.reviewBodies.getLast();
     assertTrue(body.contains("2 issue(s) GitHub accepted no review thread for"), body);
-    assertTrue(body.contains("write-retry budget"), body);
-    assertTrue(body.contains("1s"), body);
+    // #1799: the round's read waits on server errors are charged to the same budget.
+    assertTrue(
+        body.contains("1s write-retry budget waiting on GitHub's rate limit or server errors"),
+        body);
     assertTrue(body.contains("First bug"), body);
     assertTrue(body.contains("Second bug"), body);
     // #919 review: both findings were throttled, and neither was retried to exhaustion — the
@@ -311,6 +315,12 @@ class ReviewWriteBudgetTest {
     @Override
     public void deletePendingReviewOnce(
         String auth, String accept, String owner, String repo, int pullNumber, long reviewId) {
+      throw new UnsupportedOperationException("not part of this seam");
+    }
+
+    @Override
+    public void deletePullRequestCommentOnce(
+        String auth, String accept, String owner, String repo, long commentId) {
       throw new UnsupportedOperationException("not part of this seam");
     }
 

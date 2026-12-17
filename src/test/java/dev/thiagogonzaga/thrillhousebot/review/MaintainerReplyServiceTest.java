@@ -124,8 +124,12 @@ class MaintainerReplyServiceTest {
 
   private static GitHubPullRequestClient.FileDiff fileDiff(
       String filename, String patch, int additions) {
-    return new GitHubPullRequestClient.FileDiff(
-        filename, "modified", additions, 0, additions, patch);
+    return GitHubPullRequestClient.FileDiff.builder(filename)
+        .status("modified")
+        .additions(additions)
+        .changes(additions)
+        .patch(patch)
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment comment(

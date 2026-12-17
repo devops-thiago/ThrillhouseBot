@@ -96,15 +96,14 @@ class StandInThreadsDockerfileDeclarationTest {
          EXPOSE 80
         """;
     var copied =
-        new ReviewResponse.Finding(
-            VET_BOARD_TOKEN.risk(),
-            VET_BOARD_TOKEN.confidence(),
-            ANGULAR,
-            20,
-            VET_BOARD_TOKEN.title(),
-            VET_BOARD_TOKEN.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(VET_BOARD_TOKEN.risk())
+            .confidence(VET_BOARD_TOKEN.confidence())
+            .file(ANGULAR)
+            .line(20)
+            .title(VET_BOARD_TOKEN.title())
+            .description(VET_BOARD_TOKEN.description())
+            .build();
     assertHeld(patch, copied, earlierRound);
   }
 
@@ -265,15 +264,14 @@ class StandInThreadsDockerfileDeclarationTest {
   @ValueSource(booleans = {true, false})
   void aBareArgumentInsideAnotherInstructionDeclaresNothing(boolean earlierRound) {
     var copy =
-        new ReviewResponse.Finding(
-            VET_BOARD_TOKEN.risk(),
-            VET_BOARD_TOKEN.confidence(),
-            ANGULAR,
-            5,
-            VET_BOARD_TOKEN.title(),
-            VET_BOARD_TOKEN.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(VET_BOARD_TOKEN.risk())
+            .confidence(VET_BOARD_TOKEN.confidence())
+            .file(ANGULAR)
+            .line(5)
+            .title(VET_BOARD_TOKEN.title())
+            .description(VET_BOARD_TOKEN.description())
+            .build();
     for (var model : MODELS) {
       var pullRequest =
           new PullRequest()
@@ -304,15 +302,14 @@ class StandInThreadsDockerfileDeclarationTest {
       "EXPOSE 80"
     };
     var copy =
-        new ReviewResponse.Finding(
-            VET_BOARD_TOKEN.risk(),
-            VET_BOARD_TOKEN.confidence(),
-            ANGULAR,
-            3,
-            VET_BOARD_TOKEN.title(),
-            VET_BOARD_TOKEN.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(VET_BOARD_TOKEN.risk())
+            .confidence(VET_BOARD_TOKEN.confidence())
+            .file(ANGULAR)
+            .line(3)
+            .title(VET_BOARD_TOKEN.title())
+            .description(VET_BOARD_TOKEN.description())
+            .build();
     var asNew =
         SecurityScan.disabled()
             .withoutStandInSecrets(

@@ -23,7 +23,6 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -411,7 +410,11 @@ class DescriptionGapCollapseTest {
             .mediumCount(1)
             .highestRisk(RiskLevel.MEDIUM)
             .build();
-    var sources = new PrSummaryGenerator.DescriptionSources(prText + "\n" + issue, Set.of(), issue);
+    var sources =
+        PrSummaryGenerator.DescriptionSources.builder()
+            .claimText(prText + "\n" + issue)
+            .linkedIssues(issue)
+            .build();
     var rendered =
         new PrSummaryGenerator(false)
             .generate(

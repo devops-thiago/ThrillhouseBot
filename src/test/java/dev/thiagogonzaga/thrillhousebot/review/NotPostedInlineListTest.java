@@ -95,7 +95,9 @@ class NotPostedInlineListTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   @BeforeEach
   void stubConfig() {
@@ -131,20 +133,15 @@ class NotPostedInlineListTest {
    */
   private String postedBody(boolean summaryLists, String delta, Finding... findings) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result(List.of(findings), false, List.of()),
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            delta,
-            List.of(),
-            f -> "",
-            summaryLists));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result(List.of(findings), false, List.of()))
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .followUpDeltaSection(delta)
+            .basis(f -> "")
+            .summaryListsDoubleCheck(summaryLists)
+            .build());
     var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient)
         .createReview(
@@ -205,20 +202,14 @@ class NotPostedInlineListTest {
                 null));
     var result = result(List.of(noted), false, earlier);
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            "",
-            List.of(),
-            f -> "",
-            true));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .basis(f -> "")
+            .summaryListsDoubleCheck(true)
+            .build());
     var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient)
         .createReview(
@@ -469,26 +460,22 @@ class NotPostedInlineListTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("acme-reviewer[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("acme-reviewer[bot]"), new WithdrawalTiming()));
 
     acme.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result(
-                List.of(finding(RiskLevel.HIGH, Confidence.HIGH, null), doubleCheck("d")),
-                false,
-                List.of()),
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            "",
-            List.of(),
-            f -> "",
-            false));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(
+                result(
+                    List.of(finding(RiskLevel.HIGH, Confidence.HIGH, null), doubleCheck("d")),
+                    false,
+                    List.of()))
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .basis(f -> "")
+            .build());
 
     var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient)

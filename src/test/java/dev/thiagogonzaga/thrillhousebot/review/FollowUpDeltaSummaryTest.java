@@ -68,7 +68,13 @@ class FollowUpDeltaSummaryTest {
   }
 
   private static ReviewResponse.Finding previous(String file, int line, String title) {
-    return new ReviewResponse.Finding("medium", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   /** A follow-up round whose summary also lists the earlier findings still open. */
@@ -93,13 +99,25 @@ class FollowUpDeltaSummaryTest {
   }
 
   private static ReviewResponse.Finding listed(String file, int line, String title) {
-    return new ReviewResponse.Finding(
-        "medium", "low", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("low")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   private static ReviewResponse.Finding inline(String file, int line, String title) {
-    return new ReviewResponse.Finding(
-        "medium", "medium", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   /** The section's lines as a release before the markers posted them (#1260). */
@@ -158,7 +176,11 @@ class FollowUpDeltaSummaryTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                mock(GitHubReviewClient.class),
+                BotIdentity.of("thrillhousebot[bot]"),
+                new WithdrawalTiming()));
     var changed = new DiffLineResolver(Map.of(), List.of(file));
 
     var notInTheDiff = new DiffLineResolver(Map.of(), List.of("another/File.java"));
@@ -373,8 +395,14 @@ class FollowUpDeltaSummaryTest {
     var item = listed("src/A.java", 10, "Retry loop never backs off");
     var lower =
         Finding.fromAiResponse(
-            new ReviewResponse.Finding(
-                "low", "low", "src/A.java", 10, "Retry loop never backs off", "d", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("low")
+                .file("src/A.java")
+                .line(10)
+                .title("Retry loop never backs off")
+                .description("d")
+                .build());
     var restated = Finding.fromAiResponse(listed("src/A.java", 10, "Retry loop never backs off"));
     var thread = Finding.fromAiResponse(inline("src/A.java", 10, "Retry loop never backs off"));
     var open = List.of(Finding.fromAiResponse(item));
@@ -597,12 +625,10 @@ class FollowUpDeltaSummaryTest {
     // describe a clipped (partially analyzed) file as omitted; the detail must distinguish them
     // (F8).
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of("omitted.java"),
-            List.of("clipped.java"),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("omitted.java"))
+            .clippedFileNames(List.of("clipped.java"))
+            .build();
     var result =
         ReviewResult.builder(
                 List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
@@ -626,8 +652,9 @@ class FollowUpDeltaSummaryTest {
     // summary-cut clause in it renders the self-contradictory "the findings themselves are
     // complete, so this covers only part of the diff".
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
     var result =
         ReviewResult.builder(
                 List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
@@ -648,8 +675,10 @@ class FollowUpDeltaSummaryTest {
     // #851: the delta comment carries summary degradations inside its partial-coverage clause, so
     // a failed summary on a review with a file gap is named there like the other two flavors.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of("b.java"), List.of(), List.of(), List.of(), SummaryDegradation.SUMMARY_FAILED);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("b.java"))
+            .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+            .build();
     var result =
         ReviewResult.builder(
                 List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
@@ -674,8 +703,9 @@ class FollowUpDeltaSummaryTest {
     // token spend ceiling leaves the findings — and this comment's counts — covering the whole
     // diff, so the per-file partial-coverage framing must not render.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+            .build();
     var result =
         ReviewResult.builder(
                 List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
@@ -697,14 +727,9 @@ class FollowUpDeltaSummaryTest {
     // second-pass verification never covered them — same fact the review body and check run state,
     // in the one-sentence form, without the per-file partial-coverage framing.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(2, 0));
+        ReviewResult.TruncationDetail.builder()
+            .verification(new VerificationCoverage(2, 0))
+            .build();
     var result =
         ReviewResult.builder(
                 List.of(finding("a.java"), finding("b.java")),
@@ -727,14 +752,10 @@ class FollowUpDeltaSummaryTest {
     // With a file gap the partial-coverage disclosure folds the verification clause in, exactly
     // like the posted review's banner; the one-sentence brief must not repeat the same fact.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of("omitted.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(2, 0));
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("omitted.java"))
+            .verification(new VerificationCoverage(2, 0))
+            .build();
     var result =
         ReviewResult.builder(
                 List.of(finding("a.java"), finding("b.java")),

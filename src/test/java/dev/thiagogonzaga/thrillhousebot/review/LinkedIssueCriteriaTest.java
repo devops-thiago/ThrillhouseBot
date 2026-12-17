@@ -787,7 +787,7 @@ class LinkedIssueCriteriaTest {
                 List.of(),
                 new CiFailureOverview.Overview(summary, ""),
                 result,
-                new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_256));
+                PrSummaryGenerator.DescriptionSources.builder().linkedIssues(ISSUE_256).build());
 
     assertFalse(rendered.contains("a review pass flags"), rendered);
     assertTrue(
@@ -1130,7 +1130,7 @@ class LinkedIssueCriteriaTest {
             .highestRisk(RiskLevel.HIGH)
             .build();
     // No claim text: every description finding is named, so the pointed one must be held back.
-    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_267);
+    var sources = PrSummaryGenerator.DescriptionSources.builder().linkedIssues(ISSUE_267).build();
 
     var rendered =
         generator.generate(
@@ -1552,6 +1552,184 @@ class LinkedIssueCriteriaTest {
             .replaced());
   }
 
+  private static final String EXPIRY_422 =
+      "Registration rejects any unit whose expiry is more than 42 days after its collection time"
+          + " with HTTP 422";
+
+  private static final String SWEEP =
+      "A scheduled sweep removes expired units and alerts the duty officer";
+
+  /** ThrillhouseBot-test#291, the issue #293 is linked to. */
+  private static final String ISSUE_291 =
+      DescriptionSectionFixture.issue(
+          291,
+          "Blood bank unit expiry tracker",
+          "Units can be registered over HTTP and a duplicate unit id is not registered twice",
+          SWEEP,
+          "Units expiring within a configurable warning window can be listed",
+          EXPIRY_422);
+
+  /** The #293 gap (#1770): no "Linked issue #N:" opening, the criterion quoted whole. */
+  private static final String GAP_293 =
+      "The description and issue list no behavior for the acceptance criterion that \""
+          + EXPIRY_422
+          + "\"; no changed file declares a validation returning HTTP 422.";
+
+  private static LinkedIssueCriteria.Lines unmetRecorded(
+      String section, List<String> gaps, String... recorded) {
+    var verdicts = List.of(recorded).stream().map(c -> verdict(c, "unmet", "n")).toList();
+    var records =
+        LinkedIssueRecords.standing(
+            LinkedIssueRecords.ofRound(verdicts, section, "h"), List.of(), section, "h");
+    return LinkedIssueCriteria.unmet(section, gaps, List.of(), null, Map.of(), List.of(), records);
+  }
+
+  @Test
+  void aGapQuotingARecordedCriterionWithoutTheLinkedIssueOpeningGivesWayToItsLine() {
+    var lines = unmetRecorded(ISSUE_291, List.of(GAP_293), EXPIRY_422);
+
+    assertEquals(List.of(GAP_293), lines.replaced());
+    assertEquals(1, lines.lines().size(), lines.lines().toString());
+    // Curly quotes are quotes too.
+    var curly = GAP_293.replaceFirst("\"", "“").replaceFirst("\"", "”");
+    assertEquals(List.of(curly), unmetRecorded(ISSUE_291, List.of(curly), EXPIRY_422).replaced());
+  }
+
+  @Test
+  void aGapQuotingACriterionStaysUnlessEveryQuoteNamesOneRecordedCriterionOfTheLinkedIssue() {
+    var otherIssue = GAP_293.replace("the acceptance criterion", "issue #300's criterion");
+    var twoCriteria = GAP_293.replace("; no changed", " nor \"" + SWEEP + "\"; no changed");
+    var claimToo =
+        "The description says \"expired units are turned away\" for the criterion \""
+            + EXPIRY_422
+            + "\", but no changed file returns HTTP 422.";
+    var noCriterion =
+        "The description says \"registration is validated\" but no changed file validates it.";
+    var unquoted = GAP_293.replace("\"", "");
+
+    // A criterion with no record line: the gap is all the section says of it.
+    assertEquals(List.of(), unmetRecorded(ISSUE_291, List.of(GAP_293), SWEEP).replaced());
+    // Another issue named, two criteria, a claim of its own or no criterion quoted at all.
+    assertEquals(
+        List.of(),
+        unmetRecorded(
+                ISSUE_291,
+                List.of(otherIssue, twoCriteria, claimToo, noCriterion, unquoted),
+                EXPIRY_422,
+                SWEEP)
+            .replaced());
+    // The linked issue named by its number is the gap's own.
+    var ownIssue = GAP_293.replace("the acceptance criterion", "issue #291's criterion");
+    assertEquals(
+        List.of(ownIssue), unmetRecorded(ISSUE_291, List.of(ownIssue), EXPIRY_422).replaced());
+  }
+
+  @Test
+  void aFreeFormGapQuotingOnlyACriterionsOpeningWordsMakesAClaimOfItsOwn() {
+    var registered =
+        "Units can be registered over HTTP and a duplicate unit id is not registered twice";
+    var bloodGroup =
+        "The description says \"Units can be registered over HTTP\" but registration silently"
+            + " drops the unit's blood group field.";
+
+    // The quote ends between two words of the criterion, not at a clause break of it.
+    assertEquals(List.of(), unmetRecorded(ISSUE_291, List.of(bloodGroup), registered).replaced());
+    // Nor does a quote of a first clause stand for the criterion: only the whole of it does.
+    var clauses =
+        DescriptionSectionFixture.issue(
+            291, "Blood bank unit expiry tracker", registered.replace(" and", ", and"));
+    var bloodGroupDropped =
+        "The description says \"Units can be registered over HTTP\" but registration drops the"
+            + " blood group field.";
+    assertEquals(
+        List.of(),
+        unmetRecorded(clauses, List.of(bloodGroupDropped), registered.replace(" and", ", and"))
+            .replaced());
+    var utc =
+        "The description says \"Staff can snooze a reminder for 1 to 14 days\" but the snooze is"
+            + " stored in UTC and fires a day early.";
+    assertEquals(List.of(), unmetRecorded(ISSUE_284, List.of(utc), SNOOZE).replaced());
+  }
+
+  @Test
+  void aNumberOfAnotherRepositoryIsAnotherIssue() {
+    for (var reference :
+        List.of(
+            "acme/other#291",
+            "other#291",
+            "acme/#291",
+            "other_#291",
+            "café#291",
+            // The same name with its accent written as a combining mark after the "e".
+            "cafe\u0301#291",
+            "x\u20dd#291",
+            "\u0915\u0903#291",
+            "acme/other.repo#291",
+            "issue.#291",
+            "the -#291")) {
+      var gap = "The criterion of " + reference + " \"" + EXPIRY_422 + "\" is unmet.";
+      assertEquals(
+          List.of(), unmetRecorded(ISSUE_291, List.of(gap), EXPIRY_422).replaced(), reference);
+    }
+    // A number sign after a blank or a bracket is the linked issue's own number.
+    for (var reference : List.of("(#291)", "#291", "issue: #291")) {
+      var own = "The criterion of " + reference + " \"" + EXPIRY_422 + "\" is unmet.";
+      assertEquals(
+          List.of(own), unmetRecorded(ISSUE_291, List.of(own), EXPIRY_422).replaced(), reference);
+    }
+    // So is one opening the gap, with nothing before it.
+    var opening = "#291's criterion \"" + EXPIRY_422 + "\" is unmet.";
+    assertEquals(
+        List.of(opening), unmetRecorded(ISSUE_291, List.of(opening), EXPIRY_422).replaced());
+  }
+
+  @Test
+  void aLongRunBeforeANumberSignIsReadInLinearTime() {
+    var run = "a/".repeat(40_000);
+    var gap = "The criterion of " + run + "#291 \"" + EXPIRY_422 + "\" is unmet. " + run;
+
+    var replaced =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(1),
+            () -> unmetRecorded(ISSUE_291, List.of(gap), EXPIRY_422).replaced());
+
+    assertEquals(List.of(), replaced);
+  }
+
+  /** ThrillhouseBot-test#284's snooze criterion, the issue #301 is linked to. */
+  private static final String SNOOZE =
+      "Staff can snooze a reminder for 1 to 14 days; snooze requests longer than 14 days are"
+          + " rejected with a validation error";
+
+  private static final String BOARD =
+      "The board lists every reminder due from today up to and including the configured"
+          + " look-ahead window (in days)";
+
+  private static final String ISSUE_284 =
+      DescriptionSectionFixture.issue(284, "Veterinary vaccination reminder board", BOARD, SNOOZE);
+
+  @Test
+  void aLinkedIssueGapQuotingARecordedCriterionUpToItsClauseBreakGivesWayToItsLine() {
+    // #301's gap carried from round 21; the record's line is new in round 22 (#1770).
+    var snooze =
+        "Linked issue #284: \"Staff can snooze a reminder for 1 to 14 days\" — no changed file"
+            + " declares any snooze handling or validation.";
+    var board =
+        "Linked issue #284: \"The board lists every reminder due from today\" — the list stops"
+            + " at today.";
+
+    var lines = unmetRecorded(ISSUE_284, List.of(snooze, board), SNOOZE);
+
+    // A gap on another criterion of the issue stays beside the line.
+    assertEquals(List.of(snooze), lines.replaced());
+    assertEquals(1, lines.lines().size(), lines.lines().toString());
+    // The same reading clears it once a review call judges the whole criterion met.
+    assertEquals(
+        List.of(board),
+        LinkedIssueCriteria.withoutMet(
+            List.of(snooze, board), ISSUE_284, List.of(verdict(SNOOZE, "met", "snooze() checks"))));
+  }
+
   /** A guard: the records the summary is given are already held to the section. */
   @Test
   void aRecordOfACriterionTheSectionDoesNotListPlacesNoLine() {
@@ -1772,14 +1950,16 @@ class LinkedIssueCriteriaTest {
                 List.of(),
                 new CiFailureOverview.Overview(summary, ""),
                 result,
-                new PrSummaryGenerator.DescriptionSources(
-                        "", Set.of(), ISSUE_281, BaseCodeCitations.NONE, verdicts)
-                    .withRecords(
+                PrSummaryGenerator.DescriptionSources.builder()
+                    .linkedIssues(ISSUE_281)
+                    .criterionVerdicts(verdicts)
+                    .records(
                         LinkedIssueRecords.standing(
                             LinkedIssueRecords.ofRound(verdicts, ISSUE_281, "h"),
                             List.of(),
                             ISSUE_281,
-                            "h")));
+                            "h"))
+                    .build());
 
     assertTrue(
         rendered.contains(

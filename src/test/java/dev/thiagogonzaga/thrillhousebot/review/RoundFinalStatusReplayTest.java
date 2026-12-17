@@ -80,8 +80,15 @@ class RoundFinalStatusReplayTest {
       """;
 
   private static ReviewResponse.Finding finding(int line, String title, String anchor) {
-    return new ReviewResponse.Finding(
-        "high", "high", FILE, line, title, title + ", which callers rely on.", anchor, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(FILE)
+        .line(line)
+        .title(title)
+        .description(title + ", which callers rely on.")
+        .suggestionOld(anchor)
+        .build();
   }
 
   /** The finding the code settles while the model still reports it unresolved. */
@@ -157,7 +164,14 @@ class RoundFinalStatusReplayTest {
       List<ReviewResponse> priorRounds, Head head) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var patches = Map.of(FILE, head.patch());
-    var files = List.of(new FileDiff(FILE, "modified", 6, 0, 6, head.patch()));
+    var files =
+        List.of(
+            FileDiff.builder(FILE)
+                .status("modified")
+                .additions(6)
+                .changes(6)
+                .patch(head.patch())
+                .build());
     return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(patches))
         .priorAiResponseJsons(jsons)
         .priorAiResponses(priorRounds)

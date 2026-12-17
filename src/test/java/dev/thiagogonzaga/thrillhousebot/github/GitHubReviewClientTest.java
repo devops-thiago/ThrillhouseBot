@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -39,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestCom
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestCommentResponse;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReplyToReviewCommentRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse;
+import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
@@ -898,6 +900,36 @@ class GitHubReviewClientTest {
     assertTrue(method.isAnnotationPresent(PUT.class));
     assertEquals(
         "/repos/{owner}/{repo}/pulls/{pullNumber}/reviews/{reviewId}/dismissals",
+        method.getAnnotation(Path.class).value());
+  }
+
+  @Test
+  void deletePullRequestCommentDeletesThroughTheSingleAttempt() {
+    var client = mock(GitHubReviewClient.class);
+    doCallRealMethod()
+        .when(client)
+        .deletePullRequestComment(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong());
+
+    client.deletePullRequestComment("auth", "json", "o", "r", 7, 41L);
+
+    verify(client).deletePullRequestCommentOnce("auth", "json", "o", "r", 41L);
+  }
+
+  @Test
+  void deletePullRequestCommentOnceIsADeleteOnTheCommentRoute() throws Exception {
+    Method method =
+        GitHubReviewClient.class.getMethod(
+            "deletePullRequestCommentOnce",
+            String.class,
+            String.class,
+            String.class,
+            String.class,
+            long.class);
+
+    assertTrue(method.isAnnotationPresent(DELETE.class));
+    assertEquals(
+        "/repos/{owner}/{repo}/pulls/comments/{commentId}",
         method.getAnnotation(Path.class).value());
   }
 

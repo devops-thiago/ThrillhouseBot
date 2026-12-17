@@ -167,8 +167,16 @@ class ReviewStandDownTest {
   void aHeadThatMovedWhileLoadingLeavesTheFindingsTheRunWasDueForTheNextReview() {
     // #1576: the run ended before it took what an earlier superseded run left for it.
     var finding =
-        new ReviewResponse.Finding(
-            "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Lost")
+            .description("d")
+            .suggestionOld("guard(x)")
+            .suggestionNew("guard(x, y)")
+            .build();
     carryover.stash(
         new SupersededFindingsCarryover.Supersession(
             PrePublishGuardFixtures.request(false).scope(),
@@ -198,8 +206,16 @@ class ReviewStandDownTest {
   @Test
   void aRunThatPostedUsesUpTheFindingsLeftForItsPullRequest() {
     var finding =
-        new ReviewResponse.Finding(
-            "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Lost")
+            .description("d")
+            .suggestionOld("guard(x)")
+            .suggestionNew("guard(x, y)")
+            .build();
     var req = PrePublishGuardFixtures.request(false);
     carryover.stash(
         new SupersededFindingsCarryover.Supersession(

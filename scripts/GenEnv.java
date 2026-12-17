@@ -20,6 +20,11 @@
 /// Both options take their value as the next argument or after an equals sign
 /// (--github-url=https://github.example.com). An option the script does not
 /// know, or one given without a value, is refused too, and no .env is written.
+///
+/// The .env also gets a new DASHBOARD_SESSION_KEY (Base64 of 32 random bytes), which
+/// the bot requires whenever GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are set. The
+/// script overwrites an existing .env, so running it again on a bot in use rotates
+/// the key and signs every dashboard user out.
 
 static final String HOST = "--host";
 static final String GITHUB_URL = "--github-url";
@@ -63,6 +68,11 @@ void main(String[] args) throws Exception {
   String clientSecret = stringField(json, "client_secret");
   String slug = stringField(json, "slug");
 
+  // A fresh key on every run; like every other secret here, it is never printed.
+  var sessionKeyBytes = new byte[32];
+  new java.security.SecureRandom().nextBytes(sessionKeyBytes);
+  String sessionKey = java.util.Base64.getEncoder().encodeToString(sessionKeyBytes);
+
   // Collapse the PEM into a single-line value safe for .env files
   String pemOneLine = pem == null ? "" : pem.replace("\n", "\\n").strip();
 
@@ -93,6 +103,8 @@ void main(String[] args) throws Exception {
       # --- Dashboard OAuth (GitHub) ---
       GITHUB_CLIENT_ID=%s
       GITHUB_CLIENT_SECRET=%s
+      # Encrypts the stored dashboard logins; changing it signs every user out.
+      DASHBOARD_SESSION_KEY=%s
       DASHBOARD_URL=%s
 
       # --- Listener: plain HTTP, for a proxy in front that terminates TLS ---
@@ -110,7 +122,7 @@ void main(String[] args) throws Exception {
       """
           .formatted(
               appId, pemOneLine, nullToEmpty(webhookSecret), githubUrlLine,
-              nullToEmpty(clientId), nullToEmpty(clientSecret), dashboardUrl);
+              nullToEmpty(clientId), nullToEmpty(clientSecret), sessionKey, dashboardUrl);
 
   java.nio.file.Files.writeString(java.nio.file.Path.of(".env"), env);
 
@@ -121,6 +133,7 @@ void main(String[] args) throws Exception {
   IO.println("   PEM         : " + (pem != null && !pem.isBlank()
       ? "✅ included"
       : "❌ missing — download from GitHub settings"));
+  IO.println("   Session key : ✅ generated (DASHBOARD_SESSION_KEY)");
   if (host == null) {
     IO.println("   Host        : ⚠️ no --host given — replace <your-host> in DASHBOARD_URL");
   }

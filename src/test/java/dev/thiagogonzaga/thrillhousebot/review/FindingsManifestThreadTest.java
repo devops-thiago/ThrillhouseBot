@@ -98,7 +98,9 @@ class FindingsManifestThreadTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
   }
 
   private static Finding finding(RiskLevel risk, Confidence confidence, String file, int line) {
@@ -358,8 +360,13 @@ class FindingsManifestThreadTest {
 
   private ManifestThreads.PostedThreads post(ReviewResult result, DiffLineResolver resolver) {
     return publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth", "o", "r", 1, "sha", result, resolver, true, List.of()));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(resolver)
+            .summaryPosted(true)
+            .build());
   }
 
   private String editedSummary() {
@@ -424,8 +431,13 @@ class FindingsManifestThreadTest {
     refuseTheFindingOn(2);
 
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth", "o", "r", 1, "abc123", result, resolver, true, List.of()));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("abc123")
+            .result(result)
+            .lineResolver(resolver)
+            .summaryPosted(true)
+            .build());
 
     var edited = editedSummary();
     assertNotEquals(body.getValue().body(), edited);
@@ -720,8 +732,9 @@ class FindingsManifestThreadTest {
     var result = followUpOnTheChangedFile();
     var reposted = SUMMARY_ID + 1;
     summaryOnThePullRequest(PrSummaryGenerator.SUMMARY_MARKER + "\nolder");
+    // A refusal, such as the 404 of a comment deleted since it was read; a 5xx posts nothing new.
     when(commentClient.updateComment(any(), any(), any(), any(), eq(SUMMARY_ID), any()))
-        .thenThrow(new WebApplicationException(502));
+        .thenThrow(new WebApplicationException(404));
     when(commentClient.createComment(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(new GitHubCommentClient.CommentResponse(reposted, "u"));
     publish(result, resolver);
@@ -744,6 +757,28 @@ class FindingsManifestThreadTest {
     post(threeOnTheChangedFile(), resolver);
 
     verify(commentClient, never()).updateComment(any(), any(), any(), any(), anyLong(), any());
+  }
+
+  /**
+   * #1799: an edit of the summary that GitHub fails with a 5xx leaves the round holding no summary
+   * comment, so the manifest of a comment this round did not write is not corrected either.
+   */
+  @Test
+  void aSummaryEditGitHubFailedLeavesNoCommentForTheManifestToCorrect() {
+    var resolver = new DiffLineResolver(Map.of("src/A.java", LONG_PATCH));
+    publishedSummary(threeOnTheChangedFile(), resolver);
+    summaryOnThePullRequest(PrSummaryGenerator.SUMMARY_MARKER + "\nolder");
+    var followUp = followUpOnTheChangedFile();
+    when(commentClient.updateComment(any(), any(), any(), any(), anyLong(), any()))
+        .thenThrow(new WebApplicationException(503));
+    assertThrows(WebApplicationException.class, () -> publish(followUp, resolver));
+    refuseTheFindingOn(2);
+
+    post(followUp, resolver);
+
+    // One edit, the summary's, which failed; none by the manifest, and no second summary.
+    verify(commentClient, times(1)).updateComment(any(), any(), any(), any(), anyLong(), any());
+    verify(commentClient, times(1)).createComment(any(), any(), any(), any(), anyInt(), any());
   }
 
   @Test

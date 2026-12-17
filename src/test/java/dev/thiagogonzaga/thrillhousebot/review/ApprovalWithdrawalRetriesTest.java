@@ -46,6 +46,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
+import dev.thiagogonzaga.thrillhousebot.github.RetryBudgets;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ApprovalOnPush.NotConcluded;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -59,6 +61,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -189,7 +192,8 @@ class ApprovalWithdrawalRetriesTest {
               mock(PrLabeler.class),
               config,
               BotIdentity.of(BOT),
-              new PendingReviewGuard());
+              new PendingReviewGuard(),
+              new StrandedThreads(reviewClient, BotIdentity.of(BOT), new WithdrawalTiming()));
       when(authClient.getAuthHeader(77L, "r"))
           .thenAnswer(
               call -> {
@@ -914,6 +918,71 @@ class ApprovalWithdrawalRetriesTest {
     world.laterRun();
     assertFalse(world.stands.get());
     assertFalse(world.waiting());
+  }
+
+  /**
+   * #1799: a withdrawal's listing and dismissals repeat a server error, so every attempt of one run
+   * waits on one ledger. A run whose first attempt spent the budget does not wait again in the
+   * next, and the ledger ends with the run.
+   */
+  @Test
+  void theAttemptsOfOneRunShareOneRetryBudget() {
+    var approvalOnPush = mock(ApprovalOnPush.class);
+    var world = world();
+    var budget = Duration.ofMinutes(5);
+    var timing =
+        new WithdrawalTiming(budget) {
+          @Override
+          public boolean pause(Duration delay) {
+            return world.pauses.add(delay);
+          }
+
+          @Override
+          public long now() {
+            return world.now.get();
+          }
+        };
+    var dispatcher =
+        new ReviewDispatcher(
+            world.executor,
+            world.orchestrator,
+            world.limiter,
+            new AutoReviewSlots(4, 50),
+            world.deferred,
+            world.skipEmitter,
+            world.ciHoldRevisit,
+            approvalOnPush,
+            mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
+            OpenTelemetry.noop(),
+            timing);
+    var seen = new java.util.concurrent.CopyOnWriteArrayList<Optional<Duration>>();
+    doAnswer(
+            _ -> {
+              seen.add(GitHubWriteBudget.exhausted());
+              // A listing GitHub failed throughout: its waits are past the whole budget.
+              RetryBudgets.charge("reviews of o/r #1", Duration.ofMinutes(10));
+              throw new NotConcluded("not yet", null);
+            })
+        .when(approvalOnPush)
+        .withdraw(any());
+
+    assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    awaitNoState(dispatcher);
+
+    assertEquals(
+        List.of(Optional.empty(), Optional.of(budget), Optional.of(budget)), List.copyOf(seen));
+  }
+
+  @Test
+  void theWithdrawalRetryBudgetIsTheConfiguredReviewBudget() {
+    var config = mock(ThrillhouseConfig.class);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.writeRetryBudget()).thenReturn(Duration.ofMinutes(3));
+
+    assertEquals(Duration.ofMinutes(3), new WithdrawalTiming(config).retryBudget());
+    assertEquals(Duration.ZERO, new WithdrawalTiming().retryBudget());
   }
 
   @Test

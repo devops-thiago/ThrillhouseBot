@@ -360,6 +360,16 @@ public class ReviewOrchestrator {
    */
   @ActivateRequestContext
   public Optional<String> review(ReviewRequest request) {
+    // #1799: one ledger for the whole round. The reads that repeat a server error, the summary
+    // write and the review's publication all wait on it, so a round GitHub keeps failing gives up
+    // once the budget is spent instead of holding the pull request's slot for every call's backoff.
+    return GitHubWriteBudget.within(
+        request.owner() + "/" + request.repo() + " #" + request.prNumber(),
+        config.github().writeRetryBudget(),
+        () -> reviewRound(request));
+  }
+
+  private Optional<String> reviewRound(ReviewRequest request) {
     var startedAt = Instant.now();
     // A request queued without a head, such as a /review, names none until it is read below
     // (#1768): the line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
@@ -389,21 +399,9 @@ public class ReviewOrchestrator {
     var tracked = false;
     var heldOnCi = false;
     try {
-      var resolved = contextLoader.resolveMissingPrDetails(auth, request);
-      req = resolved;
-      if (resolved != request) {
-        applySessionState(
-            session,
-            s -> {
-              s.setPrTitle(resolved.prTitle());
-              s.setCommitSha(resolved.commitSha());
-            });
-      }
-      if (!namesHead && namesCommit(resolved.commitSha())) {
-        Log.infof(
-            "Reviewing %s/%s #%d at its head %s",
-            resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
-      }
+      req = contextLoader.resolveMissingPrDetails(auth, request);
+      // Assigned first: a session write that fails below still reports the head and title read.
+      recordResolved(session, request, req, namesHead);
       // Tracked before the CI gate is read (#825): CI that completes during the model call
       // completes after that read, and its event must still find this pull request so a recheck
       // can be queued behind this run.
@@ -557,29 +555,35 @@ public class ReviewOrchestrator {
         var showEvidence = config.review().showEvidence();
         postedThreads =
             reviewPublisher.postReview(
-                new ReviewPublisher.PostReviewRequest(
-                    auth,
-                    req.owner(),
-                    req.repo(),
-                    req.prNumber(),
-                    req.commitSha(),
-                    result,
-                    lineResolver,
-                    summaryPosted,
-                    previousFindings,
-                    followUpDelta,
-                    priorReviews,
-                    showEvidence
-                        ? finding ->
-                            evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
-                        : finding -> "",
-                    summary.listsDoubleCheck(),
-                    inlineCommentsRead,
+                ReviewPublisher.PostReviewRequest.builder(req.owner(), req.repo(), req.prNumber())
+                    .auth(auth)
+                    .commitSha(req.commitSha())
+                    .result(result)
+                    .lineResolver(lineResolver)
+                    .summaryPosted(summaryPosted)
+                    .previousFindings(previousFindings)
+                    .followUpDeltaSection(followUpDelta)
+                    .priorReviews(priorReviews)
+                    .basis(
+                        showEvidence
+                            ? finding ->
+                                evidence
+                                    .basis()
+                                    .render(finding, ctx.pathInstructions(), ciCitations)
+                            : finding -> "")
+                    .summaryListsDoubleCheck(summary.listsDoubleCheck())
+                    .inlineComments(inlineCommentsRead)
                     // The cue is the Basis block's companion: off with it, and only what it lacks.
-                    showEvidence
-                        ? finding ->
-                            evidence.basis().provenance(finding, linkedIssues, ctx.reviewLanguage())
-                        : finding -> ""));
+                    .provenance(
+                        showEvidence
+                            ? finding ->
+                                evidence
+                                    .basis()
+                                    .provenance(finding, linkedIssues, ctx.reviewLanguage())
+                            : finding -> "")
+                    .priorReviewsRead(ctx.priorReviewsRead())
+                    .summaryNotUpdated(summary.writeFailed())
+                    .build());
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
         // review has posted. However this part ends, an Error included, nothing keeps it after.
@@ -709,6 +713,28 @@ public class ReviewOrchestrator {
   }
 
   /**
+   * Keeps on the session the title and head a request that named none was given ({@link
+   * ReviewContextLoader#resolveMissingPrDetails}), and logs a head read for a request that named
+   * none.
+   */
+  private void recordResolved(
+      ReviewSession session, ReviewRequest request, ReviewRequest resolved, boolean namesHead) {
+    if (resolved != request) {
+      applySessionState(
+          session,
+          s -> {
+            s.setPrTitle(resolved.prTitle());
+            s.setCommitSha(resolved.commitSha());
+          });
+    }
+    if (!namesHead && namesCommit(resolved.commitSha())) {
+      Log.infof(
+          "Reviewing %s/%s #%d at its head %s",
+          resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
+    }
+  }
+
+  /**
    * The head a posted review was of. A request that names no head has had one read by the time its
    * review is posted, blank at worst, so the head is never null.
    */
@@ -828,8 +854,9 @@ public class ReviewOrchestrator {
    * FAILED check for a review that would otherwise post.
    *
    * @return what the write left on the pull request (see {@link ReviewPublisher.SummaryOutcome});
-   *     {@link ReviewPublisher.SummaryOutcome#NONE} on a swallowed failure, so neither the
-   *     summary-only review skip nor the review body relies on a summary that is not on the PR
+   *     {@link ReviewPublisher.SummaryOutcome#FAILED} on a swallowed failure, so neither the
+   *     summary-only review skip nor the review body relies on a summary that is not on the PR, and
+   *     the review says the summary comment could not be updated for this head (#1799)
    */
   private ReviewPublisher.SummaryOutcome publishSummaryBestEffort(
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
@@ -848,7 +875,7 @@ public class ReviewOrchestrator {
           req.owner(),
           req.repo(),
           req.prNumber());
-      return ReviewPublisher.SummaryOutcome.NONE;
+      return ReviewPublisher.SummaryOutcome.FAILED;
     }
   }
 
@@ -984,11 +1011,16 @@ public class ReviewOrchestrator {
 
     if (truncation.isPresent()) {
       reviewPublisher.postTruncationFailureNotice(
-          auth, req.owner(), req.repo(), req.prNumber(), truncation.get().report());
+          auth,
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          truncation.get().report().failureExplanation());
     } else if (contextWindow.isPresent()) {
       reviewPublisher.postContextWindowFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
     } else {
-      reviewPublisher.postFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
+      reviewPublisher.postFailureNotice(
+          auth, req.owner(), req.repo(), req.prNumber(), ReviewPostException.threadsLeftIn(e));
     }
 
     try {

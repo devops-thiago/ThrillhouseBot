@@ -179,7 +179,15 @@ class FixServiceTest {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(new PullRequestDetails("Title", "Body", head, new Ref("basesha", "main")));
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(List.of(new FileDiff("src/Foo.java", "modified", 1, 1, 2, PATCH)));
+        .thenReturn(
+            List.of(
+                FileDiff.builder("src/Foo.java")
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch(PATCH)
+                    .build()));
     stubFileContent("src/Foo.java", FOO_CONTENT);
     fooIsStoredWithMode("100644");
   }
@@ -882,7 +890,13 @@ class FixServiceTest {
   }
 
   private static FileDiff modified(String path) {
-    return new FileDiff(path, "modified", 1, 1, 2, PATCH);
+    return FileDiff.builder(path)
+        .status("modified")
+        .additions(1)
+        .deletions(1)
+        .changes(2)
+        .patch(PATCH)
+        .build();
   }
 
   private static final String FOO_FIX =
@@ -1106,7 +1120,12 @@ class FixServiceTest {
     findingThreadExists();
     prWithFiles(
         modified("src/Foo.java"),
-        new FileDiff("src/Gone.java", "removed", 0, 1, 1, PATCH),
+        FileDiff.builder("src/Gone.java")
+            .status("removed")
+            .deletions(1)
+            .changes(1)
+            .patch(PATCH)
+            .build(),
         modified("src/Big.java"));
     stubFileContent("src/Foo.java", FOO_CONTENT);
     stubFileContent("src/Big.java", "x".repeat(40_001));

@@ -40,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewer;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseCaps;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ResponseRepairService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -365,15 +366,16 @@ class PromptEvalTest {
         spec.findings().stream()
             .map(
                 f ->
-                    new ReviewResponse.Finding(
-                        f.risk(),
-                        f.confidence(),
-                        f.file(),
-                        f.line(),
-                        f.title(),
-                        f.description(),
-                        f.suggestionOld(),
-                        f.suggestionNew()))
+                    ReviewResponse.Finding.builder()
+                        .risk(f.risk())
+                        .confidence(f.confidence())
+                        .file(f.file())
+                        .line(f.line())
+                        .title(f.title())
+                        .description(f.description())
+                        .suggestionOld(f.suggestionOld())
+                        .suggestionNew(f.suggestionNew())
+                        .build())
             .toList();
     var material =
         new SummaryVerificationService.Material(
@@ -548,15 +550,16 @@ class PromptEvalTest {
   private String verifierOutcome(EvalCase evalCase) {
     var f = evalCase.spec().finding();
     var candidate =
-        new ReviewResponse.Finding(
-            f.risk(),
-            f.confidence(),
-            f.file(),
-            f.line(),
-            f.title(),
-            f.description(),
-            f.suggestionOld(),
-            f.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk(f.risk())
+            .confidence(f.confidence())
+            .file(f.file())
+            .line(f.line())
+            .title(f.title())
+            .description(f.description())
+            .suggestionOld(f.suggestionOld())
+            .suggestionNew(f.suggestionNew())
+            .build();
     var response = new ReviewResponse(List.of(candidate), List.of(), null);
     // No review session exists here; the unopened sentinel key means no ceiling ever gates the
     // call and its usage is dropped by the ledger's no-open-entry guard.
@@ -630,19 +633,20 @@ class PromptEvalTest {
             orEmpty(evalCase.spec().patchCoverage()),
             orEmpty(evalCase.spec().learnings()));
     var inputs =
-        new AiReviewService.PromptInputs(
-            PromptTemplateEscaper.fence(evalCase.diff()),
-            PromptTemplateEscaper.fence(
-                PromptSections.prContext(
-                    orEmpty(evalCase.spec().prTitle()), orEmpty(evalCase.spec().prDescription()))),
-            "",
-            "",
-            PromptTemplateEscaper.fence(relatedTests),
+        PromptInputs.builder()
+            .diff(PromptTemplateEscaper.fence(evalCase.diff()))
+            .prContext(
+                PromptTemplateEscaper.fence(
+                    PromptSections.prContext(
+                        orEmpty(evalCase.spec().prTitle()),
+                        orEmpty(evalCase.spec().prDescription()))))
+            .relatedTests(PromptTemplateEscaper.fence(relatedTests))
             // A follow-up case lists the prior round's findings, as the context assembler does.
-            PromptTemplateEscaper.fence(orEmpty(evalCase.spec().previousFindings())),
-            repoInstructions,
-            "",
-            dimensionRouter.systemPromptFor(evalCase.files()));
+            .previousFindings(
+                PromptTemplateEscaper.fence(orEmpty(evalCase.spec().previousFindings())))
+            .repoInstructions(repoInstructions)
+            .reviewSystemPrompt(dimensionRouter.systemPromptFor(evalCase.files()))
+            .build();
     var parsed = review(inputs);
     if (parsed == null) {
       return UNPARSED;
@@ -663,7 +667,7 @@ class PromptEvalTest {
    * pass the must-not-find cases as reviews that found nothing. A call that outlives {@link
    * #SAMPLE_TIMEOUT_MINUTES} still ends the run.
    */
-  private ReviewResponse review(AiReviewService.PromptInputs inputs) throws Exception {
+  private ReviewResponse review(PromptInputs inputs) throws Exception {
     for (var attempt = 1; attempt <= PARSE_ATTEMPTS; attempt++) {
       var raw = new CompletableFuture<String>();
       prReviewer

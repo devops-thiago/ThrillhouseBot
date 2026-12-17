@@ -37,8 +37,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -126,7 +126,14 @@ class VerdictBuilderTest {
   /** A context whose legacy diff render dropped {@code lineCapOmitted} files. */
   private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(int lineCapOmitted) {
     return contextWithLineCapOmissions(
-        lineCapOmitted, List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")));
+        lineCapOmitted,
+        List.of(
+            FileDiff.builder("a.java")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .build()));
   }
 
   /** Same context with a caller-supplied reviewable-file list. */
@@ -153,8 +160,14 @@ class VerdictBuilderTest {
     var findings = new ArrayList<ReviewResponse.Finding>();
     for (var i = 0; i < posted; i++) {
       var finding =
-          new ReviewResponse.Finding(
-              "low", "medium", "a.java", i + 1, "Finding " + i, "d", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("medium")
+              .file("a.java")
+              .line(i + 1)
+              .title("Finding " + i)
+              .description("d")
+              .build();
       findings.add(i < verified ? finding : FindingVerificationService.markUnscreened(finding));
     }
     return new ReviewResponse(findings, List.of(), null);
@@ -594,7 +607,8 @@ class VerdictBuilderTest {
   /** The same, the previous round stored with {@code verdicts} on the linked issue's criteria. */
   private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
       boolean headUnchanged, List<ReviewResponse.CriterionVerdict> verdicts) {
-    var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("a.java").status("modified").additions(1).changes(1).patch("").build();
     var prior =
         new ReviewResponse(
                 List.of(),
@@ -623,7 +637,8 @@ class VerdictBuilderTest {
    */
   private static ReviewContextLoader.ReviewContext contextAfterNaming(
       String bullet, boolean headUnchanged) {
-    var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("a.java").status("modified").additions(1).changes(1).patch("").build();
     var summary =
         IssueComments.of(
             PrSummaryGenerator.SUMMARY_MARKER
@@ -1008,8 +1023,9 @@ class VerdictBuilderTest {
             .highestRisk(RiskLevel.LOW)
             .firstReview(true)
             .truncation(
-                new ReviewResult.TruncationDetail(
-                    List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT))
+                ReviewResult.TruncationDetail.builder()
+                    .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+                    .build())
             .build();
 
     var checkSummary = CheckSummaries.of(result);
@@ -1116,8 +1132,18 @@ class VerdictBuilderTest {
         contextWithLineCapOmissions(
             0,
             List.of(
-                new FileDiff("reviewed.java", "modified", 1, 0, 1, ""),
-                new FileDiff("skipped.java", "modified", 1, 0, 1, "")));
+                FileDiff.builder("reviewed.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build(),
+                FileDiff.builder("skipped.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()));
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSpendCeilingSkippedFiles(List.of("skipped.java"));
     var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
@@ -1143,8 +1169,13 @@ class VerdictBuilderTest {
         contextWithLineCapOmissions(
             0,
             List.of(
-                new FileDiff(null, "modified", 1, 0, 1, ""),
-                new FileDiff("a.java", "modified", 1, 0, 1, "")));
+                FileDiff.builder(null).status("modified").additions(1).changes(1).patch("").build(),
+                FileDiff.builder("a.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()));
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
             .omittedFiles(List.of("a.java"))
@@ -1239,8 +1270,14 @@ class VerdictBuilderTest {
   private static final ReviewResponse PRIOR_RESPONSE =
       new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "high", "src/Gone.java", 10, "Unsafe regex", "d", "quote(label)", null)),
+              ReviewResponse.Finding.builder()
+                  .risk("high")
+                  .file("src/Gone.java")
+                  .line(10)
+                  .title("Unsafe regex")
+                  .description("d")
+                  .suggestionOld("quote(label)")
+                  .build()),
           List.of(),
           null);
 
@@ -1261,7 +1298,14 @@ class VerdictBuilderTest {
         .hasContext(true)
         .previousAiResponseJson(priorJson)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff(file, "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(file)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
@@ -1313,7 +1357,14 @@ class VerdictBuilderTest {
             .hasContext(true)
             .previousAiResponseJson(PRIOR_JSON)
             .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-            .reviewableFiles(List.of(new FileDiff("src/Gone.java", "modified", 1, 0, 1, "")))
+            .reviewableFiles(
+                List.of(
+                    FileDiff.builder("src/Gone.java")
+                        .status("modified")
+                        .additions(1)
+                        .changes(1)
+                        .patch("")
+                        .build()))
             .build()
             .withVerifiedWriters(KnownWriters.ALL);
 
@@ -1332,16 +1383,17 @@ class VerdictBuilderTest {
   private static final ReviewResponse RACE_PRIOR_RESPONSE =
       new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "medium",
-                  "low",
-                  RACE_FILE,
-                  60,
-                  RACE_TITLE,
-                  "pause() checks for an existing PausedPr and then inserts one; two deliveries"
-                      + " can both pass the check before either inserts.",
-                  "if (repository.find(pr) == null) {",
-                  null)),
+              ReviewResponse.Finding.builder()
+                  .risk("medium")
+                  .confidence("low")
+                  .file(RACE_FILE)
+                  .line(60)
+                  .title(RACE_TITLE)
+                  .description(
+                      "pause() checks for an existing PausedPr and then inserts one; two deliveries"
+                          + " can both pass the check before either inserts.")
+                  .suggestionOld("if (repository.find(pr) == null) {")
+                  .build()),
           List.of(),
           null);
 
@@ -1412,7 +1464,14 @@ class VerdictBuilderTest {
         .previousAiResponseJson("{}")
         .inlineComments(DECLINE_THREAD)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff(RACE_FILE, "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(RACE_FILE)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
@@ -1534,9 +1593,23 @@ class VerdictBuilderTest {
     // verdict lane read no file class from the plan at all, so a binary the model never saw was
     // neither named nor holding APPROVE — the bot could approve a PR it had not fully read. Planned
     // through the real planner so the whole chain is covered, not only this lane in isolation.
-    var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
-    var real = new FileDiff("a.java", "modified", 1, 0, 1, "@@ -1,0 +1 @@\n+x");
-    var inputs = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var patchless =
+        FileDiff.builder("assets/logo.png").status("modified").additions(40).changes(40).build();
+    var real =
+        FileDiff.builder("a.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1,0 +1 @@\n+x")
+            .build();
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var plan = unbudgetedPlanner().plan(List.of(patchless, real), inputs);
     var ctx = contextWithLineCapOmissions(0, List.of(patchless, real));
 
@@ -2045,7 +2118,14 @@ class VerdictBuilderTest {
                 })
             .diff("diff")
             .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-            .reviewableFiles(List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")))
+            .reviewableFiles(
+                List.of(
+                    FileDiff.builder("a.java")
+                        .status("modified")
+                        .additions(1)
+                        .changes(1)
+                        .patch("")
+                        .build()))
             .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
@@ -2070,7 +2150,14 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             config);
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var response = new ReviewResponse(List.of(hedged), List.of(), null);
 
     var result =
@@ -2098,7 +2185,14 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             config);
     var hedged =
-        new ReviewResponse.Finding("critical", "medium", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("medium")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var response = new ReviewResponse(List.of(hedged), List.of(), null);
 
     var result =
@@ -2122,7 +2216,14 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.COMMENT, held.reviewState());
 
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var nonBlocking =
         defaults.build(
             contextWithLineCapOmissions(0),
@@ -2138,18 +2239,31 @@ class VerdictBuilderTest {
         VerdictBuilder.renameTargets(
             java.util.Arrays.asList(
                 null,
-                new FileDiff("src/Modified.java", "modified", 1, 0, 1, "+change", "old.java"),
-                new FileDiff("src/NoPrevious.java", "renamed", 0, 0, 0, null, null),
-                new FileDiff("src/BlankPrevious.java", "renamed", 0, 0, 0, "", "  "),
-                new FileDiff("new/Pure.java", "RENAMED", 0, 0, 0, "  ", "old/Pure.java"),
-                new FileDiff(
-                    "new/Edited.java",
-                    "renamed",
-                    1,
-                    0,
-                    1,
-                    "@@ -1 +1 @@\n-old\n+new",
-                    "old/Edited.java")));
+                FileDiff.builder("src/Modified.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("+change")
+                    .previousFilename("old.java")
+                    .build(),
+                FileDiff.builder("src/NoPrevious.java").status("renamed").build(),
+                FileDiff.builder("src/BlankPrevious.java")
+                    .status("renamed")
+                    .patch("")
+                    .previousFilename("  ")
+                    .build(),
+                FileDiff.builder("new/Pure.java")
+                    .status("RENAMED")
+                    .patch("  ")
+                    .previousFilename("old/Pure.java")
+                    .build(),
+                FileDiff.builder("new/Edited.java")
+                    .status("renamed")
+                    .additions(1)
+                    .changes(1)
+                    .patch("@@ -1 +1 @@\n-old\n+new")
+                    .previousFilename("old/Edited.java")
+                    .build()));
 
     assertEquals(Map.of("old/Pure.java", "", "old/Edited.java", "new/Edited.java"), targets);
   }
@@ -2158,8 +2272,22 @@ class VerdictBuilderTest {
   void everyFileTheIgnoreListWithheldIsNamedInTheScopeNote() {
     // #935: java #124's scope note said only "1 pure rename omitted" while pom.xml, the file the
     // finding needed, was withheld and showed only as "…and 1 more file(s)".
-    var lock = new FileDiff("go/go.sum", "modified", 30, 2, 32, "@@ x");
-    var source = new FileDiff("go/main.go", "modified", 3, 1, 4, "@@ -1 +1 @@\n-a\n+b");
+    var lock =
+        FileDiff.builder("go/go.sum")
+            .status("modified")
+            .additions(30)
+            .deletions(2)
+            .changes(32)
+            .patch("@@ x")
+            .build();
+    var source =
+        FileDiff.builder("go/main.go")
+            .status("modified")
+            .additions(3)
+            .deletions(1)
+            .changes(4)
+            .patch("@@ -1 +1 @@\n-a\n+b")
+            .build();
     var ctx =
         ReviewContextLoader.ReviewContext.builder(
                 List.of(lock, source), () -> new DiffLineResolver(Map.of()))
@@ -2188,7 +2316,11 @@ class VerdictBuilderTest {
 
   @Test
   void pureRenameRollupIsInsertedIntoPositiveSummaryAsAiReviewScope() {
-    var pureRename = new FileDiff("new/Pure.java", "renamed", 0, 0, 0, null, "old/Pure.java");
+    var pureRename =
+        FileDiff.builder("new/Pure.java")
+            .status("renamed")
+            .previousFilename("old/Pure.java")
+            .build();
     var ctx =
         ReviewContextLoader.ReviewContext.builder(
                 List.of(pureRename), () -> new DiffLineResolver(Map.of()))
@@ -2253,7 +2385,14 @@ class VerdictBuilderTest {
     var patch = "@@ -0,0 +1,2 @@\n+A=1\n+KEY=" + key + " # thrillhousebot:allow-secret\n";
     var ctx =
         contextWithLineCapOmissions(
-            0, List.of(new FileDiff("deploy/prod.env", "added", 2, 0, 2, patch)));
+            0,
+            List.of(
+                FileDiff.builder("deploy/prod.env")
+                    .status("added")
+                    .additions(2)
+                    .changes(2)
+                    .patch(patch)
+                    .build()));
     var scanning =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
@@ -2287,8 +2426,22 @@ class VerdictBuilderTest {
     var carried =
         new SupersededFindingsCarryover.Carried(
             Stream.of(
-                    new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null),
-                    new ReviewResponse.Finding("low", "low", "b.java", 2, "u", "d", null, null))
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("t")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .confidence("low")
+                        .file("b.java")
+                        .line(2)
+                        .title("u")
+                        .description("d")
+                        .build())
                 .map(VerdictBuilderTest::verifiedEarlier)
                 .toList());
     // What the round did with them: a call got the first and its verifier turned it down; the
@@ -2422,7 +2575,15 @@ class VerdictBuilderTest {
   void everyScopeNoteSharesOneBlockquoteInAFixedOrder() {
     var carried =
         new SupersededFindingsCarryover.Carried(
-            Stream.of(new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null))
+            Stream.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("t")
+                        .description("d")
+                        .build())
                 .map(VerdictBuilderTest::verifiedEarlier)
                 .toList());
     var ctx = scopedContext(List.of("payments/"), carried, "it could not be read as a zip archive");
@@ -2504,7 +2665,13 @@ class VerdictBuilderTest {
       List<String> unmatched,
       SupersededFindingsCarryover.Carried carried,
       String coverageArtifactRefusal) {
-    var changed = new FileDiff("src/Main.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x");
+    var changed =
+        FileDiff.builder("src/Main.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1 +1 @@\n+x")
+            .build();
     return ReviewContextLoader.ReviewContext.builder(
             List.of(changed), () -> new DiffLineResolver(Map.of()))
         .diff("diff")
@@ -2537,7 +2704,14 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             (BlockingStrictness) null);
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var response = new ReviewResponse(List.of(hedged), List.of(), null);
 
     var result =
@@ -2567,8 +2741,14 @@ class VerdictBuilderTest {
   private static final ReviewResponse CARRIED_ROUND =
       new ReviewResponse(
           List.of(
-              new ReviewResponse.Finding(
-                  "medium", CARRIED_FILE, 166, "Undecodable content", "d", CARRIED_ANCHOR, null)),
+              ReviewResponse.Finding.builder()
+                  .risk("medium")
+                  .file(CARRIED_FILE)
+                  .line(166)
+                  .title("Undecodable content")
+                  .description("d")
+                  .suggestionOld(CARRIED_ANCHOR)
+                  .build()),
           List.of(),
           null);
 
@@ -2595,7 +2775,14 @@ class VerdictBuilderTest {
         .hasContext(true)
         .previousAiResponseJson(CARRIED_ROUND_JSON)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff(CARRIED_FILE, "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(CARRIED_FILE)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
@@ -2663,8 +2850,14 @@ class VerdictBuilderTest {
   private static final VerdictBuilder.DiffStats ONE_FILE = new VerdictBuilder.DiffStats(1, 1, 0);
 
   private static ReviewResponse.Finding aiFinding(String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "a.java", 1, "sink", "reaches a sink", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("a.java")
+        .line(1)
+        .title("sink")
+        .description("reaches a sink")
+        .build();
   }
 
   private static ReviewResponse responseWithFindings(ReviewResponse.Finding... findings) {
@@ -2787,8 +2980,7 @@ class VerdictBuilderTest {
             1,
             0,
             1,
-            new ReviewResult.TruncationDetail(
-                List.of("f.java"), List.of(), List.of(), List.of(), SummaryDegradation.NONE));
+            ReviewResult.TruncationDetail.builder().omittedFileNames(List.of("f.java")).build());
 
     var result =
         builder.buildResult(
@@ -2882,19 +3074,23 @@ class VerdictBuilderTest {
   @Test
   void aDisclosureWhoseUnverifiedFindingsAllLeftDisclosesNothing() {
     var secret =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "Config.java",
-            3,
-            SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (ghp_…, 40 chars)",
-            "d\n\n" + SecurityScan.PROVENANCE,
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Config.java")
+            .line(3)
+            .title(SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (ghp_…, 40 chars)")
+            .description("d\n\n" + SecurityScan.PROVENANCE)
+            .build();
     var posted = new ArrayList<>(postedFindings(1, 1).findings());
     posted.add(
-        new ReviewResponse.Finding(
-            "low", "medium", "a.java", 9, "No description", null, null, null));
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("medium")
+            .file("a.java")
+            .line(9)
+            .title("No description")
+            .build());
     posted.add(secret);
 
     var coverage =
@@ -2911,7 +3107,14 @@ class VerdictBuilderTest {
   void aFindingTheVerifierLeftUnscreenedCountsAsUncoveredThoughItHadNoDescription() {
     // The fail-open path gives a finding with no description the note itself, so a null
     // description on a posted finding never hides an unverified one.
-    var bare = new ReviewResponse.Finding("low", "high", "a.java", 4, "Bare", null, null, null);
+    var bare =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("a.java")
+            .line(4)
+            .title("Bare")
+            .build();
 
     var coverage =
         VerdictBuilder.postedCoverage(
@@ -2927,15 +3130,14 @@ class VerdictBuilderTest {
     // one is still a model finding the verifier screened.
     var lookalike =
         FindingVerificationService.markUnscreened(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "Config.java",
-                3,
-                SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (from the model)",
-                "The model's own words.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("Config.java")
+                .line(3)
+                .title(SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (from the model)")
+                .description("The model's own words.")
+                .build());
 
     assertEquals(
         new VerificationCoverage(1, 0),
@@ -3120,9 +3322,23 @@ class VerdictBuilderTest {
             new SecurityScan(true, true, 3.5, List.of()));
     var files =
         List.of(
-            new FileDiff("src/Main.java", "modified", 2, 0, 2, "@@ -1 +1 @@\n+int x = 1;"),
-            new FileDiff("src/Moved.java", "renamed", 0, 0, 0, "", "src/Old.java"),
-            new FileDiff("package-lock.json", "modified", 10, 0, 10, ""));
+            FileDiff.builder("src/Main.java")
+                .status("modified")
+                .additions(2)
+                .changes(2)
+                .patch("@@ -1 +1 @@\n+int x = 1;")
+                .build(),
+            FileDiff.builder("src/Moved.java")
+                .status("renamed")
+                .patch("")
+                .previousFilename("src/Old.java")
+                .build(),
+            FileDiff.builder("package-lock.json")
+                .status("modified")
+                .additions(10)
+                .changes(10)
+                .patch("")
+                .build());
     var reviewable = List.of(files.getFirst());
     var ctx =
         ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
@@ -3238,10 +3454,32 @@ class VerdictBuilderTest {
   @Test
   void checkFailOnModesControlConclusionWithoutChangingReviewState() {
     var medium =
-        new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "desc", null, null);
-    var low = new ReviewResponse.Finding("low", "high", "a.java", 2, "Low", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("desc")
+            .build();
+    var low =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("a.java")
+            .line(2)
+            .title("Low")
+            .description("desc")
+            .build();
     var highLowConf =
-        new ReviewResponse.Finding("high", "low", "a.java", 3, "Hedged", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("a.java")
+            .line(3)
+            .title("Hedged")
+            .description("desc")
+            .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
 
     var mediumResult =
@@ -3323,8 +3561,14 @@ class VerdictBuilderTest {
                 contextWithRepoCheckFailOn(CheckFailOn.ANY),
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "low", "high", "a.java", 2, "Low", "d", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("low")
+                            .confidence("high")
+                            .file("a.java")
+                            .line(2)
+                            .title("Low")
+                            .description("d")
+                            .build()),
                     List.of(),
                     null),
                 CI_CLEAR,
@@ -3338,8 +3582,14 @@ class VerdictBuilderTest {
                 contextWithRepoCheckFailOn(CheckFailOn.BLOCKING),
                 new ReviewResponse(
                     List.of(
-                        new ReviewResponse.Finding(
-                            "low", "high", "a.java", 2, "Low", "d", null, null)),
+                        ReviewResponse.Finding.builder()
+                            .risk("low")
+                            .confidence("high")
+                            .file("a.java")
+                            .line(2)
+                            .title("Low")
+                            .description("d")
+                            .build()),
                     List.of(),
                     null),
                 CI_CLEAR,
@@ -3357,7 +3607,15 @@ class VerdictBuilderTest {
     when(review.blockingStrictness()).thenReturn("balanced");
     when(review.checkFailOn()).thenReturn("medium");
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
-    var med = new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "d", null, null);
+    var med =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("d")
+            .build();
 
     var mediumBuilder =
         new VerdictBuilder(
@@ -3399,7 +3657,15 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             (CheckFailOn) null);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
-    var med = new ReviewResponse.Finding("medium", "high", "a.java", 1, "Med", "d", null, null);
+    var med =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("d")
+            .build();
     var res =
         nullBuilder.build(
             contextWithRepoCheckFailOn(null),
@@ -3439,15 +3705,27 @@ class VerdictBuilderTest {
     var prior =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "medium", "low", "src/Gone.java", 10, "Unsafe regex", "d", null, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("medium")
+                    .confidence("low")
+                    .file("src/Gone.java")
+                    .line(10)
+                    .title("Unsafe regex")
+                    .description("d")
+                    .build()),
             List.of(),
             null);
     var current =
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "high", "high", "src/Gone.java", 10, "Unsafe regex", "d", null, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("high")
+                    .file("src/Gone.java")
+                    .line(10)
+                    .title("Unsafe regex")
+                    .description("d")
+                    .build()),
             List.of(),
             null);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
@@ -3474,7 +3752,14 @@ class VerdictBuilderTest {
             List.of(), () -> new DiffLineResolver(Map.of()))
         .diff("diff")
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .reviewableFiles(List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder("a.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
         .verifiedWriters(KnownWriters.ALL)
         .repoSettings(
             new RepoSettings(
@@ -3493,7 +3778,15 @@ class VerdictBuilderTest {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
     var low =
         new ReviewResponse(
-            List.of(new ReviewResponse.Finding("low", "high", "a.java", 1, "Low", "d", null, null)),
+            List.of(
+                ReviewResponse.Finding.builder()
+                    .risk("low")
+                    .confidence("high")
+                    .file("a.java")
+                    .line(1)
+                    .title("Low")
+                    .description("d")
+                    .build()),
             List.of(),
             null);
 

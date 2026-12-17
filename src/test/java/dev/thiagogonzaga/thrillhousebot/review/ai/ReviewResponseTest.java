@@ -28,12 +28,26 @@ class ReviewResponseTest {
   @Test
   void compactConstructorShouldDefensivelyCopyFindings() {
     var findings = new ArrayList<ReviewResponse.Finding>();
-    findings.add(new ReviewResponse.Finding("high", "f", 1, "t", "d", null, null));
+    findings.add(
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("f")
+            .line(1)
+            .title("t")
+            .description("d")
+            .build());
 
     var response = new ReviewResponse(findings, null, null);
 
     // Modifying the original list should not affect the record's list
-    findings.add(new ReviewResponse.Finding("low", "f2", 2, "t2", "d2", null, null));
+    findings.add(
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .file("f2")
+            .line(2)
+            .title("t2")
+            .description("d2")
+            .build());
 
     assertEquals(1, response.findings().size());
   }
@@ -71,8 +85,15 @@ class ReviewResponseTest {
   void shouldStoreAllFields() {
     var findings =
         List.of(
-            new ReviewResponse.Finding(
-                "critical", "Secret.java", 10, "Key leak", "Hardcoded", "sk-123", "env var"));
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .file("Secret.java")
+                .line(10)
+                .title("Key leak")
+                .description("Hardcoded")
+                .suggestionOld("sk-123")
+                .suggestionNew("env var")
+                .build());
     var statuses = List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"));
     var summary =
         ReviewResponse.Summary.builder()

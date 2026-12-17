@@ -32,7 +32,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TestAssertionsTest {
 
   private static GitHubPullRequestClient.FileDiff file(String path, String patch) {
-    return new GitHubPullRequestClient.FileDiff(path, "modified", 1, 0, 1, patch);
+    return GitHubPullRequestClient.FileDiff.builder(path)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch(patch)
+        .build();
   }
 
   @Test

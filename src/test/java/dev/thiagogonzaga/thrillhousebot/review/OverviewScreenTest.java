@@ -45,18 +45,31 @@ class OverviewScreenTest {
 
   private static final List<FileDiff> FILES =
       List.of(
-          new FileDiff(
-              "src/main/java/dev/acme/SecretScanner.java", "added", 9, 0, 9, "+class S {}"),
-          new FileDiff("react/src/Dashboard.tsx", "added", 5, 0, 5, "+export function D() {}"),
-          new FileDiff(
-              "docs/CONFIG-REACT.md",
-              "added",
-              4,
-              0,
-              4,
-              "+| VITE_API_URL | url |\n+| VITE_PAGE_SIZE | 50 |"),
-          new FileDiff("react/src/main.tsx", "added", 3, 0, 3, "+render()"),
-          new FileDiff("img/logo.png", "added", 0, 0, 0, null));
+          FileDiff.builder("src/main/java/dev/acme/SecretScanner.java")
+              .status("added")
+              .additions(9)
+              .changes(9)
+              .patch("+class S {}")
+              .build(),
+          FileDiff.builder("react/src/Dashboard.tsx")
+              .status("added")
+              .additions(5)
+              .changes(5)
+              .patch("+export function D() {}")
+              .build(),
+          FileDiff.builder("docs/CONFIG-REACT.md")
+              .status("added")
+              .additions(4)
+              .changes(4)
+              .patch("+| VITE_API_URL | url |\n+| VITE_PAGE_SIZE | 50 |")
+              .build(),
+          FileDiff.builder("react/src/main.tsx")
+              .status("added")
+              .additions(3)
+              .changes(3)
+              .patch("+render()")
+              .build(),
+          FileDiff.builder("img/logo.png").status("added").build());
 
   private static ReviewResponse.Summary summary(
       String purpose, List<ReviewResponse.FileSummary> files) {

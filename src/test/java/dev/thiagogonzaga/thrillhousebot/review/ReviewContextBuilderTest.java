@@ -41,7 +41,12 @@ class ReviewContextBuilderTest {
   private static final Supplier<DiffLineResolver> RESOLVER = () -> new DiffLineResolver(Map.of());
 
   private static FileDiff file(String name) {
-    return new FileDiff(name, "modified", 1, 0, 1, "@@ -1 +1 @@\n+int x = 1;");
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -1 +1 @@\n+int x = 1;")
+        .build();
   }
 
   @Test
@@ -83,7 +88,8 @@ class ReviewContextBuilderTest {
             List.of(),
             RepoSettings.EMPTY,
             true,
-            CitedLocationResolver.RepositoryListing.NONE),
+            CitedLocationResolver.RepositoryListing.NONE,
+            true),
         built);
   }
 
@@ -148,7 +154,8 @@ class ReviewContextBuilderTest {
             List.of(Instant.EPOCH),
             new RepoSettings(List.of("docs/**"), List.of(), "coverage", "any", "repo", "pt-BR"),
             false,
-            CitedLocationResolver.RepositoryListing.of(null, "auth", "owner", "repo", "sha"));
+            CitedLocationResolver.RepositoryListing.of(null, "auth", "owner", "repo", "sha"),
+            false);
 
     var copy = original.toBuilder().build();
 

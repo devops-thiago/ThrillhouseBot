@@ -24,8 +24,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,7 +52,39 @@ class GenEnvScriptTest {
   private static final String GITHUB_URL_LINE = "\nGITHUB_URL=https://github.example.com\n";
   private static final String DASHBOARD_URL_LINE = "\nDASHBOARD_URL=https://bot.example.com\n";
 
+  private static final Pattern SESSION_KEY_LINE =
+      Pattern.compile("\nDASHBOARD_SESSION_KEY=(\\S+)\n");
+
   @TempDir Path workDir;
+
+  // #23: the bot refuses to start with dashboard OAuth on and no session key, and the .env this
+  // script writes sets both OAuth values, so it has to write a key too.
+  @Test
+  void writesAFreshSessionKeyWithoutPrintingIt() throws Exception {
+    var first = run(HOST, BOT_HOST);
+    assertEquals(0, first.exitCode(), first.output());
+    var firstKey = sessionKey(Files.readString(workDir.resolve(".env")));
+
+    var second = run(HOST, BOT_HOST);
+    assertEquals(0, second.exitCode(), second.output());
+    var secondKey = sessionKey(Files.readString(workDir.resolve(".env")));
+
+    assertTrue(
+        firstKey.matches("[A-Za-z0-9+/]{43}="),
+        "the session key is standard Base64 of 32 bytes, which Base64.getDecoder() accepts");
+    assertEquals(32, Base64.getDecoder().decode(firstKey).length, "the first key is 32 bytes");
+    assertEquals(32, Base64.getDecoder().decode(secondKey).length, "the second key is 32 bytes");
+    assertFalse(firstKey.equals(secondKey), "two runs write different keys");
+    assertTrue(first.output().contains("Session key : ✅ generated"), first.output());
+    assertFalse(first.output().contains(firstKey), "the first run does not print its key");
+    assertFalse(second.output().contains(secondKey), "the second run does not print its key");
+  }
+
+  private static String sessionKey(String env) {
+    var m = SESSION_KEY_LINE.matcher(env);
+    assertTrue(m.find(), env);
+    return m.group(1);
+  }
 
   @Test
   void writesTheGitHubAddressTheAppWasRegisteredOn() throws Exception {

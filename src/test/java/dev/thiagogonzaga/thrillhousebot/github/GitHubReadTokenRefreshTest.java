@@ -127,7 +127,14 @@ class GitHubReadTokenRefreshTest {
     doCallRealMethod()
         .when(client)
         .getPullRequestFiles(anyString(), anyString(), anyString(), anyString(), anyInt());
-    var files = List.of(new GitHubPullRequestClient.FileDiff("f", "added", 1, 0, 1, "@@"));
+    var files =
+        List.of(
+            GitHubPullRequestClient.FileDiff.builder("f")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("@@")
+                .build());
     when(client.getPullRequestFilesOnce(DEAD, "json", "o", "r", 7)).thenThrow(badCredentials());
     when(client.getPullRequestFilesOnce(FRESH, "json", "o", "r", 7)).thenReturn(files);
 

@@ -67,12 +67,26 @@ class SecurityScanTest {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 
   private static ReviewResponse.Finding modelFinding(
       String file, int line, String title, String description) {
-    return new ReviewResponse.Finding("high", "high", file, line, title, description, "old", "new");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .suggestionOld("old")
+        .suggestionNew("new")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
@@ -401,7 +415,14 @@ class SecurityScanTest {
         "@@ -1,1 +1,1 @@\n-x\n+# thrillhousebot:allow-secret\n@@ -9,0 +9,1 @@\n+KEY="
             + fake.googleApiKey()
             + "\n";
-    var file = new FileDiff("a.env", "modified", 2, 1, 3, patch);
+    var file =
+        FileDiff.builder("a.env")
+            .status("modified")
+            .additions(2)
+            .deletions(1)
+            .changes(3)
+            .patch(patch)
+            .build();
     assertEquals(1, merge(scan(true, false), response(), List.of(file)).findings().size());
   }
 
@@ -414,8 +435,8 @@ class SecurityScanTest {
                 List.of(
                     added("src/test/fixtures/tokens.txt", "t=" + token),
                     added("pkg/testdata/github.json", "{\"t\": \"" + token + "\"}"),
-                    new FileDiff("img.png", "added", 0, 0, 0, null),
-                    new FileDiff("huge.tf", "modified", 0, 0, 0, "")));
+                    FileDiff.builder("img.png").status("added").build(),
+                    FileDiff.builder("huge.tf").status("modified").patch("").build()));
     assertTrue(result.detections().isEmpty());
     assertTrue(result.scannedFiles().isEmpty());
   }
@@ -493,8 +514,16 @@ class SecurityScanTest {
             "Directory API token committed in source",
             "API token committed in source; the token plumbing it disables is dead")) {
       var model =
-          new ReviewResponse.Finding(
-              "critical", "high", "Main.kt", 2, title, "It reads `" + line + "`.", line, "x");
+          ReviewResponse.Finding.builder()
+              .risk("critical")
+              .confidence("high")
+              .file("Main.kt")
+              .line(2)
+              .title(title)
+              .description("It reads `" + line + "`.")
+              .suggestionOld(line)
+              .suggestionNew("x")
+              .build();
       var merged =
           merge(scan(true, false), response(model), List.of(added("Main.kt", "package pod", line)));
       assertEquals(1, merged.findings().size(), title);
@@ -693,13 +722,13 @@ class SecurityScanTest {
             scan(false, true),
             response(far),
             List.of(
-                new FileDiff(
-                    "Dockerfile",
-                    "added",
-                    lines.size(),
-                    0,
-                    lines.size(),
-                    "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines) + "\n")));
+                FileDiff.builder("Dockerfile")
+                    .status("added")
+                    .additions(lines.size())
+                    .changes(lines.size())
+                    .patch(
+                        "@@ -0,0 +1," + lines.size() + " @@\n+" + String.join("\n+", lines) + "\n")
+                    .build()));
     assertEquals(2, merged.findings().size());
   }
 
@@ -709,15 +738,15 @@ class SecurityScanTest {
     var value = fake.genericSecret(40);
     var line = "export const CALENDAR_API_TOKEN = \"" + value + "\";";
     var model =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            "node/src/config.js",
-            5,
-            "Committed calendar gateway API token in source",
-            "It reads `" + line + "`.",
-            line,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("node/src/config.js")
+            .line(5)
+            .title("Committed calendar gateway API token in source")
+            .description("It reads `" + line + "`.")
+            .suggestionOld(line)
+            .build();
     var merged =
         merge(
             scan(true, false),
@@ -762,19 +791,21 @@ class SecurityScanTest {
     var declaration = "  private static final String SCHEDULER_API_TOKEN = \"" + value + "\";";
     var use = "        env.getOrDefault(\"SCHEDULER_API_TOKEN\", SCHEDULER_API_TOKEN),";
     var model =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            file,
-            20,
-            "Scheduler API token committed as a source constant and used as default",
-            "Line 12 reads '"
-                + declaration.strip()
-                + "' and line 20 installs it as the fallback: '"
-                + use.strip()
-                + "'. The token must be rotated and removed from source.",
-            use,
-            "        Objects.requireNonNull(env.get(\"SCHEDULER_API_TOKEN\")),");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file(file)
+            .line(20)
+            .title("Scheduler API token committed as a source constant and used as default")
+            .description(
+                "Line 12 reads '"
+                    + declaration.strip()
+                    + "' and line 20 installs it as the fallback: '"
+                    + use.strip()
+                    + "'. The token must be rotated and removed from source.")
+            .suggestionOld(use)
+            .suggestionNew("        Objects.requireNonNull(env.get(\"SCHEDULER_API_TOKEN\")),")
+            .build();
     var merged =
         merge(
             scan(true, false),
@@ -791,17 +822,20 @@ class SecurityScanTest {
     var declaration = "val apiToken: String = \"" + value + "\"";
     var use = "                paymentToken = env[\"PAYMENT_API_TOKEN\"] ?: apiToken,";
     var model =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            file,
-            28,
-            "Payment gateway API token committed in source as a hardcoded fallback",
-            "The file commits the literal bearer token used to charge subscribers: '"
-                + declaration
-                + "', used by 'paymentToken = env[\"PAYMENT_API_TOKEN\"] ?: apiToken'.",
-            use,
-            "                paymentToken = env[\"PAYMENT_API_TOKEN\"] ?: error(\"unset\"),");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file(file)
+            .line(28)
+            .title("Payment gateway API token committed in source as a hardcoded fallback")
+            .description(
+                "The file commits the literal bearer token used to charge subscribers: '"
+                    + declaration
+                    + "', used by 'paymentToken = env[\"PAYMENT_API_TOKEN\"] ?: apiToken'.")
+            .suggestionOld(use)
+            .suggestionNew(
+                "                paymentToken = env[\"PAYMENT_API_TOKEN\"] ?: error(\"unset\"),")
+            .build();
     var merged =
         merge(
             scan(true, false),
@@ -849,31 +883,31 @@ class SecurityScanTest {
     // MEDIUM on the doc row, all three about the one fallback token.
     var value = fake.genericSecret(40);
     var useSite =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            "csharp/HoldsService/CatalogClient.cs",
-            25,
-            "Hardcoded catalog API token committed to the repository",
-            "A live-looking bearer credential is committed in source: private const string"
-                + " CatalogApiToken = \""
-                + value
-                + "\"; and it is used at line 25 (options.CatalogToken ?? CatalogApiToken).",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("csharp/HoldsService/CatalogClient.cs")
+            .line(25)
+            .title("Hardcoded catalog API token committed to the repository")
+            .description(
+                "A live-looking bearer credential is committed in source: private const string"
+                    + " CatalogApiToken = \""
+                    + value
+                    + "\"; and it is used at line 25 (options.CatalogToken ?? CatalogApiToken).")
+            .build();
     var docRow =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            "csharp/docs/CONFIG-CSHARP.md",
-            11,
-            "Documented default of 'none' for HOLDS_CATALOG_TOKEN contradicts the code",
-            "The configuration table states the default is none, but CatalogClient.cs line 25"
-                + " falls back to a constant when the variable is unset: 'options.CatalogToken ??"
-                + " CatalogApiToken'. An operator who leaves the key unset is silently sending a"
-                + " hardcoded token to the catalog.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file("csharp/docs/CONFIG-CSHARP.md")
+            .line(11)
+            .title("Documented default of 'none' for HOLDS_CATALOG_TOKEN contradicts the code")
+            .description(
+                "The configuration table states the default is none, but CatalogClient.cs line 25"
+                    + " falls back to a constant when the variable is unset: 'options.CatalogToken ??"
+                    + " CatalogApiToken'. An operator who leaves the key unset is silently sending a"
+                    + " hardcoded token to the catalog.")
+            .build();
     var merged = merge(scan(true, false), response(useSite, docRow), List.of(csharpCatalog(value)));
     assertOnlyTheScansFinding(merged, value);
   }
@@ -1013,7 +1047,12 @@ class SecurityScanTest {
         "a non-credential identifier in the title is no other key");
 
     var noFile =
-        new ReviewResponse.Finding("high", "high", null, 0, "Hardcoded apiToken", "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .title("Hardcoded apiToken")
+            .description("d")
+            .build();
     assertEquals(2, merge(scan(true, false), response(noFile), List.of(source)).findings().size());
   }
 
@@ -1108,31 +1147,32 @@ class SecurityScanTest {
 
     // The last line of an earlier hunk is not the line above it in the file.
     var twoHunks =
-        new FileDiff(
-            "Config.kt",
-            "modified",
-            1,
-            0,
-            2,
-            "@@ -1,1 +1,1 @@\n // Used when OTHER_API_TOKEN is not set\n"
-                + "@@ -9,0 +9,1 @@\n+val apiToken = \""
-                + value
-                + "\"\n");
+        FileDiff.builder("Config.kt")
+            .status("modified")
+            .additions(1)
+            .changes(2)
+            .patch(
+                "@@ -1,1 +1,1 @@\n // Used when OTHER_API_TOKEN is not set\n"
+                    + "@@ -9,0 +9,1 @@\n+val apiToken = \""
+                    + value
+                    + "\"\n")
+            .build();
     assertEquals(Set.of("apiToken"), aliasesOf(twoHunks));
 
     // A removed line is not in the new file (PatchLines leaves it out), so neither as a use site
     // nor as the line above does it tie its key to the secret.
     var replaced =
-        new FileDiff(
-            "Config.kt",
-            "modified",
-            1,
-            1,
-            2,
-            "@@ -1,1 +1,1 @@\n-legacy = env[\"LEGACY_PAYMENTS_KEY\"] ?: apiToken\n"
-                + "+val apiToken = \""
-                + value
-                + "\"\n");
+        FileDiff.builder("Config.kt")
+            .status("modified")
+            .additions(1)
+            .deletions(1)
+            .changes(2)
+            .patch(
+                "@@ -1,1 +1,1 @@\n-legacy = env[\"LEGACY_PAYMENTS_KEY\"] ?: apiToken\n"
+                    + "+val apiToken = \""
+                    + value
+                    + "\"\n")
+            .build();
     assertEquals(Set.of("apiToken"), aliasesOf(replaced));
   }
 
@@ -1673,15 +1713,16 @@ class SecurityScanTest {
   void anUnrelatedModelFindingIsKeptButCannotQuoteTheSecret() throws Exception {
     var key = fake.googleApiKey();
     var sameLineOtherDefect =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "web/maps.js",
-            1,
-            "Map is initialized before the DOM is ready",
-            "Call init after load.",
-            "const maps = init('" + key + "');",
-            "window.onload = () => init('" + key + "');");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("web/maps.js")
+            .line(1)
+            .title("Map is initialized before the DOM is ready")
+            .description("Call init after load.")
+            .suggestionOld("const maps = init('" + key + "');")
+            .suggestionNew("window.onload = () => init('" + key + "');")
+            .build();
     var farAway = modelFinding("web/maps.js", 40, "Leaked token in logs", "Mentions " + key + ".");
     var otherFile = modelFinding("web/other.js", 1, "Hardcoded secret", "Something else.");
     var merged =
@@ -1706,15 +1747,17 @@ class SecurityScanTest {
     var line = "static const char API_TOKEN[] = \"" + value + "\";";
     var redacted = "[redacted: " + value.substring(0, 4) + "…, 40 chars]";
     var quoting =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "src/client.c",
-            2,
-            "Header is included twice",
-            "Line 2 reads `" + line + "` and sits between two includes of the same header.",
-            line,
-            "#include \"client.h\"\n" + line);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("src/client.c")
+            .line(2)
+            .title("Header is included twice")
+            .description(
+                "Line 2 reads `" + line + "` and sits between two includes of the same header.")
+            .suggestionOld(line)
+            .suggestionNew("#include \"client.h\"\n" + line)
+            .build();
     var merged =
         merge(
             scan(true, false),
@@ -1886,25 +1929,25 @@ class SecurityScanTest {
     var s = scan(false, true);
     var earlier = s.merge(response(), s.scan(files), List.of(), Set.of()).findings().get(0);
     var elsewhere =
-        new ReviewResponse.Finding(
-            earlier.risk(),
-            earlier.confidence(),
-            earlier.file(),
-            earlier.line(),
-            earlier.title(),
-            earlier.description(),
-            "USER admin",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(earlier.risk())
+            .confidence(earlier.confidence())
+            .file(earlier.file())
+            .line(earlier.line())
+            .title(earlier.title())
+            .description(earlier.description())
+            .suggestionOld("USER admin")
+            .build();
     var otherFile =
-        new ReviewResponse.Finding(
-            earlier.risk(),
-            earlier.confidence(),
-            "go/Dockerfile",
-            earlier.line(),
-            earlier.title(),
-            earlier.description(),
-            earlier.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(earlier.risk())
+            .confidence(earlier.confidence())
+            .file("go/Dockerfile")
+            .line(earlier.line())
+            .title(earlier.title())
+            .description(earlier.description())
+            .suggestionOld(earlier.suggestionOld())
+            .build();
 
     var merged =
         s.merge(response(), s.scan(files), List.of(), Set.of(), List.of(elsewhere, otherFile));
@@ -1917,19 +1960,20 @@ class SecurityScanTest {
     // #1260: the title and the provenance line are what identify a scan finding, so both are
     // spelled out here as an earlier release stored them.
     var saved =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "Dockerfile",
-            2,
-            "Security scan: final image stage runs as root",
-            """
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("Dockerfile")
+            .line(2)
+            .title("Security scan: final image stage runs as root")
+            .description(
+                """
             Earlier wording.
 
             _Raised by the deterministic security scan: a pattern match on the added lines, not \
-            model output, so it is not put to the second-pass verifier._""",
-            "USER root",
-            null);
+            model output, so it is not put to the second-pass verifier._""")
+            .suggestionOld("USER root")
+            .build();
     var files = List.of(added("Dockerfile", "FROM rust:1.80", "USER root"));
     var s = scan(false, true);
 
@@ -2023,7 +2067,13 @@ class SecurityScanTest {
                 "@@ -40,1 +41,1 @@",
                 " " + fake.pemBodyLine())
             + "\n";
-    var file = new FileDiff("Keys.java", "modified", 1, 0, 1, patch);
+    var file =
+        FileDiff.builder("Keys.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch(patch)
+            .build();
     assertTrue(scan(true, false).scan(List.of(file)).detections().isEmpty());
   }
 
@@ -2079,15 +2129,16 @@ class SecurityScanTest {
     // the anchor half of its key is the same under both forms.
     assertNull(posted.suggestionOld());
     var postedEarlier =
-        new ReviewResponse.Finding(
-            posted.risk(),
-            posted.confidence(),
-            posted.file(),
-            posted.line(),
-            posted.title().replace(newForm, earlierForm),
-            posted.description(),
-            posted.suggestionOld(),
-            posted.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk(posted.risk())
+            .confidence(posted.confidence())
+            .file(posted.file())
+            .line(posted.line())
+            .title(posted.title().replace(newForm, earlierForm))
+            .description(posted.description())
+            .suggestionOld(posted.suggestionOld())
+            .suggestionNew(posted.suggestionNew())
+            .build();
 
     var asPrevious = s.merge(response(), s.scan(files), List.of(postedEarlier), Set.of());
     assertTrue(asPrevious.findings().isEmpty(), asPrevious.findings().toString());
@@ -2106,15 +2157,14 @@ class SecurityScanTest {
 
     // Another title is another finding, as before.
     var other =
-        new ReviewResponse.Finding(
-            posted.risk(),
-            posted.confidence(),
-            posted.file(),
-            posted.line(),
-            posted.title().replace(newForm, "x…, 9 chars"),
-            posted.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(posted.risk())
+            .confidence(posted.confidence())
+            .file(posted.file())
+            .line(posted.line())
+            .title(posted.title().replace(newForm, "x…, 9 chars"))
+            .description(posted.description())
+            .build();
     assertEquals(1, s.merge(response(), s.scan(files), List.of(other), Set.of()).findings().size());
   }
 
@@ -2192,8 +2242,13 @@ class SecurityScanTest {
             List.of(
                 previous.get(0),
                 model,
-                new ReviewResponse.Finding(
-                    "high", "high", null, 1, previous.get(1).title(), "d", null, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("high")
+                    .line(1)
+                    .title(previous.get(1).title())
+                    .description("d")
+                    .build()),
             Set.of(1));
     assertTrue(untouched.previousFindingsStatus().isEmpty());
   }
@@ -2317,7 +2372,8 @@ class SecurityScanTest {
   @Test
   void contextLinesAreNotScannedForSecrets() {
     var patch = "@@ -1,1 +1,2 @@\n K=" + fake.googleApiKey() + "\n+X=1\n";
-    var file = new FileDiff("a.env", "modified", 1, 0, 1, patch);
+    var file =
+        FileDiff.builder("a.env").status("modified").additions(1).changes(1).patch(patch).build();
     assertTrue(merge(scan(true, false), response(), List.of(file)).findings().isEmpty());
   }
 
@@ -2340,7 +2396,14 @@ class SecurityScanTest {
             + "\n";
     var redactions =
         scan(true, false)
-            .scan(List.of(new FileDiff("k.pem", "modified", 2, 0, 2, patch)))
+            .scan(
+                List.of(
+                    FileDiff.builder("k.pem")
+                        .status("modified")
+                        .additions(2)
+                        .changes(2)
+                        .patch(patch)
+                        .build()))
             .redactions();
     assertEquals(List.of(body), redactions.stream().map(SecurityScan.Redaction::literal).toList());
   }
@@ -2360,7 +2423,14 @@ class SecurityScanTest {
             + "\n";
     var redactions =
         scan(true, false)
-            .scan(List.of(new FileDiff("k.pem", "modified", 3, 0, 3, patch)))
+            .scan(
+                List.of(
+                    FileDiff.builder("k.pem")
+                        .status("modified")
+                        .additions(3)
+                        .changes(3)
+                        .patch(patch)
+                        .build()))
             .redactions();
     assertEquals(List.of(body), redactions.stream().map(SecurityScan.Redaction::literal).toList());
   }
@@ -2424,16 +2494,41 @@ class SecurityScanTest {
     var files = List.of(added("app.env", "T=" + fake.githubToken()));
     var raised = s.merge(response(), s.scan(files), List.of(), Set.of()).findings().get(0);
     var noFile =
-        new ReviewResponse.Finding("critical", "high", null, 1, raised.title(), "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .line(1)
+            .title(raised.title())
+            .description("d")
+            .build();
     var otherTitle =
-        new ReviewResponse.Finding(
-            "critical", "high", "app.env", 1, "Hardcoded token", "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("app.env")
+            .line(1)
+            .title("Hardcoded token")
+            .description("d")
+            .build();
     var otherFile =
-        new ReviewResponse.Finding(
-            "critical", "high", "other.env", 1, raised.title(), "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("other.env")
+            .line(1)
+            .title(raised.title())
+            .description("d")
+            .build();
     var otherScanTitle =
-        new ReviewResponse.Finding(
-            "high", "high", "app.env", 1, SecurityRule.HOST_NAMESPACE.iacTitle(), "d", "x", null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("app.env")
+            .line(1)
+            .title(SecurityRule.HOST_NAMESPACE.iacTitle())
+            .description("d")
+            .suggestionOld("x")
+            .build();
     var merged =
         s.merge(
             response(),
@@ -2458,15 +2553,16 @@ class SecurityScanTest {
   // --- a standing decline (#982) ---
 
   private static ReviewResponse.Finding at(ReviewResponse.Finding finding, String file, int line) {
-    return new ReviewResponse.Finding(
-        finding.risk(),
-        finding.confidence(),
-        file,
-        line,
-        finding.title(),
-        finding.description(),
-        finding.suggestionOld(),
-        finding.suggestionNew());
+    return ReviewResponse.Finding.builder()
+        .risk(finding.risk())
+        .confidence(finding.confidence())
+        .file(file)
+        .line(line)
+        .title(finding.title())
+        .description(finding.description())
+        .suggestionOld(finding.suggestionOld())
+        .suggestionNew(finding.suggestionNew())
+        .build();
   }
 
   private static ReviewResponse mergeAfterDecline(
@@ -2526,15 +2622,15 @@ class SecurityScanTest {
             .findings()
             .get(0);
     var legacy =
-        new ReviewResponse.Finding(
-            raised.risk(),
-            raised.confidence(),
-            raised.file(),
-            raised.line(),
-            raised.title(),
-            raised.description().substring(0, raised.description().indexOf("\n\n<!--")),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(raised.risk())
+            .confidence(raised.confidence())
+            .file(raised.file())
+            .line(raised.line())
+            .title(raised.title())
+            .description(
+                raised.description().substring(0, raised.description().indexOf("\n\n<!--")))
+            .build();
     assertNull(SecurityScan.fingerprintOf(legacy.description()));
     assertNull(SecurityScan.fingerprintOf(null));
 
@@ -2627,25 +2723,25 @@ class SecurityScanTest {
     var s = scan(false, true);
     var raised = s.merge(response(), s.scan(files), List.of(), Set.of()).findings().get(0);
     var otherAnchor =
-        new ReviewResponse.Finding(
-            raised.risk(),
-            raised.confidence(),
-            raised.file(),
-            raised.line(),
-            raised.title(),
-            raised.description(),
-            "USER 0",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(raised.risk())
+            .confidence(raised.confidence())
+            .file(raised.file())
+            .line(raised.line())
+            .title(raised.title())
+            .description(raised.description())
+            .suggestionOld("USER 0")
+            .build();
     var otherTitle =
-        new ReviewResponse.Finding(
-            raised.risk(),
-            raised.confidence(),
-            raised.file(),
-            raised.line(),
-            SecurityRule.PUBLIC_BUCKET.iacTitle(),
-            raised.description(),
-            raised.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(raised.risk())
+            .confidence(raised.confidence())
+            .file(raised.file())
+            .line(raised.line())
+            .title(SecurityRule.PUBLIC_BUCKET.iacTitle())
+            .description(raised.description())
+            .suggestionOld(raised.suggestionOld())
+            .build();
     var modelOwn = modelFinding(raised.file(), raised.line(), "Runs as root", "USER root");
     var noFile = at(raised, null, raised.line());
 
@@ -2883,15 +2979,14 @@ class SecurityScanTest {
             .description()
             .replaceFirst("scan-content=\\S+ -->", "scan-content=" + marker + " -->");
     assertTrue(description.endsWith("<!-- thrillhousebot:scan-content=" + marker + " -->"));
-    return new ReviewResponse.Finding(
-        finding.risk(),
-        finding.confidence(),
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        description,
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(finding.risk())
+        .confidence(finding.confidence())
+        .file(finding.file())
+        .line(finding.line())
+        .title(finding.title())
+        .description(description)
+        .build();
   }
 
   /** What the unkeyed marker of 0.7.0 held for a line: anyone can compute it. */
@@ -3182,15 +3277,17 @@ class SecurityScanTest {
   }
 
   private static ReviewResponse.Finding commentFinding(String file, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "medium",
-        "medium",
-        file,
-        20,
-        "Comment claims serial-board access that no daemon source performs",
-        "Nothing opens /dev/ttyUSB0, so the comment justifying `USER root` is false.",
-        "# The locker controller board is driven over /dev/ttyUSB0, which needs root.\nUSER root",
-        suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("medium")
+        .file(file)
+        .line(20)
+        .title("Comment claims serial-board access that no daemon source performs")
+        .description("Nothing opens /dev/ttyUSB0, so the comment justifying `USER root` is false.")
+        .suggestionOld(
+            "# The locker controller board is driven over /dev/ttyUSB0, which needs root.\nUSER root")
+        .suggestionNew(suggestionNew)
+        .build();
   }
 
   /**
@@ -3232,11 +3329,36 @@ class SecurityScanTest {
         SecurityScan.removesDetectedLine(keeps, modelFinding("c/Dockerfile", 20, "t", "d")));
     assertFalse(
         SecurityScan.removesDetectedLine(
-            keeps, new ReviewResponse.Finding("medium", "high", "f", 1, "t", "d", " ", null)));
+            keeps,
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("t")
+                .description("d")
+                .suggestionOld(" ")
+                .build()));
     assertFalse(
         SecurityScan.removesDetectedLine(
-            new ReviewResponse.Finding("medium", "high", "f", 1, "t", "d", null, "USER app"),
-            new ReviewResponse.Finding("medium", "high", "f", 1, "t", "d", "USER root", null)));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("t")
+                .description("d")
+                .suggestionNew("USER app")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("t")
+                .description("d")
+                .suggestionOld("USER root")
+                .build()));
   }
 
   /**

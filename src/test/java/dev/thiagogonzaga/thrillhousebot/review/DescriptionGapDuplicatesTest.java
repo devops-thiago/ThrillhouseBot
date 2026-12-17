@@ -30,11 +30,13 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Two bullets of Description vs. Implementation become one only on identity: a gap that repeats a
- * record's issue and criterion word for word, and the criterion a finding citing the issue takes
- * the line of. Words two bullets share, or a line of code both cite, never make them one: a gap,
- * its evidence or a finding's bullet lost to a wrong match is worse than a gap listed twice. The
- * ribbon's "Description gaps N" counts the bullets shown, whatever they are. Every round runs in
- * the bot's order ({@link DescriptionSectionFixture.Round}).
+ * record's issue and criterion word for word, a {@code Linked issue} gap quoting the criterion up
+ * to a word or clause break, or a gap without that opening quoting only the whole criterion, and
+ * the criterion a finding citing the issue takes the line of. Words two bullets share, or a line of
+ * code both cite, never make them one: a gap, its evidence or a finding's bullet lost to a wrong
+ * match is worse than a gap listed twice. The ribbon's "Description gaps N" counts the bullets
+ * shown, whatever they are. Every round runs in the bot's order ({@link
+ * DescriptionSectionFixture.Round}).
  */
 class DescriptionGapDuplicatesTest {
 
@@ -319,6 +321,59 @@ class DescriptionGapDuplicatesTest {
         Round.NONE.next(List.of(body), List.of(), ISSUE_9, UPLOAD_PR, List.of(unmet(SIZE, note)));
 
     assertEquals(sorted(body, line(9, SIZE, note)), counted(round), round.posted());
+  }
+
+  private static final String EXPIRY_422 =
+      "Registration rejects any unit whose expiry is more than 42 days after its collection time"
+          + " with HTTP 422";
+
+  /** ThrillhouseBot-test#291, the issue #293 is linked to. */
+  private static final String ISSUE_291 =
+      issue(
+          291,
+          "Blood bank unit expiry tracker",
+          "Units can be registered over HTTP and a duplicate unit id is not registered twice",
+          "A scheduled sweep removes expired units and alerts the duty officer",
+          "Units expiring within a configurable warning window can be listed",
+          EXPIRY_422);
+
+  @Test
+  void theSummaryOf293ListsTheCriterionOnceWhenAGapQuotesItWithoutTheLinkedIssueOpening() {
+    // #1770: round 22 listed the gap and the record's line for the one criterion.
+    var gap =
+        "The description and issue list no behavior for the acceptance criterion that \""
+            + EXPIRY_422
+            + "\"; no changed file declares a validation returning HTTP 422.";
+    var note = "register() stores the unit without comparing its expiry to its collection time";
+
+    var round =
+        Round.NONE.next(List.of(gap), List.of(), ISSUE_291, "", List.of(unmet(EXPIRY_422, note)));
+
+    assertEquals(List.of(line(291, EXPIRY_422, note)), counted(round), round.posted());
+  }
+
+  private static final String SNOOZE =
+      "Staff can snooze a reminder for 1 to 14 days; snooze requests longer than 14 days are"
+          + " rejected with a validation error";
+
+  /** The #301 gap carried from round 21 (#1770): the criterion quoted up to its semicolon. */
+  private static final String SNOOZE_GAP =
+      "Linked issue #284: \"Staff can snooze a reminder for 1 to 14 days\" — no changed file"
+          + " declares any snooze handling or validation.";
+
+  @Test
+  void theSummaryOf301ListsTheSnoozeCriterionOnceWhetherItsGapIsFreshOrCarried() {
+    var note = "no changed file reads a snooze length";
+    var expected = List.of(line(284, SNOOZE, note));
+
+    var fresh =
+        Round.NONE.next(
+            List.of(SNOOZE_GAP), List.of(), ISSUE_284, "", List.of(unmet(SNOOZE, note)));
+    assertEquals(expected, counted(fresh), fresh.posted());
+    var carried =
+        after(List.of(SNOOZE_GAP))
+            .next(List.of(), List.of(), ISSUE_284, "", List.of(unmet(SNOOZE, note)));
+    assertEquals(expected, counted(carried), carried.posted());
   }
 
   @Test

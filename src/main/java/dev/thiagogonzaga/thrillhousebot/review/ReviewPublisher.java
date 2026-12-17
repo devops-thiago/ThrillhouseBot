@@ -27,7 +27,6 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
-import dev.thiagogonzaga.thrillhousebot.review.ai.TruncationReport;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -51,6 +50,19 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
  */
 @ApplicationScoped
 public class ReviewPublisher {
+
+  /**
+   * What a review says when the round's summary could not be published (#1799): a read of the
+   * conversation, the write itself or the bot's own rendering failed, and the summary comment on
+   * the pull request is an earlier round's, or missing. It names none of the three, so it is true
+   * of each, and nothing else on the pull request says so.
+   */
+  static final String SUMMARY_NOT_UPDATED_NOTICE =
+      """
+      > ⚠️ **The summary comment could not be updated for this head.** Its counts and lists may \
+      be missing or out of date.
+
+      """;
 
   private static final String FOUND = " found ";
   private static final String REVIEW_CHANGES_REQUESTED = "CHANGES_REQUESTED";
@@ -78,6 +90,7 @@ public class ReviewPublisher {
   private final BotIdentity botIdentity;
   private final PendingReviewGuard pendingReviewGuard;
   private final ApprovalWithdrawals approvalWithdrawals;
+  private final StrandedThreads strandedThreads;
 
   /**
    * The summary comment the running round wrote, or found already holding its summary, by pull
@@ -100,7 +113,8 @@ public class ReviewPublisher {
       PrLabeler labeler,
       ThrillhouseConfig config,
       BotIdentity botIdentity,
-      PendingReviewGuard pendingReviewGuard) {
+      PendingReviewGuard pendingReviewGuard,
+      StrandedThreads strandedThreads) {
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
     this.reviewThreadService = reviewThreadService;
@@ -110,6 +124,7 @@ public class ReviewPublisher {
     this.botIdentity = botIdentity;
     this.pendingReviewGuard = pendingReviewGuard;
     this.approvalWithdrawals = new ApprovalWithdrawals(reviewClient, config, botIdentity);
+    this.strandedThreads = strandedThreads;
     this.inlineThreads =
         new InlineFindingThreads(
             reviewClient, reviewThreadService, suggestionFormatter, config, botIdentity);
@@ -175,11 +190,22 @@ public class ReviewPublisher {
    *     of the round that is routed to "Things to double-check" listed there. An edit in place sets
    *     it too, although it does not stand in for the outcome. It is unset when an earlier finding
    *     raised again at a lower severity is listed at its earlier one instead
+   * @param writeFailed whether the round had a summary to write and GitHub did not take it, so the
+   *     summary comment on the pull request does not describe this head (#1799). Unset for a round
+   *     with no summary to write
    */
-  record SummaryOutcome(boolean standsIn, boolean listsDoubleCheck) {
+  record SummaryOutcome(boolean standsIn, boolean listsDoubleCheck, boolean writeFailed) {
 
-    /** No summary comment was written for the round. */
+    /** No summary comment was written for the round, and none was to be. */
     static final SummaryOutcome NONE = new SummaryOutcome(false, false);
+
+    /** The round's summary write failed: like {@link #NONE}, but the review says so. */
+    static final SummaryOutcome FAILED = new SummaryOutcome(false, false, true);
+
+    /** A write that left the comment on the pull request, or none that was due. */
+    SummaryOutcome(boolean standsIn, boolean listsDoubleCheck) {
+      this(standsIn, listsDoubleCheck, false);
+    }
   }
 
   /**
@@ -527,10 +553,15 @@ public class ReviewPublisher {
    * nothing. When several carry the marker (a summary re-posted by an older version, or by the
    * fallback below), the newest is the one edited. An unchanged body is not rewritten, so a round
    * that renders the same summary spends no write. A new comment is posted when no summary is found
-   * (a maintainer deleted it), or when the edit fails: a failed edit must not cost the pull request
-   * its current summary, so the round posts it fresh and logs why. The edit goes through the same
-   * paced, retried, budgeted write path as every other comment, so a failure reaching here is one
-   * that path already gave up on.
+   * (a maintainer deleted it), or when the bot can no longer edit the one found: GitHub answers the
+   * edit with a 404 or 410 (the comment went between the read and the edit), or with a 403 that is
+   * not a rate limit (a summary another configured bot login posted). That must not cost the pull
+   * request its current summary, so the round posts it fresh and logs why. An edit that fails any
+   * other way (a 5xx, a throttle the retry gave up on, a refused payload, no answer) is rethrown
+   * instead (#1799): the comment is still there and editable, and a new one would leave two
+   * summaries; the orchestrator then has the review say the summary was not updated. The edit goes
+   * through the same paced, retried, budgeted write path as every other comment, repeated on a
+   * gateway failure too, so a failure reaching here is one that path already gave up on.
    *
    * <p>Two rounds never edit the comment at once: the dispatcher runs a pull request's reviews one
    * at a time, and a run whose head moved while it ran stands down before its first write (#806),
@@ -550,16 +581,23 @@ public class ReviewPublisher {
       return;
     }
     var comment = existing.get();
-    summaryOfRound.put(summaryKey(owner, repo, prNumber), comment.id());
+    var key = summaryKey(owner, repo, prNumber);
     if (request.body().equals(comment.rawBody())) {
       Log.debugf(
           "Summary comment %d on %s/%s #%d is already current — not editing it",
           comment.id(), owner, repo, prNumber);
+      summaryOfRound.put(key, comment.id());
       return;
     }
     try {
       commentClient.updateComment(auth, ACCEPT, owner, repo, comment.id(), request);
-    } catch (RuntimeException e) {
+    } catch (WebApplicationException e) {
+      if (!commentNotEditable(e)) {
+        // #1799: the comment is still on the pull request, and a new one would leave it two
+        // summaries. A failure with no answer at all (a timeout) is not caught here, for the same
+        // reason.
+        throw e;
+      }
       Log.warnf(
           e,
           "Failed to edit summary comment %d on %s/%s #%d — posting the current summary as a new"
@@ -568,9 +606,27 @@ public class ReviewPublisher {
           owner,
           repo,
           prNumber);
-      summaryOfRound.remove(summaryKey(owner, repo, prNumber));
       createSummaryComment(auth, owner, repo, prNumber, request);
+      return;
     }
+    // Kept only once the edit landed: a round whose edit failed holds no comment to correct.
+    summaryOfRound.put(key, comment.id());
+  }
+
+  /**
+   * Whether the bot can no longer edit the comment, which is when the summary is posted fresh: it
+   * is gone (a 404, or a 410, as for a comment a maintainer deleted between the read and the edit),
+   * or GitHub refuses the bot for want of permission (a 403 that is not a rate limit), as for a
+   * summary another of the configured bot logins posted, which every later round would otherwise
+   * find and fail on again. Any other failure leaves an editable comment on the pull request: a 5xx
+   * says nothing about it, and a throttle (429, or a 403 rate limit) or a refused payload refused
+   * the edit, not the comment, so a new one would be a second summary (#1799).
+   */
+  private static boolean commentNotEditable(WebApplicationException failure) {
+    var status = failure.getResponse().getStatus();
+    return status == 404
+        || status == 410
+        || GitHubApiError.of(failure).filter(GitHubApiError::isPermissionRefusal).isPresent();
   }
 
   /**
@@ -647,8 +703,11 @@ public class ReviewPublisher {
    * surfaced. Best-effort: a failure to post it is logged, not propagated. The retry it advises
    * mentions the bot as this installation's {@linkplain BotIdentity#primaryMention() primary
    * mention}, which is a name the bot answers to, written for a code span as /help writes it.
+   * {@code threadsLeft} is how many inline comments the failed round posted on their own that may
+   * still be on the pull request (#1767); the notice says so when there are any, since no later
+   * round reads a failed round's findings.
    */
-  void postFailureNotice(String auth, String owner, String repo, int prNumber) {
+  void postFailureNotice(String auth, String owner, String repo, int prNumber, int threadsLeft) {
     postFailureNoticeComment(
         auth,
         owner,
@@ -657,7 +716,26 @@ public class ReviewPublisher {
         OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(botIdentity))
             + "\n\nThe review service encountered an error. Please reply with `/review` or `@"
             + MarkdownSafe.inlineCode(botIdentity.primaryMention())
-            + " review` to retry.");
+            + " review` to retry."
+            + threadsLeftNote(threadsLeft));
+  }
+
+  private static String threadsLeftNote(int threadsLeft) {
+    if (threadsLeft <= 0) {
+      return "";
+    }
+    return threadsLeft == 1
+        ? """
+
+
+            An inline comment this attempt posted may still be on the pull request. Later \
+            reviews do not track it, so resolve it by hand once it is dealt with."""
+        : """
+
+
+            COUNT inline comments this attempt posted may still be on the pull request. Later \
+            reviews do not track them, so resolve them by hand once they are dealt with."""
+            .replace("COUNT", Integer.toString(threadsLeft));
   }
 
   /**
@@ -669,9 +747,10 @@ public class ReviewPublisher {
    * the completion and prompt tokens the provider billed. It advises raising the setting only when
    * the billed completion reached it; a stop short of the cap is a provider-side bound a higher
    * setting will not move, and the notice says so rather than sending the operator to it (#895).
+   * {@code explanation} is that part, {@code TruncationReport.failureExplanation}.
    */
   void postTruncationFailureNotice(
-      String auth, String owner, String repo, int prNumber, TruncationReport report) {
+      String auth, String owner, String repo, int prNumber, String explanation) {
     postFailureNoticeComment(
         auth,
         owner,
@@ -683,11 +762,7 @@ public class ReviewPublisher {
             The model's response was cut on a length limit (`finish_reason=length`), so the \
             review output was incomplete."""
             + " "
-            + report.describe(TruncationReport.MARKDOWN)
-            + (report.advisesASettingChange()
-                ? " Retrying without that change would be cut the same way; make it, then run"
-                    + " `/review` again."
-                : ""));
+            + explanation);
   }
 
   /**
@@ -745,6 +820,11 @@ public class ReviewPublisher {
    *     reader to a summary that lacks the items
    * @param inlineComments the PR's inline comments as this run's context load read them, which the
    *     still-open list links its rows to (#1436), and whether that read is complete
+   * @param priorReviewsRead false when that fetch failed, so {@code priorReviews} cannot tell a
+   *     review posted before this round from one this round posted (#1767)
+   * @param summaryNotUpdated true when this round's summary write failed ({@link
+   *     SummaryOutcome#writeFailed()}), so the review body says the summary comment does not
+   *     describe this head (#1799)
    */
   record PostReviewRequest(
       String auth,
@@ -761,7 +841,9 @@ public class ReviewPublisher {
       Function<Finding, String> basis,
       boolean summaryListsDoubleCheck,
       InlineComments inlineComments,
-      Function<Finding, String> provenance) {
+      Function<Finding, String> provenance,
+      boolean priorReviewsRead,
+      boolean summaryNotUpdated) {
     PostReviewRequest {
       followUpDeltaSection = java.util.Objects.requireNonNullElse(followUpDeltaSection, "");
       priorReviews = List.copyOf(java.util.Objects.requireNonNullElse(priorReviews, List.of()));
@@ -770,151 +852,181 @@ public class ReviewPublisher {
           java.util.Objects.requireNonNullElse(provenance, InlineFindingThreads.NO_PROVENANCE);
     }
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        Function<Finding, String> basis,
-        boolean summaryListsDoubleCheck,
-        InlineComments inlineComments) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          basis,
-          summaryListsDoubleCheck,
-          inlineComments,
-          InlineFindingThreads.NO_PROVENANCE);
+    /**
+     * Starts a request for one pull request, named as GitHub names it: owner, repository, number.
+     * Four more components have no default: the token, the head commit, the round's result and the
+     * line resolver. Each is set by name, and {@link Builder#build} refuses a request that leaves
+     * one out.
+     *
+     * <p>Every other component starts as a caller with nothing more to report: no summary posted,
+     * so no review-suppressing skip can fire; no previous round, so nothing is named as closed; an
+     * empty follow-up delta section; no prior reviews, so the summary-only skip never fires and the
+     * review posts (#1144), and those prior reviews counted as listed (#1767); no basis and no
+     * provenance; a summary that does not list the double-check items; and no inline comment
+     * needed. {@code basis} and {@code provenance} share a type, as {@code summaryPosted} and
+     * {@code summaryListsDoubleCheck} do, so each is set by name.
+     */
+    static Builder builder(String owner, String repo, int prNumber) {
+      return new Builder(owner, repo, prNumber);
     }
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        Function<Finding, String> basis) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          basis,
-          false);
+    /**
+     * A builder holding every component of this request, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    Builder toBuilder() {
+      return new Builder(owner, repo, prNumber)
+          .auth(auth)
+          .commitSha(commitSha)
+          .result(result)
+          .lineResolver(lineResolver)
+          .summaryPosted(summaryPosted)
+          .previousFindings(previousFindings)
+          .followUpDeltaSection(followUpDeltaSection)
+          .priorReviews(priorReviews)
+          .basis(basis)
+          .summaryListsDoubleCheck(summaryListsDoubleCheck)
+          .inlineComments(inlineComments)
+          .provenance(provenance)
+          .priorReviewsRead(priorReviewsRead)
+          .summaryNotUpdated(summaryNotUpdated);
     }
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews,
-        Function<Finding, String> basis,
-        boolean summaryListsDoubleCheck) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          basis,
-          summaryListsDoubleCheck,
-          InlineComments.NONE);
-    }
+    /**
+     * Builds a {@link PostReviewRequest} by component name; see {@link PostReviewRequest#builder}.
+     */
+    static final class Builder {
+      private final String owner;
+      private final String repo;
+      private final int prNumber;
+      private String auth;
+      private String commitSha;
+      private ReviewResult result;
+      private DiffLineResolver lineResolver;
+      private boolean summaryPosted;
+      private List<ReviewResponse.Finding> previousFindings = List.of();
+      private String followUpDeltaSection = "";
+      private List<GitHubReviewClient.ReviewResponse> priorReviews = List.of();
+      private Function<Finding, String> basis = InlineFindingThreads.NO_BASIS;
+      private boolean summaryListsDoubleCheck;
+      private InlineComments inlineComments = InlineComments.NONE;
+      private Function<Finding, String> provenance = InlineFindingThreads.NO_PROVENANCE;
+      private boolean priorReviewsRead = true;
+      private boolean summaryNotUpdated;
 
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings,
-        String followUpDeltaSection,
-        List<GitHubReviewClient.ReviewResponse> priorReviews) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          followUpDeltaSection,
-          priorReviews,
-          InlineFindingThreads.NO_BASIS);
-    }
+      private Builder(String owner, String repo, int prNumber) {
+        this.owner = owner;
+        this.repo = repo;
+        this.prNumber = prNumber;
+      }
 
-    // Direct callers retain the default closed-finding report without opt-in enrichment. They
-    // carry no prior reviews, so the summary-only skip never fires for them and the review posts
-    // (#1144); the orchestrator, the one production caller, passes the reviews it fetched.
-    PostReviewRequest(
-        String auth,
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        ReviewResult result,
-        DiffLineResolver lineResolver,
-        boolean summaryPosted,
-        List<ReviewResponse.Finding> previousFindings) {
-      this(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          result,
-          lineResolver,
-          summaryPosted,
-          previousFindings,
-          "",
-          List.of());
+      Builder auth(String auth) {
+        this.auth = auth;
+        return this;
+      }
+
+      Builder commitSha(String commitSha) {
+        this.commitSha = commitSha;
+        return this;
+      }
+
+      Builder result(ReviewResult result) {
+        this.result = result;
+        return this;
+      }
+
+      Builder lineResolver(DiffLineResolver lineResolver) {
+        this.lineResolver = lineResolver;
+        return this;
+      }
+
+      Builder summaryPosted(boolean summaryPosted) {
+        this.summaryPosted = summaryPosted;
+        return this;
+      }
+
+      Builder previousFindings(List<ReviewResponse.Finding> previousFindings) {
+        this.previousFindings = previousFindings;
+        return this;
+      }
+
+      /** A null section is read as an empty one, as the record reads it. */
+      Builder followUpDeltaSection(String followUpDeltaSection) {
+        this.followUpDeltaSection = followUpDeltaSection;
+        return this;
+      }
+
+      /** A null list is read as no prior review, as the record reads it. */
+      Builder priorReviews(List<GitHubReviewClient.ReviewResponse> priorReviews) {
+        this.priorReviews = priorReviews == null ? List.of() : List.copyOf(priorReviews);
+        return this;
+      }
+
+      /** A null function is read as no basis, as the record reads it. */
+      Builder basis(Function<Finding, String> basis) {
+        this.basis = basis;
+        return this;
+      }
+
+      Builder summaryListsDoubleCheck(boolean summaryListsDoubleCheck) {
+        this.summaryListsDoubleCheck = summaryListsDoubleCheck;
+        return this;
+      }
+
+      Builder inlineComments(InlineComments inlineComments) {
+        this.inlineComments = inlineComments;
+        return this;
+      }
+
+      /** A null function is read as no provenance, as the record reads it. */
+      Builder provenance(Function<Finding, String> provenance) {
+        this.provenance = provenance;
+        return this;
+      }
+
+      /**
+       * Whether the prior reviews were listed before the round began; true unless set, so an empty
+       * list means there are none.
+       */
+      Builder priorReviewsRead(boolean priorReviewsRead) {
+        this.priorReviewsRead = priorReviewsRead;
+        return this;
+      }
+
+      /** Whether the round's summary write failed; false unless set. */
+      Builder summaryNotUpdated(boolean summaryNotUpdated) {
+        this.summaryNotUpdated = summaryNotUpdated;
+        return this;
+      }
+
+      /**
+       * @throws IllegalStateException when the token, the head commit, the result or the line
+       *     resolver was never set
+       */
+      PostReviewRequest build() {
+        if (auth == null || commitSha == null || result == null || lineResolver == null) {
+          throw new IllegalStateException(
+              "a review post needs its token, its head commit, its result and its line resolver");
+        }
+        return new PostReviewRequest(
+            auth,
+            owner,
+            repo,
+            prNumber,
+            commitSha,
+            result,
+            lineResolver,
+            summaryPosted,
+            previousFindings,
+            followUpDeltaSection,
+            priorReviews,
+            basis,
+            summaryListsDoubleCheck,
+            inlineComments,
+            provenance,
+            priorReviewsRead,
+            summaryNotUpdated);
+      }
     }
   }
 
@@ -932,8 +1044,12 @@ public class ReviewPublisher {
       ReviewResult result,
       DiffLineResolver lineResolver) {
     return postReview(
-        new PostReviewRequest(
-            auth, owner, repo, prNumber, commitSha, result, lineResolver, false, List.of()));
+        PostReviewRequest.builder(owner, repo, prNumber)
+            .auth(auth)
+            .commitSha(commitSha)
+            .result(result)
+            .lineResolver(lineResolver)
+            .build());
   }
 
   /**
@@ -1093,13 +1209,19 @@ public class ReviewPublisher {
           : ManifestThreads.PostedThreads.NONE;
     }
     if (!bodyParts.isEmpty()) {
-      createReviewWithFallback(
-          auth,
-          owner,
-          repo,
-          prNumber,
-          new GitHubReviewClient.CreateReviewRequest(
-              commitSha, String.join("\n\n", bodyParts), event, List.of()));
+      try {
+        createReviewWithFallback(
+            auth,
+            owner,
+            repo,
+            prNumber,
+            new GitHubReviewClient.CreateReviewRequest(
+                commitSha, String.join("\n\n", bodyParts), event, List.of()));
+      } catch (ReviewPostException failure) {
+        // #1767: the comments posted on their own outlive a failed post; returns only when the
+        // review reads as posted.
+        strandedThreads.settle(post, inline.separateComments(), failure);
+      }
     }
     return ManifestThreads.PostedThreads.of(inline.threaded());
   }
@@ -1245,10 +1367,10 @@ public class ReviewPublisher {
             : "";
     // A round held because an earlier stored round could not be read has nothing else to say why
     // it did not approve, and a follow-up posts no new summary comment to carry the banner.
-    return ReadBackMarkers.markedAsStatus(
-        result.priorRoundsUnreadable()
-            ? truncation + ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE
-            : truncation);
+    var priorRounds =
+        result.priorRoundsUnreadable() ? ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE : "";
+    var summary = post.summaryNotUpdated() ? SUMMARY_NOT_UPDATED_NOTICE : "";
+    return ReadBackMarkers.markedAsStatus(truncation + priorRounds + summary);
   }
 
   /**
@@ -1418,8 +1540,9 @@ public class ReviewPublisher {
                 sb.append(" — this review also spent its ")
                     .append(budget.toSeconds())
                     .append(
-                        "s write-retry budget waiting on GitHub's rate limit, and a finding refused"
-                            + " after that was not retried, so re-running `/review` may post it"));
+                        "s write-retry budget waiting on GitHub's rate limit or server errors, and"
+                            + " a finding refused after that was not retried, so re-running"
+                            + " `/review` may post it"));
     sb.append(":\n\n");
     appendFindingList(sb, findings);
     if (throttled > 0) {
@@ -2089,7 +2212,7 @@ public class ReviewPublisher {
     // where that attempt's review may well have landed, so posting the body again would duplicate
     // it while asserting a refusal the code cannot support; those propagate as before.
     if (anyAmbiguous) {
-      throw new ReviewPostException(
+      throw ReviewPostException.ambiguous(
           "GitHub review rejected for " + owner + "/" + repo + " #" + prNumber, rejection);
     }
     postReviewBodyAsComment(auth, owner, repo, prNumber, req.body(), rejection);

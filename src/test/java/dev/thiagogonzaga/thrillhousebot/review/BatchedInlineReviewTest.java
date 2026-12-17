@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -77,6 +78,19 @@ class BatchedInlineReviewTest {
   private ThrillhouseConfig.ReviewConfig reviewConfig;
   private SuggestionFormatter suggestionFormatter;
   private PendingReviewGuard guard;
+  private GitHubCommentClient commentClient;
+
+  /** The waits asked of the publisher's timing, which never sleeps here (#1767). */
+  private final List<Duration> waits = new ArrayList<>();
+
+  private final WithdrawalTiming timing =
+      new WithdrawalTiming() {
+        @Override
+        public boolean pause(Duration delay) {
+          waits.add(delay);
+          return true;
+        }
+      };
 
   @BeforeEach
   void setUp() {
@@ -105,20 +119,22 @@ class BatchedInlineReviewTest {
     when(suggestionFormatter.formatReviewComment(any(), anyBoolean(), anyInt()))
         .thenReturn("finding");
     guard = new PendingReviewGuard(Duration.ofMillis(10));
+    commentClient = mock(GitHubCommentClient.class);
     publisher = publisher(config);
   }
 
   private ReviewPublisher publisher(ThrillhouseConfig publisherConfig) {
     return new ReviewPublisher(
         reviewClient,
-        mock(GitHubCommentClient.class),
+        commentClient,
         threadService,
         suggestionFormatter,
         mock(FollowUpAnalyzer.class),
         mock(PrLabeler.class),
         publisherConfig,
         BotIdentity.of("thrillhousebot[bot]"),
-        guard);
+        guard,
+        new StrandedThreads(reviewClient, BotIdentity.of("thrillhousebot[bot]"), timing));
   }
 
   private static Finding finding(int line, String title) {
@@ -230,18 +246,13 @@ class BatchedInlineReviewTest {
   private String roundBodyAfter(
       ReviewState state, GitHubReviewClient.ReviewResponse... priorReviews) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(state, finding(1, "Bug")),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            "",
-            List.of(priorReviews)));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(state, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .priorReviews(List.of(priorReviews))
+            .build());
     var submit = ArgumentCaptor.forClass(GitHubReviewClient.SubmitReviewRequest.class);
     verify(reviewClient).submitReview(any(), any(), any(), any(), eq(7), eq(99L), submit.capture());
     return submit.getValue().body();
@@ -321,18 +332,13 @@ class BatchedInlineReviewTest {
                 List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", declineNote)))
             .build();
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result,
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            delta,
-            List.of()));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .followUpDeltaSection(delta)
+            .build());
 
     var submit = ArgumentCaptor.forClass(GitHubReviewClient.SubmitReviewRequest.class);
     verify(reviewClient).submitReview(any(), any(), any(), any(), eq(7), eq(99L), submit.capture());
@@ -347,19 +353,13 @@ class BatchedInlineReviewTest {
     var outsideDiff = finding(999, "On the file");
 
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(ReviewState.REQUEST_CHANGES, inDiff, outsideDiff),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            "",
-            List.of(),
-            f -> "**Basis**\n- " + f.title()));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, inDiff, outsideDiff))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .basis(f -> "**Basis**\n- " + f.title())
+            .build());
 
     var formatted = ArgumentCaptor.forClass(Finding.class);
     verify(suggestionFormatter, atLeast(2))
@@ -652,18 +652,13 @@ class BatchedInlineReviewTest {
 
     publisher.dismissPendingBotReviews("Bearer tok", "owner", "repo", 7, priorReviews);
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "Bearer tok",
-            "owner",
-            "repo",
-            7,
-            "sha",
-            result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")),
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            "",
-            priorReviews));
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .priorReviews(priorReviews)
+            .build());
 
     var order = inOrder(reviewClient);
     order.verify(reviewClient).deletePendingReview(any(), any(), any(), any(), eq(7), eq(88L));
@@ -1098,5 +1093,429 @@ class BatchedInlineReviewTest {
     assertFalse(body.contains("- Check `"), body);
     assertFalse(body.contains("CI status"), body);
     assertFalse(body.contains(ReviewResult.CI_PENDING_ALSO_LEAD_IN), body);
+  }
+
+  private static final GitHubReviewClient.ReviewResponse.User BOT =
+      new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
+
+  /** #1767: the pending review would not open, so the inline comment posted on its own. */
+  private void separateCommentThenReviewPostFails(int status) {
+    when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(Response.status(500).build()));
+    when(reviewClient.createPullRequestComment(any(), any(), any(), any(), anyInt(), any()))
+        .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(41L, "c", FILE, 1));
+    when(reviewClient.createReview(any(), any(), any(), any(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(Response.status(status).build()));
+  }
+
+  @Test
+  void aLostReviewPostDeletesTheCommentsPostedOnTheirOwnWhenNoReviewLanded() {
+    separateCommentThenReviewPostFails(500);
+    // GitHub wraps the lone comment in a review of its own, with no body.
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    verify(reviewClient)
+        .deletePullRequestComment(any(), any(), eq("owner"), eq("repo"), eq(7), eq(41L));
+    assertTrue(failure.mayHaveLanded());
+    assertEquals(0, failure.threadsLeft());
+    // A lost write can show up late, so the comments go only after a second read misses it too.
+    verify(reviewClient, times(2)).listReviews(any(), any(), any(), any(), eq(7));
+  }
+
+  @Test
+  void aReviewThatShowsUpOnTheSecondReadCountsTheRoundAsPosted() {
+    separateCommentThenReviewPostFails(502);
+    var wrapper = new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(List.of(wrapper))
+        .thenReturn(
+            List.of(
+                wrapper,
+                new GitHubReviewClient.ReviewResponse(
+                    51L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT)));
+    var bug = finding(1, "Bug");
+
+    var posted =
+        publisher.postReview(
+            "Bearer tok",
+            "owner",
+            "repo",
+            7,
+            "sha",
+            result(ReviewState.REQUEST_CHANGES, bug),
+            new DiffLineResolver(Map.of(FILE, PATCH)));
+
+    assertEquals(ManifestThreads.PostedThreads.of(List.of(bug)), posted);
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  @Test
+  void aSecondReadThatFailsDeletesNothing() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(List.of())
+        .thenThrow(new RuntimeException("read timeout"));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertEquals(1, failure.threadsLeft());
+    assertEquals("read timeout", failure.getSuppressed()[0].getMessage());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /**
+   * A listing cut at its size limit may have left this round's review out: past 6,000 reviews with
+   * no {@code Link} header, the forward walk stops at page 60, and the review is on page 61.
+   */
+  @Test
+  void aListingCutAtItsLimitThatMissesTheReviewDeletesNothing() {
+    separateCommentThenReviewPostFails(500);
+    var someone = new GitHubReviewClient.ReviewResponse.User("someone");
+    var perPage = GitHubReviewClient.REVIEWS_PER_PAGE;
+    when(reviewClient.listReviews(any(), any(), any(), any(), anyInt())).thenCallRealMethod();
+    when(reviewClient.lastReviewPage(any(), any(), any(), any(), anyInt()))
+        .thenThrow(new jakarta.ws.rs.ProcessingException("no Link header"));
+    when(reviewClient.listReviewsPage(any(), any(), any(), any(), eq(7), eq(perPage), anyInt()))
+        .thenAnswer(
+            call -> {
+              int page = call.getArgument(6);
+              if (page > 60) {
+                return List.of(
+                    new GitHubReviewClient.ReviewResponse(
+                        900_000L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT));
+              }
+              return LongStream.range(0, perPage)
+                  .mapToObj(
+                      i ->
+                          new GitHubReviewClient.ReviewResponse(
+                              page * 1_000L + i, "looks fine", "COMMENTED", "sha", someone))
+                  .toList();
+            });
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertEquals(1, failure.threadsLeft());
+    assertEquals(0, failure.getSuppressed().length, "the listings were read, not lost");
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  @Test
+  void aCommentAlreadyGoneCountsAsDeleted() {
+    separateCommentThenReviewPostFails(500);
+    doThrow(new WebApplicationException(Response.status(404).build()))
+        .when(reviewClient)
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertEquals(0, failure.threadsLeft());
+  }
+
+  @Test
+  void aWaitCutShortBeforeTheSecondReadDeletesNothing() {
+    separateCommentThenReviewPostFails(500);
+    var interrupted =
+        new WithdrawalTiming() {
+          @Override
+          public boolean pause(Duration delay) {
+            return false;
+          }
+        };
+    var stranded =
+        new StrandedThreads(reviewClient, BotIdentity.of("thrillhousebot[bot]"), interrupted);
+    var request =
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .build();
+    var lost = ReviewPostException.ambiguous("review lost", null);
+    var comments = List.of(41L);
+
+    var failure =
+        assertThrows(ReviewPostException.class, () -> stranded.settle(request, comments, lost));
+
+    assertEquals(1, failure.threadsLeft());
+    verify(reviewClient).listReviews(any(), any(), any(), any(), eq(7));
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /** The case on installs that do not batch: every comment is posted on its own (#1767). */
+  @Test
+  void withBatchingOffALostReviewPostDeletesTheLoneCommentsWhenBothReadsMissIt() {
+    when(reviewConfig.batchedInlineReviewEnabled()).thenReturn(false);
+    when(reviewClient.createPullRequestComment(any(), any(), any(), any(), anyInt(), any()))
+        .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(41L, "c", FILE, 1))
+        .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(42L, "c", FILE, 2));
+    when(reviewClient.createReview(any(), any(), any(), any(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(Response.status(504).build()));
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"), finding(2, "Other"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    verify(reviewClient, never()).createPendingReview(any(), any(), any(), any(), anyInt(), any());
+    verify(reviewClient, times(2)).listReviews(any(), any(), any(), any(), eq(7));
+    verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(41L));
+    verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(42L));
+    assertEquals(0, failure.threadsLeft());
+    assertEquals(List.of(StrandedThreads.RECHECK_DELAY), waits);
+  }
+
+  @Test
+  void aLostReviewPostThatReadsAsPostedCountsTheRoundAsPosted() {
+    separateCommentThenReviewPostFails(502);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(
+                new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT),
+                new GitHubReviewClient.ReviewResponse(
+                    51L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT)));
+    var bug = finding(1, "Bug");
+
+    var posted =
+        publisher.postReview(
+            "Bearer tok",
+            "owner",
+            "repo",
+            7,
+            "sha",
+            result(ReviewState.REQUEST_CHANGES, bug),
+            new DiffLineResolver(Map.of(FILE, PATCH)));
+
+    assertEquals(ManifestThreads.PostedThreads.of(List.of(bug)), posted);
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  @Test
+  void aLostReviewPostWhoseReviewsCannotBeReadDeletesNothing() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenThrow(new RuntimeException("read timeout"));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+    assertEquals(1, failure.threadsLeft());
+    assertEquals(500, ((WebApplicationException) failure.getCause()).getResponse().getStatus());
+    assertEquals("read timeout", failure.getSuppressed()[0].getMessage());
+  }
+
+  @Test
+  void aCommentThatCannotBeDeletedIsCountedAndTheRoundStillFails() {
+    separateCommentThenReviewPostFails(500);
+    doThrow(new WebApplicationException(Response.status(500).build()))
+        .when(reviewClient)
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+
+    try (var log = CapturedLog.of(StrandedThreads.class)) {
+      var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+      var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+      assertEquals(1, failure.threadsLeft());
+      var warnings = log.at(Level.WARNING);
+      assertTrue(
+          warnings.stream().anyMatch(line -> line.contains("Could not delete inline comment 41")),
+          warnings.toString());
+    }
+  }
+
+  @Test
+  void onlyTheBotsSubmittedReviewOnThisHeadWithABodyReadsAsThisRoundsReview() {
+    separateCommentThenReviewPostFails(500);
+    var earlier = new GitHubReviewClient.ReviewResponse(10L, "earlier", "COMMENTED", "sha", BOT);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(
+                earlier,
+                new GitHubReviewClient.ReviewResponse(11L, "body", "COMMENTED", "sha", null),
+                new GitHubReviewClient.ReviewResponse(
+                    12L,
+                    "body",
+                    "COMMENTED",
+                    "sha",
+                    new GitHubReviewClient.ReviewResponse.User("someone")),
+                new GitHubReviewClient.ReviewResponse(13L, "body", "PENDING", "sha", BOT),
+                new GitHubReviewClient.ReviewResponse(14L, "body", "COMMENTED", "old", BOT),
+                new GitHubReviewClient.ReviewResponse(15L, null, "COMMENTED", "sha", BOT),
+                new GitHubReviewClient.ReviewResponse(16L, " ", "COMMENTED", "sha", BOT)));
+    var request =
+        ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
+            .auth("Bearer tok")
+            .commitSha("sha")
+            .result(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")))
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .priorReviews(List.of(earlier))
+            .build();
+
+    assertThrows(ReviewPostException.class, () -> publisher.postReview(request));
+
+    verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(41L));
+  }
+
+  /** A post request for the round of {@link #post} whose earlier listing of reviews failed. */
+  private static ReviewPublisher.PostReviewRequest withoutEarlierListing(ReviewResult result) {
+    return new ReviewPublisher.PostReviewRequest(
+        "Bearer tok",
+        "owner",
+        "repo",
+        7,
+        "sha",
+        result,
+        new DiffLineResolver(Map.of(FILE, PATCH)),
+        false,
+        List.of(),
+        "",
+        List.of(),
+        InlineFindingThreads.NO_BASIS,
+        false,
+        InlineComments.NONE,
+        InlineFindingThreads.NO_PROVENANCE,
+        false,
+        false);
+  }
+
+  /**
+   * With no earlier listing, a bot review on this head may be an earlier round's, so whether this
+   * round's landed cannot be told: nothing is deleted, the round fails and says what remains.
+   */
+  @Test
+  void withNoEarlierListingABotReviewOnThisHeadLeavesTheCommentsAndFails() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(
+                new GitHubReviewClient.ReviewResponse(10L, "earlier", "COMMENTED", "sha", BOT)));
+    var request = withoutEarlierListing(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
+
+    var failure = assertThrows(ReviewPostException.class, () -> publisher.postReview(request));
+
+    assertEquals(1, failure.threadsLeft());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /**
+   * With nothing on the head that could be the review, an unread earlier listing changes nothing.
+   */
+  @Test
+  void withNoEarlierListingAndNoBotReviewOnThisHeadTheCommentsAreDeleted() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
+        .thenReturn(
+            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+    var request = withoutEarlierListing(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
+
+    var failure = assertThrows(ReviewPostException.class, () -> publisher.postReview(request));
+
+    assertEquals(0, failure.threadsLeft());
+    verify(reviewClient).deletePullRequestComment(any(), any(), any(), any(), eq(7), eq(41L));
+  }
+
+  @Test
+  void aRefusedReviewWhoseCommentFallbackFailedLeavesTheCommentsAndSaysSo() {
+    separateCommentThenReviewPostFails(422);
+    when(commentClient.createComment(any(), any(), any(), any(), anyInt(), any()))
+        .thenThrow(new RuntimeException("comment failed"));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertFalse(failure.mayHaveLanded());
+    assertEquals(1, failure.threadsLeft());
+    assertEquals("comment failed", failure.getSuppressed()[0].getMessage());
+    verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /**
+   * A refused review whose body the comment fallback posts is a posted round: nothing fails, so the
+   * comments posted on their own are threads of that round and stay, tracked like any other.
+   */
+  @Test
+  void aRefusedReviewWhoseCommentFallbackPostedKeepsTheCommentsAsThatRoundsThreads() {
+    separateCommentThenReviewPostFails(422);
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    assertDoesNotThrow(() -> post(round));
+
+    verify(commentClient).createComment(any(), any(), any(), any(), eq(7), any());
+    verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  /**
+   * A round with no inline comment posts its findings in the review body alone, so a lost post of
+   * it has no comment to settle and reads nothing.
+   */
+  @Test
+  void aLostReviewPostWithNoInlineCommentReadsNothing() {
+    separateCommentThenReviewPostFails(500);
+
+    // A file the pull request does not change: the finding goes into the review body.
+    var round =
+        result(
+            ReviewState.REQUEST_CHANGES,
+            new Finding(RiskLevel.HIGH, "Other.java", 1, "Bug", "desc", null, null));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertTrue(failure.mayHaveLanded());
+    assertEquals(0, failure.threadsLeft());
+    verify(reviewClient, never())
+        .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
+    verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void aCommentPostedWithNoIdIsCountedAsLeftWhenTheReviewDidNotLand() {
+    separateCommentThenReviewPostFails(500);
+    when(reviewClient.createPullRequestComment(any(), any(), any(), any(), anyInt(), any()))
+        .thenReturn(null);
+    when(reviewClient.listReviews(any(), any(), any(), any(), eq(7))).thenReturn(List.of());
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    // GitHub accepted the comment, so it is on the pull request; with no id, no delete can name it.
+    assertEquals(1, failure.threadsLeft());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
+  }
+
+  @Test
+  void aLostListingAfterABatchedSubmitWasRefusedTakesNoCommentBack() {
+    when(reviewClient.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
+        .thenThrow(new WebApplicationException(Response.status(422).build()));
+    when(reviewClient.createReview(any(), any(), any(), any(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(Response.status(500).build()));
+
+    var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
+    var failure = assertThrows(ReviewPostException.class, () -> post(round));
+
+    assertEquals(0, failure.threadsLeft());
+    verify(reviewClient).deletePendingReview(any(), any(), any(), any(), eq(7), eq(99L));
+    verify(reviewClient, never()).listReviews(any(), any(), any(), any(), anyInt());
+    verify(reviewClient, never())
+        .deletePullRequestComment(any(), any(), any(), any(), anyInt(), anyLong());
   }
 }

@@ -109,7 +109,7 @@ public interface GitHubReviewClient {
       int pullNumber,
       int perPage,
       int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "reviews page " + page + " of " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential ->
@@ -223,6 +223,7 @@ public interface GitHubReviewClient {
    */
   default int lastReviewPage(
       String auth, String accept, String owner, String repo, int pullNumber) {
+    // A hint the listing walks on without (#1799): a gateway failure is not waited out here.
     return GitHubTokenRefresh.SHARED.retrying(
         "last reviews page of " + owner + "/" + repo + "#" + pullNumber,
         auth,
@@ -485,7 +486,7 @@ public interface GitHubReviewClient {
       int pullNumber,
       int perPage,
       int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "inline comments page " + page + " of " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential ->
@@ -506,7 +507,7 @@ public interface GitHubReviewClient {
   /** Reads one inline comment, healing a rejected credential once (#626). */
   default PullRequestComment getPullRequestComment(
       String auth, String accept, String owner, String repo, long commentId) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "inline comment " + commentId + " on " + owner + "/" + repo,
         auth,
         credential -> getPullRequestCommentOnce(credential, accept, owner, repo, commentId));
@@ -670,6 +671,35 @@ public interface GitHubReviewClient {
         });
   }
 
+  /**
+   * One HTTP attempt at deleting a review comment. Callers want {@link #deletePullRequestComment}
+   * instead.
+   */
+  @DELETE
+  @Path("/repos/{owner}/{repo}/pulls/comments/{commentId}")
+  void deletePullRequestCommentOnce(
+      @HeaderParam("Authorization") String auth,
+      @HeaderParam("Accept") String accept,
+      @PathParam("owner") String owner,
+      @PathParam("repo") String repo,
+      @PathParam("commentId") long commentId);
+
+  /**
+   * Deletes a pull request review comment, with the throttle backoff described on {@link
+   * GitHubWriteRetry}. {@code pullNumber} only names the pull request in the log; the route takes
+   * the comment id alone.
+   */
+  default void deletePullRequestComment(
+      String auth, String accept, String owner, String repo, int pullNumber, long commentId) {
+    GitHubWriteRetry.DEFAULT.call(
+        "delete comment " + commentId + " on " + owner + "/" + repo + " #" + pullNumber,
+        auth,
+        credential -> {
+          deletePullRequestCommentOnce(credential, accept, owner, repo, commentId);
+          return null;
+        });
+  }
+
   /** One HTTP attempt at dismissing a review. Callers want {@link #dismissReview} instead. */
   @PUT
   @Path("/repos/{owner}/{repo}/pulls/{pullNumber}/reviews/{reviewId}/dismissals")
@@ -728,7 +758,7 @@ public interface GitHubReviewClient {
   /** Reads one review, healing a rejected credential once (#626). */
   default ReviewResponse getReview(
       String auth, String accept, String owner, String repo, int pullNumber, long reviewId) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "review " + reviewId + " on " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential -> getReviewOnce(credential, accept, owner, repo, pullNumber, reviewId));

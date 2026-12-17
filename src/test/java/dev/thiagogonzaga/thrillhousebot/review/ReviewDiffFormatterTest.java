@@ -42,8 +42,13 @@ class ReviewDiffFormatterTest {
 
   private static GitHubPullRequestClient.FileDiff file(
       String name, String status, int additions, int deletions, String patch) {
-    return new GitHubPullRequestClient.FileDiff(
-        name, status, additions, deletions, additions + deletions, patch);
+    return GitHubPullRequestClient.FileDiff.builder(name)
+        .status(status)
+        .additions(additions)
+        .deletions(deletions)
+        .changes(additions + deletions)
+        .patch(patch)
+        .build();
   }
 
   @Test
@@ -977,7 +982,10 @@ class ReviewDiffFormatterTest {
     @Test
     void theScopeNoteNamesEveryIgnoredFileButNotAPureRename() {
       var renamed =
-          new GitHubPullRequestClient.FileDiff("new.md", "renamed", 0, 0, 0, null, "old.md");
+          GitHubPullRequestClient.FileDiff.builder("new.md")
+              .status("renamed")
+              .previousFilename("old.md")
+              .build();
       var lock = file("go.sum", "modified", 40, 2, "@@ x");
       var source = file("main.go", "modified", 4, 1, "@@ y");
       var files = List.of(renamed, lock, source);
@@ -1337,12 +1345,37 @@ class ReviewDiffFormatterTest {
     var formatter = new ReviewDiffFormatter(java.util.List.of(), 5000);
     var files =
         java.util.List.of(
-            new GitHubPullRequestClient.FileDiff("src/main/java/App.java", "modified", 1, 1, 2, ""),
-            new GitHubPullRequestClient.FileDiff(
-                "src/test/java/AppTest.java", "added", 1, 0, 1, ""),
-            new GitHubPullRequestClient.FileDiff("pkg/server_test.go", "added", 1, 0, 1, ""),
-            new GitHubPullRequestClient.FileDiff("web/button.spec.ts", "added", 1, 0, 1, ""),
-            new GitHubPullRequestClient.FileDiff("scripts/test_utils.py", "added", 1, 0, 1, ""));
+            GitHubPullRequestClient.FileDiff.builder("src/main/java/App.java")
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .build(),
+            GitHubPullRequestClient.FileDiff.builder("src/test/java/AppTest.java")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .build(),
+            GitHubPullRequestClient.FileDiff.builder("pkg/server_test.go")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .build(),
+            GitHubPullRequestClient.FileDiff.builder("web/button.spec.ts")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .build(),
+            GitHubPullRequestClient.FileDiff.builder("scripts/test_utils.py")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .build());
 
     var related = formatter.buildRelatedTests(files);
 
@@ -1362,7 +1395,13 @@ class ReviewDiffFormatterTest {
         "",
         formatter.buildRelatedTests(
             java.util.List.of(
-                new GitHubPullRequestClient.FileDiff("src/App.java", "modified", 1, 1, 2, ""))));
+                GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch("")
+                    .build())));
   }
 
   @Test
@@ -1389,29 +1428,48 @@ class ReviewDiffFormatterTest {
     void isPureRenameRequiresRenamedStatusZeroDiffAndBlankPatch() {
       assertTrue(
           ReviewDiffFormatter.isPureRename(
-              new GitHubPullRequestClient.FileDiff("b.java", "renamed", 0, 0, 0, null, "a.java")));
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("renamed")
+                  .previousFilename("a.java")
+                  .build()));
       assertTrue(
           ReviewDiffFormatter.isPureRename(
-              new GitHubPullRequestClient.FileDiff("b.java", "RENAMED", 0, 0, 0, "  ", "a.java")));
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("RENAMED")
+                  .patch("  ")
+                  .previousFilename("a.java")
+                  .build()));
       // Rename + content edit must stay reviewable.
       assertFalse(
           ReviewDiffFormatter.isPureRename(
-              new GitHubPullRequestClient.FileDiff(
-                  "b.java", "renamed", 1, 0, 1, "@@ -1 +1,2 @@\n+x", "a.java")));
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("renamed")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1,2 @@\n+x")
+                  .previousFilename("a.java")
+                  .build()));
       assertFalse(
           ReviewDiffFormatter.isPureRename(
-              new GitHubPullRequestClient.FileDiff("b.java", "modified", 0, 0, 0, null)));
+              GitHubPullRequestClient.FileDiff.builder("b.java").status("modified").build()));
     }
 
     @Test
     void reviewableFilesSkipsPureRenamesButKeepsRenamePlusEdit() {
       var formatter = new ReviewDiffFormatter(List.of(), 5000);
       var pure =
-          new GitHubPullRequestClient.FileDiff(
-              "pkg/B.java", "renamed", 0, 0, 0, null, "pkg/A.java");
+          GitHubPullRequestClient.FileDiff.builder("pkg/B.java")
+              .status("renamed")
+              .previousFilename("pkg/A.java")
+              .build();
       var edited =
-          new GitHubPullRequestClient.FileDiff(
-              "pkg/D.java", "renamed", 2, 0, 2, "@@ -1 +1,3 @@\n+y\n+z", "pkg/C.java");
+          GitHubPullRequestClient.FileDiff.builder("pkg/D.java")
+              .status("renamed")
+              .additions(2)
+              .changes(2)
+              .patch("@@ -1 +1,3 @@\n+y\n+z")
+              .previousFilename("pkg/C.java")
+              .build();
       var modified = file("src/App.java", "modified", 1, 0, "@@ -1 +1,2 @@\n+ok");
 
       var reviewable = formatter.reviewableFiles(List.of(pure, edited, modified));
@@ -1426,8 +1484,10 @@ class ReviewDiffFormatterTest {
       var formatter = new ReviewDiffFormatter(List.of(), 5000);
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "new/Name.java", "renamed", 0, 0, 0, null, "old/Name.java"),
+              GitHubPullRequestClient.FileDiff.builder("new/Name.java")
+                  .status("renamed")
+                  .previousFilename("old/Name.java")
+                  .build(),
               file("src/App.java", "modified", 1, 0, "@@ -1 +1,2 @@\n+ok"));
 
       var result = formatter.buildDiffStringWithStats(files);
@@ -1447,9 +1507,14 @@ class ReviewDiffFormatterTest {
     void pureRenameRollupPutsEachNameInACodeSpan() {
       var renames =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "x/@victim", "renamed", 0, 0, 0, null, "<img src=x>`.txt"),
-              new GitHubPullRequestClient.FileDiff("y/@team\n# h", "renamed", 0, 0, 0, null, " "));
+              GitHubPullRequestClient.FileDiff.builder("x/@victim")
+                  .status("renamed")
+                  .previousFilename("<img src=x>`.txt")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("y/@team\n# h")
+                  .status("renamed")
+                  .previousFilename(" ")
+                  .build());
 
       assertEquals(
           "2 pure renames omitted from AI review (`<img src=x>.txt` → `x/@victim`, `y/@team # h`)\n",
@@ -1461,8 +1526,10 @@ class ReviewDiffFormatterTest {
     void pureRenameRollupWritesANameHoldingAPipeAsACodeElement() {
       var renames =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "x/@victim|y", "renamed", 0, 0, 0, null, "a|b.txt"));
+              GitHubPullRequestClient.FileDiff.builder("x/@victim|y")
+                  .status("renamed")
+                  .previousFilename("a|b.txt")
+                  .build());
 
       assertEquals(
           "1 pure rename omitted from AI review (<code>a&#124;b&#46;txt</code> →"
@@ -1475,8 +1542,10 @@ class ReviewDiffFormatterTest {
       var renames = new java.util.ArrayList<GitHubPullRequestClient.FileDiff>();
       for (var i = 0; i < 7; i++) {
         renames.add(
-            new GitHubPullRequestClient.FileDiff(
-                "n" + i + ".java", "renamed", 0, 0, 0, null, "o" + i + ".java"));
+            GitHubPullRequestClient.FileDiff.builder("n" + i + ".java")
+                .status("renamed")
+                .previousFilename("o" + i + ".java")
+                .build());
       }
 
       var rollup = ReviewDiffFormatter.formatPureRenameRollup(renames);
@@ -1492,7 +1561,9 @@ class ReviewDiffFormatterTest {
       assertFalse(ReviewDiffFormatter.isPureRename(null));
       assertFalse(
           ReviewDiffFormatter.isPureRename(
-              new GitHubPullRequestClient.FileDiff("b.java", null, 0, 0, 0, null, "a.java")));
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .previousFilename("a.java")
+                  .build()));
     }
 
     @Test
@@ -1501,8 +1572,11 @@ class ReviewDiffFormatterTest {
       // reviewable rather than being silently dropped from the budget.
       assertFalse(
           ReviewDiffFormatter.isPureRename(
-              new GitHubPullRequestClient.FileDiff(
-                  "b.java", "renamed", 0, 0, 0, "@@ -1 +1 @@\n-a\n+b", "a.java")));
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("renamed")
+                  .patch("@@ -1 +1 @@\n-a\n+b")
+                  .previousFilename("a.java")
+                  .build()));
     }
 
     @Test
@@ -1516,9 +1590,12 @@ class ReviewDiffFormatterTest {
     @Test
     void rollupFallsBackToTheNewPathWhenGitHubOmitsThePreviousFilename() {
       var noPrevious =
-          new GitHubPullRequestClient.FileDiff("new/Only.java", "renamed", 0, 0, 0, null, null);
+          GitHubPullRequestClient.FileDiff.builder("new/Only.java").status("renamed").build();
       var blankPrevious =
-          new GitHubPullRequestClient.FileDiff("new/Blank.java", "renamed", 0, 0, 0, null, "  ");
+          GitHubPullRequestClient.FileDiff.builder("new/Blank.java")
+              .status("renamed")
+              .previousFilename("  ")
+              .build();
 
       var rollup = ReviewDiffFormatter.formatPureRenameRollup(List.of(noPrevious, blankPrevious));
 
@@ -1531,8 +1608,10 @@ class ReviewDiffFormatterTest {
     void withPureRenamesAppendsRenamesAndReturnsTheInputWhenThereAreNone() {
       var reviewable = List.of(file("src/App.java", "modified", 1, 0, "@@ -1 +1,2 @@\n+ok"));
       var rename =
-          new GitHubPullRequestClient.FileDiff(
-              "pkg/B.java", "renamed", 0, 0, 0, null, "pkg/A.java");
+          GitHubPullRequestClient.FileDiff.builder("pkg/B.java")
+              .status("renamed")
+              .previousFilename("pkg/A.java")
+              .build();
 
       // Identity when nothing was renamed — the caller's list is handed straight back.
       assertSame(reviewable, ReviewDiffFormatter.withPureRenames(reviewable, reviewable));
@@ -1563,7 +1642,13 @@ class ReviewDiffFormatterTest {
     private final ReviewDiffFormatter formatter = new ReviewDiffFormatter(List.of(), 5000);
 
     private static GitHubPullRequestClient.FileDiff file(String name, String patch) {
-      return new GitHubPullRequestClient.FileDiff(name, "modified", 2, 1, 3, patch);
+      return GitHubPullRequestClient.FileDiff.builder(name)
+          .status("modified")
+          .additions(2)
+          .deletions(1)
+          .changes(3)
+          .patch(patch)
+          .build();
     }
 
     private String section(GitHubPullRequestClient.FileDiff file) {
@@ -1703,7 +1788,14 @@ class ReviewDiffFormatterTest {
       assertEquals(
           "",
           ReviewDiffFormatter.sentPatch(
-              new GitHubPullRequestClient.FileDiff(null, "modified", 2, 1, 3, PATCH), "anything"),
+              GitHubPullRequestClient.FileDiff.builder(null)
+                  .status("modified")
+                  .additions(2)
+                  .deletions(1)
+                  .changes(3)
+                  .patch(PATCH)
+                  .build(),
+              "anything"),
           "no name at all is not a broken one, and its section is not in the text");
     }
 

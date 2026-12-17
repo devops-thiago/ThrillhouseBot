@@ -122,17 +122,18 @@ final class DescriptionSectionFixture {
       var records =
           LinkedIssueRecords.standing(response.linkedIssueCriteria(), stored, linkedIssues, head);
       var sources =
-          new PrSummaryGenerator.DescriptionSources(
-                  prText + "\n" + linkedIssues,
+          PrSummaryGenerator.DescriptionSources.builder()
+              .claimText(prText + "\n" + linkedIssues)
+              .previouslyNamed(
                   DescriptionGapCarryover.previousFindingReferences(
                       List.of(
                           IssueComments.of(
                               posted, new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))),
-                      BotIdentity.of(BOT_LOGIN)),
-                  linkedIssues,
-                  BaseCodeCitations.NONE,
-                  verdicts)
-              .withRecords(records);
+                      BotIdentity.of(BOT_LOGIN)))
+              .linkedIssues(linkedIssues)
+              .criterionVerdicts(verdicts)
+              .records(records)
+              .build();
       var rendered =
           PromptLabelScrubber.scrubMarkdown(
               render(response.summary(), findings, sources), findings);

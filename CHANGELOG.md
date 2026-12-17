@@ -4,6 +4,17 @@ All notable changes to ThrillhouseBot.
 
 ## [Unreleased]
 
+### Breaking changes
+
+Check these before you upgrade an existing installation:
+
+- **The bot does not start with dashboard OAuth on and no `DASHBOARD_SESSION_KEY`** (#23): the
+  dashboard's sign-ins moved into the database encrypted with that key, so it is required at boot
+  whenever `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set. Generate one with
+  `openssl rand -base64 32` and set it before you upgrade (`scripts/GenEnv.java` now writes a new
+  one into the `.env` it generates); rotating it later signs every user out
+  at their next request.
+
 ### Added
 
 - **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
@@ -19,8 +30,67 @@ All notable changes to ThrillhouseBot.
   `.github/thrillhousebot.yml` under `review.check-fail-on` (read from the default branch so a PR
   cannot loosen it for itself).
 
+- **Dashboard login sessions survive a restart and are shared through PostgreSQL** (#23): the
+  sessions and the single-use WebSocket tickets moved from memory to two tables, so a restart keeps
+  logins and a request or socket can land on any replica sharing the database. A session row holds
+  the SHA-256 of its opaque id, the GitHub token AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`,
+  the login, avatar URL and display name in clear, and the creation and expiry times; a ticket row
+  holds the SHA-256 of the ticket and the session id encrypted the same way, with its expiry. Every
+  REST lookup reads the database, so a logout on any replica ends access at once. Only a live
+  WebSocket handshake records a session in the replica's memory, and that record holds no token and
+  no raw id; the store re-checks its recorded sessions against the database every 5 seconds in
+  batched queries (500 sessions each), so a logout on another replica stops live events within about
+  5 seconds, and a re-check that has not answered for 30 seconds stops them until it does; the
+  events sent during the pause are not replayed, so reload the page to see them. A row whose value
+  cannot be decrypted (wrong or rotated key) reads as signed out until it expires; rotate the key on
+  every replica together. Every store statement — reads, deletes and inserts — carries a 5-second
+  client-side timeout, which bounds a slow or locked database; the commit itself and a dropped
+  network connection are bounded only by a JDBC socket timeout, which is not set. WebSocket tickets
+  are single-use across replicas. Expired rows are purged every 15 minutes. Running more than one
+  replica is still not supported (the other state stays in memory).
+
 ### Fixed
 
+- **"What this PR does" no longer posts "One medium finding holds: …"** (#1705): the screen that
+  cuts a sentence stating a finding count read a number before a singular "finding" as a count only
+  when a word such as "remains" or "stays" came next. It now also reads one when the next word is
+  "holds", "held", "stands", "stood", "survives", "persists" or "applies", and when a colon, a
+  semicolon or a dash comes right after "finding" ("One medium finding: …"). A noun after it, as in
+  "one finding stage" or "one finding filter", is still not a count.
+- **A short GitHub outage no longer leaves the summary describing an older head** (#1799): one
+  503 on the read that finds the summary comment made the round drop its summary, and the pull
+  request could merge with a summary of the commit before. Reads, GraphQL queries, the thread
+  resolve and minimize mutations, and the summary edit are now repeated on a 502, 503, 504 or a 500
+  with no body, up to four attempts with waits that honour `Retry-After` and count against
+  `GITHUB_WRITE_RETRY_BUDGET`, which now covers the whole review round. Posts that create a
+  comment, a review or an inline comment are still not repeated on a 5xx, since they may have
+  landed. A summary edit that still fails no longer posts a second summary comment while the
+  first is there for the bot to edit (a new one is still posted when GitHub says the comment is
+  gone or the bot may not edit it), and the review of that round says the summary comment could
+  not be updated for its head. Reads made while a webhook delivery is handled keep a single
+  attempt.
+- **Description vs. Implementation lists a criterion once** (#1770): a gap restating a linked
+  issue's criterion was listed beside that criterion's line in two shapes. A gap without the
+  `Linked issue #N:` opening now gives way to a linked issue criterion's line when everything it
+  quotes is the whole of that criterion and it names no other issue by a `#number`; a number
+  written right after a name, such as `acme/other#291` or `café#291`, is another repository's
+  issue. Issues named by a bare number or a URL are not read. A gap quoting
+  only part of a criterion, even its first clause, still stays, since it may report a different
+  defect. A `Linked issue #N:` gap that quotes a criterion up to a clause break, such as the
+  semicolon in "for 1 to 14 days; longer requests are rejected", now counts as stating that
+  criterion: it gives way to the criterion's line and leaves when the criterion is judged met. The
+  ribbon's "Description gaps" count drops with them. Gaps about different criteria or about
+  another issue stay apart as before.
+- **A secret finding on a folded block is no longer dropped** (#1729): the stand-in screen read the `>` of a `KEY: >-` header as an angle bracket, so a finding on that key's line was dropped whatever the indented lines below it held, a credential written out in full included. A block header is now a written-out value, so such a finding is kept, and so is a carried one. Literal headers (`|`, `|-`) behave as before.
+- **A carried linked-issue gap leaves once its criterion is removed from the issue** (#1781): on an
+  unchanged head, a `Linked issue #N:` gap carried from the previous summary stayed on every later
+  `/review` after its criterion was taken out of the issue's acceptance criteria, since only a
+  criterion judged met removed it. It now leaves with the criterion, as a criterion's record line
+  does, but only when that is shown: an earlier round recorded the criterion for the issue, the gap
+  states it and no criterion the issue lists now, and the issue is read with its list whole. A gap
+  that names two issues, whose issue is not read or lists no criteria, whose list was cut ("N more
+  not shown", or the section's truncation note), worded in its own words, taken from the issue's
+  body, or in another language than the issue, stays.
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created
@@ -57,7 +127,8 @@ All notable changes to ThrillhouseBot.
   that names the variable a line copies (`API_TOKEN` on `ENV VET_BOARD_API_TOKEN=${API_TOKEN}`) or a
   key only another of those lines assigns, or that uses a secret word while the finding's own line
   assigns no credential-named key, reports a secret only when it also says the value is baked,
-  persisted, exported, injected, exposed, leaked, hardcoded, committed or embedded. The finding is
+  persisted or persistent, exported, injected, exposed, leaked, hardcoded, committed or embedded,
+  or names its persistence, exposure or leakage. The finding is
   kept when one of its lines writes out a value that reads as a credential under any key, whatever
   marks it holds, when a command among them uses the key, when one of them builds another value on
   the build argument rather than copying it, when one beyond the finding's own line takes a
@@ -119,6 +190,34 @@ All notable changes to ThrillhouseBot.
   never saw. Right after that label the clause now reads "that this code can receive", and the
   prompt asks for the reason in the author's terms: who or what sends the input. The label itself
   stays, and so does "domain" anywhere else.
+- **A failed review no longer leaves its inline comments behind unnoticed** (#1767): when GitHub
+  would not open the pending review, or on an install with `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`
+  off, the inline comments were posted one by one. A review post that then failed with a timeout or
+  a 5xx stored the round as failed while its comments stayed on the pull request with finding
+  markers no later round reads. The bot now reads the pull request's reviews after such a failure,
+  and again a few seconds later. If neither read finds its review, it deletes the comments it
+  posted on their own and the round still fails; a comment already removed counts as deleted. If
+  the review is there, the round counts as posted. If the reviews cannot be read, if a review found
+  there cannot be told from an earlier one because the round could not list the reviews when it
+  began, or if a comment cannot be deleted, the comments stay and the failure notice says that some
+  may remain. Rounds that post through a pending review are unchanged.
+- **A new finding a few lines from an open one about something else is posted** (#1771): a medium or
+  low finding whose text shared enough words with an open finding nearby in the same file was
+  dropped as its re-raise, and the shared words could be "the", "is" and "so". "Cooldown window is
+  hardcoded to 300 seconds instead of being configurable" was dropped as a repeat of "Alerts are
+  hardwired to a placeholder webhook domain" two lines up, and no other finding reported it. When
+  both findings have at least eight content words, the words they share are now counted without
+  English function words. When both are shorter, all their words count, as before. When only one is
+  shorter, the new finding is posted unless its title is like the open one's within three lines, so
+  a much shorter rewording of an open finding may now be posted as a second finding. A reworded copy
+  with at least eight content words is still dropped.
+- **Portuguese function words no longer make two findings one** (#1774): in a pt-BR review, the
+  words two nearby findings share are counted without Portuguese function words ("que", "com",
+  "como", "para", "seja") as well as English ones, so a finding about a different defect is no
+  longer dropped as a re-raise because the two read alike in function words. A reworded copy of an
+  open Portuguese finding is still dropped. Whether two findings have enough words to be measured is
+  still counted with the English stop words, so a short pair is not measured by the raw token
+  overlap only because Portuguese function words were left out. English reviews are unchanged.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
@@ -129,6 +228,29 @@ All notable changes to ThrillhouseBot.
   written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
+
+### Security
+
+- **The startup scope backfill needs a reviewed commit, not only a name**: rows stored before
+  0.9.0 were given to the repository that now has their `owner/repo` name when they were not older
+  than it. A repository renamed or transferred to the name of a deleted one keeps its creation
+  date, so it could take the deleted repository's stored reviews and show them on its dashboard.
+  A review session is now filled only when the commit it reviewed is found in the matched
+  repository, and feedback and learnings only when every earlier session of their pull request
+  was; everything else stays hidden, including feedback and learnings on a pull request with no
+  stored review session or with one whose commit cannot be found. Each start looks up at most 100
+  commits, in a random order, stops starting new lookups after a minute, stops early when GitHub
+  throttles it or after 5 failures in a row, logs how many it found, and leaves the rest and any
+  failed lookup to a later start. Legacy pauses still follow the name. Rows an earlier version already filled are not
+  looked at again.
+- **The native image moves to the 2026-12-13 UBI9 micro base** (#1800), which ships `glibc`
+  2.34-290.el9_9.2 with the fix for CVE-2026-136270 (high). The native binary links `libc`, so the
+  fix reaches the bot itself and not only the image. The `-distroless` image still has `libc6`
+  2.36-9+deb12u14: Debian has a fixed package, but the distroless base has not picked it up yet.
+- Pinned `css-what` to 8.1.0 in `website/` (#1800) for GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and
+  GHSA-9j36-46c5-8qff. `svgo` 4.1.0, the newest release, still asks for `css-what` ^7, so an
+  override replaces it. It reaches the tree through the docs site's SVG optimizer and is not in the
+  bot image.
 
 ### Errata
 
