@@ -28,8 +28,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import java.util.List;
 import java.util.Map;
@@ -224,8 +224,12 @@ class ReviewPromptAssemblerTest {
     private static String assemblePrContext(String title, String body) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -237,45 +241,21 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              title,
-              body,
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle(title)
+              .prDescription(body)
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req).prContext();
     }
   }
@@ -290,8 +270,12 @@ class ReviewPromptAssemblerTest {
 
     private final List<GitHubPullRequestClient.FileDiff> docsOnly =
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "README.md", "modified", 1, 0, 1, "@@ -1 +1 @@\n+| `X` | y | `z` |"));
+            GitHubPullRequestClient.FileDiff.builder("README.md")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -1 +1 @@\n+| `X` | y | `z` |")
+                .build());
 
     @Test
     void routingOnSendsThePullRequestsRoutedPrompt() {
@@ -308,7 +292,7 @@ class ReviewPromptAssemblerTest {
           assembleWith(ReviewDimensionRouter.disabled()).reviewSystemPrompt());
     }
 
-    private AiReviewService.PromptInputs assembleWith(ReviewDimensionRouter router) {
+    private PromptInputs assembleWith(ReviewDimensionRouter router) {
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -316,45 +300,21 @@ class ReviewPromptAssemblerTest {
           new ReviewPromptAssembler(
               config, labeler, new ReviewDiffFormatter(List.of(), 5000), router);
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  docsOnly,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  docsOnly,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(docsOnly, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "t",
-              "",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("t")
+              .prDescription("")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -446,11 +406,15 @@ class ReviewPromptAssemblerTest {
       assertTrue(repoInstructions.contains(PromptTemplateEscaper.fencePrefix()), repoInstructions);
     }
 
-    private static AiReviewService.PromptInputs assembleFor(
-        RepoSettings settings, String filename) {
+    private static PromptInputs assembleFor(RepoSettings settings, String filename) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(filename, "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder(filename)
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -462,46 +426,25 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .instructions(
                   new InstructionsResolver.ResolvedInstructions(
-                      "Prefer small diffs.", ".github/thrillhousebot.md"),
-                  PathScopedInstructions.resolve(settings, List.of(filename)),
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+                      "Prefer small diffs.", ".github/thrillhousebot.md"))
+              .pathInstructions(PathScopedInstructions.resolve(settings, List.of(filename)))
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -560,12 +503,16 @@ class ReviewPromptAssemblerTest {
       assertFalse(inputs.summaryInstructions().contains("Mock Fidelity Check"));
     }
 
-    private static AiReviewService.PromptInputs assemble(
-        boolean diagram, List<GitHubLabelClient.Label> labels) {
+    private static PromptInputs assemble(boolean diagram, List<GitHubLabelClient.Label> labels) {
       var filename = "payments/ChargeTest.java";
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(filename, "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder(filename)
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(diagram);
       var labeler = mock(PrLabeler.class);
@@ -584,46 +531,26 @@ class ReviewPromptAssemblerTest {
                       "payments/**", "Money is in integer cents; flag floating-point arithmetic.")),
               ".github/thrillhousebot.yml");
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .instructions(
                   new InstructionsResolver.ResolvedInstructions(
-                      "Prefer small diffs.", ".github/thrillhousebot.md"),
-                  PathScopedInstructions.resolve(scoped, List.of(filename)),
-                  labels,
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+                      "Prefer small diffs.", ".github/thrillhousebot.md"))
+              .pathInstructions(PathScopedInstructions.resolve(scoped, List.of(filename)))
+              .repoLabels(labels)
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -679,11 +606,15 @@ class ReviewPromptAssemblerTest {
           "a review with no coverage data carries exactly the guidance it carried before");
     }
 
-    private static AiReviewService.PromptInputs assembleWithCoverage(String patchCoverage) {
+    private static PromptInputs assembleWithCoverage(String patchCoverage) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -695,45 +626,22 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  patchCoverage,
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .patchCoverage(patchCoverage)
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(ctx, req);
     }
   }
@@ -814,25 +722,28 @@ class ReviewPromptAssemblerTest {
       assertEquals("", ReviewPromptAssembler.ciFailuresSummarySection(" \n "));
     }
 
-    private static AiReviewService.PromptInputs assemble(String ciFailures) {
+    private static PromptInputs assemble(String ciFailures) {
       return assembleWith(ciFailures, null);
     }
 
-    static AiReviewService.PromptInputs assembleWith(String ciFailures, String learnings) {
+    static PromptInputs assembleWith(String ciFailures, String learnings) {
       return assembleWith(ciFailures, "", learnings);
     }
 
-    static AiReviewService.PromptInputs assembleWith(
-        String ciFailures, String linkedIssues, String learnings) {
+    static PromptInputs assembleWith(String ciFailures, String linkedIssues, String learnings) {
       return assembleWith(ciFailures, "", linkedIssues, learnings);
     }
 
-    static AiReviewService.PromptInputs assembleWith(
+    static PromptInputs assembleWith(
         String ciFailures, String staticAnalysis, String linkedIssues, String learnings) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -844,45 +755,21 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(
           ctx,
           req,
@@ -1064,7 +951,15 @@ class ReviewPromptAssemblerTest {
       assertEquals("", assemble(null, "", "body").linkedIssues());
       assertEquals(
           "",
-          new AiReviewService.PromptInputs("d", "c", "b", "s", "t", "", "", "", null, null)
+          PromptInputs.builder()
+              .diff("d")
+              .prContext("c")
+              .baseComparison("b")
+              .projectStack("s")
+              .relatedTests("t")
+              .reviewSystemPrompt(null)
+              .linkedIssues(null)
+              .build()
               .linkedIssues());
     }
 
@@ -1094,12 +989,16 @@ class ReviewPromptAssemblerTest {
       assertTrue(withoutTicket.contains("BUG-FIX ISSUE COPY"), withoutTicket);
     }
 
-    private static AiReviewService.PromptInputs assemble(
+    private static PromptInputs assemble(
         String linkedIssues, String bugFixIssueText, String prBody) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/java/A.java", "modified", 1, 0, 1, "@@ -1 +1 @@"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/java/A.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@")
+                  .build());
       var config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
       when(config.review().diagram().enabled()).thenReturn(false);
       var labeler = mock(PrLabeler.class);
@@ -1111,45 +1010,22 @@ class ReviewPromptAssemblerTest {
               new ReviewDiffFormatter(List.of(), 5000),
               ReviewDimensionRouter.disabled());
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  "diff",
-                  "",
-                  0,
-                  List.of(),
-                  List.of(),
-                  List.of(),
-                  true,
-                  false,
-                  null,
-                  List.of(),
-                  "",
-                  InstructionsResolver.ResolvedInstructions.EMPTY,
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  bugFixIssueText,
-                  "",
-                  "",
-                  files,
-                  () -> new DiffLineResolver(Map.of()),
-                  null)
+          ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+              .diff("diff")
+              .linkedIssuesContext(bugFixIssueText)
+              .build()
               .withVerifiedWriters(KnownWriters.ALL);
       var req =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              1,
-              "headsha",
-              "title",
-              prBody,
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+              .commitSha("headsha")
+              .prTitle("title")
+              .prDescription(prBody)
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       return assembler.assemble(
           ctx, req, new ReviewPromptAssembler.TrailingContext("", "", linkedIssues, ""));
     }
@@ -1265,83 +1141,32 @@ class ReviewPromptAssemblerTest {
 
     /** A minimal context whose review language is the constructor default. */
     private static ReviewContextLoader.ReviewContext baseContext() {
-      return new ReviewContextLoader.ReviewContext(
-          List.of(),
-          "diff",
-          "",
-          0,
-          List.of(),
-          List.of(),
-          List.of(),
-          true,
-          false,
-          null,
-          List.of(),
-          "",
-          InstructionsResolver.ResolvedInstructions.EMPTY,
-          PathScopedInstructions.NONE,
-          List.of(),
-          "",
-          "",
-          "",
-          "",
-          List.of(),
-          () -> new DiffLineResolver(Map.of()),
-          null);
+      return ReviewContextLoader.ReviewContext.builder(
+              List.of(), () -> new DiffLineResolver(Map.of()))
+          .diff("diff")
+          .build();
     }
 
     /** A minimal context whose configured review language is {@code language}. */
     private static ReviewContextLoader.ReviewContext baseContext(String language) {
-      return new ReviewContextLoader.ReviewContext(
-          List.of(),
-          "diff",
-          "",
-          0,
-          List.of(),
-          List.of(),
-          List.of(),
-          true,
-          false,
-          null,
-          List.of(),
-          "",
-          InstructionsResolver.ResolvedInstructions.EMPTY,
-          PathScopedInstructions.NONE,
-          List.of(),
-          "",
-          "",
-          "",
-          "",
-          List.of(),
-          () -> new DiffLineResolver(Map.of()),
-          null,
-          List.of(),
-          List.of(),
-          SupersededFindingsCarryover.Carried.NONE,
-          "",
-          false,
-          VerifiedWriters.none(),
-          List.of(),
-          new RepoSettings(List.of(), List.of(), "", null, "none", language),
-          true,
-          CitedLocationResolver.RepositoryListing.NONE);
+      return ReviewContextLoader.ReviewContext.builder(
+              List.of(), () -> new DiffLineResolver(Map.of()))
+          .diff("diff")
+          .repoSettings(new RepoSettings(List.of(), List.of(), "", null, "none", language))
+          .build();
     }
 
     private static ReviewOrchestrator.ReviewRequest request() {
-      return new ReviewOrchestrator.ReviewRequest(
-          "o",
-          "r",
-          1,
-          "headsha",
-          "title",
-          "body",
-          "basesha",
-          "main",
-          1L,
-          TestScopes.REPOSITORY_ID,
-          false,
-          "main",
-          false);
+      return ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+          .commitSha("headsha")
+          .prTitle("title")
+          .prDescription("body")
+          .baseSha("basesha")
+          .defaultBranch("main")
+          .installationId(1L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .baseRef("main")
+          .build();
     }
   }
 }

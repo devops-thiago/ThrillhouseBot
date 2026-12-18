@@ -44,24 +44,13 @@ class FindingsManifestTest {
   }
 
   private static ReviewResult result(List<Finding> findings, List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        0,
-        0,
-        null,
-        new ReviewResult.Verdict(ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "summary",
-        List.of(),
-        List.of(),
-        0,
-        false,
-        true,
-        null,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .summaryMarkdown("summary")
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   private static JsonNode manifest(ReviewResult result) throws Exception {

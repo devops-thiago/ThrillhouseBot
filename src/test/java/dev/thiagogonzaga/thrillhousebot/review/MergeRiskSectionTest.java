@@ -34,19 +34,13 @@ class MergeRiskSectionTest {
   }
 
   private static ReviewResult resultWithCounts(int critical, int high, int medium, int low) {
-    return new ReviewResult(
-        List.of(),
-        critical,
-        high,
-        medium,
-        low,
-        null,
-        ReviewState.COMMENT,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .criticalCount(critical)
+        .highCount(high)
+        .mediumCount(medium)
+        .lowCount(low)
+        .firstReview(true)
+        .build();
   }
 
   private static String affectedAreasLine(String... paths) {

@@ -42,7 +42,7 @@ public interface GitHubPullRequestClient {
    */
   default PullRequestDetails getPullRequest(
       String auth, String accept, String owner, String repo, int pullNumber) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "PR read " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential -> getPullRequestOnce(credential, accept, owner, repo, pullNumber));
@@ -59,7 +59,7 @@ public interface GitHubPullRequestClient {
    */
   default List<FileDiff> getPullRequestFiles(
       String auth, String accept, String owner, String repo, int pullNumber) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "PR files of " + owner + "/" + repo + "#" + pullNumber,
         auth,
         credential -> getPullRequestFilesOnce(credential, accept, owner, repo, pullNumber));
@@ -72,7 +72,7 @@ public interface GitHubPullRequestClient {
   /** Compares two commits, healing a rejected credential once (#626). */
   default CompareResponse compareCommits(
       String auth, String accept, String owner, String repo, String base, String head) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "compare " + base + "..." + head + " on " + owner + "/" + repo,
         auth,
         credential -> compareCommitsOnce(credential, accept, owner, repo, base, head));
@@ -93,7 +93,7 @@ public interface GitHubPullRequestClient {
     if (!isRepositoryRelative(path)) {
       return null;
     }
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "file content of " + path + " on " + owner + "/" + repo,
         auth,
         credential -> getFileContentOnce(credential, accept, owner, repo, path, ref));
@@ -129,7 +129,7 @@ public interface GitHubPullRequestClient {
   /** Reads a tree listing, healing a rejected credential once (#626). */
   default TreeResponse getTree(
       String auth, String accept, String owner, String repo, String treeSha, String recursive) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "tree of " + owner + "/" + repo + " at " + treeSha,
         auth,
         credential -> getTreeOnce(credential, accept, owner, repo, treeSha, recursive));
@@ -208,22 +208,87 @@ public interface GitHubPullRequestClient {
       // The file's blob SHA at the pull request's head (#1319); null when GitHub gives none.
       String sha) {
 
-    /** A file whose blob SHA is not known. */
-    public FileDiff(
-        String filename,
-        String status,
-        int additions,
-        int deletions,
-        int changes,
-        String patch,
-        String previousFilename) {
-      this(filename, status, additions, deletions, changes, patch, previousFilename, null);
+    /**
+     * Starts a file named as GitHub names it, with nothing else known: no status, no line counts,
+     * no patch text, as GitHub gives none for a binary file or a diff too large to show, no rename
+     * source and no blob SHA. The three counts are adjacent {@code int}s, and the patch, the rename
+     * source and the SHA adjacent strings, so each is set by name. The component names are GitHub's
+     * field names.
+     */
+    public static Builder builder(String filename) {
+      return new Builder(filename);
     }
 
-    /** Convenience overload when the rename source path is unused. */
-    public FileDiff(
-        String filename, String status, int additions, int deletions, int changes, String patch) {
-      this(filename, status, additions, deletions, changes, patch, null, null);
+    /**
+     * A builder holding every component of this file, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder(filename)
+          .status(status)
+          .additions(additions)
+          .deletions(deletions)
+          .changes(changes)
+          .patch(patch)
+          .previousFilename(previousFilename)
+          .sha(sha);
+    }
+
+    /** Builds a {@link FileDiff} by component name; see {@link FileDiff#builder}. */
+    public static final class Builder {
+      private final String filename;
+      private String status;
+      private int additions;
+      private int deletions;
+      private int changes;
+      private String patch;
+      private String previousFilename;
+      private String sha;
+
+      private Builder(String filename) {
+        this.filename = filename;
+      }
+
+      /** GitHub's word for the change: added, modified, removed or renamed. */
+      public Builder status(String status) {
+        this.status = status;
+        return this;
+      }
+
+      public Builder additions(int additions) {
+        this.additions = additions;
+        return this;
+      }
+
+      public Builder deletions(int deletions) {
+        this.deletions = deletions;
+        return this;
+      }
+
+      public Builder changes(int changes) {
+        this.changes = changes;
+        return this;
+      }
+
+      public Builder patch(String patch) {
+        this.patch = patch;
+        return this;
+      }
+
+      public Builder previousFilename(String previousFilename) {
+        this.previousFilename = previousFilename;
+        return this;
+      }
+
+      public Builder sha(String sha) {
+        this.sha = sha;
+        return this;
+      }
+
+      public FileDiff build() {
+        return new FileDiff(
+            filename, status, additions, deletions, changes, patch, previousFilename, sha);
+      }
     }
   }
 

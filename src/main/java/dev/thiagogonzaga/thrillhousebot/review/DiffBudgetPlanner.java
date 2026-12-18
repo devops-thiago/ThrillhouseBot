@@ -18,8 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import io.quarkus.logging.Log;
@@ -173,121 +173,69 @@ public class DiffBudgetPlanner {
     }
 
     /**
-     * Convenience constructor for plans built before failure causes were recorded (the planner and
-     * tests): no call has failed yet, so the map starts empty and is filled through {@link
-     * #recordUncoveredFiles(List, String)}.
+     * Starts a plan from the two components that have no value meaning "none": its batches and
+     * whether a token budget applied, which picks between the plan's omissions and the legacy
+     * line-cap count. The omitted, clipped and patchless files start empty.
+     *
+     * <p>The builder reads a null list as the record does: null batches, omitted files or clipped
+     * files are rejected, and only null patchless files are read as none.
+     *
+     * <p>The builder sets only what the planner decides. The slots the review pass writes while it
+     * runs (the runtime file classes, the summary degradation, the verification coverage, the
+     * reasoning step-down and the failure causes) always start empty and are filled through the
+     * plan's {@code record*} methods. There is no {@code toBuilder()}: a copy would either share
+     * those live slots with the plan it was made from or lose what was recorded on them.
      */
-    @SuppressWarnings("java:S107")
-    public BudgetPlan(
-        List<DiffBatch> batches,
-        List<String> omittedFiles,
-        List<String> clippedFiles,
-        List<String> patchlessFiles,
-        boolean budgeted,
-        List<String> runtimeUncoveredFiles,
-        List<String> spendCeilingSkippedFiles,
-        List<String> responseCutFiles,
-        java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef,
-        java.util.concurrent.atomic.AtomicReference<VerificationCoverage> verificationCoverageRef,
-        java.util.concurrent.atomic.AtomicReference<ReasoningStepDown> reasoningStepDownRef) {
-      this(
-          batches,
-          omittedFiles,
-          clippedFiles,
-          patchlessFiles,
-          budgeted,
-          runtimeUncoveredFiles,
-          spendCeilingSkippedFiles,
-          responseCutFiles,
-          summaryDegradationRef,
-          verificationCoverageRef,
-          reasoningStepDownRef,
-          null);
+    public static Builder builder(List<DiffBatch> batches, boolean budgeted) {
+      return new Builder(batches, budgeted);
     }
 
-    /**
-     * Convenience constructor for plans built before the reasoning step-down slot existed (the
-     * planner and tests): no call has stepped down yet, so the slot starts empty and is set through
-     * {@link #recordReasoningStepDown} exactly as with the canonical constructor's {@code null}.
-     */
-    @SuppressWarnings("java:S107")
-    public BudgetPlan(
-        List<DiffBatch> batches,
-        List<String> omittedFiles,
-        List<String> clippedFiles,
-        List<String> patchlessFiles,
-        boolean budgeted,
-        List<String> runtimeUncoveredFiles,
-        List<String> spendCeilingSkippedFiles,
-        List<String> responseCutFiles,
-        java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef,
-        java.util.concurrent.atomic.AtomicReference<VerificationCoverage> verificationCoverageRef) {
-      this(
-          batches,
-          omittedFiles,
-          clippedFiles,
-          patchlessFiles,
-          budgeted,
-          runtimeUncoveredFiles,
-          spendCeilingSkippedFiles,
-          responseCutFiles,
-          summaryDegradationRef,
-          verificationCoverageRef,
-          null);
-    }
+    /** Builds a {@link BudgetPlan} by component name; see {@link BudgetPlan#builder}. */
+    public static final class Builder {
+      private final List<DiffBatch> batches;
+      private final boolean budgeted;
+      private List<String> omittedFiles = List.of();
+      private List<String> clippedFiles = List.of();
+      private List<String> patchlessFiles = List.of();
 
-    /**
-     * Convenience constructor for plans built before the patchless-files class existed (and tests):
-     * no patchless file was seen, so no such disclosure is rendered. The planner passes the real
-     * list through the canonical constructor.
-     */
-    public BudgetPlan(
-        List<DiffBatch> batches,
-        List<String> omittedFiles,
-        List<String> clippedFiles,
-        boolean budgeted,
-        List<String> runtimeUncoveredFiles,
-        List<String> spendCeilingSkippedFiles,
-        List<String> responseCutFiles,
-        java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef,
-        java.util.concurrent.atomic.AtomicReference<VerificationCoverage> verificationCoverageRef) {
-      this(
-          batches,
-          omittedFiles,
-          clippedFiles,
-          List.of(),
-          budgeted,
-          runtimeUncoveredFiles,
-          spendCeilingSkippedFiles,
-          responseCutFiles,
-          summaryDegradationRef,
-          verificationCoverageRef);
-    }
+      private Builder(List<DiffBatch> batches, boolean budgeted) {
+        this.batches = List.copyOf(batches);
+        this.budgeted = budgeted;
+      }
 
-    /**
-     * Convenience constructor for plans built before the verification-coverage slot existed (and
-     * tests): coverage starts at {@link VerificationCoverage#EMPTY} and accumulates through {@link
-     * #recordVerificationCoverage} exactly as with the canonical constructor's {@code null}.
-     */
-    public BudgetPlan(
-        List<DiffBatch> batches,
-        List<String> omittedFiles,
-        List<String> clippedFiles,
-        boolean budgeted,
-        List<String> runtimeUncoveredFiles,
-        List<String> spendCeilingSkippedFiles,
-        List<String> responseCutFiles,
-        java.util.concurrent.atomic.AtomicReference<SummaryDegradation> summaryDegradationRef) {
-      this(
-          batches,
-          omittedFiles,
-          clippedFiles,
-          budgeted,
-          runtimeUncoveredFiles,
-          spendCeilingSkippedFiles,
-          responseCutFiles,
-          summaryDegradationRef,
-          null);
+      /** A null list is rejected, as the record rejects it. */
+      public Builder omittedFiles(List<String> omittedFiles) {
+        this.omittedFiles = List.copyOf(omittedFiles);
+        return this;
+      }
+
+      /** A null list is rejected, as the record rejects it. */
+      public Builder clippedFiles(List<String> clippedFiles) {
+        this.clippedFiles = List.copyOf(clippedFiles);
+        return this;
+      }
+
+      /** A null list is read as no patchless file, as the record reads it. */
+      public Builder patchlessFiles(List<String> patchlessFiles) {
+        this.patchlessFiles = patchlessFiles == null ? List.of() : List.copyOf(patchlessFiles);
+        return this;
+      }
+
+      public BudgetPlan build() {
+        return new BudgetPlan(
+            batches,
+            omittedFiles,
+            clippedFiles,
+            patchlessFiles,
+            budgeted,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+      }
     }
 
     /**
@@ -519,8 +467,7 @@ public class DiffBudgetPlanner {
    * {@code inputs.reviewSystemPrompt()} — the monolith with dimension routing off, the pull
    * request's routed prompt with it on (#665).
    */
-  public BudgetPlan plan(
-      List<GitHubPullRequestClient.FileDiff> reviewable, AiReviewService.PromptInputs inputs) {
+  public BudgetPlan plan(List<GitHubPullRequestClient.FileDiff> reviewable, PromptInputs inputs) {
     var review = config.review();
     if (activeModel.maxInputTokens() <= 0) {
       return plan(reviewable, 0, 1);
@@ -600,7 +547,7 @@ public class DiffBudgetPlanner {
    * <p>Idempotent: a block already at or under its share is returned untouched, and so is the very
    * same {@code inputs} instance.
    */
-  public AiReviewService.PromptInputs boundPreviousFindings(AiReviewService.PromptInputs inputs) {
+  public PromptInputs boundPreviousFindings(PromptInputs inputs) {
     var previousFindings = inputs.previousFindings();
     if (previousFindings == null || previousFindings.isBlank()) {
       return inputs;
@@ -625,17 +572,7 @@ public class DiffBudgetPlanner {
         bounded.droppedEntries() == 0
             ? ""
             : " and omitted " + bounded.droppedEntries() + " that still did not fit");
-    return new AiReviewService.PromptInputs(
-        inputs.diff(),
-        inputs.prContext(),
-        inputs.baseComparison(),
-        inputs.projectStack(),
-        inputs.relatedTests(),
-        bounded.text(),
-        inputs.repoInstructions(),
-        inputs.summaryInstructions(),
-        inputs.reviewSystemPrompt(),
-        inputs.linkedIssues());
+    return inputs.toBuilder().previousFindings(bounded.text()).build();
   }
 
   /** A bounded previous-findings block: its text and what the bounding cost. */
@@ -855,8 +792,7 @@ public class DiffBudgetPlanner {
       List<GitHubPullRequestClient.FileDiff> reviewable, int diffBudgetTokens, int maxBatches) {
     var budgeted = diffBudgetTokens > 0;
     if (reviewable.isEmpty()) {
-      return new BudgetPlan(
-          List.of(), List.of(), List.of(), budgeted, null, null, null, null, null);
+      return BudgetPlan.builder(List.of(), budgeted).build();
     }
 
     var rendered = renderAndSize(reviewable, diffBudgetTokens);
@@ -865,17 +801,9 @@ public class DiffBudgetPlanner {
       // One uncapped batch, and no budget omission or clip can exist without a budget. The
       // patchless class is still real here: the plan carries it so the verdict holds approval
       // and names the file the model never read (#785).
-      return new BudgetPlan(
-          List.of(toBatch(rendered.sized())),
-          List.of(),
-          List.of(),
-          rendered.patchless(),
-          false,
-          null,
-          null,
-          null,
-          null,
-          null);
+      return BudgetPlan.builder(List.of(toBatch(rendered.sized())), false)
+          .patchlessFiles(rendered.patchless())
+          .build();
     }
     return pack(rendered, diffBudgetTokens, Math.max(1, maxBatches));
   }
@@ -1048,8 +976,11 @@ public class DiffBudgetPlanner {
     // exactly one class or the disclosure would list it twice and the verdict double-count it.
     var omittedSet = new HashSet<>(omitted);
     var clipped = rendered.clipped().stream().filter(n -> !omittedSet.contains(n)).toList();
-    return new BudgetPlan(
-        batches, omitted, clipped, rendered.patchless(), true, null, null, null, null, null);
+    return BudgetPlan.builder(batches, true)
+        .omittedFiles(omitted)
+        .clippedFiles(clipped)
+        .patchlessFiles(rendered.patchless())
+        .build();
   }
 
   /**

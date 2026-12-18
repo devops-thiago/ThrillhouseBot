@@ -37,57 +37,43 @@ class PriorOverviewCarryoverTest {
       List.of(new ReviewResponse.FileSummary("src/lib.rs", "adds the cache layer"));
 
   private static final ReviewResponse.Summary PRIOR =
-      new ReviewResponse.Summary(
-          1,
-          0,
-          1,
-          0,
-          0,
-          "ok",
-          "Adds a cache layer in front of the store.",
-          List.of("an old gap"),
-          List.of("enhancement"),
-          FILES,
-          "flowchart TD\n  A --> B",
-          List.of());
+      ReviewResponse.Summary.builder()
+          .totalFindings(1)
+          .high(1)
+          .overallAssessment("ok")
+          .prPurpose("Adds a cache layer in front of the store.")
+          .descriptionGaps(List.of("an old gap"))
+          .suggestedLabels(List.of("enhancement"))
+          .fileSummaries(FILES)
+          .walkthroughDiagram("flowchart TD\n  A --> B")
+          .build();
 
   private static ReviewResponse.Finding finding() {
-    return new ReviewResponse.Finding(
-        "high", "high", "src/lib.rs", 3, "Unbounded cache", "d", "old", "new");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file("src/lib.rs")
+        .line(3)
+        .title("Unbounded cache")
+        .description("d")
+        .suggestionOld("old")
+        .suggestionNew("new")
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(
       List<ReviewResponse> priorRounds, boolean headUnchanged) {
-    var file = new FileDiff("src/lib.rs", "modified", 1, 0, 1, "");
-    return new ReviewContextLoader.ReviewContext(
-        List.of(file),
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        priorRounds,
-        false,
-        !priorRounds.isEmpty(),
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(file),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        headUnchanged,
-        KnownWriters.ALL);
+    var file =
+        FileDiff.builder("src/lib.rs").status("modified").additions(1).changes(1).patch("").build();
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(file), () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(!priorRounds.isEmpty())
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(headUnchanged)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {
@@ -101,19 +87,13 @@ class PriorOverviewCarryoverTest {
   @Test
   void aCarriedPurposeWhoseLeadIsCutOpensWithAComputedLead() {
     var sized =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "ok",
-            "It touches 6 files across the tree. It also adds a cache layer.",
-            List.of(),
-            List.of(),
-            FILES,
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .prPurpose("It touches 6 files across the tree. It also adds a cache layer.")
+            .fileSummaries(FILES)
+            .build();
     var ctx = context(List.of(round(sized)), true);
 
     try (var log = CapturedLog.of(PriorOverviewCarryover.class)) {
@@ -149,19 +129,10 @@ class PriorOverviewCarryoverTest {
   @Test
   void aCarriedPortugueseCountIsCutOnlyInAPortugueseReview() {
     var portuguese =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            "Adiciona um cache. Um achado médio permanece.",
-            List.of(),
-            List.of(),
-            FILES,
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .prPurpose("Adiciona um cache. Um achado médio permanece.")
+            .fileSummaries(FILES)
+            .build();
     var ctx = context(List.of(round(portuguese)), true);
 
     assertEquals(
@@ -187,19 +158,15 @@ class PriorOverviewCarryoverTest {
   @Test
   void aSummaryWithoutOverviewKeepsItsOwnGapsLabelsAndCounts() {
     var bare =
-        new ReviewResponse.Summary(
-            2,
-            0,
-            0,
-            2,
-            0,
-            "fine",
-            " ",
-            List.of("a fresh gap"),
-            List.of("bug"),
-            List.of(),
-            null,
-            List.of("G1"));
+        ReviewResponse.Summary.builder()
+            .totalFindings(2)
+            .medium(2)
+            .overallAssessment("fine")
+            .prPurpose(" ")
+            .descriptionGaps(List.of("a fresh gap"))
+            .suggestedLabels(List.of("bug"))
+            .addressedGaps(List.of("G1"))
+            .build();
 
     var kept = PriorOverviewCarryover.fill(bare, context(List.of(round(PRIOR)), true));
 
@@ -217,19 +184,11 @@ class PriorOverviewCarryoverTest {
   @Test
   void aSummaryWithItsOwnOverviewAndDiagramIsLeftAlone() {
     var complete =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            "Its own purpose.",
-            List.of(),
-            List.of(),
-            List.of(new ReviewResponse.FileSummary("src/lib.rs", "its own line")),
-            "flowchart TD\n  X --> Y",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .prPurpose("Its own purpose.")
+            .fileSummaries(List.of(new ReviewResponse.FileSummary("src/lib.rs", "its own line")))
+            .walkthroughDiagram("flowchart TD\n  X --> Y")
+            .build();
     var ctx = context(List.of(round(PRIOR)), true);
 
     assertSame(complete, PriorOverviewCarryover.fill(complete, ctx));
@@ -241,39 +200,32 @@ class PriorOverviewCarryoverTest {
     // #964 (Round 15 group B): kotlin #204 round 2 kept its purpose paragraph but lost nine
     // file summaries and the Control-Flow Diagram that round 1 had, on the same head.
     var earlier =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "ok",
-            "Adds a cache layer.",
-            List.of(),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary("src/lib.rs", "adds the cache layer"),
-                new ReviewResponse.FileSummary("src/http.rs", "routes cache reads"),
-                new ReviewResponse.FileSummary("src/blank.rs", " "),
-                new ReviewResponse.FileSummary(" ", "a line with no path")),
-            "flowchart TD\n  A --> B",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .prPurpose("Adds a cache layer.")
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary("src/lib.rs", "adds the cache layer"),
+                    new ReviewResponse.FileSummary("src/http.rs", "routes cache reads"),
+                    new ReviewResponse.FileSummary("src/blank.rs", " "),
+                    new ReviewResponse.FileSummary(" ", "a line with no path")))
+            .walkthroughDiagram("flowchart TD\n  A --> B")
+            .build();
     var current =
-        new ReviewResponse.Summary(
-            2,
-            0,
-            0,
-            2,
-            0,
-            "fine",
-            "Its own purpose.",
-            List.of("a gap"),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary("src/lib.rs", "its own line"),
-                new ReviewResponse.FileSummary("src/http.rs", "")),
-            "",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(2)
+            .medium(2)
+            .overallAssessment("fine")
+            .prPurpose("Its own purpose.")
+            .descriptionGaps(List.of("a gap"))
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary("src/lib.rs", "its own line"),
+                    new ReviewResponse.FileSummary("src/http.rs", "")))
+            .walkthroughDiagram("")
+            .build();
 
     var kept = PriorOverviewCarryover.fill(current, context(List.of(round(earlier)), true));
 
@@ -294,8 +246,7 @@ class PriorOverviewCarryoverTest {
   @Test
   void onlyTheDiagramIsTakenWhenEveryFileIsCovered() {
     var current =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, "Its own purpose.", List.of(), List.of(), FILES, null, List.of());
+        ReviewResponse.Summary.builder().prPurpose("Its own purpose.").fileSummaries(FILES).build();
 
     var kept = PriorOverviewCarryover.fill(current, context(List.of(round(PRIOR)), true));
 
@@ -306,22 +257,13 @@ class PriorOverviewCarryoverTest {
   @Test
   void withNoEarlierDiagramOnlyTheMissingFileIsTaken() {
     var earlier =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            "Adds a cache layer.",
-            List.of(),
-            List.of(),
-            List.of(new ReviewResponse.FileSummary("src/http.rs", "routes cache reads")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .prPurpose("Adds a cache layer.")
+            .fileSummaries(
+                List.of(new ReviewResponse.FileSummary("src/http.rs", "routes cache reads")))
+            .build();
     var current =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, "Its own purpose.", List.of(), List.of(), FILES, null, List.of());
+        ReviewResponse.Summary.builder().prPurpose("Its own purpose.").fileSummaries(FILES).build();
 
     var kept = PriorOverviewCarryover.fill(current, context(List.of(round(earlier)), true));
 
@@ -336,19 +278,10 @@ class PriorOverviewCarryoverTest {
   void anOverviewWithTheEarlierPurposeButOtherFilesIsNotCarried() {
     var ctx = context(List.of(round(PRIOR)), true);
     var samePurpose =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            PRIOR.prPurpose(),
-            List.of(),
-            List.of(),
-            List.of(new ReviewResponse.FileSummary("src/other.rs", "x")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .prPurpose(PRIOR.prPurpose())
+            .fileSummaries(List.of(new ReviewResponse.FileSummary("src/other.rs", "x")))
+            .build();
 
     assertFalse(PriorOverviewCarryover.carried(samePurpose, ctx));
   }
@@ -358,24 +291,15 @@ class PriorOverviewCarryoverTest {
     // The answer and the earlier round can spell one file with and without a leading directory;
     // FilePaths.same holds them for one file, as the rest of the pipeline does.
     var earlier =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            "Adds a cache layer.",
-            List.of(),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary("repo/src/lib.rs", "the earlier line"),
-                new ReviewResponse.FileSummary("other/lib.rs", "a different lib.rs")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .prPurpose("Adds a cache layer.")
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary("repo/src/lib.rs", "the earlier line"),
+                    new ReviewResponse.FileSummary("other/lib.rs", "a different lib.rs")))
+            .build();
     var current =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, "Its own purpose.", List.of(), List.of(), FILES, null, List.of());
+        ReviewResponse.Summary.builder().prPurpose("Its own purpose.").fileSummaries(FILES).build();
 
     var kept = PriorOverviewCarryover.fill(current, context(List.of(round(earlier)), true));
 
@@ -390,8 +314,22 @@ class PriorOverviewCarryoverTest {
     var findings =
         List.of(
             finding(),
-            new ReviewResponse.Finding("critical", "high", "src/lib.rs", 9, "t", "d", null, null),
-            new ReviewResponse.Finding("low", "high", "src/lib.rs", 12, "t2", "d", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("high")
+                .file("src/lib.rs")
+                .line(9)
+                .title("t")
+                .description("d")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/lib.rs")
+                .line(12)
+                .title("t2")
+                .description("d")
+                .build());
 
     var kept = PriorOverviewCarryover.fillDegraded(context(List.of(round(PRIOR)), true), findings);
 
@@ -411,7 +349,7 @@ class PriorOverviewCarryoverTest {
   void aCarriedOverviewIsToldApartFromTheRoundsOwn() {
     var ctx = context(List.of(round(PRIOR)), true);
     var carried = PriorOverviewCarryover.fill(null, ctx);
-    var own = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, "Its own purpose.", List.of());
+    var own = ReviewResponse.Summary.builder().prPurpose("Its own purpose.").build();
 
     assertTrue(PriorOverviewCarryover.carried(carried, ctx));
     assertFalse(PriorOverviewCarryover.carried(own, ctx));
@@ -422,26 +360,20 @@ class PriorOverviewCarryoverTest {
 
   /** #1323: a round stored before the count screen ran wrote "One medium finding remains". */
   private static final ReviewResponse.Summary PRIOR_WITH_COUNT =
-      new ReviewResponse.Summary(
-          1,
-          0,
-          0,
-          1,
-          0,
-          "ok",
-          "Adds a cache layer in front of the store. One medium finding remains.",
-          List.of(),
-          List.of(),
-          FILES,
-          null,
-          List.of());
+      ReviewResponse.Summary.builder()
+          .totalFindings(1)
+          .medium(1)
+          .overallAssessment("ok")
+          .prPurpose("Adds a cache layer in front of the store. One medium finding remains.")
+          .fileSummaries(FILES)
+          .build();
 
   @Test
   void aCarriedPurposeLosesItsCountSentences() {
     var ctx = context(List.of(round(PRIOR_WITH_COUNT)), true);
 
     var whole = PriorOverviewCarryover.fill(null, ctx);
-    var bare = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, List.of());
+    var bare = ReviewResponse.Summary.builder().build();
     var filled = PriorOverviewCarryover.fill(bare, ctx);
 
     assertEquals("Adds a cache layer in front of the store.", whole.prPurpose());
@@ -453,11 +385,13 @@ class PriorOverviewCarryoverTest {
   @Test
   void aCarriedPurposeOfCountsAloneIsNotTakenOverAnEmptiedOne() {
     var prior =
-        new ReviewResponse.Summary(
-            1, 0, 0, 1, 0, "ok", "17 findings remain open.", List.of(), List.of(), List.of(), null);
-    var current =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, "", List.of(), List.of(), FILES, null, List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("17 findings remain open.")
+            .build();
+    var current = ReviewResponse.Summary.builder().prPurpose("").fileSummaries(FILES).build();
 
     var kept = PriorOverviewCarryover.fill(current, context(List.of(round(prior)), true));
 
@@ -473,19 +407,13 @@ class PriorOverviewCarryoverTest {
   void onlyTheEarlierFileSummariesTheCallerAcceptsAreTaken() {
     var blank = new ReviewResponse.FileSummary("src/blank.rs", " ");
     var withBlank =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "ok",
-            PRIOR.prPurpose(),
-            List.of(),
-            List.of(),
-            List.of(FILES.getFirst(), blank),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .prPurpose(PRIOR.prPurpose())
+            .fileSummaries(List.of(FILES.getFirst(), blank))
+            .build();
     var ctx = context(List.of(round(withBlank)), true);
 
     assertEquals(FILES, PriorOverviewCarryover.earlierFileSummaries(ctx));
@@ -495,15 +423,17 @@ class PriorOverviewCarryoverTest {
     assertEquals(
         List.of(),
         PriorOverviewCarryover.earlierFileSummaries(
-            context(
-                List.of(round(new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, List.of()))),
-                true)));
+            context(List.of(round(ReviewResponse.Summary.builder().build())), true)));
 
     var whole = PriorOverviewCarryover.fill(null, ctx, f -> !f.equals(FILES.getFirst()));
     assertEquals(List.of(blank), whole.fileSummaries());
     var current =
-        new ReviewResponse.Summary(
-            1, 0, 1, 0, 0, "ok", "Adds a cache.", List.of(), List.of(), List.of(), null, List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .prPurpose("Adds a cache.")
+            .build();
     assertSame(current, PriorOverviewCarryover.fill(current, ctx, f -> false));
     assertEquals(FILES, PriorOverviewCarryover.fill(current, ctx, f -> true).fileSummaries());
   }
@@ -515,7 +445,7 @@ class PriorOverviewCarryoverTest {
 
   @Test
   void nothingToKeepWhenThePreviousRoundHadNoOverview() {
-    var noOverview = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, List.of("gap"));
+    var noOverview = ReviewResponse.Summary.builder().descriptionGaps(List.of("gap")).build();
 
     assertNull(PriorOverviewCarryover.fill(null, context(List.of(round(noOverview)), true)));
     assertNull(PriorOverviewCarryover.fill(null, context(List.of(round(null)), true)));
@@ -529,7 +459,7 @@ class PriorOverviewCarryoverTest {
         new ReviewResponse(
             List.of(),
             List.of(),
-            new ReviewResponse.Summary(0, 0, 0, 0, 0, null, "A newer, other purpose.", List.of()));
+            ReviewResponse.Summary.builder().prPurpose("A newer, other purpose.").build());
 
     var kept = PriorOverviewCarryover.fill(null, context(List.of(newestClean, round(PRIOR)), true));
 
@@ -545,15 +475,19 @@ class PriorOverviewCarryoverTest {
   @Test
   void hasOverviewNeedsAPurposeOrAFileSummary() {
     assertFalse(PriorOverviewCarryover.hasOverview(null));
-    assertFalse(
-        PriorOverviewCarryover.hasOverview(
-            new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, List.of())));
+    assertFalse(PriorOverviewCarryover.hasOverview(ReviewResponse.Summary.builder().build()));
     assertTrue(PriorOverviewCarryover.hasOverview(PRIOR));
   }
 
   private static ReviewResponse.Summary overview(String purpose, String diagram) {
-    return new ReviewResponse.Summary(
-        1, 0, 1, 0, 0, "ok", purpose, List.of(), List.of(), FILES, diagram, List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment("ok")
+        .prPurpose(purpose)
+        .fileSummaries(FILES)
+        .walkthroughDiagram(diagram)
+        .build();
   }
 
   @Test
@@ -591,11 +525,9 @@ class PriorOverviewCarryoverTest {
       }
     }
     var prior =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, "Prior", List.of(), List.of(), priorFiles, null, List.of());
+        ReviewResponse.Summary.builder().prPurpose("Prior").fileSummaries(priorFiles).build();
     var current =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, "Current", List.of(), List.of(), currentFiles, null, List.of());
+        ReviewResponse.Summary.builder().prPurpose("Current").fileSummaries(currentFiles).build();
     var kept = PriorOverviewCarryover.fill(current, context(List.of(round(prior)), true));
     var expected = new java.util.ArrayList<>(currentFiles);
     for (int i = 1; i < 2000; i += 2) {
@@ -605,19 +537,14 @@ class PriorOverviewCarryoverTest {
   }
 
   private static ReviewResponse.Summary withPurpose(String purpose) {
-    return new ReviewResponse.Summary(
-        1,
-        0,
-        1,
-        0,
-        0,
-        "ok",
-        purpose,
-        List.of(),
-        List.of(),
-        FILES,
-        "flowchart TD\n  A --> B",
-        List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment("ok")
+        .prPurpose(purpose)
+        .fileSummaries(FILES)
+        .walkthroughDiagram("flowchart TD\n  A --> B")
+        .build();
   }
 
   /**

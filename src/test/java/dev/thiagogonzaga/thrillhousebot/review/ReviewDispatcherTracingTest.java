@@ -372,22 +372,24 @@ class ReviewDispatcherTracingTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest manual(int prNumber) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner", "repo", prNumber, "", "", "", "", "", 1L, TestScopes.REPOSITORY_ID, true);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .defaultBranch("")
+        .prDescription("")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .manualTrigger(true)
+        .build();
   }
 
   private static ReviewOrchestrator.ReviewRequest request(int prNumber, String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        sha,
-        "title",
-        "",
-        "base",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .commitSha(sha)
+        .prTitle("title")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 }

@@ -49,6 +49,11 @@ gh api --method POST /app-manifests/<code>/conversions \
   | java scripts/GenEnv.java --host <your-host>
 ```
 
+The script also writes a new random `DASHBOARD_SESSION_KEY`, which dashboard
+login needs, and leaves `AI_API_KEY` and `DB_PASSWORD` for you to fill in. It
+overwrites an existing `.env`, so running it again on a bot in use rotates the
+key and signs every dashboard user out.
+
 For an app registered on another GitHub address, ask that GitHub for the
 conversion and pass its web address, so the `.env` gets `GITHUB_URL` (`gh` must
 be signed in there: `gh auth login --hostname <github-host>`). The address must
@@ -124,6 +129,7 @@ Edit `.env` with the credentials from step 1:
 | `GITHUB_WEBHOOK_SECRET` | The webhook secret you set |
 | `GITHUB_CLIENT_ID` | From app settings → Identifying and authorizing users |
 | `GITHUB_CLIENT_SECRET` | From app settings → Identifying and authorizing users |
+| `DASHBOARD_SESSION_KEY` | Generate one with `openssl rand -base64 32`. Required whenever `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set |
 | `AI_API_KEY` | Your AI provider's API key |
 
 ## 3. Start the bot

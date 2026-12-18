@@ -129,8 +129,14 @@ class LinkedIssueCitationsTest {
 
   private static ReviewResponse.Finding finding(
       String risk, String confidence, String title, String description) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "src/Billing.kt", 49, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("src/Billing.kt")
+        .line(49)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse responseOf(ReviewResponse.Finding... findings) {
@@ -1274,21 +1280,13 @@ class LinkedIssueCitationsTest {
   void theCarryHoldsTheSummarysBulletsToTheIssue() {
     var carry = new DescriptionGapCarryover.Carry(List.of(), KOTLIN_228);
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            null,
-            List.of(
-                "Linked issue #228: declined charges mark the subscriber past_due — not handled.",
-                "Linked issue #228: annual-plan subscribers charged only in their renewal month —"
-                    + " no renewal check."),
-            List.of(),
-            List.of(),
-            null);
+        ReviewResponse.Summary.builder()
+            .descriptionGaps(
+                List.of(
+                    "Linked issue #228: declined charges mark the subscriber past_due — not handled.",
+                    "Linked issue #228: annual-plan subscribers charged only in their renewal month —"
+                        + " no renewal check."))
+            .build();
 
     var gaps = carry.apply(summary).descriptionGaps();
 

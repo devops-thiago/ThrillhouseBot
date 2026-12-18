@@ -55,7 +55,14 @@ class FindingLedgerTest {
   }
 
   private static ReviewResponse.Finding stored(int line, String title) {
-    return new ReviewResponse.Finding("high", FILE, line, title, "d", "x();", null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .file(FILE)
+        .line(line)
+        .title(title)
+        .description("d")
+        .suggestionOld("x();")
+        .build();
   }
 
   private static String keyOf(int line, String title) {

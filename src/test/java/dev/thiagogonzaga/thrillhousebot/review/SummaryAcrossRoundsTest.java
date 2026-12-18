@@ -87,49 +87,51 @@ class SummaryAcrossRoundsTest {
       """;
 
   private static final ReviewResponse.Finding CRITICAL =
-      new ReviewResponse.Finding(
-          "critical",
-          "high",
-          FILE,
-          10,
-          "SQL injection through string concatenation",
-          "The query concatenates request input into SQL text.",
-          "String sql = \"SELECT * FROM t WHERE id = \" + input;",
-          "use a prepared statement");
+      ReviewResponse.Finding.builder()
+          .risk("critical")
+          .confidence("high")
+          .file(FILE)
+          .line(10)
+          .title("SQL injection through string concatenation")
+          .description("The query concatenates request input into SQL text.")
+          .suggestionOld("String sql = \"SELECT * FROM t WHERE id = \" + input;")
+          .suggestionNew("use a prepared statement")
+          .build();
 
   private static final ReviewResponse.Finding HIGH =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          FILE,
-          20,
-          "Integer overflow on order total",
-          "Multiplying two ints can wrap for large carts.",
-          "int total = count * price;",
-          "long total = (long) count * price;");
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(FILE)
+          .line(20)
+          .title("Integer overflow on order total")
+          .description("Multiplying two ints can wrap for large carts.")
+          .suggestionOld("int total = count * price;")
+          .suggestionNew("long total = (long) count * price;")
+          .build();
 
   /** Low confidence at medium risk: routed to "Things to double-check", never inline. */
   private static final ReviewResponse.Finding DOUBLE_CHECK =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          FILE,
-          30,
-          "Possible null user before logging",
-          "The logger dereferences a user that may be absent on anonymous requests.",
-          "log(user.name());",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(FILE)
+          .line(30)
+          .title("Possible null user before logging")
+          .description("The logger dereferences a user that may be absent on anonymous requests.")
+          .suggestionOld("log(user.name());")
+          .build();
 
   private static final ReviewResponse.Finding NEW_IN_ROUND_TWO =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          FILE,
-          40,
-          "Dead local variable",
-          "The empty string is assigned and never read.",
-          "String unused = \"\";",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file(FILE)
+          .line(40)
+          .title("Dead local variable")
+          .description("The empty string is assigned and never read.")
+          .suggestionOld("String unused = \"\";")
+          .build();
 
   private static final ReviewResponse ROUND_ONE =
       new ReviewResponse(List.of(CRITICAL, HIGH, DOUBLE_CHECK), List.of(), null);
@@ -181,51 +183,55 @@ class SummaryAcrossRoundsTest {
           MAIN_PATCH);
 
   private static final ReviewResponse.Finding SQL_INJECTION =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          REPO,
-          15,
-          "SQL injection via unvalidated container id in findByContainer",
-          "The container id is interpolated into the SQL text of findByContainer without"
-              + " validation, so a crafted container id injects SQL.",
-          "sql\"SELECT * FROM events WHERE container = $containerId\"",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(REPO)
+          .line(15)
+          .title("SQL injection via unvalidated container id in findByContainer")
+          .description(
+              "The container id is interpolated into the SQL text of findByContainer without"
+                  + " validation, so a crafted container id injects SQL.")
+          .suggestionOld("sql\"SELECT * FROM events WHERE container = $containerId\"")
+          .build();
 
   private static final ReviewResponse.Finding UNVALIDATED_ID =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          REPO,
-          15,
-          "Container id is not validated in findByContainer",
-          "findByContainer accepts any container id without validation before it reaches the SQL"
-              + " text.",
-          "sql\"SELECT * FROM events WHERE container = $containerId\"",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file(REPO)
+          .line(15)
+          .title("Container id is not validated in findByContainer")
+          .description(
+              "findByContainer accepts any container id without validation before it reaches the SQL"
+                  + " text.")
+          .suggestionOld("sql\"SELECT * FROM events WHERE container = $containerId\"")
+          .build();
 
   private static final ReviewResponse.Finding NULL_BODY =
-      new ReviewResponse.Finding(
-          "critical",
-          "high",
-          SERVER,
-          32,
-          "Null request body crashes the server",
-          "req.body is dereferenced without a null check, so a request with no JSON body throws"
-              + " and crashes the server process.",
-          "const name = req.body.name;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("critical")
+          .confidence("high")
+          .file(SERVER)
+          .line(32)
+          .title("Null request body crashes the server")
+          .description(
+              "req.body is dereferenced without a null check, so a request with no JSON body throws"
+                  + " and crashes the server process.")
+          .suggestionOld("const name = req.body.name;")
+          .build();
 
   private static final ReviewResponse.Finding NULL_BODY_LOW =
-      new ReviewResponse.Finding(
-          "low",
-          "high",
-          SERVER,
-          32,
-          "req.body.name read without a null check",
-          "req.body is dereferenced without a null check when a request has no JSON body.",
-          "const name = req.body.name;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file(SERVER)
+          .line(32)
+          .title("req.body.name read without a null check")
+          .description(
+              "req.body is dereferenced without a null check when a request has no JSON body.")
+          .suggestionOld("const name = req.body.name;")
+          .build();
 
   private static final ReviewResponse SHAPES_ROUND =
       new ReviewResponse(
@@ -257,7 +263,8 @@ class SummaryAcrossRoundsTest {
           mock(PrLabeler.class),
           configWithWriteBudget(),
           BOT,
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
 
   /** A test PR (one file, +4) is over these thresholds, so only the #933 guard can silence it. */
   private final VerdictBuilder nudgingBuilder =
@@ -272,8 +279,7 @@ class SummaryAcrossRoundsTest {
           List.of(new ReviewResult.CiCheck("test", "check-run", "failing", "failure")), false);
 
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   @Test
   void aReviewWithNoNewFindingsKeepsEveryStillOpenFindingInTheEditedSummary() {
@@ -453,15 +459,15 @@ class SummaryAcrossRoundsTest {
   void aDoubleCheckItemRaisedAgainWithAThreadIsListedWithItsThread() {
     var onlyDoubt = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
     var again =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            DOUBLE_CHECK.file(),
-            DOUBLE_CHECK.line(),
-            DOUBLE_CHECK.title(),
-            "The user is absent on anonymous requests.",
-            DOUBLE_CHECK.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file(DOUBLE_CHECK.file())
+            .line(DOUBLE_CHECK.line())
+            .title(DOUBLE_CHECK.title())
+            .description("The user is absent on anonymous requests.")
+            .suggestionOld(DOUBLE_CHECK.suggestionOld())
+            .build();
     var round =
         new ReviewResponse(
             List.of(again),
@@ -591,15 +597,16 @@ class SummaryAcrossRoundsTest {
     }
 
     ReviewResponse.Finding of(ReviewResponse.Finding base, String description) {
-      return new ReviewResponse.Finding(
-          risk,
-          confidence,
-          base.file(),
-          base.line(),
-          base.title(),
-          description,
-          base.suggestionOld(),
-          base.suggestionNew());
+      return ReviewResponse.Finding.builder()
+          .risk(risk)
+          .confidence(confidence)
+          .file(base.file())
+          .line(base.line())
+          .title(base.title())
+          .description(description)
+          .suggestionOld(base.suggestionOld())
+          .suggestionNew(base.suggestionNew())
+          .build();
     }
   }
 
@@ -649,15 +656,16 @@ class SummaryAcrossRoundsTest {
 
   private static ReviewResponse.Finding at(
       ReviewResponse.Finding base, String file, int line, Grade grade) {
-    return new ReviewResponse.Finding(
-        grade.risk(),
-        grade.confidence(),
-        file,
-        line,
-        base.title(),
-        base.description(),
-        base.suggestionOld(),
-        base.suggestionNew());
+    return ReviewResponse.Finding.builder()
+        .risk(grade.risk())
+        .confidence(grade.confidence())
+        .file(file)
+        .line(line)
+        .title(base.title())
+        .description(base.description())
+        .suggestionOld(base.suggestionOld())
+        .suggestionNew(base.suggestionNew())
+        .build();
   }
 
   private static List<Scenario> carriedScenarios() {
@@ -884,7 +892,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviews, BOT, new WithdrawalTiming()));
     var earliest = scenario.priors().get(scenario.priors().size() - 1).findings().get(0);
     var inline =
         threads == Threads.EARLIER_THREADED
@@ -897,21 +906,15 @@ class SummaryAcrossRoundsTest {
             ciFailing ? CI_FAILING : CI_CLEAR,
             plan);
     posting.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            new DiffLineResolver(patches),
-            false,
-            List.of(),
-            FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta",
-            List.of(),
-            finding -> "",
-            false,
-            new InlineComments(inline, true)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(patches))
+            .followUpDeltaSection(FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta")
+            .basis(finding -> "")
+            .inlineComments(new InlineComments(inline, true))
+            .build());
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviews, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -1074,7 +1077,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             ACME,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviewClient, ACME, new WithdrawalTiming()));
     var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- delta";
     var stillOpen =
         List.of(
@@ -1161,7 +1165,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(mock(GitHubReviewClient.class), BOT, new WithdrawalTiming()));
     var ctx = context(List.of(roundOne), List.of(), false, true, threads, PATCH);
     var result = builder.build(ctx, response(raisedOverRoundOne, statuses), CI_CLEAR, plan);
     assertEquals(
@@ -1235,7 +1240,8 @@ class SummaryAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviews, BOT, new WithdrawalTiming()));
     posting.publishSummary(
         new ReviewPublisher.SummaryRequest(
             "auth",
@@ -1253,21 +1259,15 @@ class SummaryAcrossRoundsTest {
     verify(comments)
         .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), summary.capture());
     posting.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            ctx.lineResolver(),
-            false,
-            ctx.previousFindingsList(),
-            "",
-            List.of(),
-            finding -> "",
-            false,
-            read));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(ctx.lineResolver())
+            .previousFindings(ctx.previousFindingsList())
+            .basis(finding -> "")
+            .inlineComments(read)
+            .build());
     var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviews).createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
     return new ThreadSurfaces(
@@ -1538,8 +1538,9 @@ class SummaryAcrossRoundsTest {
   }
 
   private static ReviewResult noFindings() {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+        .firstReview(true)
+        .build();
   }
 
   /** The same on the path where the round's new finding opens no thread and the body lists it. */
@@ -1547,15 +1548,15 @@ class SummaryAcrossRoundsTest {
   void aReviewThatThreadsNothingStillListsTheStillOpenFindingsUnderItsDelta() {
     publishFirstRound();
     var speculative =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            FILE,
-            40,
-            "Unused value may hide a missing assignment",
-            "The empty string may have been meant to hold the input.",
-            "String unused = \"\";",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(FILE)
+            .line(40)
+            .title("Unused value may hide a missing assignment")
+            .description("The empty string may have been meant to hold the input.")
+            .suggestionOld("String unused = \"\";")
+            .build();
     var round =
         new ReviewResponse(
             List.of(speculative),
@@ -1653,7 +1654,8 @@ class SummaryAcrossRoundsTest {
         mock(PrLabeler.class),
         config,
         BOT,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
   }
 
   private String postedReviewBody(
@@ -1669,21 +1671,15 @@ class SummaryAcrossRoundsTest {
       String delta,
       List<GitHubReviewClient.PullRequestComment> inlineComments) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            new DiffLineResolver(Map.of(FILE, PATCH)),
-            false,
-            List.of(),
-            delta,
-            List.of(),
-            finding -> "",
-            false,
-            new InlineComments(inlineComments, true)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+            .followUpDeltaSection(delta)
+            .basis(finding -> "")
+            .inlineComments(new InlineComments(inlineComments, true))
+            .build());
     var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient, atLeastOnce())
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), captor.capture());
@@ -1700,32 +1696,26 @@ class SummaryAcrossRoundsTest {
   @Test
   void theCiSentenceNamesTheFindingStillOpenFromAnEarlierRound() {
     var cited =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            FILE,
-            20,
-            "Integer overflow on order total",
-            "Multiplying two ints wraps, and the test 'order total survives a large cart' fails on"
-                + " this commit.",
-            "int total = count * price;",
-            "long total = (long) count * price;");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(FILE)
+            .line(20)
+            .title("Integer overflow on order total")
+            .description(
+                "Multiplying two ints wraps, and the test 'order total survives a large cart' fails on"
+                    + " this commit.")
+            .suggestionOld("int total = count * price;")
+            .suggestionNew("long total = (long) count * price;")
+            .build();
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Request changes.",
-            "Adds order totals. CI on this commit fails the check 'test' (failing test 'order"
-                + " total survives a large cart'), which no finding among the three verified above"
-                + " explains.",
-            List.of(),
-            List.of(),
-            List.of(),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Request changes.")
+            .prPurpose(
+                "Adds order totals. CI on this commit fails the check 'test' (failing test 'order"
+                    + " total survives a large cart'), which no finding among the three verified above"
+                    + " explains.")
+            .build();
     var round =
         new ReviewResponse(
             List.of(),
@@ -1921,27 +1911,29 @@ class SummaryAcrossRoundsTest {
   // round one's findings have no id this round's model reports on; only the backstop keeps them.
 
   private static final ReviewResponse.Finding RACE =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          FILE,
-          11,
-          "Concurrent requests race on the shared order total",
-          "Every request thread writes the shared total with no synchronization, so concurrent"
-              + " requests corrupt it.",
-          "int total = count * price;",
-          "guard the update with a lock");
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(FILE)
+          .line(11)
+          .title("Concurrent requests race on the shared order total")
+          .description(
+              "Every request thread writes the shared total with no synchronization, so concurrent"
+                  + " requests corrupt it.")
+          .suggestionOld("int total = count * price;")
+          .suggestionNew("guard the update with a lock")
+          .build();
 
   private static final ReviewResponse.Finding LOW_NOTE =
-      new ReviewResponse.Finding(
-          "low",
-          "high",
-          FILE,
-          13,
-          "Placeholder string has no explaining comment",
-          "The empty placeholder is not explained.",
-          "String unused = \"\";",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file(FILE)
+          .line(13)
+          .title("Placeholder string has no explaining comment")
+          .description("The empty placeholder is not explained.")
+          .suggestionOld("String unused = \"\";")
+          .build();
 
   /** Round one: CRITICAL (1), HIGH (2), a double-check item (3) and a concurrency HIGH (4). */
   private static final ReviewResponse ROUND_ONE_WITH_RACE =
@@ -2227,11 +2219,19 @@ class SummaryAcrossRoundsTest {
           mock(PrLabeler.class),
           configWithWriteBudget(),
           BOT,
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
 
   private static final ReviewOrchestrator.ReviewRequest REQUEST =
-      new ReviewOrchestrator.ReviewRequest(
-          "o", "r", 1, "sha", "t", "", "base", "main", 9L, TestScopes.REPOSITORY_ID, false);
+      ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+          .commitSha("sha")
+          .prTitle("t")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(9L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
 
   /** Runs the post-review thread resolution for {@code result} over {@code threads}. */
   private void resolveThreads(
@@ -2421,28 +2421,29 @@ class SummaryAcrossRoundsTest {
 
   /** DOUBLE_CHECK raised again, confident and higher-rated: it now posts inline. */
   private static final ReviewResponse.Finding PROMOTED =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          FILE,
-          30,
-          "Null user dereferenced before logging",
-          "The logger dereferences a user that may be absent on anonymous requests, so every"
-              + " anonymous request throws.",
-          "log(user.name());",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(FILE)
+          .line(30)
+          .title("Null user dereferenced before logging")
+          .description(
+              "The logger dereferences a user that may be absent on anonymous requests, so every"
+                  + " anonymous request throws.")
+          .suggestionOld("log(user.name());")
+          .build();
 
   /** DOUBLE_CHECK reworded, still low confidence at the same rating: a second bullet. */
   private static final ReviewResponse.Finding RESTATED_BULLET =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          FILE,
-          30,
-          "Possible null user dereference before logging",
-          "The logger dereferences a user that may be absent on anonymous requests.",
-          "log(user.name());",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(FILE)
+          .line(30)
+          .title("Possible null user dereference before logging")
+          .description("The logger dereferences a user that may be absent on anonymous requests.")
+          .suggestionOld("log(user.name());")
+          .build();
 
   private static final ReviewResponse ROUND_TWO_OVER_ROUND_ONE =
       allUnresolved(List.of(NEW_IN_ROUND_TWO), 3);
@@ -2519,25 +2520,26 @@ class SummaryAcrossRoundsTest {
   @Test
   void aReplacedItemIsStillPresentAndItsReplacementIsNotNew() {
     var item =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            FILE,
-            30,
-            "dedupeById is O(n^2) over a feed of 200,000 episodes",
-            "Each episode is compared with every earlier one.",
-            "log(user.name());",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(FILE)
+            .line(30)
+            .title("dedupeById is O(n^2) over a feed of 200,000 episodes")
+            .description("Each episode is compared with every earlier one.")
+            .suggestionOld("log(user.name());")
+            .build();
     var inline =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            FILE,
-            28,
-            "dedupeById is O(n^2) over a feed of up to 200,000 episodes",
-            "Each episode is compared with every earlier one, so a full feed takes minutes.",
-            "log(user.name());",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(FILE)
+            .line(28)
+            .title("dedupeById is O(n^2) over a feed of up to 200,000 episodes")
+            .description(
+                "Each episode is compared with every earlier one, so a full feed takes minutes.")
+            .suggestionOld("log(user.name());")
+            .build();
     var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, item), List.of(), null);
     var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
     var first = publishFirstRound(roundOne);
@@ -2594,55 +2596,57 @@ class SummaryAcrossRoundsTest {
     // The file and quote are this test's diff, so the backstop holds the item as present.
     var query = "log(user.name());";
     var item =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            FILE,
-            38,
-            "Quote-doubling SQL escaping is dialect-sensitive for untrusted zone values",
-            "escape_literal (lines 15-17, value.replace('\\'', \"''\")) doubles single quotes,"
-                + " which is sufficient inside a standard SQL string literal. But line 38 still"
-                + " builds the query by concatenation — \"SELECT temp_c FROM readings WHERE zone ="
-                + " '{}' AND sensor_id = '{}' ...\" — from zone and sensor_id that arrive"
-                + " unvalidated from unauthenticated TCP (parse_line checks only sensor_id length;"
-                + " zone is unrestricted). Under MySQL's default backslash-escape mode, a zone"
-                + " value ending in a backslash escapes the closing quote and breaks out of the"
-                + " literal, since doubling quotes does not help. Please verify which dialect/mode"
-                + " the backing database runs with (no driver is named anywhere in the diff — the"
-                + " Db trait takes raw SQL strings), or switch to parameterized queries. Note the"
-                + " in-diff comment on line 34 attributes safety to parse_line's validation of"
-                + " sensor ids, a length-only check that is not the escaping mechanism.",
-            query,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(FILE)
+            .line(38)
+            .title("Quote-doubling SQL escaping is dialect-sensitive for untrusted zone values")
+            .description(
+                "escape_literal (lines 15-17, value.replace('\\'', \"''\")) doubles single quotes,"
+                    + " which is sufficient inside a standard SQL string literal. But line 38 still"
+                    + " builds the query by concatenation — \"SELECT temp_c FROM readings WHERE zone ="
+                    + " '{}' AND sensor_id = '{}' ...\" — from zone and sensor_id that arrive"
+                    + " unvalidated from unauthenticated TCP (parse_line checks only sensor_id length;"
+                    + " zone is unrestricted). Under MySQL's default backslash-escape mode, a zone"
+                    + " value ending in a backslash escapes the closing quote and breaks out of the"
+                    + " literal, since doubling quotes does not help. Please verify which dialect/mode"
+                    + " the backing database runs with (no driver is named anywhere in the diff — the"
+                    + " Db trait takes raw SQL strings), or switch to parameterized queries. Note the"
+                    + " in-diff comment on line 34 attributes safety to parse_line's validation of"
+                    + " sensor ids, a length-only check that is not the escaping mechanism.")
+            .suggestionOld(query)
+            .build();
     var inline =
-        new ReviewResponse.Finding(
-            "high",
-            "low",
-            FILE,
-            38,
-            "history_for interpolates sensor_id unescaped into SQL, unlike record()",
-            "record() escapes both fields before interpolation: line 26 `let zone ="
-                + " escape_literal(zone);` and line 27 `let sensor = escape_literal(sensor_id);`."
-                + " history_for escapes only the zone (line 37 `let zone = escape_literal(zone);`)"
-                + " and interpolates sensor_id raw into `\"SELECT temp_c FROM readings WHERE zone ="
-                + " '{}' AND sensor_id = '{}' ORDER BY epoch DESC LIMIT {}\"` on lines 38-40. The"
-                + " value is unauthenticated network input: main.rs binds `0.0.0.0:8088` (main.rs"
-                + " line 43) and feeds every connection to ingest_batch, which calls history_for"
-                + " with `&r.sensor_id`. parse_line (rust/src/reading.rs lines 29-31) validates"
-                + " only length and non-emptiness — `if sensor_id.is_empty() || sensor_id.len() >"
-                + " 64 { return None; }` — so a sensor_id containing a single quote passes, e.g."
-                + " the TCP body line `x' OR 1=1 -- ,north,70.0,1000` produces WHERE zone ="
-                + " 'north' AND sensor_id = 'x' OR 1=1 -- ' ..., escaping the literal and"
-                + " rewriting the query. The comment on line 35, 'Sensor ids are validated by"
-                + " `parse_line` before they get here', points at a length-only check that is not"
-                + " any escaping mechanism, and history_for performs no escaping at all on this"
-                + " field. The only in-diff Db implementation (LogDb in main.rs) logs the string,"
-                + " so whether a real database executes the attacker-controlled query depends on"
-                + " the production Db implementation not shown in this diff — but the query string"
-                + " itself is constructed from unescaped untrusted input, which record() shows the"
-                + " module knows how to avoid.",
-            query,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file(FILE)
+            .line(38)
+            .title("history_for interpolates sensor_id unescaped into SQL, unlike record()")
+            .description(
+                "record() escapes both fields before interpolation: line 26 `let zone ="
+                    + " escape_literal(zone);` and line 27 `let sensor = escape_literal(sensor_id);`."
+                    + " history_for escapes only the zone (line 37 `let zone = escape_literal(zone);`)"
+                    + " and interpolates sensor_id raw into `\"SELECT temp_c FROM readings WHERE zone ="
+                    + " '{}' AND sensor_id = '{}' ORDER BY epoch DESC LIMIT {}\"` on lines 38-40. The"
+                    + " value is unauthenticated network input: main.rs binds `0.0.0.0:8088` (main.rs"
+                    + " line 43) and feeds every connection to ingest_batch, which calls history_for"
+                    + " with `&r.sensor_id`. parse_line (rust/src/reading.rs lines 29-31) validates"
+                    + " only length and non-emptiness — `if sensor_id.is_empty() || sensor_id.len() >"
+                    + " 64 { return None; }` — so a sensor_id containing a single quote passes, e.g."
+                    + " the TCP body line `x' OR 1=1 -- ,north,70.0,1000` produces WHERE zone ="
+                    + " 'north' AND sensor_id = 'x' OR 1=1 -- ' ..., escaping the literal and"
+                    + " rewriting the query. The comment on line 35, 'Sensor ids are validated by"
+                    + " `parse_line` before they get here', points at a length-only check that is not"
+                    + " any escaping mechanism, and history_for performs no escaping at all on this"
+                    + " field. The only in-diff Db implementation (LogDb in main.rs) logs the string,"
+                    + " so whether a real database executes the attacker-controlled query depends on"
+                    + " the production Db implementation not shown in this diff — but the query string"
+                    + " itself is constructed from unescaped untrusted input, which record() shows the"
+                    + " module knows how to avoid.")
+            .suggestionOld(query)
+            .build();
     var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, item), List.of(), null);
     var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
     var first = publishFirstRound(roundOne);
@@ -2731,15 +2735,15 @@ class SummaryAcrossRoundsTest {
   @Test
   void aDoubleCheckItemRestatedAtAHigherRatingReplacesTheEarlierBullet() {
     var lowBullet =
-        new ReviewResponse.Finding(
-            "low",
-            "low",
-            FILE,
-            30,
-            DOUBLE_CHECK.title(),
-            DOUBLE_CHECK.description(),
-            DOUBLE_CHECK.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file(FILE)
+            .line(30)
+            .title(DOUBLE_CHECK.title())
+            .description(DOUBLE_CHECK.description())
+            .suggestionOld(DOUBLE_CHECK.suggestionOld())
+            .build();
     var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, lowBullet), List.of(), null);
     var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
     var roundThree =
@@ -2762,16 +2766,16 @@ class SummaryAcrossRoundsTest {
   // MEDIUM about another key on the next table row and the schema item's defect inline.
 
   private static final ReviewResponse.Finding FREE_DAYS =
-      new ReviewResponse.Finding(
-          "low",
-          "low",
-          DefectIdentityTest.DOC,
-          10,
-          "FREE_DAYS default left blank though the code defaults to 5",
-          "The table renders \"FREE_DAYS | Days a container may stay before demurrage starts | |\""
-              + " with an empty default cell, but the definition in Config.scala applies a default.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("low")
+          .file(DefectIdentityTest.DOC)
+          .line(10)
+          .title("FREE_DAYS default left blank though the code defaults to 5")
+          .description(
+              "The table renders \"FREE_DAYS | Days a container may stay before demurrage starts | |\""
+                  + " with an empty default cell, but the definition in Config.scala applies a default.")
+          .build();
 
   private static final ReviewResponse ROUND_ONE_176 =
       new ReviewResponse(
@@ -2809,15 +2813,14 @@ class SummaryAcrossRoundsTest {
   @Test
   void aLowItemAboutAnotherKeyOnTheNextRowIsNotDroppedAsARepeat() {
     var trackedPortsLow =
-        new ReviewResponse.Finding(
-            "low",
-            "low",
-            DefectIdentityTest.DOC,
-            8,
-            DefectIdentityTest.TRACKED_PORTS.title(),
-            DefectIdentityTest.TRACKED_PORTS.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file(DefectIdentityTest.DOC)
+            .line(8)
+            .title(DefectIdentityTest.TRACKED_PORTS.title())
+            .description(DefectIdentityTest.TRACKED_PORTS.description())
+            .build();
     var roundTwo = guarded(allUnresolved(List.of(trackedPortsLow), 3), List.of(ROUND_ONE_176));
     assertEquals(List.of(trackedPortsLow), roundTwo.findings());
 
@@ -2926,19 +2929,24 @@ class SummaryAcrossRoundsTest {
     var fresh = new ArrayList<ReviewResponse.Finding>();
     for (var i = 0; i < 6; i++) {
       fresh.add(
-          new ReviewResponse.Finding(
-              "high",
-              "high",
-              FILE,
-              100 + i,
-              "Fresh high finding " + i,
-              "A distinct defect raised this round, number " + i + ".",
-              null,
-              null));
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file(FILE)
+              .line(100 + i)
+              .title("Fresh high finding " + i)
+              .description("A distinct defect raised this round, number " + i + ".")
+              .build());
     }
     fresh.add(
-        new ReviewResponse.Finding(
-            "medium", "high", FILE, 200, "Fresh medium finding", "A medium one.", null, null));
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(FILE)
+            .line(200)
+            .title("Fresh medium finding")
+            .description("A medium one.")
+            .build());
 
     var result =
         builder.build(
@@ -3005,25 +3013,25 @@ class SummaryAcrossRoundsTest {
     // Round three reports on round two, re-raises HIGH exactly (re-rated medium) and CRITICAL
     // reworded a line lower. Round one's findings are held by the backstop.
     var exactReRaise =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            FILE,
-            HIGH.line(),
-            HIGH.title(),
-            "Reworded, same defect.",
-            HIGH.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(FILE)
+            .line(HIGH.line())
+            .title(HIGH.title())
+            .description("Reworded, same defect.")
+            .suggestionOld(HIGH.suggestionOld())
+            .build();
     var driftedReRaise =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            FILE,
-            CRITICAL.line() + 1,
-            "Query built by concatenating request input",
-            "Request input is concatenated into the SQL string.",
-            CRITICAL.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file(FILE)
+            .line(CRITICAL.line() + 1)
+            .title("Query built by concatenating request input")
+            .description("Request input is concatenated into the SQL string.")
+            .suggestionOld(CRITICAL.suggestionOld())
+            .build();
     var roundThree = allUnresolved(List.of(exactReRaise, driftedReRaise), 1);
     var third =
         builder.build(
@@ -3157,32 +3165,26 @@ class SummaryAcrossRoundsTest {
     var files = new ArrayList<FileDiff>();
     var roundPatches = patches;
     roundPatches.forEach(
-        (path, patch) -> files.add(new FileDiff(path, "modified", 4, 0, 4, patch)));
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            reviewedDiff,
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            firstReview,
-            hasContext,
-            jsons.isEmpty() ? null : jsons.get(0),
-            threads,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(roundPatches),
-            null,
-            conversation,
-            List.of())
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(4)
+                    .changes(4)
+                    .patch(patch)
+                    .build()));
+    return ReviewContextLoader.ReviewContext.builder(
+            files, () -> new DiffLineResolver(roundPatches))
+        .diff(reviewedDiff)
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(firstReview)
+        .hasContext(hasContext)
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -3211,15 +3213,16 @@ class SummaryAcrossRoundsTest {
   @Test
   void aDefectRaisedInTwoOlderRoundsIsClosedOnceForBothCopies() {
     var drifted =
-        new ReviewResponse.Finding(
-            CRITICAL.risk(),
-            CRITICAL.confidence(),
-            FILE,
-            11,
-            CRITICAL.title(),
-            CRITICAL.description(),
-            CRITICAL.suggestionOld(),
-            CRITICAL.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk(CRITICAL.risk())
+            .confidence(CRITICAL.confidence())
+            .file(FILE)
+            .line(11)
+            .title(CRITICAL.title())
+            .description(CRITICAL.description())
+            .suggestionOld(CRITICAL.suggestionOld())
+            .suggestionNew(CRITICAL.suggestionNew())
+            .build();
     var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH), List.of(), null);
     var roundTwo =
         new ReviewResponse(
@@ -3262,15 +3265,16 @@ class SummaryAcrossRoundsTest {
   @Test
   void aDefectTheRoundResolvesAndItsOlderCopyAreBothCountedAndNamed() {
     var drifted =
-        new ReviewResponse.Finding(
-            CRITICAL.risk(),
-            CRITICAL.confidence(),
-            FILE,
-            11,
-            CRITICAL.title(),
-            CRITICAL.description(),
-            CRITICAL.suggestionOld(),
-            CRITICAL.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk(CRITICAL.risk())
+            .confidence(CRITICAL.confidence())
+            .file(FILE)
+            .line(11)
+            .title(CRITICAL.title())
+            .description(CRITICAL.description())
+            .suggestionOld(CRITICAL.suggestionOld())
+            .suggestionNew(CRITICAL.suggestionNew())
+            .build();
     var roundOne = new ReviewResponse(List.of(CRITICAL), List.of(), null);
     var roundTwo = new ReviewResponse(List.of(drifted, HIGH), List.of(), null);
     patches = CRITICAL_FIXED;
@@ -3318,56 +3322,57 @@ class SummaryAcrossRoundsTest {
             +sql += " AND zones LIKE '%" + zone + "%'";\
             """);
     var injection =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            store,
-            38,
-            "SQL injection: HTTP-supplied holder is concatenated into the SQL string",
-            "d",
-            "var sql = \"WHERE holder = '\" + holder + \"'\";",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file(store)
+            .line(38)
+            .title("SQL injection: HTTP-supplied holder is concatenated into the SQL string")
+            .description("d")
+            .suggestionOld("var sql = \"WHERE holder = '\" + holder + \"'\";")
+            .build();
     var passback =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            doc,
-            9,
-            "LIFTPASS_PASSBACK_WINDOW table row states no unit",
-            "d",
-            "| `LIFTPASS_PASSBACK_WINDOW` | Passback window. | 120 |",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(doc)
+            .line(9)
+            .title("LIFTPASS_PASSBACK_WINDOW table row states no unit")
+            .description("d")
+            .suggestionOld("| `LIFTPASS_PASSBACK_WINDOW` | Passback window. | 120 |")
+            .build();
     var gateUrlItem =
-        new ReviewResponse.Finding(
-            "low",
-            "low",
-            doc,
-            10,
-            "LIFTPASS_GATE_API_URL table row shows no default although one exists",
-            "d",
-            "| `LIFTPASS_GATE_API_URL` | Base URL of the gate controller API. | |",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file(doc)
+            .line(10)
+            .title("LIFTPASS_GATE_API_URL table row shows no default although one exists")
+            .description("d")
+            .suggestionOld("| `LIFTPASS_GATE_API_URL` | Base URL of the gate controller API. | |")
+            .build();
     var earlier = new ReviewResponse(List.of(injection, passback, gateUrlItem), List.of(), null);
     var gateUrlThread =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            doc,
-            10,
-            "LIFTPASS_GATE_API_URL documentation row shows no default",
-            "d",
-            "| `LIFTPASS_GATE_API_URL` | Base URL of the gate controller API. | |",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file(doc)
+            .line(10)
+            .title("LIFTPASS_GATE_API_URL documentation row shows no default")
+            .description("d")
+            .suggestionOld("| `LIFTPASS_GATE_API_URL` | Base URL of the gate controller API. | |")
+            .build();
     var likeMatch =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            store,
-            39,
-            "FindByHolder matches zones as a LIKE substring, returning passes for the wrong zone",
-            "d",
-            "sql += \" AND zones LIKE '%\" + zone + \"%'\";",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file(store)
+            .line(39)
+            .title(
+                "FindByHolder matches zones as a LIKE substring, returning passes for the wrong zone")
+            .description("d")
+            .suggestionOld("sql += \" AND zones LIKE '%\" + zone + \"%'\";")
+            .build();
     var round =
         new ReviewResponse(
             List.of(likeMatch, gateUrlThread),
@@ -3402,15 +3407,15 @@ class SummaryAcrossRoundsTest {
 
   /** NULL_BODY_LOW raised again in other words, at the rating a test gives it. */
   private static ReviewResponse.Finding nullBodyAgain(String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        SERVER,
-        32,
-        "Missing null check on req.body crashes the server",
-        NULL_BODY_LOW.description(),
-        NULL_BODY_LOW.suggestionOld(),
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(SERVER)
+        .line(32)
+        .title("Missing null check on req.body crashes the server")
+        .description(NULL_BODY_LOW.description())
+        .suggestionOld(NULL_BODY_LOW.suggestionOld())
+        .build();
   }
 
   private static ReviewResponse.Finding nullBodyAgain(String risk) {
@@ -3575,15 +3580,15 @@ class SummaryAcrossRoundsTest {
   @EnumSource(BlockingStrictness.class)
   void aThreadAtLowerConfidenceDoesNotTakeTheBlockingCopyOutOfTheVerdict(BlockingStrictness mode) {
     var blocking =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            SERVER,
-            32,
-            NULL_BODY_LOW.title(),
-            NULL_BODY_LOW.description(),
-            NULL_BODY_LOW.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(SERVER)
+            .line(32)
+            .title(NULL_BODY_LOW.title())
+            .description(NULL_BODY_LOW.description())
+            .suggestionOld(NULL_BODY_LOW.suggestionOld())
+            .build();
     var hedged = nullBodyAgain("high", "medium");
     assertTrue(DefectIdentity.sameDefect(hedged, blocking));
     var thread = rootComment(502L, hedged, 1);
@@ -3689,15 +3694,15 @@ class SummaryAcrossRoundsTest {
   @EnumSource(BlockingStrictness.class)
   void anItemAndAThreadThatOnlyReadAlikeAreTwoEntriesInEveryRound(BlockingStrictness mode) {
     var later =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            FILE,
-            36,
-            "Anonymous requests throw in the audit logger",
-            DOUBLE_CHECK.description(),
-            DOUBLE_CHECK.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file(FILE)
+            .line(36)
+            .title("Anonymous requests throw in the audit logger")
+            .description(DOUBLE_CHECK.description())
+            .suggestionOld(DOUBLE_CHECK.suggestionOld())
+            .build();
     assertTrue(FollowUpAnalyzer.isSameFinding(later, DOUBLE_CHECK));
     assertFalse(DefectIdentity.sameDefect(later, DOUBLE_CHECK));
     var thread = rootComment(502L, later, 1);
@@ -3715,15 +3720,15 @@ class SummaryAcrossRoundsTest {
 
   /** DOUBLE_CHECK raised again with enough confidence to post inline, rated lower than the item. */
   private static final ReviewResponse.Finding DEMOTED =
-      new ReviewResponse.Finding(
-          "low",
-          "high",
-          FILE,
-          30,
-          PROMOTED.title(),
-          PROMOTED.description(),
-          PROMOTED.suggestionOld(),
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file(FILE)
+          .line(30)
+          .title(PROMOTED.title())
+          .description(PROMOTED.description())
+          .suggestionOld(PROMOTED.suggestionOld())
+          .build();
 
   /**
    * ThrillhouseBot-test#303's {@code zig/Dockerfile:2}: a round posts a thread for an open
@@ -3804,15 +3809,15 @@ class SummaryAcrossRoundsTest {
   @Test
   void aLowerRatedCopyOnAPathThatGetsNoThreadDoesNotReplaceTheItem() {
     var offDiff =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            "app/" + FILE,
-            30,
-            PROMOTED.title(),
-            PROMOTED.description(),
-            PROMOTED.suggestionOld(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("app/" + FILE)
+            .line(30)
+            .title(PROMOTED.title())
+            .description(PROMOTED.description())
+            .suggestionOld(PROMOTED.suggestionOld())
+            .build();
     assertTrue(DefectIdentity.sameDefect(offDiff, DOUBLE_CHECK));
     var priors = List.of(ROUND_TWO_OVER_ROUND_ONE, ROUND_ONE);
     var round = allUnresolved(List.of(offDiff), 1);

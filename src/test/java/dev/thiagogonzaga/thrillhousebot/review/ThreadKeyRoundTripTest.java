@@ -86,7 +86,8 @@ class ThreadKeyRoundTripTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(reviewClient, BOT, new WithdrawalTiming()));
   }
 
   /** The round as the pipeline stores it. */
@@ -98,8 +99,14 @@ class ThreadKeyRoundTripTest {
     return PromptLabelScrubber.scrub(
         new ReviewResponse(
             List.of(
-                new ReviewResponse.Finding(
-                    "high", "high", FILE, line, title, description, null, null)),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("high")
+                    .file(FILE)
+                    .line(line)
+                    .title(title)
+                    .description(description)
+                    .build()),
             List.of(),
             null));
   }
@@ -108,19 +115,13 @@ class ThreadKeyRoundTripTest {
   private GitHubReviewClient.PullRequestComment published(ReviewResponse stored) {
     var result =
         PromptLabelScrubber.scrub(
-            new ReviewResult(
-                stored.findings().stream().map(Finding::fromAiResponse).toList(),
-                0,
-                1,
-                0,
-                0,
-                RiskLevel.HIGH,
-                ReviewState.REQUEST_CHANGES,
-                true,
-                "",
-                List.of(),
-                List.of(),
-                0));
+            ReviewResult.builder(
+                    stored.findings().stream().map(Finding::fromAiResponse).toList(),
+                    ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+                .highCount(1)
+                .highestRisk(RiskLevel.HIGH)
+                .firstReview(true)
+                .build());
     publisher.postInlineComments(
         new InlineFindingThreads.CommentTarget(
             "Bearer tok", "owner", "repo", 8, "sha", Optional.empty(), posted -> ""),
@@ -199,8 +200,14 @@ class ThreadKeyRoundTripTest {
     var stored = stored("Retry loop never backs off", "d");
     var comment = published(stored);
     var sameTitleElsewhere =
-        new ReviewResponse.Finding(
-            "medium", "low", FILE, 40, "Retry loop never backs off", "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(FILE)
+            .line(40)
+            .title("Retry loop never backs off")
+            .description("d")
+            .build();
     var threads = new FollowUpAnalyzer.Threads(List.of(comment), BOT, f -> false);
 
     assertTrue(threads.posted(stored.findings().get(0), 1));

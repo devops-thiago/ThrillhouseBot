@@ -77,8 +77,16 @@ class SuggestionFormatterTest {
     // #885: the inline thread is where the maintainer meets the finding, so it has to carry the
     // difference the round-level banner states: the capped confidence and the note.
     var raised =
-        new ReviewResponse.Finding(
-            "high", "high", "Main.java", 10, "Bug", "Fix it", "old code", "new code");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Main.java")
+            .line(10)
+            .title("Bug")
+            .description("Fix it")
+            .suggestionOld("old code")
+            .suggestionNew("new code")
+            .build();
     var screened = formatter.formatReviewComment(Finding.fromAiResponse(raised));
     var unscreened =
         formatter.formatReviewComment(

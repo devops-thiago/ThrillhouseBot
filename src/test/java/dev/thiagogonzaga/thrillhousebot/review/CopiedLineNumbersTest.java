@@ -207,12 +207,30 @@ class CopiedLineNumbersTest {
   @Test
   void keepsTheRestOfTheFinding() {
     var original =
-        new ReviewResponse.Finding("high", "medium", "src/A.java", 9, "t", "d", "11 +int c;", "n");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("src/A.java")
+            .line(9)
+            .title("t")
+            .description("d")
+            .suggestionOld("11 +int c;")
+            .suggestionNew("n")
+            .build();
 
     var result = copied.strip(original);
 
     assertEquals(
-        new ReviewResponse.Finding("high", "medium", "src/A.java", 9, "t", "d", "int c;", "n"),
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("src/A.java")
+            .line(9)
+            .title("t")
+            .description("d")
+            .suggestionOld("int c;")
+            .suggestionNew("n")
+            .build(),
         result);
   }
 
@@ -253,7 +271,15 @@ class CopiedLineNumbersTest {
 
   private static ReviewResponse.Finding finding(
       String file, int line, String suggestionOld, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "low", "high", file, line, "title", "description", suggestionOld, suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("low")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("title")
+        .description("description")
+        .suggestionOld(suggestionOld)
+        .suggestionNew(suggestionNew)
+        .build();
   }
 }

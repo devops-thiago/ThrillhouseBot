@@ -91,19 +91,7 @@ final class CiFailureOverview {
         && Objects.equals(purpose, summary.prPurpose())) {
       return summary;
     }
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        assessment,
-        purpose,
-        summary.descriptionGaps(),
-        summary.suggestedLabels(),
-        summary.fileSummaries(),
-        summary.walkthroughDiagram(),
-        summary.addressedGaps());
+    return summary.toBuilder().overallAssessment(assessment).prPurpose(purpose).build();
   }
 
   /**

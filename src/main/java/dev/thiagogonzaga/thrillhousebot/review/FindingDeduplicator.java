@@ -125,6 +125,104 @@ public class FindingDeduplicator {
   }
 
   /**
+   * The share of content words a MEDIUM or LOW finding must have in common with an earlier one to
+   * be dropped as its repeat on shared content ({@link FollowUpAnalyzer#isRepeat}, #1771). Lower
+   * than {@link #CONTENT_OVERLAP_THRESHOLD}: function words, which every two findings share, no
+   * longer count on either side. On the corpus the true repeats the token overlap took share at
+   * least 0.423 of their content words (#303 {@code zig/Dockerfile:2}); the lowest pair it took,
+   * #303's two different defects on {@code zig/src/reading.zig:17} and {@code :19}, shares 0.400,
+   * and the #296 cooldown and webhook findings share 6 of 21, 0.29.
+   */
+  static final double CONTENT_WORD_OVERLAP_THRESHOLD = 0.41;
+
+  /**
+   * {@link #contentOverlap} over content words only: the title and description read as {@link
+   * SummarySurfaceDeduplicator#claim} reads them, without stop words, negators, numbers and single
+   * characters, and with crude stems. A short description shares "the", "is", "so" and "as" with
+   * any long one, which the token overlap counts as shared substance (#1771). 0.0 when either side
+   * has fewer than {@link #MIN_CONTENT_TOKENS} content words, too few to measure.
+   */
+  static double contentWordOverlap(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    var stopwords = stopwordsFor(a, b);
+    Set<String> wordsA = contentWords(a, stopwords);
+    Set<String> wordsB = contentWords(b, stopwords);
+    return measurable(wordsA, wordsB) ? coefficient(wordsA, wordsB) : 0.0;
+  }
+
+  /**
+   * Whether two findings share enough content to be one claim reworded, for a drop ({@link
+   * FollowUpAnalyzer#isRepeat}). It depends on how many content words each has, {@link
+   * #MIN_CONTENT_TOKENS} being enough:
+   *
+   * <ul>
+   *   <li>both have enough: at least {@link #CONTENT_WORD_OVERLAP_THRESHOLD} of the shorter side's
+   *       content words are shared;
+   *   <li>neither has enough: at least {@link #CONTENT_OVERLAP_THRESHOLD} of the shorter side's
+   *       tokens are shared, as before #1771. "Unused variable count" reworded as "Variable count
+   *       is never read", seven content words each, is still that finding;
+   *   <li>one has enough and the other not: never. The short side's tokens are mostly function
+   *       words, which any long description holds: "Cooldown is hardcoded", six content words,
+   *       shares half its tokens with the webhook finding two lines up on ThrillhouseBot-test#296
+   *       (71 content words). Kept, it is a second finding, which can be seen and answered.
+   * </ul>
+   *
+   * <p>The English stop words only pick the arm: how many content words a side has under them
+   * routes a pair to the content-word arm or the token arm, as before #1774, so a Portuguese
+   * finding that loses its function words to the Portuguese list is not sent into the raw token
+   * overlap, which counts those words again. Inside the content-word arm a pair is measured with
+   * the stop words of its language and needs {@link #MIN_CONTENT_TOKENS} content words on each side
+   * under them, the rule {@link #contentWordOverlap} applies too, so that a pair left with too few
+   * of them is kept, and two different findings that share only their phrasing are not one claim.
+   */
+  static boolean sharesContent(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    var enoughA =
+        contentWords(a, SummarySurfaceDeduplicator.STOPWORDS).size() >= MIN_CONTENT_TOKENS;
+    var enoughB =
+        contentWords(b, SummarySurfaceDeduplicator.STOPWORDS).size() >= MIN_CONTENT_TOKENS;
+    if (enoughA != enoughB) {
+      return false;
+    }
+    if (!enoughA) {
+      return contentOverlap(a, b) >= CONTENT_OVERLAP_THRESHOLD;
+    }
+    var stopwords = stopwordsFor(a, b);
+    Set<String> wordsA = contentWords(a, stopwords);
+    Set<String> wordsB = contentWords(b, stopwords);
+    return measurable(wordsA, wordsB)
+        && coefficient(wordsA, wordsB) >= CONTENT_WORD_OVERLAP_THRESHOLD;
+  }
+
+  /**
+   * The stop words a pair of findings is measured with: the Portuguese ones too when either reads
+   * as Portuguese. Each finding is told by {@link ProseLanguage} on its own text, since the review
+   * language does not reach these static comparisons; a pair of English findings is measured as
+   * before.
+   */
+  private static Set<String> stopwordsFor(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    return isPortuguese(a) || isPortuguese(b)
+        ? SummarySurfaceDeduplicator.PORTUGUESE_STOPWORDS
+        : SummarySurfaceDeduplicator.STOPWORDS;
+  }
+
+  private static boolean isPortuguese(ReviewResponse.Finding f) {
+    return ProseLanguage.of(combinedText(f)) == ProseLanguage.PORTUGUESE;
+  }
+
+  private static Set<String> contentWords(ReviewResponse.Finding f, Set<String> stopwords) {
+    return SummarySurfaceDeduplicator.claim(combinedText(f), stopwords).wordSet();
+  }
+
+  private static boolean measurable(Set<String> words, Set<String> otherWords) {
+    return Math.min(words.size(), otherWords.size()) >= MIN_CONTENT_TOKENS;
+  }
+
+  /** Shared words over the shorter side's count. */
+  private static double coefficient(Set<String> words, Set<String> otherWords) {
+    long shared = words.stream().filter(otherWords::contains).count();
+    return (double) shared / Math.min(words.size(), otherWords.size());
+  }
+
+  /**
    * Title and description as the overlap reads them. The unverified note a fail-open round appends
    * to every finding it keeps (#885) is left out: it is shared verbatim, so it would read as common
    * substance between findings that have none.

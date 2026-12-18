@@ -36,8 +36,9 @@ import org.junit.jupiter.api.Test;
 class ReviewOutcomeTest {
 
   private static final ReviewResult CLEAN =
-      new ReviewResult(
-          List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+      ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+          .firstReview(true)
+          .build();
 
   @Test
   void completedOutcomeCarriesTheResult() {

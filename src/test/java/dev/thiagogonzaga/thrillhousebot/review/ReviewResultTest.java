@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ReviewResultTest {
@@ -28,19 +29,11 @@ class ReviewResultTest {
     var findings = List.of(new Finding(RiskLevel.LOW, "f", 1, "t", "d", null, null));
 
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .build();
 
     assertTrue(result.hasIssues());
   }
@@ -48,8 +41,9 @@ class ReviewResultTest {
   @Test
   void hasIssuesShouldReturnFalseWhenFindingsEmpty() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     assertFalse(result.hasIssues());
   }
@@ -59,20 +53,12 @@ class ReviewResultTest {
 
   private static ReviewResult cleanCommentHeldBy(
       List<ReviewResult.CiCheck> offending, boolean unreadable, int omittedFiles) {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        true,
-        "",
-        List.of(),
-        offending,
-        omittedFiles,
-        unreadable);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .firstReview(true)
+        .offendingCiChecks(offending)
+        .omittedFiles(omittedFiles)
+        .ciUnreadable(unreadable)
+        .build();
   }
 
   @Test
@@ -88,8 +74,9 @@ class ReviewResultTest {
   @Test
   void notHeldOnCiWhenTheVerdictIsApproved() {
     var approved =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     assertFalse(approved.heldOnCiOnly());
   }
@@ -107,19 +94,14 @@ class ReviewResultTest {
   @Test
   void notHeldOnCiWhenFindingsAlsoHoldIt() {
     var withFinding =
-        new ReviewResult(
-            List.of(new Finding(RiskLevel.LOW, "f", 1, "t", "d", null, null)),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            PENDING_BUILD,
-            0);
+        ReviewResult.builder(
+                List.of(new Finding(RiskLevel.LOW, "f", 1, "t", "d", null, null)),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .offendingCiChecks(PENDING_BUILD)
+            .build();
 
     assertFalse(withFinding.heldOnCiOnly());
   }
@@ -127,19 +109,11 @@ class ReviewResultTest {
   @Test
   void notHeldOnCiWhenAPreviousFindingIsUnresolved() {
     var unresolved =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", null)),
-            PENDING_BUILD,
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", null)))
+            .offendingCiChecks(PENDING_BUILD)
+            .build();
 
     assertFalse(unresolved.heldOnCiOnly());
   }
@@ -150,19 +124,11 @@ class ReviewResultTest {
     var medium = new Finding(RiskLevel.MEDIUM, Confidence.MEDIUM, "a", 1, "Medium", "", null, null);
     var high = new Finding(RiskLevel.MEDIUM, Confidence.HIGH, "b", 2, "High", "", null, null);
     var result =
-        new ReviewResult(
-            List.of(medium, high),
-            0,
-            0,
-            2,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(medium, high), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(2)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .build();
 
     assertEquals(List.of(high, medium), result.keyFindings());
   }
@@ -173,19 +139,13 @@ class ReviewResultTest {
     var summaryOnly =
         new Finding(RiskLevel.MEDIUM, Confidence.LOW, "b", 2, "Double-check", "", null, null);
     var result =
-        new ReviewResult(
-            List.of(inline, summaryOnly),
-            0,
-            1,
-            1,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(inline, summaryOnly), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     assertEquals(List.of(inline), result.keyFindings());
     assertEquals(List.of(summaryOnly), result.doubleCheckFindings());
@@ -200,19 +160,12 @@ class ReviewResultTest {
             new Finding(RiskLevel.MEDIUM, "c", 3, "M", "", null, null));
 
     var result =
-        new ReviewResult(
-            findings,
-            1,
-            1,
-            1,
-            0,
-            RiskLevel.CRITICAL,
-            ReviewState.REQUEST_CHANGES,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .criticalCount(1)
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.CRITICAL)
+            .build();
 
     assertEquals(3, result.totalFindings());
   }
@@ -220,8 +173,9 @@ class ReviewResultTest {
   @Test
   void totalFindingsShouldReturnZeroForEmptyList() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     assertEquals(0, result.totalFindings());
   }
@@ -234,19 +188,12 @@ class ReviewResultTest {
     mutableStatuses.add(new ReviewResult.PreviousFindingStatus(1, "resolved", "done"));
 
     var result =
-        new ReviewResult(
-            mutableFindings,
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "",
-            mutableStatuses,
-            List.of(),
-            0);
+        ReviewResult.builder(mutableFindings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .previousStatuses(mutableStatuses)
+            .build();
 
     // Mutate the original lists — the record's lists should be unaffected
     mutableFindings.add(new Finding(RiskLevel.HIGH, "g", 2, "x", "y", null, null));
@@ -263,8 +210,11 @@ class ReviewResultTest {
     var findings = List.of(new Finding(RiskLevel.HIGH, "f", 1, "t", "d", null, null));
 
     var result =
-        new ReviewResult(
-            findings, 0, 1, 0, 0, RiskLevel.HIGH, null, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(null))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
   }
@@ -272,7 +222,7 @@ class ReviewResultTest {
   @Test
   void compactConstructorShouldDeriveApproveWhenStateAndRiskAreNull() {
     var result =
-        new ReviewResult(List.of(), 0, 0, 0, 0, null, null, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null)).firstReview(true).build();
 
     assertEquals(ReviewState.APPROVE, result.reviewState());
   }
@@ -305,16 +255,16 @@ class ReviewResultTest {
     // diff") is about per-file gaps. A detail whose only content is a summary flag means the
     // findings cover the whole diff, so this surface must render nothing.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
 
     assertEquals("", ReviewResult.truncationDisclosure(0, detail));
     // The guard's null arm behaves like an empty detail, and a detail with file gaps still
     // discloses even when the caller's count is zero — the names are the coverage truth.
     assertEquals("", ReviewResult.truncationDisclosure(0, null));
     var clippedOnly =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of("clipped.java"), List.of(), List.of(), SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder().clippedFileNames(List.of("clipped.java")).build();
     assertTrue(
         ReviewResult.truncationDisclosure(0, clippedOnly).contains("partially analyzed"),
         ReviewResult.truncationDisclosure(0, clippedOnly));
@@ -325,12 +275,10 @@ class ReviewResultTest {
     // With a real file gap the partial-coverage framing is correct, and the summary cut folds in
     // as one more clause — the flag-only guard must not suppress this shape.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("omitted.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("omitted.java"))
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
 
     var disclosure = ReviewResult.truncationDisclosure(1, detail);
 
@@ -409,6 +357,8 @@ class ReviewResultTest {
 
   @Test
   void truncationDetailToleratesANullPatchlessList() {
+    // Through the canonical constructor: the builder reads a null list as empty before the record
+    // sees it.
     var detail =
         new ReviewResult.TruncationDetail(
             List.of(),
@@ -418,7 +368,8 @@ class ReviewResultTest {
             List.of(),
             List.of(),
             SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+            VerificationCoverage.EMPTY,
+            Map.of());
 
     assertEquals(List.of(), detail.patchlessFileNames());
     assertFalse(detail.hasFileGaps());
@@ -429,15 +380,9 @@ class ReviewResultTest {
     // #628: a file GitHub returned no patch text for was never over any budget — there was
     // nothing to review. The clause must say so, not tell the reader the review ran out of room.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+        ReviewResult.TruncationDetail.builder()
+            .patchlessFileNames(List.of("assets/logo.png"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -453,15 +398,10 @@ class ReviewResultTest {
   @Test
   void coverageGapClauseKeepsTheBudgetWordingForTrueOmissionsAlongsidePatchlessFiles() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("big.java"),
-            List.of(),
-            List.of("blob.bin"),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("big.java"))
+            .patchlessFileNames(List.of("blob.bin"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(2, detail);
 
@@ -477,30 +417,14 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefCountsPatchlessFilesUnderTheirOwnLabel() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(),
-                List.of(),
-                List.of("a.png", "b.bin"),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                VerificationCoverage.EMPTY));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(2)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .patchlessFileNames(List.of("a.png", "b.bin"))
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -510,15 +434,7 @@ class ReviewResultTest {
   @Test
   void truncationDisclosureRendersForAPatchlessOnlyDetail() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of("a.png"),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+        ReviewResult.TruncationDetail.builder().patchlessFileNames(List.of("a.png")).build();
 
     var disclosure = ReviewResult.truncationDisclosure(1, detail);
 
@@ -542,8 +458,10 @@ class ReviewResultTest {
       names.add("f" + i);
     }
     var detail =
-        new ReviewResult.TruncationDetail(
-            names, List.of("a\n# b"), List.of(), List.of(), SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(names)
+            .clippedFileNames(List.of("a\n# b"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(12, detail);
 
@@ -556,12 +474,9 @@ class ReviewResultTest {
     assertTrue(
         ReviewResult.coverageGapClause(
                 2,
-                new ReviewResult.TruncationDetail(
-                    List.of("x/@victim|y", "a|b.txt"),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    SummaryDegradation.NONE))
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("x/@victim|y", "a|b.txt"))
+                    .build())
             .contains(
                 "(<code>x&#47;&#64;<span></span>victim&#124;y</code>, <code>a&#124;b&#46;txt</code>)"));
   }
@@ -573,12 +488,11 @@ class ReviewResultTest {
     // disclosure must name the ceiling (and its knob) rather than folding them into the budget
     // wording.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"),
-            List.of("b.java"),
-            List.of("c.java", "d.java"),
-            List.of(),
-            SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .clippedFileNames(List.of("b.java"))
+            .spendCeilingSkippedFileNames(List.of("c.java", "d.java"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(4, detail);
 
@@ -594,8 +508,9 @@ class ReviewResultTest {
   @Test
   void coverageGapClauseWithOnlySpendCeilingSkipsDropsTheBudgetWording() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of("c.java"), List.of(), SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .spendCeilingSkippedFileNames(List.of("c.java"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -607,27 +522,15 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefCountsSpendCeilingSkipsAsTheirOwnClass() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java"),
-                List.of(),
-                List.of("c.java"),
-                List.of(),
-                SummaryDegradation.NONE));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(2)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("a.java"))
+                    .spendCeilingSkippedFileNames(List.of("c.java"))
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -641,13 +544,10 @@ class ReviewResultTest {
     // budget wording — and its implied remedy, raising the input budget — is wrong for them. The
     // clause must say the call did not complete, matching the summary overview's per-file note.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of("failed.java"),
-            SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .callFailedFileNames(List.of("failed.java"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(2, detail);
 
@@ -662,13 +562,7 @@ class ReviewResultTest {
   @Test
   void coverageGapClauseWithOnlyCallFailuresDropsTheBudgetWording() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of("failed.java"),
-            SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder().callFailedFileNames(List.of("failed.java")).build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -679,28 +573,14 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefCountsCallFailuresAsTheirOwnClass() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of("failed.java"),
-                SummaryDegradation.NONE));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .callFailedFileNames(List.of("failed.java"))
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -710,20 +590,15 @@ class ReviewResultTest {
   @Test
   void truncationDetailWithOnlyCallFailuresIsNotEmpty() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of("failed.java"),
-            SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder().callFailedFileNames(List.of("failed.java")).build();
     assertFalse(detail.isEmpty());
     assertTrue(detail.hasFileGaps());
-    // The pre-#655 convenience constructor carries no call failures.
+    // A detail built with no call-failed file carries no call failures.
     assertEquals(
         List.of(),
-        new ReviewResult.TruncationDetail(
-                List.of("a.java"), List.of(), List.of(), List.of(), SummaryDegradation.NONE)
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .build()
             .callFailedFileNames());
   }
 
@@ -732,14 +607,10 @@ class ReviewResultTest {
     // #623: a finding set the second-pass audit never screened must not read exactly like a
     // verified one, so the clause states the count and that the findings post as raised.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(7, 0));
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .verification(new VerificationCoverage(7, 0))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -756,14 +627,10 @@ class ReviewResultTest {
     // #617's salvage means some findings were verified and others not; the clause carries the
     // honest X-of-Y instead of collapsing the state into verified-or-not.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(10, 6));
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .verification(new VerificationCoverage(10, 6))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -778,29 +645,15 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefCountsVerificationCoverageAsItsOwnEntry() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java"),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                new VerificationCoverage(5, 2)));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("a.java"))
+                    .verification(new VerificationCoverage(5, 2))
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -811,29 +664,15 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefStatesAWhollyUnverifiedFindingSet() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java"),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                new VerificationCoverage(4, 0)));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("a.java"))
+                    .verification(new VerificationCoverage(4, 0))
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -845,14 +684,9 @@ class ReviewResultTest {
     // The common case must not change: a verification that ran to completion adds nothing to the
     // clause, the brief, or the detail's emptiness.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(5, 5));
+        ReviewResult.TruncationDetail.builder()
+            .verification(new VerificationCoverage(5, 5))
+            .build();
 
     assertTrue(detail.isEmpty());
     assertFalse(detail.hasFileGaps());
@@ -864,24 +698,16 @@ class ReviewResultTest {
     // Same shape as the summary degradation (#516): trust, not coverage — the per-file surfaces
     // treat the detail as empty while the banner, clause and brief still disclose it.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(3, 0));
+        ReviewResult.TruncationDetail.builder()
+            .verification(new VerificationCoverage(3, 0))
+            .build();
 
     assertFalse(detail.isEmpty());
     assertFalse(detail.hasFileGaps());
     assertEquals("", ReviewResult.truncationDisclosure(0, detail));
-    // The pre-#623 convenience constructor carries full coverage, so no clause renders.
+    // A detail built with no coverage set carries full coverage, so no clause renders.
     assertEquals(
-        VerificationCoverage.EMPTY,
-        new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), List.of(), SummaryDegradation.NONE)
-            .verification());
+        VerificationCoverage.EMPTY, ReviewResult.TruncationDetail.builder().build().verification());
   }
 
   @Test
@@ -910,8 +736,9 @@ class ReviewResultTest {
     // degradation skipped the numeric fallback, and nothing below it read the int — the reader
     // was told the summary was shortened and never that files went unreviewed.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
 
     var clause = ReviewResult.coverageGapClause(3, detail);
 
@@ -925,8 +752,9 @@ class ReviewResultTest {
   void coverageGapClauseKeepsTheLegacyCountAlongsideACeilingSkippedSummary() {
     // #659 probe C: same drop with the ceiling flavor of the summary degradation.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+            .build();
 
     var clause = ReviewResult.coverageGapClause(3, detail);
 
@@ -941,8 +769,9 @@ class ReviewResultTest {
     // Summary-only degradation with nothing omitted: no count to disclose, so the clause is the
     // degradation alone.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
 
     var clause = ReviewResult.coverageGapClause(0, detail);
 
@@ -963,8 +792,10 @@ class ReviewResultTest {
     // With names known the count is already accounted for per class — adding the numeric clause
     // would double-report the same files.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -978,15 +809,9 @@ class ReviewResultTest {
     // count. A named class must not swallow the count of the files it does not name — the reader
     // would be told about the binary and never that two more files went unreviewed.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+        ReviewResult.TruncationDetail.builder()
+            .patchlessFileNames(List.of("assets/logo.png"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(3, detail);
 
@@ -999,30 +824,14 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefKeepsTheLegacyCountForTheFilesTheDetailDoesNotName() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            3,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(),
-                List.of(),
-                List.of("assets/logo.png"),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                VerificationCoverage.EMPTY));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(3)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .patchlessFileNames(List.of("assets/logo.png"))
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -1038,37 +847,26 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefKeepsTheNamedOmissionsWhenClippedFilesOutnumberTheCount() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java", "b.java"),
-                List.of("x.java", "y.java"),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                VerificationCoverage.EMPTY));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(2)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("a.java", "b.java"))
+                    .clippedFileNames(List.of("x.java", "y.java"))
+                    .build())
+            .build();
 
     assertEquals("2 file(s) omitted, 2 file(s) partially analyzed", result.coverageGapBrief());
   }
 
   @Test
   void truncationDetailNormalizesNullListsToEmpty() {
-    var detail = new ReviewResult.TruncationDetail(null, null, null, null, null, null);
+    // Through the canonical constructor: the builder reads a null list as empty before the record
+    // sees it.
+    var detail =
+        new ReviewResult.TruncationDetail(
+            null, null, List.of(), null, null, null, null, VerificationCoverage.EMPTY, Map.of());
     assertTrue(detail.isEmpty());
     assertEquals(List.of(), detail.spendCeilingSkippedFileNames());
     assertEquals(List.of(), detail.responseCutFileNames());
@@ -1085,8 +883,10 @@ class ReviewResultTest {
     // response was cut (naming the cap) and that the findings up to the cut were kept, not fold
     // them into the budget or ceiling wording.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"), List.of(), List.of(), List.of("cut.java"), SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .responseCutFileNames(List.of("cut.java"))
+            .build();
 
     var clause = ReviewResult.coverageGapClause(2, detail);
 
@@ -1101,23 +901,14 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefCountsResponseCutFilesAsTheirOwnClass() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of("cut.java"), SummaryDegradation.NONE));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .responseCutFileNames(List.of("cut.java"))
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -1128,14 +919,10 @@ class ReviewResultTest {
   @Test
   void truncationDetailWithOnlyResponseCutFilesIsNotEmpty() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of("cut.java"), SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder().responseCutFileNames(List.of("cut.java")).build();
     assertFalse(detail.isEmpty());
-    // The canonical constructor with an empty response-cut list keeps the pre-#500 shape.
-    assertTrue(
-        new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.NONE)
-            .isEmpty());
+    // A detail built with no response-cut file keeps the pre-#500 shape.
+    assertTrue(ReviewResult.TruncationDetail.builder().build().isEmpty());
   }
 
   @Test
@@ -1145,8 +932,10 @@ class ReviewResultTest {
     // the findings themselves are complete — instead of leaving the cut log-only while the
     // sibling ceiling degradation of the same lane discloses itself.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -1162,27 +951,15 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefMarksTheSummaryCut() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java"),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.RESPONSE_CUT));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("a.java"))
+                    .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -1193,15 +970,14 @@ class ReviewResultTest {
   @Test
   void truncationDetailWithOnlyTheSummaryCutIsNotEmpty() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
     assertFalse(detail.isEmpty());
-    // The canonical constructor with no degradation keeps the pre-summary-cut shape.
+    // A detail built with no degradation set keeps the pre-summary-cut shape.
     assertEquals(
         SummaryDegradation.NONE,
-        new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.NONE)
-            .summaryDegradation());
+        ReviewResult.TruncationDetail.builder().build().summaryDegradation());
   }
 
   @Test
@@ -1209,16 +985,18 @@ class ReviewResultTest {
     // #518: like the summary cut, the ceiling-skipped summary must defeat the EMPTY guards so
     // the summary-aware surfaces render it...
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+            .build();
     assertFalse(detail.isEmpty());
     // ...while the per-file surfaces treat it as gap-free, exactly like the cut flavor (#516).
     assertFalse(detail.hasFileGaps());
     // The single slot keeps the two flavors mutually exclusive by construction.
     assertEquals(
         SummaryDegradation.RESPONSE_CUT,
-        new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT)
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build()
             .summaryDegradation());
   }
 
@@ -1228,12 +1006,10 @@ class ReviewResultTest {
     // in the posted review — naming the ceiling knob and making clear the findings themselves are
     // complete — instead of leaving the degradation log-only.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.SKIPPED_AT_CEILING);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -1249,27 +1025,15 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefMarksTheCeilingSkippedSummary() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java"),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.SKIPPED_AT_CEILING));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("a.java"))
+                    .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -1281,8 +1045,9 @@ class ReviewResultTest {
   void aFailedSummaryIsASummaryDegradationWithNoFileGap() {
     // #851: like the cut and ceiling flavors, it defeats the EMPTY guards without claiming a gap.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SUMMARY_FAILED);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+            .build();
     assertFalse(detail.isEmpty());
     assertFalse(detail.hasFileGaps());
     assertEquals("", ReviewResult.truncationDisclosure(0, detail));
@@ -1291,8 +1056,10 @@ class ReviewResultTest {
   @Test
   void coverageGapClauseNamesTheFailedSummaryAlongsideFileGaps() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of("a.java"), List.of(), List.of(), List.of(), SummaryDegradation.SUMMARY_FAILED);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("a.java"))
+            .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+            .build();
 
     var clause = ReviewResult.coverageGapClause(1, detail);
 
@@ -1307,27 +1074,15 @@ class ReviewResultTest {
   @Test
   void coverageGapBriefMarksTheFailedSummary() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java"),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.SUMMARY_FAILED));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .omittedFileNames(List.of("a.java"))
+                    .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+                    .build())
+            .build();
 
     var brief = result.coverageGapBrief();
 
@@ -1341,8 +1096,9 @@ class ReviewResultTest {
     // #516's guard must hold for the ceiling flavor too: no file gap means no partial-coverage
     // framing, whichever summary flag is set.
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+            .build();
 
     assertEquals("", ReviewResult.truncationDisclosure(0, detail));
   }
@@ -1350,14 +1106,12 @@ class ReviewResultTest {
   @Test
   void truncationDetailWithOnlySpendCeilingSkipsIsNotEmpty() {
     var detail =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of("c.java"), List.of(), SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .spendCeilingSkippedFileNames(List.of("c.java"))
+            .build();
     assertFalse(detail.isEmpty());
-    // The canonical constructor with an empty ceiling-skip list keeps the pre-#499 shape.
-    assertTrue(
-        new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.NONE)
-            .isEmpty());
+    // A detail built with no ceiling-skipped file keeps the pre-#499 shape.
+    assertTrue(ReviewResult.TruncationDetail.builder().build().isEmpty());
   }
 
   /**
@@ -1403,22 +1157,9 @@ class ReviewResultTest {
   @Test
   void aResultBuiltWithoutTheConfidenceHoldCountDisclosesNothing() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     assertEquals(0, result.blockingWithheldByConfidence());
     assertFalse(result.confidenceHeldTheVerdict());
@@ -1449,6 +1190,23 @@ class ReviewResultTest {
   @Test
   void notHeldOnCiWhenNoStoredEarlierRoundCouldBeRead() {
     var held =
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+            .offendingCiChecks(PENDING_BUILD)
+            .build();
+
+    assertTrue(held.ciHoldsApproval());
+    assertFalse(held.heldOnCiOnly());
+  }
+
+  @Test
+  void aBuiltResultStartsAsACompleteFollowUpReviewOfACleanChange() {
+    var built =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
+
+    assertEquals(
         new ReviewResult(
             List.of(),
             0,
@@ -1457,19 +1215,121 @@ class ReviewResultTest {
             0,
             null,
             new ReviewResult.Verdict(
-                ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT),
+                ReviewState.APPROVE, false, ReviewResult.CheckRunSettings.DEFAULT),
             false,
             "",
             List.of(),
-            PENDING_BUILD,
+            List.of(),
             0,
             false,
             true,
-            null,
+            ReviewResult.TruncationDetail.EMPTY,
             0,
-            List.of());
+            List.of()),
+        built);
+  }
 
-    assertTrue(held.ciHoldsApproval());
-    assertFalse(held.heldOnCiOnly());
+  @Test
+  void aCopyThroughTheBuilderKeepsEveryComponent() throws ReflectiveOperationException {
+    var finding = new Finding(RiskLevel.HIGH, "f", 1, "t", "d", null, null);
+    var carried = new Finding(RiskLevel.LOW, "g", 2, "t", "d", null, null);
+    var truncation =
+        ReviewResult.TruncationDetail.builder().omittedFileNames(List.of("a.java")).build();
+    var original =
+        new ReviewResult(
+            List.of(finding),
+            1,
+            2,
+            3,
+            4,
+            RiskLevel.HIGH,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT,
+                true,
+                new ReviewResult.CheckRunSettings(CheckFailOn.ANY, BlockingStrictness.BALANCED)),
+            true,
+            "summary",
+            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")),
+            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
+            5,
+            true,
+            false,
+            truncation,
+            6,
+            List.of(carried));
+
+    assertEquals(original, original.toBuilder().build());
+    // The equality above proves a component is copied only when it differs from the builder's
+    // default here. A component added to the record must be given such a value in this test.
+    var defaults = ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null)).build();
+    for (var component : ReviewResult.class.getRecordComponents()) {
+      assertNotEquals(
+          component.getAccessor().invoke(defaults),
+          component.getAccessor().invoke(original),
+          component.getName() + " is at its default, so the copy is not checked for it");
+    }
+  }
+
+  @Test
+  void aCopyKeepsTheStateDerivedWhenTheRoundWasBuilt() {
+    var critical = new Finding(RiskLevel.CRITICAL, "f", 1, "t", "d", null, null);
+    var round =
+        ReviewResult.builder(List.of(critical), ReviewResult.Verdict.of(null))
+            .criticalCount(1)
+            .highestRisk(RiskLevel.CRITICAL)
+            .build();
+
+    var copy = round.toBuilder().findings(List.of()).criticalCount(0).highestRisk(null).build();
+
+    assertEquals(ReviewState.fromHighestRisk(RiskLevel.CRITICAL), round.reviewState());
+    assertEquals(round.reviewState(), copy.reviewState());
+  }
+
+  @Test
+  void aCopyChangesOnlyWhatItSets() {
+    var original =
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+            .summaryMarkdown("before")
+            .omittedFiles(2)
+            .build();
+
+    var copy = original.toBuilder().summaryMarkdown("after").build();
+
+    assertEquals("after", copy.summaryMarkdown());
+    assertEquals(2, copy.omittedFiles());
+    assertTrue(copy.priorRoundsUnreadable());
+  }
+
+  @Test
+  void aBuilderTakesNoResultWithoutAVerdict() {
+    List<Finding> none = List.of();
+    var builder = ReviewResult.builder(none, ReviewResult.Verdict.of(ReviewState.APPROVE));
+
+    assertThrows(NullPointerException.class, () -> ReviewResult.builder(none, null));
+    assertThrows(NullPointerException.class, () -> builder.verdict(null));
+  }
+
+  @Test
+  void aBuilderReadsAMissingCiListAndTruncationAsTheRecordDoes() {
+    var built =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .offendingCiChecks(null)
+            .truncation(null)
+            .build();
+
+    assertEquals(List.of(), built.offendingCiChecks());
+    assertEquals(ReviewResult.TruncationDetail.EMPTY, built.truncation());
+  }
+
+  @Test
+  void aVerdictGivenOnlyAStateHasReadableRoundsAndTheDefaultCheckRunSettings() {
+    var verdict = ReviewResult.Verdict.of(ReviewState.COMMENT);
+
+    assertEquals(ReviewState.COMMENT, verdict.reviewState());
+    assertFalse(verdict.priorRoundsUnreadable());
+    assertEquals(ReviewResult.CheckRunSettings.DEFAULT, verdict.checkRunSettings());
   }
 }

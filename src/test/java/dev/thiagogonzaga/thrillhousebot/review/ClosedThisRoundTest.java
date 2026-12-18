@@ -46,7 +46,14 @@ class ClosedThisRoundTest {
   private static final BotIdentity BOT = new BotIdentity(Set.of("thrillhousebot[bot]"));
 
   private static ReviewResponse.Finding finding(String file, int line, String title) {
-    return new ReviewResponse.Finding("high", "high", file, line, title, "d", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("d")
+        .build();
   }
 
   private static ReviewResult.PreviousFindingStatus status(int id, String status, String note) {
@@ -60,8 +67,9 @@ class ClosedThisRoundTest {
   }
 
   private static ReviewResult round(ReviewResult.PreviousFindingStatus... statuses) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, null, false, "", List.of(statuses), List.of(), 0, false);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null))
+        .previousStatuses(List.of(statuses))
+        .build();
   }
 
   @Test
@@ -264,22 +272,13 @@ class ClosedThisRoundTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(mock(GitHubReviewClient.class), BOT, new WithdrawalTiming()));
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            null,
-            false,
-            summary,
-            List.of(status(1, "resolved", null)),
-            List.of(),
-            0,
-            false);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(null))
+            .summaryMarkdown(summary)
+            .previousStatuses(List.of(status(1, "resolved", null)))
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(

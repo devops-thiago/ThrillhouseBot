@@ -33,9 +33,10 @@ import java.util.regex.Pattern;
  * counts come from the round's reconciled statuses, the same counts the summary's status table and
  * the check run read ({@link ReviewResult#previousCount}), with closed findings named by locator
  * and title through {@link ClosedFindingNames}. Declined and superseded statuses are not fixes; a
- * superseded finding is counted and named on its own line (#1318), so resolved, superseded and
- * still open add up to the findings carried in less the declined ones. An earlier-round close
- * recorded on this round is counted and named once (#1066).
+ * superseded finding is counted and named on its own line (#1318), and so is a justified one
+ * (#1410), so resolved, superseded, justified and still open add up to the findings carried in less
+ * the declined ones. An earlier-round close recorded on this round is counted and named once
+ * (#1066).
  *
  * <p>A thread this round posted for a finding that was only a "Things to double-check" item before
  * is counted under still open, as the item it carries (#969), so the section names it on a line of
@@ -73,6 +74,7 @@ final class FollowUpDeltaSummary {
   private static final String RESOLVED_COUNT = "- **Previous findings resolved:** ";
   private static final String SUPERSEDED_COUNT =
       "- **Previous findings superseded (targeted code left the diff):** ";
+  private static final String JUSTIFIED_COUNT = "- **Previous findings justified:** ";
   private static final String OPEN_COUNT = "- **Previous findings still open:** ";
   private static final String PROMOTED_COUNT =
       "- **Earlier double-check items now posted as threads:** ";
@@ -114,8 +116,13 @@ final class FollowUpDeltaSummary {
     var newFindings = PrSummaryGenerator.newFindings(result);
     var resolved = result.resolvedPreviousCount();
     var superseded = result.supersededPreviousCount();
+    var justified = result.justifiedPreviousCount();
     var promoted = promotedThreads(result, previousFindings, setToPost);
-    if (newFindings.isEmpty() && resolved == 0 && superseded == 0 && promoted.isEmpty()) {
+    if (newFindings.isEmpty()
+        && resolved == 0
+        && superseded == 0
+        && justified == 0
+        && promoted.isEmpty()) {
       return Optional.empty();
     }
     var heading = (brand == null ? BrandChrome.DEFAULT : brand).heading(2, DELTA_TITLE);
@@ -141,6 +148,13 @@ final class FollowUpDeltaSummary {
                     + "\n"
                     + ClosedFindingNames.bulletList(
                         result, previousFindings, NAME_INDENT, ClosedFindingNames.SUPERSEDED))
+            + (justified == 0
+                ? ""
+                : JUSTIFIED_COUNT
+                    + justified
+                    + "\n"
+                    + ClosedFindingNames.bulletList(
+                        result, previousFindings, NAME_INDENT, ClosedFindingNames.JUSTIFIED))
             + OPEN_COUNT
             + result.unresolvedPreviousCount()
             + "\n"
@@ -185,6 +199,9 @@ final class FollowUpDeltaSummary {
     }
     at = afterNames(lines, at + 1);
     if (at < lines.size() && hasCount(lines.get(at), SUPERSEDED_COUNT)) {
+      at = afterNames(lines, at + 1);
+    }
+    if (at < lines.size() && hasCount(lines.get(at), JUSTIFIED_COUNT)) {
       at = afterNames(lines, at + 1);
     }
     if (at >= lines.size() || !hasCount(lines.get(at), OPEN_COUNT)) {

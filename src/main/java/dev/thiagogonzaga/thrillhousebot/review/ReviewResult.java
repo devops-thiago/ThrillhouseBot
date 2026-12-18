@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -94,6 +95,14 @@ public record ReviewResult(
     public Verdict {
       checkRunSettings = checkRunSettings == null ? CheckRunSettings.DEFAULT : checkRunSettings;
     }
+
+    /**
+     * The verdict of a round whose earlier rounds were all readable, under the default check-run
+     * settings. A null state is derived from the result's highest risk.
+     */
+    public static Verdict of(ReviewState reviewState) {
+      return new Verdict(reviewState, false, CheckRunSettings.DEFAULT);
+    }
   }
 
   public ReviewState reviewState() {
@@ -113,153 +122,173 @@ public record ReviewResult(
   }
 
   /**
-   * Constructor for results that carry no earlier round's open findings: a first review, and every
-   * caller that renders nothing from them.
+   * Starts a result from the two components no result may leave to a default: the round's findings
+   * and its verdict. A verdict left out would be read as one with every earlier round readable,
+   * which can allow an approval that should be held, so both are arguments here and not setters.
+   * Every other component starts at the value of a complete review of a clean change: no counts, no
+   * risk, an empty summary, nothing omitted, CI readable and its required set known. The result is
+   * not a first review unless {@link Builder#firstReview} says so.
    */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
-      ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles,
-      boolean ciUnreadable,
-      boolean requiredContextsKnown,
-      TruncationDetail truncation,
-      int blockingWithheldByConfidence) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        new Verdict(reviewState, false, CheckRunSettings.DEFAULT),
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        ciUnreadable,
-        requiredContextsKnown,
-        truncation,
-        blockingWithheldByConfidence,
-        List.of());
+  public static Builder builder(List<Finding> findings, Verdict verdict) {
+    return new Builder(findings, verdict);
   }
 
   /**
-   * Convenience constructor for results built before the confidence-hold count existed (and tests):
-   * nothing was withheld from blocking by confidence, so no such disclosure is rendered. The
-   * production path ({@code VerdictBuilder}) passes the real count through the canonical
-   * constructor.
+   * A builder holding every component of this result, for a copy that changes some of them. A
+   * component added to the record later is carried by the copy without a change at the call site.
    */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
-      ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles,
-      boolean ciUnreadable,
-      boolean requiredContextsKnown,
-      TruncationDetail truncation) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        reviewState,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        ciUnreadable,
-        requiredContextsKnown,
-        truncation,
-        0);
+  public Builder toBuilder() {
+    return new Builder(findings, verdict)
+        .criticalCount(criticalCount)
+        .highCount(highCount)
+        .mediumCount(mediumCount)
+        .lowCount(lowCount)
+        .highestRisk(highestRisk)
+        .firstReview(isFirstReview)
+        .summaryMarkdown(summaryMarkdown)
+        .previousStatuses(previousStatuses)
+        .offendingCiChecks(offendingCiChecks)
+        .omittedFiles(omittedFiles)
+        .ciUnreadable(ciUnreadable)
+        .requiredContextsKnown(requiredContextsKnown)
+        .truncation(truncation)
+        .blockingWithheldByConfidence(blockingWithheldByConfidence)
+        .openPreviousFindings(openPreviousFindings);
   }
 
-  /** Convenience constructor for results whose CI status was fully readable (the common case). */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
-      ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        reviewState,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        false);
-  }
+  /** Builds a {@link ReviewResult} by component name; see {@link ReviewResult#builder}. */
+  public static final class Builder {
+    private List<Finding> findings;
+    private Verdict verdict;
+    private int criticalCount;
+    private int highCount;
+    private int mediumCount;
+    private int lowCount;
+    private RiskLevel highestRisk;
+    private boolean firstReview;
+    private String summaryMarkdown = "";
+    private List<PreviousFindingStatus> previousStatuses = List.of();
+    private List<CiCheck> offendingCiChecks = List.of();
+    private int omittedFiles;
+    private boolean ciUnreadable;
+    private boolean requiredContextsKnown = true;
+    private TruncationDetail truncation = TruncationDetail.EMPTY;
+    private int blockingWithheldByConfidence;
+    private List<Finding> openPreviousFindings = List.of();
 
-  /**
-   * Convenience constructor for results built before the required-context flag existed (and tests):
-   * assumes the required set was resolved, so rendered CI copy keeps the accurate "required"
-   * wording. The production path ({@code VerdictBuilder}) passes the real flag through the
-   * canonical constructor.
-   */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
-      ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles,
-      boolean ciUnreadable) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        reviewState,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        ciUnreadable,
-        true,
-        TruncationDetail.EMPTY);
+    private Builder(List<Finding> findings, Verdict verdict) {
+      findings(findings);
+      verdict(verdict);
+    }
+
+    public Builder findings(List<Finding> findings) {
+      this.findings = List.copyOf(findings);
+      return this;
+    }
+
+    public Builder verdict(Verdict verdict) {
+      this.verdict = Objects.requireNonNull(verdict, "verdict");
+      return this;
+    }
+
+    public Builder criticalCount(int criticalCount) {
+      this.criticalCount = criticalCount;
+      return this;
+    }
+
+    public Builder highCount(int highCount) {
+      this.highCount = highCount;
+      return this;
+    }
+
+    public Builder mediumCount(int mediumCount) {
+      this.mediumCount = mediumCount;
+      return this;
+    }
+
+    public Builder lowCount(int lowCount) {
+      this.lowCount = lowCount;
+      return this;
+    }
+
+    public Builder highestRisk(RiskLevel highestRisk) {
+      this.highestRisk = highestRisk;
+      return this;
+    }
+
+    public Builder firstReview(boolean firstReview) {
+      this.firstReview = firstReview;
+      return this;
+    }
+
+    public Builder summaryMarkdown(String summaryMarkdown) {
+      this.summaryMarkdown = summaryMarkdown;
+      return this;
+    }
+
+    public Builder previousStatuses(List<PreviousFindingStatus> previousStatuses) {
+      this.previousStatuses = List.copyOf(previousStatuses);
+      return this;
+    }
+
+    /** A null list is read as no offending check, as the record reads it. */
+    public Builder offendingCiChecks(List<CiCheck> offendingCiChecks) {
+      this.offendingCiChecks =
+          offendingCiChecks == null ? List.of() : List.copyOf(offendingCiChecks);
+      return this;
+    }
+
+    public Builder omittedFiles(int omittedFiles) {
+      this.omittedFiles = omittedFiles;
+      return this;
+    }
+
+    public Builder ciUnreadable(boolean ciUnreadable) {
+      this.ciUnreadable = ciUnreadable;
+      return this;
+    }
+
+    public Builder requiredContextsKnown(boolean requiredContextsKnown) {
+      this.requiredContextsKnown = requiredContextsKnown;
+      return this;
+    }
+
+    /** A null detail is read as {@link TruncationDetail#EMPTY}, as the record reads it. */
+    public Builder truncation(TruncationDetail truncation) {
+      this.truncation = truncation == null ? TruncationDetail.EMPTY : truncation;
+      return this;
+    }
+
+    public Builder blockingWithheldByConfidence(int blockingWithheldByConfidence) {
+      this.blockingWithheldByConfidence = blockingWithheldByConfidence;
+      return this;
+    }
+
+    public Builder openPreviousFindings(List<Finding> openPreviousFindings) {
+      this.openPreviousFindings = List.copyOf(openPreviousFindings);
+      return this;
+    }
+
+    public ReviewResult build() {
+      return new ReviewResult(
+          findings,
+          criticalCount,
+          highCount,
+          mediumCount,
+          lowCount,
+          highestRisk,
+          verdict,
+          firstReview,
+          summaryMarkdown,
+          previousStatuses,
+          offendingCiChecks,
+          omittedFiles,
+          ciUnreadable,
+          requiredContextsKnown,
+          truncation,
+          blockingWithheldByConfidence,
+          openPreviousFindings);
+    }
   }
 
   /**
@@ -301,106 +330,128 @@ public record ReviewResult(
       SummaryDegradation summaryDegradation,
       VerificationCoverage verification,
       Map<String, String> callFailureCauses) {
-    public static final TruncationDetail EMPTY =
-        new TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+    public static final TruncationDetail EMPTY = builder().build();
 
     /**
-     * Convenience constructor for details built before failure causes were recorded (and tests):
-     * the call-failed clause then names its files without a cause.
+     * Starts a detail with nothing uncovered: no file in any class, a complete summary, every
+     * attempted verification completed and no failure cause. Every component has that empty value
+     * and {@link #EMPTY} is built from it, so none is an argument here; the six file classes are
+     * adjacent lists of names, each one clause of the posted note, and are set by name.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> patchlessFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation,
-        VerificationCoverage verification) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          patchlessFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          verification,
-          Map.of());
+    public static Builder builder() {
+      return new Builder();
     }
 
     /**
-     * Convenience constructor for details built before the patchless class existed (and tests): no
-     * patchless file was seen, so no such clause is rendered. The production path ({@code
-     * VerdictBuilder}) passes the real list through the canonical constructor.
+     * A builder holding every component of this detail, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation,
-        VerificationCoverage verification) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          List.of(),
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          verification);
+    public Builder toBuilder() {
+      return new Builder()
+          .omittedFileNames(omittedFileNames)
+          .clippedFileNames(clippedFileNames)
+          .patchlessFileNames(patchlessFileNames)
+          .spendCeilingSkippedFileNames(spendCeilingSkippedFileNames)
+          .responseCutFileNames(responseCutFileNames)
+          .callFailedFileNames(callFailedFileNames)
+          .summaryDegradation(summaryDegradation)
+          .verification(verification)
+          .callFailureCauses(callFailureCauses);
     }
 
     /**
-     * Convenience constructor for details built before the verification-coverage class existed (and
-     * tests): every attempted verification completed, so no such clause is rendered. The production
-     * path ({@code VerdictBuilder}) passes the real coverage through the canonical constructor.
+     * Builds a {@link TruncationDetail} by component name; see {@link TruncationDetail#builder}.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          VerificationCoverage.EMPTY);
-    }
+    public static final class Builder {
+      private List<String> omittedFileNames = List.of();
+      private List<String> clippedFileNames = List.of();
+      private List<String> patchlessFileNames = List.of();
+      private List<String> spendCeilingSkippedFileNames = List.of();
+      private List<String> responseCutFileNames = List.of();
+      private List<String> callFailedFileNames = List.of();
+      private SummaryDegradation summaryDegradation = SummaryDegradation.NONE;
+      private VerificationCoverage verification = VerificationCoverage.EMPTY;
+      private Map<String, String> callFailureCauses = Map.of();
 
-    /**
-     * Convenience constructor for details built before the call-failed class existed (and tests):
-     * no review call failed, so no such clause is rendered. The production path ({@code
-     * VerdictBuilder}) passes the real list through the canonical constructor.
-     */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        SummaryDegradation summaryDegradation) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          List.of(),
-          summaryDegradation);
+      private Builder() {}
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder omittedFileNames(List<String> omittedFileNames) {
+        this.omittedFileNames =
+            omittedFileNames == null ? List.of() : List.copyOf(omittedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder clippedFileNames(List<String> clippedFileNames) {
+        this.clippedFileNames =
+            clippedFileNames == null ? List.of() : List.copyOf(clippedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder patchlessFileNames(List<String> patchlessFileNames) {
+        this.patchlessFileNames =
+            patchlessFileNames == null ? List.of() : List.copyOf(patchlessFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder spendCeilingSkippedFileNames(List<String> spendCeilingSkippedFileNames) {
+        this.spendCeilingSkippedFileNames =
+            spendCeilingSkippedFileNames == null
+                ? List.of()
+                : List.copyOf(spendCeilingSkippedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder responseCutFileNames(List<String> responseCutFileNames) {
+        this.responseCutFileNames =
+            responseCutFileNames == null ? List.of() : List.copyOf(responseCutFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder callFailedFileNames(List<String> callFailedFileNames) {
+        this.callFailedFileNames =
+            callFailedFileNames == null ? List.of() : List.copyOf(callFailedFileNames);
+        return this;
+      }
+
+      /** A null degradation is read as none, as the record reads it. */
+      public Builder summaryDegradation(SummaryDegradation summaryDegradation) {
+        this.summaryDegradation = summaryDegradation;
+        return this;
+      }
+
+      /**
+       * A null coverage is read as every attempted verification completed, as the record reads it.
+       */
+      public Builder verification(VerificationCoverage verification) {
+        this.verification = verification;
+        return this;
+      }
+
+      /** A null map is read as no cause known, as the record reads it. */
+      public Builder callFailureCauses(Map<String, String> callFailureCauses) {
+        this.callFailureCauses =
+            callFailureCauses == null ? Map.of() : Map.copyOf(callFailureCauses);
+        return this;
+      }
+
+      public TruncationDetail build() {
+        return new TruncationDetail(
+            omittedFileNames,
+            clippedFileNames,
+            patchlessFileNames,
+            spendCeilingSkippedFileNames,
+            responseCutFileNames,
+            callFailedFileNames,
+            summaryDegradation,
+            verification,
+            callFailureCauses);
+      }
     }
 
     public TruncationDetail {
@@ -643,6 +694,26 @@ public record ReviewResult(
    */
   public long resolvedPreviousCount() {
     return previousCount("resolved");
+  }
+
+  /**
+   * How many previous findings this round closed as justified: the {@code justified} statuses of
+   * the effective previous round's findings, each about one open finding (#1410). The approval
+   * backstop's standing declines are left out: it recomputes them every round for a finding a
+   * maintainer declined in an older round, so counting them would repeat one decline on every push
+   * with no name under it ({@link ClosedFindingNames#closures} names none of them). Not a fix and
+   * not a supersede, so the delta counts it on a line of its own and resolved, superseded,
+   * justified and still open add up to the findings carried in less the declined ones, as the
+   * delta's javadoc states.
+   */
+  public long justifiedPreviousCount() {
+    return previousStatuses.stream()
+        .filter(
+            s ->
+                s.id() >= 1
+                    && !s.fromEarlierRound()
+                    && ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(s.status()))
+        .count();
   }
 
   /**

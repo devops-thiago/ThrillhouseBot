@@ -152,11 +152,21 @@ class PrImprovementServiceTest {
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", 4, 0, 4, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(4)
+        .changes(4)
+        .patch(PATCH)
+        .build();
   }
 
   private static FileDiff indentedFoo() {
-    return new FileDiff("src/Foo.java", "modified", 2, 0, 2, INDENTED_PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(2)
+        .changes(2)
+        .patch(INDENTED_PATCH)
+        .build();
   }
 
   private void assistantReturns(String json) {
@@ -686,7 +696,12 @@ class PrImprovementServiceTest {
       +log.info("done");""";
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", 3, 0, 3, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   /**
@@ -806,7 +821,13 @@ class PrImprovementServiceTest {
     // Room for the small file only: the large one cannot be clipped into any batch, so it is
     // omitted by the plan — and the disclosure must now come from that, not from the line cap.
     budgetWithDiffRoom(30);
-    var big = new FileDiff("src/Huge.java", "modified", 400, 0, 400, hugePatch());
+    var big =
+        FileDiff.builder("src/Huge.java")
+            .status("modified")
+            .additions(400)
+            .changes(400)
+            .patch(hugePatch())
+            .build();
     prWithFiles(otherFile(), big);
     assistantReturns("{\"improvements\":[]}");
 
@@ -901,7 +922,12 @@ class PrImprovementServiceTest {
       +Thread.sleep(backoffMillis);""";
 
   private static FileDiff lateFile() {
-    return new FileDiff("src/Late.java", "modified", 2, 0, 2, LATE_PATCH);
+    return FileDiff.builder("src/Late.java")
+        .status("modified")
+        .additions(2)
+        .changes(2)
+        .patch(LATE_PATCH)
+        .build();
   }
 
   private static final String LATE_IMPROVEMENT =

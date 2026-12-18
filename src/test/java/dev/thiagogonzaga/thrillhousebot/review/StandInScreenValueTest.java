@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.review.StandInScreenFixtures.SCANS;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInScreenFixtures.added;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInScreenFixtures.assertDropped;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInScreenFixtures.assertKept;
@@ -23,11 +24,14 @@ import static dev.thiagogonzaga.thrillhousebot.review.StandInScreenFixtures.find
 import static dev.thiagogonzaga.thrillhousebot.review.StandInScreenFixtures.resolver;
 import static dev.thiagogonzaga.thrillhousebot.review.StandInScreenFixtures.workflowCopying;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -40,6 +44,8 @@ class StandInScreenValueTest {
 
   /** Too few letters for a value made of them to read as a credential. */
   private static final String FEW_LETTERS = "abcdef";
+
+  private static final String WORKFLOW = ".github/workflows/deploy.yml";
 
   @Test
   void aFindingOnLinesHoldingAWrittenOutValueStays() {
@@ -630,13 +636,78 @@ class StandInScreenValueTest {
     assertDropped(
         finding("config/database.yml", 1, "Hardcoded database password in config", "d", null),
         added("config/database.yml", "password: <%= ENV[\"DATABASE_PASSWORD\"] %>"));
-    assertDropped(
-        finding("config/app.yml", 1, "Hardcoded API token in config", "d", null),
-        added("config/app.yml", "API_TOKEN: >-", "  ${{ secrets.API_TOKEN }}"));
     // Bracketed placeholders whose words fall outside a name's shape stand in as before.
     for (var placeholder : List.of("<X_TOKEN>", "<API_KEY_1>", "<Tr0ub4dor>")) {
       assertEquals(List.of(true, true, true), droppedOnEveryAnchor(placeholder), placeholder);
     }
+  }
+
+  @Test
+  void aFindingOnAFoldedHeaderStaysWhateverTheBlockHolds() {
+    var title = "Hardcoded API token in workflow env";
+    var literal = fake.genericSecret(28);
+    for (var header : List.of(">", ">-", ">+", ">2-", ">-2", ">2+")) {
+      for (var block : List.of(literal, "${{ secrets.API_TOKEN }}", "<GITHUB_TOKEN>")) {
+        assertKept(
+            finding(WORKFLOW, 4, title, "d", null),
+            workflowEnv("      API_TOKEN: " + header, "        " + block));
+      }
+    }
+  }
+
+  @Test
+  void aFindingOnALiteralHeaderStaysAsItAlwaysDid() {
+    var title = "Hardcoded API token in workflow env";
+    var literal = fake.genericSecret(28);
+    for (var header : List.of("|", "|-", "|+")) {
+      assertKept(
+          finding(WORKFLOW, 4, title, "d", null),
+          workflowEnv("      API_TOKEN: " + header, "        " + literal));
+    }
+  }
+
+  @Test
+  void aFindingOnAOneLineValueOfTheSameShapeIsStillDropped() {
+    var title = "Hardcoded API token in workflow env";
+    assertDropped(
+        finding(WORKFLOW, 4, title, "d", null),
+        workflowEnv("      API_TOKEN: ${{ secrets.API_TOKEN }}"));
+    assertDropped(
+        finding(WORKFLOW, 4, title, "d", null), workflowEnv("      API_TOKEN: <GITHUB_TOKEN>"));
+  }
+
+  @Test
+  void aCarriedFindingOnAFoldedHeaderIsNotClosed() {
+    var title = "Hardcoded API token in workflow env";
+    var literal = fake.genericSecret(28);
+    var folded = workflowEnv("      API_TOKEN: >-", "        " + literal);
+    var oneLine = workflowEnv("      API_TOKEN: ${{ secrets.API_TOKEN }}");
+    var carried = finding(WORKFLOW, 4, title, "d", null);
+    for (var scan : SCANS) {
+      assertTrue(
+          scan.reportsCarriedStandInSecret(carried, 0, unchangedSince(oneLine)),
+          "the one-line value is closed");
+      assertFalse(
+          scan.reportsCarriedStandInSecret(carried, 0, unchangedSince(folded)),
+          "the folded header is closed");
+    }
+  }
+
+  /** A workflow whose job's {@code env:} holds {@code entries}, the first on line 4. */
+  private static FileDiff workflowEnv(String... entries) {
+    var lines = new ArrayList<String>(List.of("jobs:", "  deploy:", "    env:"));
+    lines.addAll(List.of(entries));
+    lines.addAll(List.of("    steps:", "      - run: make"));
+    return added(WORKFLOW, lines.toArray(String[]::new));
+  }
+
+  /** A resolver for {@code file} added whole, unchanged since the round that raised it. */
+  private static DiffLineResolver unchangedSince(FileDiff file) {
+    return new DiffLineResolver(
+        Map.of(file.filename(), file.patch()),
+        List.of(file.filename()),
+        DiffLineResolver.HeadFiles.NONE,
+        (round, path) -> DiffLineResolver.FileChange.UNCHANGED);
   }
 
   @Test

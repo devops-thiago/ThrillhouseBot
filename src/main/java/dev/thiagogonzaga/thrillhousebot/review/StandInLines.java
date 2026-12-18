@@ -95,12 +95,9 @@ final class StandInLines {
   /** The dash that opens a YAML list item, with the blanks before and after it. */
   private static final Pattern LIST_ITEM = Pattern.compile("\\s*+-\\s++");
 
-  /** A YAML block scalar indicator: {@code |} or {@code >}, with its chomping and indentation. */
-  private static final String BLOCK_INDICATOR = "[|>](?:[-+][1-9]?|[1-9][-+]?)?";
-
   /** A YAML value whose lines follow its key: a block scalar indicator, or nothing. */
   private static final Pattern BLOCK_VALUE =
-      Pattern.compile("(?:" + BLOCK_INDICATOR + ")?\\s*+(?:#.*+)?");
+      Pattern.compile("(?:" + SecretScanner.BLOCK_INDICATOR + ")?\\s*+(?:#.*+)?");
 
   /** What separates identifiers in a text: anything but a letter, digit or underscore. */
   private static final Pattern NON_IDENTIFIER = Pattern.compile("\\W+");

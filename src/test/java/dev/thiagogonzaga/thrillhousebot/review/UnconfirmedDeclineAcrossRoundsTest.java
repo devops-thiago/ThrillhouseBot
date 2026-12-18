@@ -51,15 +51,15 @@ class UnconfirmedDeclineAcrossRoundsTest {
       """;
 
   private static final ReviewResponse.Finding OPEN =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          FILE,
-          10,
-          "Credit subtracts the amount twice",
-          "The amount is already deducted by the caller.",
-          "long credit = account.balance() - amount;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(FILE)
+          .line(10)
+          .title("Credit subtracts the amount twice")
+          .description("The amount is already deducted by the caller.")
+          .suggestionOld("long credit = account.balance() - amount;")
+          .build();
 
   private static final ReviewResponse ROUND_ONE =
       new ReviewResponse(List.of(OPEN), List.of(), null);
@@ -71,8 +71,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private final VerdictBuilder builder =
       new VerdictBuilder(
@@ -112,35 +111,22 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<String> jsons,
       List<ReviewResponse> priorRounds,
       List<GitHubReviewClient.PullRequestComment> replies) {
-    var files = List.of(new FileDiff(FILE, "modified", 1, 0, 1, PATCH));
+    var files =
+        List.of(
+            FileDiff.builder(FILE).status("modified").additions(1).changes(1).patch(PATCH).build());
     var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
     comments.add(root());
     comments.addAll(replies);
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            !jsons.isEmpty(),
-            jsons.isEmpty() ? null : jsons.get(0),
-            comments,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(Map.of(FILE, PATCH)),
-            null,
-            List.of(),
-            List.of())
+    return ReviewContextLoader.ReviewContext.builder(
+            files, () -> new DiffLineResolver(Map.of(FILE, PATCH)))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(!jsons.isEmpty())
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(comments)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(WRITERS);
   }
 
@@ -502,25 +488,12 @@ class UnconfirmedDeclineAcrossRoundsTest {
   @Test
   void aPartialReviewHeldOnUnreadableRoundsNamesBothOnTheCheckRun() {
     var partial =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            new ReviewResult.Verdict(
-                ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT),
-            false,
-            "",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            null,
-            0,
-            List.of());
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+            .omittedFiles(2)
+            .build();
 
     var checkSummary = CheckSummaries.of(partial);
 

@@ -87,15 +87,14 @@ class StandInThreadsCostTest {
       long before = StandInDeclarations.LINES_VISITED.get();
       for (int k = 0; k < findings; k++) {
         var finding =
-            new ReviewResponse.Finding(
-                "high",
-                "medium",
-                DOCKERFILE,
-                SMALL + 2,
-                "API_TOKEN is baked into the image (" + k + ")",
-                "The secret token is persisted in the image config.",
-                null,
-                null);
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("medium")
+                .file(DOCKERFILE)
+                .line(SMALL + 2)
+                .title("API_TOKEN is baked into the image (" + k + ")")
+                .description("The secret token is persisted in the image config.")
+                .build();
         assertTrue(scan.reportsCarriedStandInSecret(finding, 0, resolver), "closed " + k);
       }
 
@@ -122,15 +121,15 @@ class StandInThreadsCostTest {
       long before = DiffLineResolver.QUOTE_SEARCHES.get();
       for (int k = 0; k < findings; k++) {
         var finding =
-            new ReviewResponse.Finding(
-                "high",
-                "medium",
-                DOCKERFILE,
-                SMALL + 2,
-                "API_TOKEN is baked into the image (" + k + ")",
-                "The secret token is persisted in the image config.",
-                "ARG API_TOKEN",
-                null);
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("medium")
+                .file(DOCKERFILE)
+                .line(SMALL + 2)
+                .title("API_TOKEN is baked into the image (" + k + ")")
+                .description("The secret token is persisted in the image config.")
+                .suggestionOld("ARG API_TOKEN")
+                .build();
         assertTrue(scan.reportsCarriedStandInSecret(finding, 0, resolver), "closed " + k);
       }
 
@@ -187,15 +186,14 @@ class StandInThreadsCostTest {
    */
   private static long fastestRailMs(String path, List<String> lines, int line) {
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            path,
-            line,
-            "API_TOKEN is baked into the image",
-            "The secret token is persisted in the image config.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(path)
+            .line(line)
+            .title("API_TOKEN is baked into the image")
+            .description("The secret token is persisted in the image config.")
+            .build();
     long fastest = Long.MAX_VALUE;
     for (int run = 0; run < 2; run++) {
       var read = StandInLines.of(finding, resolver(path, lines));

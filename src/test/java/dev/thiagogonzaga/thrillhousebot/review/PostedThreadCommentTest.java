@@ -85,23 +85,17 @@ class PostedThreadCommentTest {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(reviewClient, identity, new WithdrawalTiming()));
   }
 
   private static ReviewResult resultOf(Finding finding) {
-    return new ReviewResult(
-        List.of(finding),
-        0,
-        1,
-        0,
-        0,
-        RiskLevel.HIGH,
-        ReviewState.REQUEST_CHANGES,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(
+            List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+        .highCount(1)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(true)
+        .build();
   }
 
   /** The comments posted for {@code finding}, each attempt in order. */
@@ -263,13 +257,12 @@ class PostedThreadCommentTest {
     var scan = new SecurityScan(true, false, 3.5, List.of());
     var files =
         List.of(
-            new FileDiff(
-                "a.env",
-                "added",
-                1,
-                0,
-                1,
-                "@@ -0,0 +1,1 @@\n+API_KEY=" + new FakeCredentials(7).googleApiKey() + "\n"));
+            FileDiff.builder("a.env")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -0,0 +1,1 @@\n+API_KEY=" + new FakeCredentials(7).googleApiKey() + "\n")
+                .build());
     var scanned =
         scan.merge(
                 new ReviewResponse(List.of(), List.of(), null),

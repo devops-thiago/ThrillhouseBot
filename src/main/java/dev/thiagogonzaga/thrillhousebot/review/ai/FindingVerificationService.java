@@ -2240,19 +2240,13 @@ public class FindingVerificationService {
       return null;
     }
     var recounted =
-        new ReviewResponse.Summary(
-            findings.size(),
-            countRisk(findings, RiskLevel.CRITICAL),
-            countRisk(findings, RiskLevel.HIGH),
-            countRisk(findings, RiskLevel.MEDIUM),
-            countRisk(findings, RiskLevel.LOW),
-            original.overallAssessment(),
-            original.prPurpose(),
-            original.descriptionGaps(),
-            original.suggestedLabels(),
-            original.fileSummaries(),
-            original.walkthroughDiagram(),
-            original.addressedGaps());
+        original.toBuilder()
+            .totalFindings(findings.size())
+            .critical(countRisk(findings, RiskLevel.CRITICAL))
+            .high(countRisk(findings, RiskLevel.HIGH))
+            .medium(countRisk(findings, RiskLevel.MEDIUM))
+            .low(countRisk(findings, RiskLevel.LOW))
+            .build();
     return recounted.equals(original) ? original : recounted;
   }
 

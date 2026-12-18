@@ -55,8 +55,7 @@ final class FollowUpRounds {
   private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private final VerdictBuilder verdicts;
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(MAPPER);
@@ -115,7 +114,14 @@ final class FollowUpRounds {
 
   static ReviewResponse.Finding finding(
       String risk, String confidence, String file, int line, String title, String description) {
-    return new ReviewResponse.Finding(risk, confidence, file, line, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   static String key(ReviewResponse.Finding finding) {
@@ -165,38 +171,33 @@ final class FollowUpRounds {
           }
         });
     var files = new ArrayList<FileDiff>();
-    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, shown.get(path))));
+    paths.forEach(
+        path ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("added")
+                    .additions(1)
+                    .changes(1)
+                    .patch(shown.get(path))
+                    .build()));
     var rounds = stored.size();
     DiffLineResolver.RoundChanges unchanged =
         (round, path) ->
             rounds - 1 - round < pushedAfter.getOrDefault(path, 0)
                 ? FileChange.CHANGED
                 : FileChange.UNCHANGED;
-    return new ReviewContextLoader.ReviewContext(
+    return ReviewContextLoader.ReviewContext.builder(
             files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            priorRounds.isEmpty(),
-            !priorRounds.isEmpty(),
-            jsons.isEmpty() ? null : jsons.get(0),
-            List.copyOf(comments),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged),
-            null,
-            List.copyOf(conversation),
-            List.of())
+            () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(priorRounds.isEmpty())
+        .hasContext(!priorRounds.isEmpty())
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(List.copyOf(comments))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(List.copyOf(conversation))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

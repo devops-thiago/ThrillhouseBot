@@ -79,7 +79,9 @@ class ReviewPublisherAgentPromptTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
   }
 
   @Test
@@ -93,19 +95,11 @@ class ReviewPublisherAgentPromptTest {
         "repo",
         8,
         "sha",
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0),
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build(),
         new DiffLineResolver(Map.of(FILE, PATCH)));
 
     var comment = ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
@@ -134,19 +128,11 @@ class ReviewPublisherAgentPromptTest {
         "repo",
         7,
         "sha",
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0),
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build(),
         new DiffLineResolver(Map.of(FILE, PATCH)));
 
     var comment = ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);
@@ -180,7 +166,9 @@ class ReviewPublisherAgentPromptTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot[bot]"), new WithdrawalTiming()));
     when(reviewClient.createPullRequestComment(any(), any(), any(), any(), eq(9), any()))
         .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(1L, "c", FILE, 1));
 
@@ -191,19 +179,11 @@ class ReviewPublisherAgentPromptTest {
         "repo",
         9,
         "sha",
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0),
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build(),
         new DiffLineResolver(Map.of(FILE, PATCH)));
 
     var comment = ArgumentCaptor.forClass(GitHubReviewClient.CreatePullRequestCommentRequest.class);

@@ -38,7 +38,12 @@ class InventedArtifactsTest {
     for (var line : lines) {
       patch.append('+').append(line).append('\n');
     }
-    return new FileDiff(path, "added", lines.length, 0, lines.length, patch.toString());
+    return FileDiff.builder(path)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(patch.toString())
+        .build();
   }
 
   /** ThrillhouseBot-test#250's changed files, with lines like the ones they add. */
@@ -49,8 +54,8 @@ class InventedArtifactsTest {
           added("zig/build.zig", "const std = @import(\"std\");"),
           added("zig/src/main.zig", "if (std.mem.eql(u8, path, \"/scan\")) return scan(req);"),
           added("zig/src/manifest.zig", "pub fn write(rack: []const u8) !void {}"),
-          new FileDiff("zig/assets/logo.png", "added", 1, 0, 1, null),
-          new FileDiff("zig/src/empty.zig", "added", 0, 0, 0, null));
+          FileDiff.builder("zig/assets/logo.png").status("added").additions(1).changes(1).build(),
+          FileDiff.builder("zig/src/empty.zig").status("added").build());
 
   /** The #250 overview's second sentence (summary comment 6126003362). */
   private static final String INVENTED =
@@ -64,7 +69,10 @@ class InventedArtifactsTest {
           + " /export writes a per-rack CSV manifest.";
 
   private static ReviewResponse.Summary summary(String purpose, String assessment) {
-    return new ReviewResponse.Summary(0, 0, 0, 0, 0, assessment, purpose, List.of());
+    return ReviewResponse.Summary.builder()
+        .overallAssessment(assessment)
+        .prPurpose(purpose)
+        .build();
   }
 
   @Test
@@ -166,7 +174,12 @@ class InventedArtifactsTest {
     var change =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     assertTrue(InventedArtifacts.invents("It adds a settings page.", change));
@@ -293,7 +306,12 @@ class InventedArtifactsTest {
     var change =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     assertFalse(
@@ -336,7 +354,12 @@ class InventedArtifactsTest {
     var change =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     assertFalse(
@@ -416,7 +439,12 @@ class InventedArtifactsTest {
             "It removes, as planned, a settings page.",
             InventedArtifacts.Change.of(
                 List.of(
-                    new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                    FileDiff.builder("web/src/SettingsPage.tsx")
+                        .status("removed")
+                        .deletions(12)
+                        .changes(12)
+                        .patch("-x")
+                        .build(),
                     added("web/src/App.tsx", "const app = 1;")))));
     // A clause with its own verb after a single comma is still a new clause.
     assertTrue(
@@ -445,7 +473,12 @@ class InventedArtifactsTest {
             "It deletes the old flow, the docs, and a settings page.",
             InventedArtifacts.Change.of(
                 List.of(
-                    new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                    FileDiff.builder("web/src/SettingsPage.tsx")
+                        .status("removed")
+                        .deletions(12)
+                        .changes(12)
+                        .patch("-x")
+                        .build(),
                     added("web/src/App.tsx", "const app = 1;")))));
     // A segment with its own negation, removal, verb, subject or auxiliary is a new clause.
     assertFalse(InventedArtifacts.invents("It adds tests, not a settings page.", change));
@@ -473,7 +506,12 @@ class InventedArtifactsTest {
     var removed =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
     var change = InventedArtifacts.Change.of(List.of(added("web/src/App.tsx", "const app = 1;")));
 
@@ -511,7 +549,12 @@ class InventedArtifactsTest {
     var removed =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     for (var verb :
@@ -567,7 +610,12 @@ class InventedArtifactsTest {
     var removed =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     // After a comma, a dash or a list item, the verb opens its clause whatever its object.
@@ -616,7 +664,12 @@ class InventedArtifactsTest {
     var removed =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     assertFalse(
@@ -650,7 +703,12 @@ class InventedArtifactsTest {
     var removed =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     // A "to" before a noun phrase is a preposition, and governs no verb.
@@ -682,7 +740,12 @@ class InventedArtifactsTest {
     var removed =
         InventedArtifacts.Change.of(
             List.of(
-                new FileDiff("web/src/SettingsPage.tsx", "removed", 0, 12, 12, "-x"),
+                FileDiff.builder("web/src/SettingsPage.tsx")
+                    .status("removed")
+                    .deletions(12)
+                    .changes(12)
+                    .patch("-x")
+                    .build(),
                 added("web/src/App.tsx", "const app = 1;")));
 
     // A removal after the new artifact does not undo its judgement.
@@ -836,7 +899,12 @@ class InventedArtifactsTest {
     // An oversized file's patch is not sent: its added lines might declare the endpoint.
     var oversized =
         InventedArtifacts.Change.of(
-            List.of(new FileDiff("api/routes.go", "modified", 4000, 0, 4000, null)));
+            List.of(
+                FileDiff.builder("api/routes.go")
+                    .status("modified")
+                    .additions(4000)
+                    .changes(4000)
+                    .build()));
     assertFalse(InventedArtifacts.invents("It adds a metrics endpoint.", oversized));
     assertTrue(InventedArtifacts.invents("It adds a users migration.", oversized));
   }

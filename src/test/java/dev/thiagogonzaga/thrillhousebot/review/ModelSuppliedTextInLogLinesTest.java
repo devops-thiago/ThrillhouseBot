@@ -178,16 +178,28 @@ class ModelSuppliedTextInLogLinesTest {
 
   private static ReviewResponse.Finding finding(
       String file, int line, String title, String suggestionOld) {
-    return new ReviewResponse.Finding(
-        "medium", "high", file, line, title, "description", suggestionOld, "new");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .suggestionOld(suggestionOld)
+        .suggestionNew("new")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
     return new ReviewResponse(
         List.of(findings),
         List.of(),
-        new ReviewResponse.Summary(
-            findings.length, 0, 0, findings.length, 0, "assessment", "purpose", List.of()));
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.length)
+            .medium(findings.length)
+            .overallAssessment("assessment")
+            .prPurpose("purpose")
+            .build());
   }
 
   /**
@@ -216,22 +228,20 @@ class ModelSuppliedTextInLogLinesTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
     var result =
-        new ReviewResult(
-            List.of(
-                new Finding(RiskLevel.HIGH, FORGED_PATH, 2, "title", "description", null, null)),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(
+                    new Finding(
+                        RiskLevel.HIGH, FORGED_PATH, 2, "title", "description", null, null)),
+                ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
     var resolver = new DiffLineResolver(Map.of(FORGED_PATH, "@@ -0,0 +1,3 @@\n+a\n+b\n+c\n"));
 
     var captured =
@@ -284,15 +294,14 @@ class ModelSuppliedTextInLogLinesTest {
         """;
     var filter = new FrameworkFalsePositiveFilter();
     var claim =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            "src/main/java/dev/example/PrSummaryGenerator.java",
-            12,
-            "Missing no-arg constructor" + FORGED,
-            "CDI requires a bean to be proxyable; add a no-arg constructor.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file("src/main/java/dev/example/PrSummaryGenerator.java")
+            .line(12)
+            .title("Missing no-arg constructor" + FORGED)
+            .description("CDI requires a bean to be proxyable; add a no-arg constructor.")
+            .build();
 
     var captured =
         logsOf(FrameworkFalsePositiveFilter.class, () -> filter.filter(response(claim), diff));
@@ -360,7 +369,7 @@ class ModelSuppliedTextInLogLinesTest {
   @Test
   void aCraftedPathAndTitleCannotForgeARecordFromTheAnchorBackfill() {
     var pipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             mock(AiReviewService.class),
             FindingScreens.of(
                 mock(FindingQuoteValidator.class),
@@ -419,15 +428,14 @@ class ModelSuppliedTextInLogLinesTest {
   @Test
   void aCraftedTitleCannotForgeARecordFromTheHedgedDemotion() {
     var hedged =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/Main.java",
-            10,
-            "Underscore variable may not compile" + FORGED,
-            "If the project targets Java 17, compilation could fail.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Underscore variable may not compile" + FORGED)
+            .description("If the project targets Java 17, compilation could fail.")
+            .build();
 
     var captured =
         logsOf(
@@ -441,15 +449,14 @@ class ModelSuppliedTextInLogLinesTest {
   @Test
   void aCraftedTitleCannotForgeARecordFromTheInjectionSinkFloor() {
     var sink =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "src/components/Comment.tsx",
-            14,
-            "User comment written to innerHTML" + BARE_FORGERY,
-            "Nothing sanitizes the value before innerHTML receives it.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/components/Comment.tsx")
+            .line(14)
+            .title("User comment written to innerHTML" + BARE_FORGERY)
+            .description("Nothing sanitizes the value before innerHTML receives it.")
+            .build();
 
     var captured =
         logsOf(
@@ -469,8 +476,14 @@ class ModelSuppliedTextInLogLinesTest {
   @Test
   void aCraftedPathCannotForgeARecordFromTheConversationClear() {
     var prior =
-        new ReviewResponse.Finding(
-            "medium", "low", FORGED_PATH, 7, "Unbounded retry loop", "description", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(FORGED_PATH)
+            .line(7)
+            .title("Unbounded retry loop")
+            .description("description")
+            .build();
     var clearing =
         IssueComments.of(
             901L,

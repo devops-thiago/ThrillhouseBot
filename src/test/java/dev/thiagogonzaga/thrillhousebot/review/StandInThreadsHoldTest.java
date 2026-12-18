@@ -118,15 +118,14 @@ class StandInThreadsHoldTest {
   @ValueSource(booleans = {true, false})
   void aConversationDeclineTheCodeContradictsKeepsTheFindingOpen(boolean earlierRound) {
     var racing =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            ANGULAR,
-            10,
-            "API token in the image is read by concurrent requests without a lock",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(ANGULAR)
+            .line(10)
+            .title("API token in the image is read by concurrent requests without a lock")
+            .description("d")
+            .build();
     for (var model : MODELS) {
       var pullRequest =
           new PullRequest()
@@ -176,15 +175,14 @@ class StandInThreadsHoldTest {
   @Test
   void aDeclineThatCannotTellTwoFindingsApartNamesNeither() {
     var lookalike =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "angular/Docker\u200Bfile",
-            10,
-            "Base image is unpinned",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("angular/Docker\u200Bfile")
+            .line(10)
+            .title("Base image is unpinned")
+            .description("d")
+            .build();
     for (var model : MODELS) {
       var pullRequest =
           new PullRequest()
@@ -235,15 +233,14 @@ class StandInThreadsHoldTest {
   @ValueSource(booleans = {true, false})
   void aLoneThreadDeclineTheReviewedCodeContradictsKeepsTheFindingOpen(boolean earlierRound) {
     var racing =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            ANGULAR,
-            10,
-            "API token in the image is read by concurrent requests without a lock",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(ANGULAR)
+            .line(10)
+            .title("API token in the image is read by concurrent requests without a lock")
+            .description("d")
+            .build();
     UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> justified =
         statuses ->
             statuses.stream()

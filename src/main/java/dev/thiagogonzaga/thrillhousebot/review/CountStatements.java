@@ -94,6 +94,14 @@ final class CountStatements {
   /** Punctuation that ends a phrase, so a count does not reach across it: "a new one, findings". */
   private static final Pattern PHRASE_BREAK = Pattern.compile("[,;:()–—]|\\s-\\s");
 
+  /**
+   * Punctuation after a singular "finding" that ends its phrase with nothing for it to name: "One
+   * medium finding: the cap is never enforced". It is a colon, a semicolon, an em dash, a double
+   * hyphen, or a hyphen or an en dash with a space on each side. A hyphen or an en dash with no
+   * space around it joins a compound ("one finding-level filter") and ends nothing.
+   */
+  private static final Pattern PHRASE_END = Pattern.compile("[;:—]|--|\\s[-–]\\s");
+
   /** The words a count of findings ends on. */
   private static final String FINDING = "finding";
 
@@ -196,7 +204,8 @@ final class CountStatements {
 
   /**
    * Words after a singular "finding" that end its phrase, so the count is of findings ("One medium
-   * finding remains") rather than of something a finding names ("one finding stage").
+   * finding remains", "One medium finding holds") rather than of something a finding names ("one
+   * finding stage").
    */
   private static final Set<String> SINGULAR_ENDERS =
       Set.of(
@@ -212,6 +221,13 @@ final class CountStatements {
           "stays",
           "stayed",
           "left",
+          "holds",
+          "held",
+          "stands",
+          "stood",
+          "survives",
+          "persists",
+          "applies",
           "open",
           "still",
           "from",
@@ -457,19 +473,7 @@ final class CountStatements {
       return summary;
     }
     Log.info("Cut the summary sentences that state a finding count or a change size");
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        assessment,
-        purpose,
-        summary.descriptionGaps(),
-        summary.suggestedLabels(),
-        summary.fileSummaries(),
-        summary.walkthroughDiagram(),
-        summary.addressedGaps());
+    return summary.toBuilder().overallAssessment(assessment).prPurpose(purpose).build();
   }
 
   /**
@@ -629,7 +633,8 @@ final class CountStatements {
   /**
    * Whether the number at {@code at} counts findings: "findings" comes within {@link #COUNT_REACH}
    * words after it in the same phrase ({@link #joined}) and does not modify a noun ({@link
-   * #FINDINGS_HEADS}), or a "finding" that ends its phrase ({@link #SINGULAR_ENDERS}) does.
+   * #FINDINGS_HEADS}), or a "finding" that ends its phrase does: the sentence ends on it, a {@link
+   * #PHRASE_END} follows it, or the next word is one of the {@link #SINGULAR_ENDERS}.
    */
   private static boolean countsFindings(String sentence, List<Token> tokens, int at) {
     var last = lastWithin(sentence, tokens, at, COUNT_REACH);
@@ -639,7 +644,11 @@ final class CountStatements {
         return j + 1 == tokens.size() || !FINDINGS_HEADS.contains(tokens.get(j + 1).word());
       }
       if (word.equals(FINDING)) {
-        return j + 1 == tokens.size() || SINGULAR_ENDERS.contains(tokens.get(j + 1).word());
+        return j + 1 == tokens.size()
+            || PHRASE_END
+                .matcher(sentence.substring(tokens.get(j).end(), tokens.get(j + 1).start()))
+                .find()
+            || SINGULAR_ENDERS.contains(tokens.get(j + 1).word());
       }
     }
     return false;

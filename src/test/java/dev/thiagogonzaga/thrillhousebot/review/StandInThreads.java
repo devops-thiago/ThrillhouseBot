@@ -65,8 +65,7 @@ final class StandInThreads {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   static final String NOTE = SecurityScan.STAND_IN_NOTE;
 
@@ -203,87 +202,88 @@ final class StandInThreads {
 
   /** ThrillhouseBot-test#301 thread 4518130126: the title names the variable the line copies. */
   static final ReviewResponse.Finding VET_BOARD_TOKEN =
-      new ReviewResponse.Finding(
-          "high",
-          "medium",
-          ANGULAR,
-          10,
-          "API_TOKEN is baked into the image as an ENV value nothing reads",
-          "Line 9 declares `ARG API_TOKEN` and line 10 declares `ENV"
-              + " VET_BOARD_API_TOKEN=${API_TOKEN}`, which persists whatever secret is passed as a"
-              + " build argument into the final image's metadata. The bearer header is built from"
-              + " the hardcoded constant, so the credential must be treated as exposed.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("medium")
+          .file(ANGULAR)
+          .line(10)
+          .title("API_TOKEN is baked into the image as an ENV value nothing reads")
+          .description(
+              "Line 9 declares `ARG API_TOKEN` and line 10 declares `ENV"
+                  + " VET_BOARD_API_TOKEN=${API_TOKEN}`, which persists whatever secret is passed as a"
+                  + " build argument into the final image's metadata. The bearer header is built from"
+                  + " the hardcoded constant, so the credential must be treated as exposed.")
+          .build();
 
   /** ThrillhouseBot-test#296 thread 4336553860, on the bare {@code ARG RAIL_API_TOKEN}. */
   static final ReviewResponse.Finding RAIL_TOKEN =
-      new ReviewResponse.Finding(
-          "medium",
-          "medium",
-          RUST,
-          8,
-          "API token passed as build ARG is persisted in image metadata",
-          "Lines 8-9 are `ARG RAIL_API_TOKEN` and `ENV RAIL_API_TOKEN=${RAIL_API_TOKEN}`. A value"
-              + " supplied with --build-arg is recorded in the image's build metadata.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("medium")
+          .file(RUST)
+          .line(8)
+          .title("API token passed as build ARG is persisted in image metadata")
+          .description(
+              "Lines 8-9 are `ARG RAIL_API_TOKEN` and `ENV RAIL_API_TOKEN=${RAIL_API_TOKEN}`. A value"
+                  + " supplied with --build-arg is recorded in the image's build metadata.")
+          .build();
 
   /** ThrillhouseBot-test#294 thread 4584756533, on the job's {@code env:} line. */
   static final ReviewResponse.Finding REGISTRY_SECRET =
-      new ReviewResponse.Finding(
-          "low",
-          "high",
-          KOTLIN_CI,
-          12,
-          "REGISTRY_TOKEN secret exported to every step but consumed by none",
-          "The test job sets the secret at job level, which places it in the environment of every"
-              + " step in the job.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file(KOTLIN_CI)
+          .line(12)
+          .title("REGISTRY_TOKEN secret exported to every step but consumed by none")
+          .description(
+              "The test job sets the secret at job level, which places it in the environment of every"
+                  + " step in the job.")
+          .build();
 
   /** ThrillhouseBot-test#300 thread 4575065837, on the step's {@code env:} line. */
   static final ReviewResponse.Finding REPORT_SECRET =
-      new ReviewResponse.Finding(
-          "low",
-          "high",
-          REACT_CI,
-          22,
-          "CI step injects secrets.API_TOKEN into an environment nothing consumes",
-          "The step's only command is `cp dist/report.html report.html`, which reads no"
-              + " environment variable.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file(REACT_CI)
+          .line(22)
+          .title("CI step injects secrets.API_TOKEN into an environment nothing consumes")
+          .description(
+              "The step's only command is `cp dist/report.html report.html`, which reads no"
+                  + " environment variable.")
+          .build();
 
   /**
    * ThrillhouseBot-test#299 thread 4584757211: GitHub Actions does not expand {@code ${VAR}} in an
    * {@code env:} mapping. A correctness claim on a stand-in line, not a secret exposure.
    */
   static final ReviewResponse.Finding UNEXPANDED =
-      new ReviewResponse.Finding(
-          "low",
-          "medium",
-          NODE_CI,
-          21,
-          "Workflow env value uses shell-style expansion that GitHub Actions env mappings do not"
-              + " perform",
-          "The test step passes the token as `REVIEW_API_TOKEN: ${REVIEW_API_TOKEN}`. GitHub does"
-              + " not run shell substitution on env block values, so the step receives the literal"
-              + " characters, not the secret: the credential is never forwarded.",
-          null,
-          "          REVIEW_API_TOKEN: ${{ secrets.REVIEW_API_TOKEN }}");
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("medium")
+          .file(NODE_CI)
+          .line(21)
+          .title(
+              "Workflow env value uses shell-style expansion that GitHub Actions env mappings do not"
+                  + " perform")
+          .description(
+              "The test step passes the token as `REVIEW_API_TOKEN: ${REVIEW_API_TOKEN}`. GitHub does"
+                  + " not run shell substitution on env block values, so the step receives the literal"
+                  + " characters, not the secret: the credential is never forwarded.")
+          .suggestionNew("          REVIEW_API_TOKEN: ${{ secrets.REVIEW_API_TOKEN }}")
+          .build();
 
   /** A finding on another file, raised in the round after, so the ones before it are older. */
   static final ReviewResponse.Finding OTHER =
-      new ReviewResponse.Finding(
-          "low",
-          "high",
-          "docs/CONFIG.md",
-          4,
-          "The quick start runs a script this change removes",
-          "Step 2 runs ./build.sh, which the change deletes.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file("docs/CONFIG.md")
+          .line(4)
+          .title("The quick start runs a script this change removes")
+          .description("Step 2 runs ./build.sh, which the change deletes.")
+          .build();
 
   /** The model reports every finding it is shown as unresolved. */
   static final UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> REPORTS =
@@ -313,15 +313,16 @@ final class StandInThreads {
   }
 
   static ReviewResponse.Finding withQuote(ReviewResponse.Finding finding, String quote) {
-    return new ReviewResponse.Finding(
-        finding.risk(),
-        finding.confidence(),
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        quote,
-        finding.suggestionNew());
+    return ReviewResponse.Finding.builder()
+        .risk(finding.risk())
+        .confidence(finding.confidence())
+        .file(finding.file())
+        .line(finding.line())
+        .title(finding.title())
+        .description(finding.description())
+        .suggestionOld(quote)
+        .suggestionNew(finding.suggestionNew())
+        .build();
   }
 
   static String key(ReviewResponse.Finding finding) {
@@ -426,35 +427,28 @@ final class StandInThreads {
       stored.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
       var files =
           paths.stream()
-              .map(path -> new FileDiff(path, "added", 1, 0, 1, patches.get(path)))
+              .map(
+                  path ->
+                      FileDiff.builder(path)
+                          .status("added")
+                          .additions(1)
+                          .changes(1)
+                          .patch(patches.get(path))
+                          .build())
               .toList();
       var resolver = new DiffLineResolver(patches, paths, headFiles, changes);
       var ctx =
-          new ReviewContextLoader.ReviewContext(
-                  files,
-                  reviewedDiff,
-                  "",
-                  0,
-                  List.of(),
-                  jsons,
-                  priorRounds,
-                  false,
-                  true,
-                  jsons.get(0),
-                  List.copyOf(comments),
-                  "",
-                  new InstructionsResolver.ResolvedInstructions("", ""),
-                  PathScopedInstructions.NONE,
-                  List.of(),
-                  "",
-                  "",
-                  "",
-                  "",
-                  files,
-                  () -> resolver,
-                  null,
-                  List.copyOf(conversation),
-                  List.of())
+          ReviewContextLoader.ReviewContext.builder(files, () -> resolver)
+              .diff(reviewedDiff)
+              .priorAiResponseJsons(jsons)
+              .priorAiResponses(priorRounds)
+              .firstVisibleReview(false)
+              .hasContext(true)
+              .previousAiResponseJson(jsons.get(0))
+              .inlineComments(List.copyOf(comments))
+              .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+              .conversationComments(List.copyOf(conversation))
+              .build()
               .withVerifiedWriters(writers);
       return ReviewContexts.withInlineCommentsRead(
           ctx, inlineRead.apply(new InlineComments(comments, true)));
@@ -721,15 +715,14 @@ final class StandInThreads {
    * words.
    */
   static ReviewResponse.Finding on(String path, int line, String title) {
-    return new ReviewResponse.Finding(
-        "high",
-        "medium",
-        path,
-        line,
-        title,
-        "The secret token reaches every process the step starts.",
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file(path)
+        .line(line)
+        .title(title)
+        .description("The secret token reaches every process the step starts.")
+        .build();
   }
 
   /** A workflow {@code event} starts, whose job's {@code env:} maps a secret on line 8. */

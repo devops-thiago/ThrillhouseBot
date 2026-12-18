@@ -8,7 +8,7 @@ backup if you need to return to an older version.
 
 ## What is stored, and what is not
 
-The bot keeps six tables in PostgreSQL:
+The bot keeps eight tables in PostgreSQL:
 
 | Table | Contents |
 |---|---|
@@ -18,10 +18,11 @@ The bot keeps six tables in PostgreSQL:
 | `review_learning` | Review learnings, when `REVIEW_LEARNINGS_ENABLED` is on |
 | `finding_state` | Each finding of a pull request and its status across review rounds, kept until `FINDINGS_RETENTION` after the pull request is closed or merged |
 | `webhook_delivery` | The webhook delivery ids seen within `WEBHOOK_DEDUP_TTL` (default `24h`), so a redelivery after a restart is still dropped as `DUPLICATE_DELIVERY`. Expired rows are deleted at startup and then hourly |
+| `dashboard_session` | One row per dashboard login (two browsers make two rows): the SHA-256 of the opaque session id, the GitHub token AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, the login, avatar URL and display name, and the creation and expiry times. Expired rows are deleted at startup and then every 15 minutes |
+| `dashboard_socket_ticket` | One row per single-use WebSocket ticket: the SHA-256 of the ticket and the session id inside it, encrypted the same way, so a ticket fetched on one replica opens its socket on another. Redeemed at most once, which deletes the row; an unredeemed row is deleted once it expires |
 
 Everything else lives in the process and is lost on a restart:
 
-- dashboard login sessions, so users sign in again;
 - the dashboard's WebSocket replay buffer;
 - the per-PR auto-review window;
 - the findings a superseded review hands to the review that replaces it;
@@ -48,10 +49,13 @@ another installation and starts fresh there. Renames need the App's
 **Repository** event; an App registered before it was in the manifest must
 tick it under **Permissions & events → Subscribe to events**.
 
-The bot deletes only `finding_state` and `webhook_delivery` rows on its own:
+The bot deletes rows on its own: `finding_state` and `webhook_delivery` rows —
 expired delivery ids at startup and hourly, an installation's findings when the
 App is uninstalled (not when it is suspended), and a pull request's once it has
-been closed or merged for longer than `FINDINGS_RETENTION` (see below). To purge
+been closed or merged for longer than `FINDINGS_RETENTION` (see below) — and the
+dashboard's own: expired session and ticket rows at startup and every 15 minutes,
+a session row at logout or when GitHub rejects its token, and a ticket row when
+it is redeemed. To purge
 the rest of an installation's data, for example after it was uninstalled for
 good, delete its rows by installation id (the `installation.id` of its webhook
 deliveries, or `installationid` in the tables), after taking a backup:
@@ -298,8 +302,13 @@ request.
 
 Back up the PostgreSQL database and your `.env`. The database holds the review
 history and the data above; `.env` holds the GitHub App's private key, the
-webhook secret and the model API key, and the bot cannot run without them. Keep
-the backup of `.env` somewhere as safe as the secrets themselves.
+webhook secret, the model API key and the dashboard session key
+(`DASHBOARD_SESSION_KEY`), and the bot cannot run without them. Keep the backup
+of `.env` somewhere as safe as the secrets themselves. The database dump holds
+every signed-in user's GitHub token, encrypted with `DASHBOARD_SESSION_KEY`, so
+the backup of that key should not be stored together with the dump: whoever
+gets both can decrypt every stored token. Losing the key signs every user out
+at their next request and loses no other data.
 
 With the bundled Compose file, the database is in the `pgdata` volume. To take
 a backup while the bot runs:
@@ -341,6 +350,14 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
+From the release after v0.10.0 the first start runs one more migration. V6 creates the
+`dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
+hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
+and are shared by every replica on the database. From this version the bot
+refuses to start while dashboard OAuth login is enabled and
+`DASHBOARD_SESSION_KEY` is not set. Every user is signed out once by the upgrade (the old sessions were
+in memory) and signs in again at their next visit.
+
 From v0.9.0 every stored row carries the GitHub App installation id and the
 repository's numeric id. On the first start after the upgrade the bot fills them
 in for existing rows, matching each `owner/repo` to the installations it can
@@ -349,7 +366,19 @@ row(s)`. Rows of a repository it cannot match (deleted, transferred to another
 account, or no longer installed) stay hidden from the dashboard and from later
 reviews; the bot tries them again on every start. So do rows stored before the
 matched repository was created: they belong to an earlier repository of the same
-name that was deleted. A pause it cannot match is
+name that was deleted. A name is not proof on its own, since a repository renamed
+or transferred to a deleted one's name keeps its creation date, so a review
+session is filled only when the commit it reviewed is found in the matched
+repository, and feedback and learnings only when every earlier session of their
+pull request was. So feedback or a learning on a pull request with no stored
+review session, or with a session whose commit cannot be found, stays hidden.
+Each start looks up at most 100 distinct commits, in a random order, and logs
+`Scope backfill: looked up N reviewed commit(s): F found, A absent, E failed; L
+left for the next start`; the rest are looked up on later starts. The lookups
+stop early, with a warning that says how many were left, when GitHub throttles
+them or after 5 failures in a row, and no new lookup starts once 60 seconds have
+passed (the one in flight still finishes or times out). A session whose commit
+cannot be found stays hidden. A pause it cannot match is
 still honored, and `/resume` lifts it. If GitHub cannot be reached, nothing is
 written and the next start tries again.
 

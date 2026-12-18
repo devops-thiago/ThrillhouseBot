@@ -259,13 +259,12 @@ class StandInScreenCopyTest {
   @Test
   void aFindingIsReadOnItsOwnFileAndNeverOnAnotherItsPathResolvesTo() {
     var removed =
-        new FileDiff(
-            "svc/Dockerfile",
-            "removed",
-            0,
-            2,
-            2,
-            "@@ -1,2 +0,0 @@\n-FROM alpine:3.20\n-ARG API_TOKEN\n");
+        FileDiff.builder("svc/Dockerfile")
+            .status("removed")
+            .deletions(2)
+            .changes(2)
+            .patch("@@ -1,2 +0,0 @@\n-FROM alpine:3.20\n-ARG API_TOKEN\n")
+            .build();
     var variant =
         added(
             "x/svc/Dockerfile", "FROM alpine:3.20", "ARG API_TOKEN", "ENV API_TOKEN=${API_TOKEN}");

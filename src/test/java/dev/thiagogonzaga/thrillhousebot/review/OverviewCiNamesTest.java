@@ -48,8 +48,7 @@ class OverviewCiNamesTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private final VerdictBuilder builder =
       new VerdictBuilder(
@@ -197,19 +196,10 @@ class OverviewCiNamesTest {
         new ReviewResponse(
             raised,
             List.of(),
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                "Looks fine.",
-                purpose,
-                List.of(),
-                List.of(),
-                List.of(),
-                null,
-                List.of()));
+            ReviewResponse.Summary.builder()
+                .overallAssessment("Looks fine.")
+                .prPurpose(purpose)
+                .build());
     var ctx = new FollowUpRounds(BlockingStrictness.BALANCED).context(raised);
     return builder
         .build(ctx, response, CI_CLEAR, PLAN, "", CiFailureCitations.parse(section))

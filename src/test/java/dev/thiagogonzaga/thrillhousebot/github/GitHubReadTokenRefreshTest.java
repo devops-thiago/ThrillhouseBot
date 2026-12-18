@@ -127,7 +127,14 @@ class GitHubReadTokenRefreshTest {
     doCallRealMethod()
         .when(client)
         .getPullRequestFiles(anyString(), anyString(), anyString(), anyString(), anyInt());
-    var files = List.of(new GitHubPullRequestClient.FileDiff("f", "added", 1, 0, 1, "@@"));
+    var files =
+        List.of(
+            GitHubPullRequestClient.FileDiff.builder("f")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("@@")
+                .build());
     when(client.getPullRequestFilesOnce(DEAD, "json", "o", "r", 7)).thenThrow(badCredentials());
     when(client.getPullRequestFilesOnce(FRESH, "json", "o", "r", 7)).thenReturn(files);
 
@@ -322,22 +329,14 @@ class GitHubReadTokenRefreshTest {
     doCallRealMethod()
         .when(client)
         .listReviewCommentReactions(
-            anyString(),
-            anyString(),
-            anyString(),
-            anyString(),
-            anyLong(),
-            anyString(),
-            anyInt(),
-            anyInt());
+            anyString(), anyString(), anyString(), anyString(), anyLong(), anyString(), anyInt());
     var reactions = List.of(new GitHubReactionClient.Reaction(1L, "eyes", null, null));
     when(client.listReviewCommentReactionsOnce(DEAD, "json", "o", "r", 5L, "eyes", 100, 1))
         .thenThrow(badCredentials());
     when(client.listReviewCommentReactionsOnce(FRESH, "json", "o", "r", 5L, "eyes", 100, 1))
         .thenReturn(reactions);
 
-    assertSame(
-        reactions, client.listReviewCommentReactions(DEAD, "json", "o", "r", 5L, "eyes", 100, 1));
+    assertSame(reactions, client.listReviewCommentReactions(DEAD, "json", "o", "r", 5L, "eyes", 1));
   }
 
   @Test
@@ -346,22 +345,14 @@ class GitHubReadTokenRefreshTest {
     doCallRealMethod()
         .when(client)
         .listIssueCommentReactions(
-            anyString(),
-            anyString(),
-            anyString(),
-            anyString(),
-            anyLong(),
-            anyString(),
-            anyInt(),
-            anyInt());
+            anyString(), anyString(), anyString(), anyString(), anyLong(), anyString(), anyInt());
     var reactions = List.of(new GitHubReactionClient.Reaction(1L, "eyes", null, null));
     when(client.listIssueCommentReactionsOnce(DEAD, "json", "o", "r", 5L, "eyes", 100, 1))
         .thenThrow(badCredentials());
     when(client.listIssueCommentReactionsOnce(FRESH, "json", "o", "r", 5L, "eyes", 100, 1))
         .thenReturn(reactions);
 
-    assertSame(
-        reactions, client.listIssueCommentReactions(DEAD, "json", "o", "r", 5L, "eyes", 100, 1));
+    assertSame(reactions, client.listIssueCommentReactions(DEAD, "json", "o", "r", 5L, "eyes", 1));
   }
 
   @Test

@@ -86,15 +86,15 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
           for (var page = 0; page < MAX_FILE_PAGES && pages.hasNext(); page++) {
             for (var file : pages.nextPage()) {
               files.add(
-                  new FileDiff(
-                      file.getFilename(),
-                      file.getStatus(),
-                      file.getAdditions(),
-                      file.getDeletions(),
-                      file.getChanges(),
-                      file.getPatch(),
-                      file.getPreviousFilename(),
-                      file.getSha()));
+                  FileDiff.builder(file.getFilename())
+                      .status(file.getStatus())
+                      .additions(file.getAdditions())
+                      .deletions(file.getDeletions())
+                      .changes(file.getChanges())
+                      .patch(file.getPatch())
+                      .previousFilename(file.getPreviousFilename())
+                      .sha(file.getSha())
+                      .build());
             }
           }
           return files;
@@ -178,14 +178,14 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
   }
 
   private static FileDiff file(GHCommit.File file) {
-    return new FileDiff(
-        file.getFileName(),
-        file.getStatus(),
-        file.getLinesAdded(),
-        file.getLinesDeleted(),
-        file.getLinesChanged(),
-        file.getPatch(),
-        file.getPreviousFilename(),
-        file.getSha());
+    return FileDiff.builder(file.getFileName())
+        .status(file.getStatus())
+        .additions(file.getLinesAdded())
+        .deletions(file.getLinesDeleted())
+        .changes(file.getLinesChanged())
+        .patch(file.getPatch())
+        .previousFilename(file.getPreviousFilename())
+        .sha(file.getSha())
+        .build();
   }
 }

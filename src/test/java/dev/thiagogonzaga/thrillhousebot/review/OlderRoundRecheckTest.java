@@ -59,8 +59,7 @@ class OlderRoundRecheckTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private static final Map<String, String> PATCHES =
       Map.of(
@@ -86,31 +85,38 @@ class OlderRoundRecheckTest {
 
   /** The finding of {@code 6645243e}: on the code, fixed in the document. */
   private static final ReviewResponse.Finding DOCS_MISMATCH =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          CODE,
-          41,
-          "DATABASE.md lists 4 credit_transactions.type values but code writes 'reversal'",
-          "The schema reference documents purchase, usage, refund and bonus only.",
-          "        + \" VALUES (:u, :c, 'reversal', :d)\";",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file(CODE)
+          .line(41)
+          .title("DATABASE.md lists 4 credit_transactions.type values but code writes 'reversal'")
+          .description("The schema reference documents purchase, usage, refund and bonus only.")
+          .suggestionOld("        + \" VALUES (:u, :c, 'reversal', :d)\";")
+          .build();
 
   /** The item of {@code 16d6e397}: low confidence, so listed under "Things to double-check". */
   private static final ReviewResponse.Finding DOUBLE_CHECK =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          OTHER,
-          141,
-          "Reversal may run twice when the audit call fails",
-          "A retry after a failed audit write reverses the credits again.",
-          "",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(OTHER)
+          .line(141)
+          .title("Reversal may run twice when the audit call fails")
+          .description("A retry after a failed audit write reverses the credits again.")
+          .suggestionOld("")
+          .build();
 
   private static ReviewResponse.Finding raised(int line, String title) {
-    return new ReviewResponse.Finding(
-        "high", "high", OTHER, line, title, title + ".", "audit.log(userId, credits);", null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(OTHER)
+        .line(line)
+        .title(title)
+        .description(title + ".")
+        .suggestionOld("audit.log(userId, credits);")
+        .build();
   }
 
   private final VerdictBuilder builder =
@@ -157,34 +163,29 @@ class OlderRoundRecheckTest {
       List<GitHubCommentClient.IssueComment> conversation) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var files = new ArrayList<FileDiff>();
-    PATCHES.forEach((path, patch) -> files.add(new FileDiff(path, "modified", 1, 0, 1, patch)));
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            true,
-            jsons.get(0),
-            threads(priorRounds),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
+    PATCHES.forEach(
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch(patch)
+                    .build()));
+    return ReviewContextLoader.ReviewContext.builder(
             files,
             () ->
                 new DiffLineResolver(
-                    PATCHES, PATCHES.keySet(), DiffLineResolver.HeadFiles.NONE, changes),
-            null,
-            conversation,
-            List.of())
+                    PATCHES, PATCHES.keySet(), DiffLineResolver.HeadFiles.NONE, changes))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads(priorRounds))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 

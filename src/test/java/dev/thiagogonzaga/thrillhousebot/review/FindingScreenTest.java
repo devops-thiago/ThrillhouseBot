@@ -30,8 +30,8 @@ import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -45,8 +45,14 @@ import org.mockito.ArgumentCaptor;
 class FindingScreenTest {
 
   private static final String QUOTE_SOURCE = "### a.java\n+x\n";
-  private static final AiReviewService.PromptInputs INPUTS =
-      new AiReviewService.PromptInputs("fenced diff", "pr ctx", "", "stack", "tests", "prior", "");
+  private static final PromptInputs INPUTS =
+      PromptInputs.builder()
+          .diff("fenced diff")
+          .prContext("pr ctx")
+          .projectStack("stack")
+          .relatedTests("tests")
+          .previousFindings("prior")
+          .build();
 
   private final FindingQuoteValidator quoteValidator = mock(FindingQuoteValidator.class);
   private final FrameworkFalsePositiveFilter frameworkFilter =
@@ -176,7 +182,14 @@ class FindingScreenTest {
   void thePrContextIsBoundedToItsShareOfThePerCallBudgetBeforeTheVerifierSeesIt() {
     when(budgetPlanner.perCallInputBudget()).thenReturn(200);
     var longContext = "word ".repeat(2_000);
-    var inputs = new AiReviewService.PromptInputs("d", longContext, "", "s", "t", "p", "");
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext(longContext)
+            .projectStack("s")
+            .relatedTests("t")
+            .previousFindings("p")
+            .build();
 
     screen.screenSingleCall(session, raw, QUOTE_SOURCE, inputs, plan(), evidence);
 
@@ -223,13 +236,20 @@ class FindingScreenTest {
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(), List.of(), List.of(), true, null, null, null, null);
+    return DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
   }
 
   private static ReviewResponse.Finding finding(String title) {
-    return new ReviewResponse.Finding(
-        "medium", "high", "a.java", 1, title, "desc", "old line", "new line");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file("a.java")
+        .line(1)
+        .title(title)
+        .description("desc")
+        .suggestionOld("old line")
+        .suggestionNew("new line")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {

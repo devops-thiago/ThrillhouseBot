@@ -46,19 +46,16 @@ class HeldReviewMemoryTest {
 
   private static ReviewOrchestrator.ReviewRequest request(
       long repositoryId, int prNumber, String title, String description) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        SHA,
-        title,
-        description,
-        "base",
-        "main",
-        TestScopes.INSTALLATION_ID,
-        repositoryId,
-        false,
-        "main");
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .commitSha(SHA)
+        .prTitle(title)
+        .prDescription(description)
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(TestScopes.INSTALLATION_ID)
+        .repositoryId(repositoryId)
+        .baseRef("main")
+        .build();
   }
 
   /** The characters of text {@code value} keeps, in itself and in every record it refers to. */

@@ -66,8 +66,7 @@ class DeclinedScanFindingAcrossRoundsTest {
           BlockingStrictness.BALANCED);
 
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private List<FileDiff> head(String secret) {
     return List.of(
@@ -146,15 +145,15 @@ class DeclinedScanFindingAcrossRoundsTest {
 
     // Round three raises one model finding of its own: that finding alone decides the verdict.
     var own =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            SCANNER,
-            1,
-            "Scanner class is never registered with the pipeline",
-            "The new scanner is not wired into the review pipeline, so it never runs.",
-            "final class SecretScanner {",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(SCANNER)
+            .line(1)
+            .title("Scanner class is never registered with the pipeline")
+            .description("The new scanner is not wired into the review pipeline, so it never runs.")
+            .suggestionOld("final class SecretScanner {")
+            .build();
     var ctx = context(files, List.of(roundTwo, roundOne), threads);
     var roundThree = scan.merge(new ReviewResponse(List.of(own), List.of(), null), ctx, BOT);
 
@@ -293,35 +292,17 @@ class DeclinedScanFindingAcrossRoundsTest {
     }
     var patches = new HashMap<String, String>();
     files.forEach(file -> patches.put(file.filename(), file.patch()));
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        jsons,
-        priorRounds,
-        false,
-        true,
-        jsons.get(0),
-        threads,
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(patches),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        true,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(patches))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(true)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static FileDiff added(String name, String... lines) {
@@ -329,6 +310,11 @@ class DeclinedScanFindingAcrossRoundsTest {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 }

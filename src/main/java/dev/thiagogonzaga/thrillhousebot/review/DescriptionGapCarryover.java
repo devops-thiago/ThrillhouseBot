@@ -32,6 +32,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -259,7 +260,9 @@ final class DescriptionGapCarryover {
     ReviewResponse.Summary apply(ReviewResponse.Summary summary) {
       if (summary == null) {
         var kept = screened(gaps);
-        return kept.isEmpty() ? null : new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, kept);
+        return kept.isEmpty()
+            ? null
+            : ReviewResponse.Summary.builder().descriptionGaps(kept).build();
       }
       // The call saw the first carried gaps as G1…Gk, so in its own gaps a G<n> up to k is one of
       // them even when words follow it (#974), short of a name such as "G1 GC" or "G1-specific";
@@ -357,13 +360,29 @@ final class DescriptionGapCarryover {
       String linkedIssues,
       String prText,
       boolean headUnchanged) {
+    return of(conversation, botIdentity, linkedIssues, prText, headUnchanged, List.of());
+  }
+
+  /**
+   * The carry for a round, less the linked-issue gaps whose criterion an earlier round recorded and
+   * the issue no longer lists ({@link #stillListed}). {@code earlierRounds} are the stored rounds
+   * of the pull request; none means no gap is shown gone, so none leaves on that account.
+   */
+  static Carry of(
+      List<GitHubCommentClient.IssueComment> conversation,
+      BotIdentity botIdentity,
+      String linkedIssues,
+      String prText,
+      boolean headUnchanged,
+      List<ReviewResponse> earlierRounds) {
     var summaryComment = previousSummary(conversation, botIdentity);
     var previous = summaryComment == null ? List.<String>of() : listedGaps(summaryComment);
     if (previous.isEmpty()) {
       return new Carry(List.of(), linkedIssues, prText, headUnchanged);
     }
+    var linked = stillLinked(previous, TicketContextResolver.linkedKeys(linkedIssues));
     return new Carry(
-        stillLinked(previous, TicketContextResolver.linkedKeys(linkedIssues)),
+        stillListed(linked, linkedIssues, LinkedIssueRecords.recordedCriteria(earlierRounds)),
         linkedIssues,
         prText,
         headUnchanged,
@@ -571,6 +590,74 @@ final class DescriptionGapCarryover {
               return issues.isEmpty() || issues.stream().anyMatch(keys::contains);
             })
         .toList();
+  }
+
+  /**
+   * {@code gaps} less the {@code Linked issue #N:} gaps whose criterion the issue no longer lists
+   * (#1781), as a criterion's record line leaves with it. A gap leaves only when that is shown, and
+   * stays in every other case, since a gap kept too long is seen and answered while one dropped
+   * early hides an open requirement:
+   *
+   * <ul>
+   *   <li>it names one issue, or none and one issue is read, and that issue's section is read now
+   *       and lists criteria;
+   *   <li>the section is whole: no "(N more not shown)" line, and no truncation note anywhere in
+   *       the linked-issue text, which cuts from its end;
+   *   <li>the gap states a criterion {@code recorded} holds for that issue, which an earlier round
+   *       judged, and states none the section lists now.
+   * </ul>
+   *
+   * <p>A gap worded in the model's own words, one taken from the issue's body, one on a criterion
+   * that was never judged, or one in another language than the issue states no recorded criterion
+   * and stays.
+   *
+   * <p>The test is textual, so a criterion the issue rewords to share too few words with the gap
+   * counts as no longer listed and its carried gap leaves. The round's own summary call reads the
+   * reworded list and judges the new wording afresh.
+   */
+  static List<String> stillListed(
+      List<String> gaps, String linkedIssues, Map<String, List<String>> recorded) {
+    var keys = TicketContextResolver.linkedKeys(linkedIssues);
+    if (keys.isEmpty()
+        || recorded.isEmpty()
+        || linkedIssues.contains(TicketContextResolver.TRUNCATION_NOTE)) {
+      return gaps;
+    }
+    return gaps.stream().filter(gap -> !removed(gap, keys, linkedIssues, recorded)).toList();
+  }
+
+  private static boolean removed(
+      String gap, List<String> keys, String linkedIssues, Map<String, List<String>> recorded) {
+    var linked = linkedIssueGap(gap);
+    var issue = linked == null ? null : issueOf(keyOf(gap).issues(), keys);
+    if (issue == null) {
+      return false;
+    }
+    var section = issueSection(issue, linkedIssues);
+    var listed = LinkedIssueCriteria.criteria(section);
+    var stated = linked.group(2);
+    if (listed.isEmpty()
+        || LinkedIssueCriteria.showsFewerThanListed(section)
+        || statesOneOf(stated, listed) >= 0) {
+      return false;
+    }
+    return statesOneOf(stated, recorded.getOrDefault(issue, List.of())) >= 0;
+  }
+
+  /** The one issue a gap is about: the one it names, or the only one read when it names none. */
+  private static String issueOf(Set<String> named, List<String> keys) {
+    if (named.isEmpty()) {
+      return keys.size() == 1 ? keys.getFirst() : null;
+    }
+    return named.size() == 1 && keys.contains(named.iterator().next())
+        ? named.iterator().next()
+        : null;
+  }
+
+  /** The index of the criterion {@code stated} says, or -1 when it says none of them. */
+  private static int statesOneOf(String stated, List<String> criteria) {
+    var at = CriterionText.ofGap(stated, criteria);
+    return at >= 0 ? at : LinkedIssueCriteria.sharedHalf(criterionOf(stated), criteria);
   }
 
   /**

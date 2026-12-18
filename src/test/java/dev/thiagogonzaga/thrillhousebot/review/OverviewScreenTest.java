@@ -45,23 +45,41 @@ class OverviewScreenTest {
 
   private static final List<FileDiff> FILES =
       List.of(
-          new FileDiff(
-              "src/main/java/dev/acme/SecretScanner.java", "added", 9, 0, 9, "+class S {}"),
-          new FileDiff("react/src/Dashboard.tsx", "added", 5, 0, 5, "+export function D() {}"),
-          new FileDiff(
-              "docs/CONFIG-REACT.md",
-              "added",
-              4,
-              0,
-              4,
-              "+| VITE_API_URL | url |\n+| VITE_PAGE_SIZE | 50 |"),
-          new FileDiff("react/src/main.tsx", "added", 3, 0, 3, "+render()"),
-          new FileDiff("img/logo.png", "added", 0, 0, 0, null));
+          FileDiff.builder("src/main/java/dev/acme/SecretScanner.java")
+              .status("added")
+              .additions(9)
+              .changes(9)
+              .patch("+class S {}")
+              .build(),
+          FileDiff.builder("react/src/Dashboard.tsx")
+              .status("added")
+              .additions(5)
+              .changes(5)
+              .patch("+export function D() {}")
+              .build(),
+          FileDiff.builder("docs/CONFIG-REACT.md")
+              .status("added")
+              .additions(4)
+              .changes(4)
+              .patch("+| VITE_API_URL | url |\n+| VITE_PAGE_SIZE | 50 |")
+              .build(),
+          FileDiff.builder("react/src/main.tsx")
+              .status("added")
+              .additions(3)
+              .changes(3)
+              .patch("+render()")
+              .build(),
+          FileDiff.builder("img/logo.png").status("added").build());
 
   private static ReviewResponse.Summary summary(
       String purpose, List<ReviewResponse.FileSummary> files) {
-    return new ReviewResponse.Summary(
-        1, 0, 1, 0, 0, "ok", purpose, List.of(), List.of(), files, null, List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment("ok")
+        .prPurpose(purpose)
+        .fileSummaries(files)
+        .build();
   }
 
   private static ReviewResponse.FileSummary row(String path, String text) {
@@ -267,19 +285,13 @@ class OverviewScreenTest {
   @Test
   void onlyTheAssessmentChangingStillYieldsANewSummary() {
     var answer =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "Solid. It is +555 lines across 6 directories.",
-            "Adds a retry.",
-            List.of(),
-            List.of(),
-            List.of(row("react/src/main.tsx", "renders")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("Solid. It is +555 lines across 6 directories.")
+            .prPurpose("Adds a retry.")
+            .fileSummaries(List.of(row("react/src/main.tsx", "renders")))
+            .build();
 
     var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH);
 
@@ -545,15 +557,10 @@ class OverviewScreenTest {
   @Test
   void eachPurposeCutIsLoggedWithoutItsText() {
     var answer =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Fine. One medium finding remains.",
-            "Closes ABCD-77. Adds a dashboard. It touches 6 files.",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Fine. One medium finding remains.")
+            .prPurpose("Closes ABCD-77. Adds a dashboard. It touches 6 files.")
+            .build();
 
     try (var log = CapturedLog.of(OverviewScreen.class)) {
       assertEquals(

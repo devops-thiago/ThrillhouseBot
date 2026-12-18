@@ -53,8 +53,16 @@ class ContextEvidenceResolverTest {
       "Every renderer must escape untrusted text before it reaches the DOM.";
 
   private static ReviewResponse.Finding finding(String file, int line, String description) {
-    return new ReviewResponse.Finding(
-        "medium", "high", file, line, "Untested branch", description, "x", "y");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("Untested branch")
+        .description(description)
+        .suggestionOld("x")
+        .suggestionNew("y")
+        .build();
   }
 
   private static ContextEvidenceResolver.Round round(
@@ -416,17 +424,17 @@ class ContextEvidenceResolverTest {
             - [ERROR]   WaitlistServiceTest.topCandidatesReturnsAtMostLimit:67 expected
             """,
             List.of(
-                new GitHubPullRequestClient.FileDiff(
-                    "src/test/WaitlistServiceTest.java",
-                    "added",
-                    3,
-                    0,
-                    3,
-                    """
+                GitHubPullRequestClient.FileDiff.builder("src/test/WaitlistServiceTest.java")
+                    .status("added")
+                    .additions(3)
+                    .changes(3)
+                    .patch(
+                        """
                     @@ -0,0 +1,3 @@
                     +  void topCandidatesReturnsAtMostLimit() {
                     +    assertEquals(2, service.topCandidates(2).size());
-                    +  }""")),
+                    +  }""")
+                    .build()),
             new EvidenceBudget());
     var cites =
         finding(PATH, 42, "`assertEquals(2, service.topCandidates(2).size())` fails: limit+1.");
@@ -526,8 +534,10 @@ class ContextEvidenceResolverTest {
   @Test
   void toleratesAScopeWithNoRulesAndAFindingWithNoProse() {
     var round = round(COVERAGE_SECTION, scoped("src/**", null, PATH));
-    var measured = new ReviewResponse.Finding("low", "low", PATH, 42, null, null, null, null);
-    var unmeasured = new ReviewResponse.Finding("low", "low", PATH, 12, null, null, null, null);
+    var measured =
+        ReviewResponse.Finding.builder().risk("low").confidence("low").file(PATH).line(42).build();
+    var unmeasured =
+        ReviewResponse.Finding.builder().risk("low").confidence("low").file(PATH).line(12).build();
 
     var onMeasured = evidence(round, measured);
     var onUnmeasured = evidence(round, unmeasured);

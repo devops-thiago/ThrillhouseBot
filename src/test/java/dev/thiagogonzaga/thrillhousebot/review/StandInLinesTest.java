@@ -51,7 +51,16 @@ class StandInLinesTest {
   }
 
   private static StandInLines read(String file, int line, String quote, String patch) {
-    var finding = new ReviewResponse.Finding("high", "medium", file, line, "t", "d", quote, null);
+    var finding =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(file)
+            .line(line)
+            .title("t")
+            .description("d")
+            .suggestionOld(quote)
+            .build();
     return StandInLines.of(finding, new DiffLineResolver(Map.of(file, patch)));
   }
 
@@ -70,7 +79,13 @@ class StandInLinesTest {
     assertFalse(read("app.env", 4, null, patch).namedBy("API_TOKEN is exposed"));
     assertFalse(
         StandInLines.of(
-                new ReviewResponse.Finding("high", "medium", null, 1, "t", "d", null, null),
+                ReviewResponse.Finding.builder()
+                    .risk("high")
+                    .confidence("medium")
+                    .line(1)
+                    .title("t")
+                    .description("d")
+                    .build(),
                 new DiffLineResolver(Map.of("app.env", patch)))
             .assignOnlyStandIns(THRESHOLD));
   }
@@ -548,7 +563,15 @@ class StandInLinesTest {
   }
 
   private static ReviewResponse.Finding finding(String file, int line, String quote) {
-    return new ReviewResponse.Finding("high", "medium", file, line, "t", "d", quote, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file(file)
+        .line(line)
+        .title("t")
+        .description("d")
+        .suggestionOld(quote)
+        .build();
   }
 
   @Test

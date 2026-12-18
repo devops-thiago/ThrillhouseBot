@@ -16,9 +16,15 @@
 package dev.thiagogonzaga.thrillhousebot.github;
 
 import jakarta.ws.rs.WebApplicationException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.LongUnaryOperator;
+import java.util.function.Supplier;
+import java.util.random.RandomGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +48,17 @@ import org.slf4j.LoggerFactory;
  * GitHubWriteRetry} makes for a throttle, and a stronger one, because 401 leaves no room for the
  * request to have been partially applied. That is what makes repeating it safe when the ambiguous
  * failures (a reset connection, a read timeout, a 5xx) deliberately are not repeated.
+ *
+ * <h2>Why a throttled read waits here</h2>
+ *
+ * #25: reads went out once, so a burst of GitHub 403 or 429 answers failed a review's file fetch,
+ * its PR read or its installation lookup outright. {@link #retrying} repeats such a call a bounded
+ * number of times. It honours the wait GitHub names (a {@code Retry-After} or a reset instant) when
+ * that wait is at most {@value #MAX_DELAY_SECONDS} seconds, and otherwise fails at once: a primary
+ * window that reopens in an hour is not waited out inside a review (CHANGELOG, "A GitHub rate limit
+ * no longer holds a review open"). Without any named wait it backs off exponentially with jitter.
+ * Reads never take a {@link GitHubWritePacer} slot and never hold it for others, because the
+ * secondary limit a read draws is not the content-creation limit the pacer spaces.
  *
  * <h2>Why the seam is a process-wide binding</h2>
  *
@@ -80,9 +97,47 @@ final class GitHubTokenRefresh {
   /** The process-wide seam: one binding, shared by every GitHub call in the instance. */
   static final GitHubTokenRefresh SHARED = new GitHubTokenRefresh();
 
-  private final AtomicReference<Source> source = new AtomicReference<>(NONE);
+  /** Total attempts a read makes, first included: one request and at most three repeats. */
+  static final int MAX_ATTEMPTS = 4;
 
-  GitHubTokenRefresh() {}
+  /** Longest wait a read will serve; a longer one named by GitHub fails the read at once. */
+  static final long MAX_DELAY_SECONDS = 30;
+
+  static final Duration MAX_DELAY = Duration.ofSeconds(MAX_DELAY_SECONDS);
+
+  /** The first fallback wait; each later one doubles it. */
+  static final Duration BASE_BACKOFF = Duration.ofSeconds(1);
+
+  private final AtomicReference<Source> source = new AtomicReference<>(NONE);
+  private final GitHubWriteRetry.Sleeper sleeper;
+  private final Supplier<Instant> clock;
+  private final LongUnaryOperator jitter;
+
+  GitHubTokenRefresh() {
+    this(
+        delay -> Thread.sleep(delay.toMillis()),
+        Instant::now,
+        jitterFrom(ThreadLocalRandom::current));
+  }
+
+  /**
+   * Jitter in {@code [0, bound)} drawn from the generator {@code random} supplies at each wait, so
+   * every thread backing off draws from its own {@link ThreadLocalRandom}.
+   */
+  static LongUnaryOperator jitterFrom(Supplier<RandomGenerator> random) {
+    return bound -> random.get().nextLong(bound);
+  }
+
+  /**
+   * The seam the tests run the backoff through: {@code jitter} returns a value in {@code [0,
+   * bound)} and the waits are recorded through {@code sleeper} rather than served.
+   */
+  GitHubTokenRefresh(
+      GitHubWriteRetry.Sleeper sleeper, Supplier<Instant> clock, LongUnaryOperator jitter) {
+    this.sleeper = sleeper;
+    this.clock = clock;
+    this.jitter = jitter;
+  }
 
   /** Points this seam at whatever can mint tokens; {@code null} restores {@link #NONE}. */
   void bind(Source replacement) {
@@ -151,21 +206,112 @@ final class GitHubTokenRefresh {
   }
 
   /**
-   * Runs a GitHub call with {@link #current(String) the current header} for {@code auth} and, when
-   * GitHub rejects the credential, runs it exactly once more with a fresh one. For the reads (#626)
-   * and the writes that have no backoff loop of their own — {@link GitHubWriteRetry} folds the same
-   * refresh into its attempt loop instead, so one call there can still both refresh and back off.
+   * Runs a GitHub call with {@link #current(String) the current header} for {@code auth}. When
+   * GitHub rejects the credential it runs once more with a fresh one (#626), and when GitHub
+   * throttles the call it repeats it after the wait {@code throttleDelay} allows (#25). The two are
+   * counted apart: a swap costs no attempt, and it happens at most once.
+   *
+   * <p>The throttle repeat is safe for every caller routed here, the writes without a backoff loop
+   * of their own included. GitHub answers a throttled request before it runs, as it does a 401, so
+   * a repeat cannot duplicate what the first attempt did. {@link GitHubWriteRetry} keeps the
+   * content-creation schedule and the per-review budget for the comments and reviews it owns.
    */
   <T> T retrying(String operation, String auth, Function<String, T> call) {
     var credential = current(auth);
-    try {
-      return call.apply(credential);
-    } catch (WebApplicationException e) {
-      var fresh = replacementFor(operation, credential, e);
-      if (fresh.isEmpty()) {
-        throw e;
+    var swapped = false;
+    var attempt = 1;
+    while (true) {
+      try {
+        return call.apply(credential);
+      } catch (WebApplicationException e) {
+        var fresh = swapped ? Optional.<String>empty() : replacementFor(operation, credential, e);
+        if (fresh.isPresent()) {
+          credential = fresh.get();
+          swapped = true;
+          continue;
+        }
+        var delay = throttleDelay(operation, e, attempt);
+        if (delay.isEmpty()) {
+          throw e;
+        }
+        log.warn(
+            "GitHub throttled {} - retrying in {}s (attempt {} of {})",
+            operation,
+            delay.get().toSeconds(),
+            attempt + 1,
+            MAX_ATTEMPTS);
+        pause(e, delay.get());
+        attempt++;
       }
-      return call.apply(fresh.get());
+    }
+  }
+
+  /**
+   * How long to wait before repeating a throttled read, or empty when the read must fail now:
+   * because GitHub did not throttle it, because its attempts are spent, or because the wait GitHub
+   * named is longer than {@link #MAX_DELAY}. A wait GitHub named is honoured as it is, but never
+   * below {@link #BASE_BACKOFF}, so a {@code Retry-After: 0} or a reset already past does not send
+   * the read straight back. A reset counts as named only for a spent window; a fallback is {@link
+   * #BASE_BACKOFF} doubled per attempt with up to the same again added as jitter.
+   */
+  private Optional<Duration> throttleDelay(
+      String operation, WebApplicationException failure, int attempt) {
+    var error = GitHubApiError.of(failure);
+    if (error.isEmpty() || !error.get().isThrottled()) {
+      return Optional.empty();
+    }
+    if (attempt >= MAX_ATTEMPTS) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "GitHub still throttling {} after {} attempts - the read fails. {}",
+            operation,
+            MAX_ATTEMPTS,
+            error.get().diagnostics());
+      }
+      return Optional.empty();
+    }
+    var named =
+        error.get().namesWhenToRetry()
+            ? error.get().retryDelay(attempt, clock.get())
+            : backoff(attempt);
+    var delay = named.compareTo(BASE_BACKOFF) < 0 ? BASE_BACKOFF : named;
+    if (delay.compareTo(MAX_DELAY) > 0) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "GitHub asked for a {}s wait on {}, longer than the {}s a read waits - the read fails"
+                + " now. {}",
+            delay.toSeconds(),
+            operation,
+            MAX_DELAY_SECONDS,
+            error.get().diagnostics());
+      }
+      return Optional.empty();
+    }
+    if (!GitHubWriteBudget.admits(operation, delay)) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "GitHub throttled {} after the review's rate-limit budget was spent"
+                + " - the read fails. {}",
+            operation,
+            error.get().diagnostics());
+      }
+      return Optional.empty();
+    }
+    return Optional.of(delay);
+  }
+
+  private Duration backoff(int attempt) {
+    var base = BASE_BACKOFF.toMillis() << (attempt - 1);
+    return Duration.ofMillis(base + jitter.applyAsLong(base));
+  }
+
+  private void pause(WebApplicationException cause, Duration delay) {
+    try {
+      sleeper.sleep(delay);
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+      log.warn("Interrupted while backing off a read - the read fails");
+      throw cause;
     }
   }
 }

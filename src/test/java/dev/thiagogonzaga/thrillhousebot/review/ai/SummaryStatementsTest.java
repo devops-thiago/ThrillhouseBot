@@ -51,19 +51,18 @@ class SummaryStatementsTest {
 
   private static ReviewResponse.Summary summary(
       String purpose, List<ReviewResponse.FileSummary> files, String diagram) {
-    return new ReviewResponse.Summary(
-        2,
-        0,
-        1,
-        1,
-        0,
-        "assessment",
-        purpose,
-        List.of("a gap"),
-        List.of("billing"),
-        files,
-        diagram,
-        List.of("G1"));
+    return ReviewResponse.Summary.builder()
+        .totalFindings(2)
+        .high(1)
+        .medium(1)
+        .overallAssessment("assessment")
+        .prPurpose(purpose)
+        .descriptionGaps(List.of("a gap"))
+        .suggestedLabels(List.of("billing"))
+        .fileSummaries(files)
+        .walkthroughDiagram(diagram)
+        .addressedGaps(List.of("G1"))
+        .build();
   }
 
   private static ReviewResponse.Summary summary252() {

@@ -19,6 +19,7 @@ import static dev.thiagogonzaga.thrillhousebot.review.ai.AiResults.aiOk;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -40,6 +41,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -442,6 +444,30 @@ class PurposeLeadTest {
     assertEquals(purpose, english.prPurpose());
   }
 
+  /**
+   * The renderer screens the purpose it renders and holds the changed files as paths, so the lead
+   * is computed from those (#1629).
+   */
+  @Test
+  void aLeadCanBeComputedFromTheChangedFilesPaths() {
+    var answer = answer("It adds a cache.");
+
+    assertEquals(
+        "This pull request changes files under src/. It adds a cache.",
+        PurposeLead.openedFromPaths(answer, true, List.of("src/a.c")).prPurpose());
+    assertEquals(
+        "This pull request changes files under src/.\n\n- It drops a flag.",
+        PurposeLead.openedFromPaths(answer("- It drops a flag."), true, List.of("src/a.c"))
+            .prPurpose());
+    assertEquals(
+        PurposeLead.GENERIC + " It adds a cache.",
+        PurposeLead.openedFromPaths(answer, true, List.of()).prPurpose());
+    assertSame(answer, PurposeLead.openedFromPaths(answer, false, List.of("src/a.c")));
+    assertNull(PurposeLead.openedFromPaths(null, true, List.of("src/a.c")));
+    var blank = answer(" ");
+    assertSame(blank, PurposeLead.openedFromPaths(blank, true, List.of("src/a.c")));
+  }
+
   /** The lines {@link PurposeLead} logs during a test. */
   private CapturedLog pipelineLog;
 
@@ -486,7 +512,7 @@ class PurposeLeadTest {
     var followUp = mock(FollowUpAnalyzer.class);
     when(followUp.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(0));
-    return new FindingPipeline(
+    return FindingPipelines.of(
         aiReviewService,
         FindingScreens.of(
             quoteValidator,
@@ -510,32 +536,48 @@ class PurposeLeadTest {
         mock(ModelRouter.class));
   }
 
-  private static AiReviewService.PromptInputs inputs() {
-    return new AiReviewService.PromptInputs(
-        "d", "Title: Round 20", "base", "stack", "tests", "", "");
+  private static PromptInputs inputs() {
+    return PromptInputs.builder()
+        .diff("d")
+        .prContext("Title: Round 20")
+        .baseComparison("base")
+        .projectStack("stack")
+        .relatedTests("tests")
+        .build();
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
-    var file = new FileDiff("zig/src/main.zig", "modified", 3, 0, 3, "@@ -1 +1 @@\n+x\n");
-    return new DiffBudgetPlanner.BudgetPlan(
-        List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
-        List.of(),
-        List.of(),
-        true,
-        null,
-        null,
-        null,
-        null);
+    var file =
+        FileDiff.builder("zig/src/main.zig")
+            .status("modified")
+            .additions(3)
+            .changes(3)
+            .patch("@@ -1 +1 @@\n+x\n")
+            .build();
+    return DiffBudgetPlanner.BudgetPlan.builder(
+            List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
+            true)
+        .build();
   }
 
   private static List<FileDiff> files(String... paths) {
     return Stream.of(paths)
-        .map(path -> new FileDiff(path, "added", 5, 0, 5, "@@ -0,0 +1 @@\n+x\n"))
+        .map(
+            path ->
+                FileDiff.builder(path)
+                    .status("added")
+                    .additions(5)
+                    .changes(5)
+                    .patch("@@ -0,0 +1 @@\n+x\n")
+                    .build())
         .toList();
   }
 
   private static ReviewResponse.Summary answer(String purpose) {
-    return new ReviewResponse.Summary(0, 0, 0, 0, 0, "Looks fine.", purpose, List.of());
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("Looks fine.")
+        .prPurpose(purpose)
+        .build();
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {
@@ -545,72 +587,24 @@ class PurposeLeadTest {
   /** A context over {@code files}; {@code sameHead} when the previous round reviewed this head. */
   private static ReviewContextLoader.ReviewContext context(
       List<FileDiff> files, List<ReviewResponse> priorRounds, boolean sameHead) {
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        priorRounds,
-        priorRounds.isEmpty(),
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        sameHead,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(priorRounds.isEmpty())
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(sameHead)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   /** A first-round context over {@code files} for a review in {@code language}. */
   private static ReviewContextLoader.ReviewContext context(List<FileDiff> files, String language) {
-    return new ReviewContextLoader.ReviewContext(
-        files,
-        "",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(),
-        true,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        files,
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        false,
-        KnownWriters.ALL,
-        List.of(),
-        new RepoSettings(List.of(), List.of(), "", null, "none", language),
-        true,
-        CitedLocationResolver.RepositoryListing.NONE);
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .verifiedWriters(KnownWriters.ALL)
+        .repoSettings(new RepoSettings(List.of(), List.of(), "", null, "none", language))
+        .build();
   }
 
   /** The summary comment a round with {@code summary} and no findings posts. */

@@ -106,7 +106,15 @@ final class BotNameReplies {
       new Finding(RiskLevel.MEDIUM, Confidence.LOW, FILE, 3, "Check me", "d", null, null);
 
   private static final List<ReviewResponse.Finding> EARLIER =
-      List.of(new ReviewResponse.Finding("high", "high", FILE, 5, "Old leak", "d", null, null));
+      List.of(
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file(FILE)
+              .line(5)
+              .title("Old leak")
+              .description("d")
+              .build());
 
   private static final ReviewLearningService.LearningView LEARNING =
       new ReviewLearningService.LearningView(
@@ -506,7 +514,11 @@ final class BotNameReplies {
     var comments = mock(GitHubCommentClient.class);
     var publisher = publisher(identity, mock(GitHubReviewClient.class), comments, 0);
     publisher.postTruncationFailureNotice(
-        "auth", OWNER, REPO, PR, new TruncationReport(ModelLane.ACTIVE, null, null, null));
+        "auth",
+        OWNER,
+        REPO,
+        PR,
+        new TruncationReport(ModelLane.ACTIVE, null, null, null).failureExplanation());
     publisher.postContextWindowFailureNotice("auth", OWNER, REPO, PR);
     return posted(comments);
   }
@@ -522,50 +534,32 @@ final class BotNameReplies {
       List<Finding> findings,
       List<ReviewResult.PreviousFindingStatus> statuses,
       List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        0,
-        findings.isEmpty() ? 0 : 1,
-        findings.isEmpty() ? 0 : 1,
-        0,
-        findings.isEmpty() ? null : RiskLevel.HIGH,
-        new ReviewResult.Verdict(
-            findings.isEmpty() ? ReviewState.COMMENT : ReviewState.REQUEST_CHANGES,
-            false,
-            ReviewResult.CheckRunSettings.DEFAULT),
-        false,
-        "",
-        statuses,
-        List.of(),
-        0,
-        false,
-        true,
-        null,
-        0,
-        openPrevious);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                findings.isEmpty() ? ReviewState.COMMENT : ReviewState.REQUEST_CHANGES,
+                false,
+                ReviewResult.CheckRunSettings.DEFAULT))
+        .highCount(findings.isEmpty() ? 0 : 1)
+        .mediumCount(findings.isEmpty() ? 0 : 1)
+        .highestRisk(findings.isEmpty() ? null : RiskLevel.HIGH)
+        .previousStatuses(statuses)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   /** A round with no finding whose approval a pending check holds back. */
   private static ReviewResult heldOnCi() {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        false,
-        "",
-        List.of(),
-        List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-        0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .offendingCiChecks(List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+        .build();
   }
 
   /** A round with no finding whose approval a CI status that could not be read holds back. */
   private static ReviewResult unreadableCi() {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", List.of(), List.of(), 0, true);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .ciUnreadable(true)
+        .build();
   }
 
   /** A thread's root comment by {@code login}, which names a finding. */
@@ -590,18 +584,14 @@ final class BotNameReplies {
 
   private static ReviewPublisher.PostReviewRequest request(
       ReviewResult result, List<GitHubReviewClient.ReviewResponse> priorReviews) {
-    return new ReviewPublisher.PostReviewRequest(
-        "auth",
-        OWNER,
-        REPO,
-        PR,
-        "sha2",
-        result,
-        new DiffLineResolver(Map.of(FILE, PATCH)),
-        false,
-        EARLIER,
-        "",
-        priorReviews);
+    return ReviewPublisher.PostReviewRequest.builder(OWNER, REPO, PR)
+        .auth("auth")
+        .commitSha("sha2")
+        .result(result)
+        .lineResolver(new DiffLineResolver(Map.of(FILE, PATCH)))
+        .previousFindings(EARLIER)
+        .priorReviews(priorReviews)
+        .build();
   }
 
   private static GitHubReviewClient.ReviewResponse approval(long id, String sha, String login) {
@@ -624,7 +614,8 @@ final class BotNameReplies {
         mock(PrLabeler.class),
         publisherConfig(maxComments),
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(reviews, identity, new WithdrawalTiming()));
   }
 
   /** A publisher for {@code identity} on {@code config} that posts no conversation comment. */
@@ -642,7 +633,8 @@ final class BotNameReplies {
         mock(PrLabeler.class),
         config,
         identity,
-        new PendingReviewGuard());
+        new PendingReviewGuard(),
+        new StrandedThreads(reviews, identity, new WithdrawalTiming()));
   }
 
   /** The configuration of a publisher that opens at most {@code maxComments} inline threads. */

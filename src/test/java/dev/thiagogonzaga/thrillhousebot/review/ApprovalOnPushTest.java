@@ -80,7 +80,8 @@ class ApprovalOnPushTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of(BOT),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(reviewClient, BotIdentity.of(BOT), new WithdrawalTiming()));
 
   private static final long WINDOW_MS = 60_000;
   private final AtomicLong now = new AtomicLong(1_000);
@@ -317,8 +318,16 @@ class ApprovalOnPushTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "o", "r", 1, sha, "title", "", "base", "main", 77L, 7L, false, "main");
+    return ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+        .commitSha(sha)
+        .prTitle("title")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(77L)
+        .repositoryId(7L)
+        .baseRef("main")
+        .build();
   }
 
   private static void awaitIdle(ReviewDispatcher dispatcher) {

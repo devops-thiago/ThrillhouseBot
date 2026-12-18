@@ -440,28 +440,25 @@ public class VerdictBuilder {
     var verificationCoverage = postedCoverage(plan.verificationCoverage(), aiResponse.findings());
     var truncation =
         plan.budgeted()
-            ? new ReviewResult.TruncationDetail(
-                withoutNames(
-                    withoutNames(plan.effectiveOmittedFiles(), ceilingSkipped), callFailed),
-                clipped,
+            ? ReviewResult.TruncationDetail.builder()
+                .omittedFileNames(
+                    withoutNames(
+                        withoutNames(plan.effectiveOmittedFiles(), ceilingSkipped), callFailed))
+                .clippedFileNames(clipped)
                 // Patchless files are their own class (#628): they hold approval like an omission,
                 // but the disclosure must say GitHub returned no content, not blame the budget.
-                plan.patchlessFiles(),
-                ceilingSkipped,
-                responseCut,
-                callFailed,
-                plan.summaryDegradation(),
-                verificationCoverage,
-                plan.callFailureCauses())
-            : new ReviewResult.TruncationDetail(
-                List.of(),
-                List.of(),
-                plan.patchlessFiles(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                verificationCoverage);
+                .patchlessFileNames(plan.patchlessFiles())
+                .spendCeilingSkippedFileNames(ceilingSkipped)
+                .responseCutFileNames(responseCut)
+                .callFailedFileNames(callFailed)
+                .summaryDegradation(plan.summaryDegradation())
+                .verification(verificationCoverage)
+                .callFailureCauses(plan.callFailureCauses())
+                .build()
+            : ReviewResult.TruncationDetail.builder()
+                .patchlessFileNames(plan.patchlessFiles())
+                .verification(verificationCoverage)
+                .build();
     var omitted =
         plan.budgeted()
             ? plan.effectiveOmittedFiles().size()
@@ -658,38 +655,42 @@ public class VerdictBuilder {
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
             ciCitations,
             new PrSummaryGenerator.SummaryInputs(
-                new PrSummaryGenerator.DescriptionSources(
-                        claimText,
-                        // On the head the previous round reviewed, the findings it named stay named
-                        // while open (#1074): nothing the section is about has changed there.
+                PrSummaryGenerator.DescriptionSources.builder()
+                    .claimText(claimText)
+                    // On the head the previous round reviewed, the findings it named stay named
+                    // while open (#1074): nothing the section is about has changed there.
+                    .previouslyNamed(
                         ctx.previousRoundHeadUnchanged()
                             ? DescriptionGapCarryover.previousFindingReferences(
                                 ctx.conversationComments(), botIdentity)
-                            : Set.of(),
-                        linked.section(),
-                        linked.baseCode(),
-                        linked.verdicts())
-                    .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
+                            : Set.of())
+                    .linkedIssues(linked.section())
+                    .baseCode(linked.baseCode())
+                    .criterionVerdicts(linked.verdicts())
+                    .previousFindings(ctx.previousFindingsList())
+                    .addedCode(addedCode(ctx.files()))
                     // The criteria the rounds on this head leave unmet, as data: never read back
-                    // from
-                    // the posted comment. The response carries this round's own verdicts.
-                    .withRecords(
+                    // from the posted comment. The response carries this round's own verdicts.
+                    .records(
                         LinkedIssueRecords.standing(
                             aiResponse.linkedIssueCriteria(),
                             ctx.priorAiResponses(),
                             linked.section(),
                             linked.head()))
-                    .withChecked(
+                    .checked(
                         checkedScope(
                             ctx,
                             omitted,
                             verificationCoverage,
                             ciEvaluation,
                             linked,
-                            checkedInputs)),
+                            checkedInputs))
+                    .build(),
                 inputs.sessionUrl(),
                 inputs.commitSha(),
-                ""),
+                "",
+                ctx.reviewLanguage(),
+                ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList()),
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()),
                 checkRunSettings.blockingStrictness())),
@@ -1410,7 +1411,7 @@ public class VerdictBuilder {
             summaryInputs.openPrevious(),
             summaryInputs.checkRunSettings().blockingStrictness());
     var outstanding = open.listed();
-    ReviewState state =
+    var state =
         ReviewState.fromFindings(
             outstanding, summaryInputs.checkRunSettings().blockingStrictness());
     // #645: count the outstanding findings whose severity cleared the mode's bar but whose
@@ -1461,27 +1462,29 @@ public class VerdictBuilder {
             prSummaryInputs.descriptionSources(),
             prSummaryInputs.sessionUrl(),
             prSummaryInputs.commitSha(),
-            overview.ciSentences());
+            overview.ciSentences(),
+            prSummaryInputs.reviewLanguage(),
+            prSummaryInputs.purposePaths());
     var summaryRound =
-        new ReviewResult(
-            tally.findings(),
-            tally.critical(),
-            tally.high(),
-            tally.medium(),
-            tally.low(),
-            tally.highest(),
-            new ReviewResult.Verdict(
-                state, heldOnUnreadableRounds, summaryInputs.checkRunSettings()),
-            isFirstReview,
-            "",
-            previousStatuses,
-            offendingCiChecks,
-            diffStats.omittedFiles(),
-            ciUnreadable,
-            requiredContextsKnown,
-            diffStats.truncation(),
-            withheldByConfidence,
-            summaryInputs.openPrevious());
+        ReviewResult.builder(
+                tally.findings(),
+                new ReviewResult.Verdict(
+                    state, heldOnUnreadableRounds, summaryInputs.checkRunSettings()))
+            .criticalCount(tally.critical())
+            .highCount(tally.high())
+            .mediumCount(tally.medium())
+            .lowCount(tally.low())
+            .highestRisk(tally.highest())
+            .firstReview(isFirstReview)
+            .previousStatuses(previousStatuses)
+            .offendingCiChecks(offendingCiChecks)
+            .omittedFiles(diffStats.omittedFiles())
+            .ciUnreadable(ciUnreadable)
+            .requiredContextsKnown(requiredContextsKnown)
+            .truncation(diffStats.truncation())
+            .blockingWithheldByConfidence(withheldByConfidence)
+            .openPreviousFindings(summaryInputs.openPrevious())
+            .build();
     var summaryMarkdown =
         summaryGenerator.generate(
             new PrSummaryGenerator.SummaryRequest(
@@ -1508,24 +1511,7 @@ public class VerdictBuilder {
     summaryMarkdown =
         withCoverageBanners(summaryMarkdown, diffStats, summaryInputs.overviewCarried());
 
-    return new ReviewResult(
-        tally.findings(),
-        tally.critical(),
-        tally.high(),
-        tally.medium(),
-        tally.low(),
-        tally.highest(),
-        new ReviewResult.Verdict(state, heldOnUnreadableRounds, summaryInputs.checkRunSettings()),
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        diffStats.omittedFiles(),
-        ciUnreadable,
-        requiredContextsKnown,
-        diffStats.truncation(),
-        withheldByConfidence,
-        summaryInputs.openPrevious());
+    return summaryRound.toBuilder().summaryMarkdown(summaryMarkdown).build();
   }
 
   /**

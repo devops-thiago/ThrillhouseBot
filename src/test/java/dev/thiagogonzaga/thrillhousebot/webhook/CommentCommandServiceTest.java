@@ -206,20 +206,15 @@ class CommentCommandServiceTest {
     // bot review already exists, where the first-review gate alone would suppress it.
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                7,
-                "",
-                "(manual summary)",
-                "",
-                "",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .forceSummary(true)
+                .build());
     verify(commentClient, never()).createComment(any(), any(), any(), any(), anyInt(), any());
   }
 
