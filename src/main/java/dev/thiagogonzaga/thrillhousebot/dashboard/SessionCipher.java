@@ -122,7 +122,7 @@ public class SessionCipher {
     byte[] blob;
     try {
       blob = Base64.getDecoder().decode(stored.substring(PREFIX.length()));
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       return Optional.empty();
     }
     if (blob.length <= IV_LENGTH) {
@@ -141,7 +141,7 @@ public class SessionCipher {
       cipher.init(mode, key.orElseThrow(), new GCMParameterSpec(TAG_BITS, iv));
       cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
       return Optional.of(cipher.doFinal(input, offset, length));
-    } catch (BadPaddingException | IllegalBlockSizeException e) {
+    } catch (BadPaddingException | IllegalBlockSizeException _) {
       // AEADBadTagException is a BadPaddingException: the value does not authenticate.
       return Optional.empty();
     } catch (GeneralSecurityException e) {
@@ -166,7 +166,7 @@ public class SessionCipher {
         return Optional.empty();
       }
       return Optional.of(new SecretKeySpec(decoded, "AES"));
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       return Optional.empty();
     } finally {
       if (decoded != null) {

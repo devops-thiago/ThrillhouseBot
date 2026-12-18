@@ -62,10 +62,11 @@ public class DashboardSessionStoreExceptionMapper
     // The detail goes to the log; the response carries none of it (a cause's message can name
     // tables or carry SQL).
     if (warnings.allow()) {
+      var causes = causeChain(exception);
       log.warn(
           "Could not reach the dashboard session store; answering 503 without the failure's"
               + " detail: {}",
-          causeChain(exception));
+          causes);
     }
     log.debug("Could not reach the dashboard session store.", exception);
     return serviceUnavailable().build();
@@ -85,7 +86,7 @@ public class DashboardSessionStoreExceptionMapper
     var names = new StringBuilder();
     var seen = Collections.newSetFromMap(new IdentityHashMap<>());
     for (var cause = throwable; cause != null && seen.add(cause); cause = cause.getCause()) {
-      if (names.length() > 0) {
+      if (!names.isEmpty()) {
         names.append(" <- ");
       }
       names.append(cause.getClass().getName());

@@ -1339,7 +1339,7 @@ public class StartupConfigValidator {
     byte[] decoded;
     try {
       decoded = Base64.getDecoder().decode(value.trim());
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       return Optional.of(
           "DASHBOARD_SESSION_KEY must be base64 of exactly 32 bytes"
               + " (thrillhousebot.dashboard.session-key); generate one with `openssl rand -base64"

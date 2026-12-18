@@ -385,7 +385,7 @@ final class PurposeConformity {
               + "d[eao]|diferente"
               + SPACE
               + "d[eao])(?![\\p{L}\\p{N}_])",
-          Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+          PORTUGUESE_PATTERN_FLAGS);
 
   private static final Pattern AS_LEAD_NEGATION =
       Pattern.compile(
@@ -750,19 +750,15 @@ final class PurposeConformity {
 
   private static String maskCodeSpans(String text, boolean preserveNonEmptyAsNoun) {
     var masked = text.toCharArray();
-    var position = 0;
-    while (position < masked.length) {
-      var open = text.indexOf('`', position);
-      if (open < 0) {
-        break;
-      }
+    var open = text.indexOf('`');
+    while (open >= 0) {
       var close = text.indexOf('`', open + 1);
       if (close < 0) {
         maskUnclosedCodeSpan(masked, open, preserveNonEmptyAsNoun);
         break;
       }
       maskCodeSpan(text, masked, open, close, preserveNonEmptyAsNoun);
-      position = close + 1;
+      open = text.indexOf('`', close + 1);
     }
     return new String(masked);
   }

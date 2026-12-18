@@ -138,7 +138,7 @@ public class DashboardSocketTicketRepository
     if (hashes.isEmpty()) {
       return 0;
     }
-    return (int) deleteExpiredQuery(hashes, now).executeUpdate();
+    return deleteExpiredQuery(hashes, now).executeUpdate();
   }
 
   /** The delete behind {@link #deleteExpired}, its only caller, with the store's timeout. */
