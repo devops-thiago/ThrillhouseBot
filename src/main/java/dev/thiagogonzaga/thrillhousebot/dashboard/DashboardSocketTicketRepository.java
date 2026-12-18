@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.persistence.Query;
+import jakarta.persistence.Statement;
 import jakarta.persistence.TypedQuery;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
@@ -51,7 +51,7 @@ public class DashboardSocketTicketRepository
    */
   @Transactional
   public void store(String ticketHash, String encryptedSessionId, Instant expiresAt) {
-    insertQuery(ticketHash, encryptedSessionId, expiresAt).executeUpdate();
+    insertQuery(ticketHash, encryptedSessionId, expiresAt).execute();
   }
 
   /**
@@ -59,9 +59,9 @@ public class DashboardSocketTicketRepository
    * the entity's Java names; no lifecycle callback is skipped, because {@link
    * DashboardSocketTicketRow} has none.
    */
-  Query insertQuery(String ticketHash, String encryptedSessionId, Instant expiresAt) {
+  Statement insertQuery(String ticketHash, String encryptedSessionId, Instant expiresAt) {
     return getEntityManager()
-        .createQuery(
+        .createStatement(
             "insert into DashboardSocketTicketRow (ticketHash, sessionId, expiresAt)"
                 + " values (:hash, :session, :expiresAt)")
         .setParameter("hash", ticketHash)
@@ -138,13 +138,13 @@ public class DashboardSocketTicketRepository
     if (hashes.isEmpty()) {
       return 0;
     }
-    return deleteExpiredQuery(hashes, now).executeUpdate();
+    return deleteExpiredQuery(hashes, now).execute();
   }
 
   /** The delete behind {@link #deleteExpired}, its only caller, with the store's timeout. */
-  Query deleteExpiredQuery(List<String> hashes, Instant now) {
+  Statement deleteExpiredQuery(List<String> hashes, Instant now) {
     return getEntityManager()
-        .createQuery(
+        .createStatement(
             "delete from DashboardSocketTicketRow t where t.ticketHash in ?1"
                 + " and t.expiresAt <= ?2")
         .setParameter(1, hashes)
@@ -154,13 +154,13 @@ public class DashboardSocketTicketRepository
 
   /** Deletes one ticket row by statement, never by stale entity, with the store's timeout. */
   private boolean deleteRow(String ticketHash) {
-    return deleteRowQuery(ticketHash).executeUpdate() > 0;
+    return deleteRowQuery(ticketHash).execute() > 0;
   }
 
   /** The delete behind {@link #redeem}, its only caller, with the store's timeout. */
-  Query deleteRowQuery(String ticketHash) {
+  Statement deleteRowQuery(String ticketHash) {
     return getEntityManager()
-        .createQuery("delete from DashboardSocketTicketRow t where t.ticketHash = ?1")
+        .createStatement("delete from DashboardSocketTicketRow t where t.ticketHash = ?1")
         .setParameter(1, ticketHash)
         .setHint(SpecHints.HINT_SPEC_QUERY_TIMEOUT, QUERY_TIMEOUT_MS);
   }

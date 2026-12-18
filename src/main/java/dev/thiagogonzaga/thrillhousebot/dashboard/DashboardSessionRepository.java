@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.persistence.Query;
+import jakarta.persistence.Statement;
 import jakarta.persistence.TypedQuery;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
@@ -71,7 +71,7 @@ public class DashboardSessionRepository
       Instant createdAt,
       Instant expiresAt) {
     insertQuery(sessionHash, login, encryptedToken, avatarUrl, displayName, createdAt, expiresAt)
-        .executeUpdate();
+        .execute();
   }
 
   /**
@@ -79,7 +79,7 @@ public class DashboardSessionRepository
    * the entity's Java names; no lifecycle callback is skipped, because {@link DashboardSessionRow}
    * has none.
    */
-  Query insertQuery(
+  Statement insertQuery(
       String sessionHash,
       String login,
       String encryptedToken,
@@ -88,7 +88,7 @@ public class DashboardSessionRepository
       Instant createdAt,
       Instant expiresAt) {
     return getEntityManager()
-        .createQuery(
+        .createStatement(
             "insert into DashboardSessionRow (sessionHash, login, accessToken, avatarUrl,"
                 + " displayName, createdAt, expiresAt)"
                 + " values (:hash, :login, :token, :avatar, :name, :createdAt, :expiresAt)")
@@ -130,13 +130,13 @@ public class DashboardSessionRepository
    */
   @Transactional
   public boolean deleteByHash(String sessionHash) {
-    return deleteByHashQuery(sessionHash).executeUpdate() > 0;
+    return deleteByHashQuery(sessionHash).execute() > 0;
   }
 
   /** The bulk delete behind {@link #deleteByHash}, its only caller, with the store's timeout. */
-  Query deleteByHashQuery(String sessionHash) {
+  Statement deleteByHashQuery(String sessionHash) {
     return getEntityManager()
-        .createQuery("delete from DashboardSessionRow r where r.sessionHash = :hash")
+        .createStatement("delete from DashboardSessionRow r where r.sessionHash = :hash")
         .setParameter("hash", sessionHash)
         .setHint(SpecHints.HINT_SPEC_QUERY_TIMEOUT, QUERY_TIMEOUT_MS);
   }
@@ -177,13 +177,13 @@ public class DashboardSessionRepository
     if (hashes.isEmpty()) {
       return 0;
     }
-    return deleteExpiredQuery(hashes, now).executeUpdate();
+    return deleteExpiredQuery(hashes, now).execute();
   }
 
   /** The delete behind {@link #deleteExpired}, its only caller, with the store's timeout. */
-  Query deleteExpiredQuery(List<String> hashes, Instant now) {
+  Statement deleteExpiredQuery(List<String> hashes, Instant now) {
     return getEntityManager()
-        .createQuery(
+        .createStatement(
             "delete from DashboardSessionRow r where r.sessionHash in ?1"
                 + " and r.expiresAt <= ?2")
         .setParameter(1, hashes)

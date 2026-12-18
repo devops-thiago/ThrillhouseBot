@@ -667,12 +667,12 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
 
   private void legacyPause(String repository, int prNumber) throws Exception {
     tx.begin();
-    em.createNativeQuery(
+    em.createNativeStatement(
             "insert into pausedpr (id, prnumber, repository) values (nextval('pausedpr_seq'), ?1,"
                 + " ?2)")
         .setParameter(1, prNumber)
         .setParameter(2, repository)
-        .executeUpdate();
+        .execute();
     tx.commit();
   }
 
@@ -682,7 +682,7 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
 
   private void legacyFeedback(String repository, int prNumber, Instant at) throws Exception {
     tx.begin();
-    em.createNativeQuery(
+    em.createNativeStatement(
             "insert into finding_feedback (id, createdat, githubcommentid, prnumber, reactorlogin,"
                 + " repository, signal, source) values (nextval('finding_feedback_seq'),"
                 + " ?1, ?4, ?2, 'u', ?3, 'useful', 'reaction')")
@@ -690,7 +690,7 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
         .setParameter(2, prNumber)
         .setParameter(3, repository)
         .setParameter(4, ++commentId)
-        .executeUpdate();
+        .execute();
     tx.commit();
   }
 
@@ -701,7 +701,7 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
   private void legacyLearning(long installationId, String repository, int prNumber, Instant at)
       throws Exception {
     tx.begin();
-    em.createNativeQuery(
+    em.createNativeStatement(
             "insert into review_learning (id, active, author, createdat, dedupkey, installationid,"
                 + " kind, repository, sourceprnumber, sourceurl, text) values"
                 + " (nextval('review_learning_seq'), true, 'm', ?1, ?2, ?3,"
@@ -711,7 +711,7 @@ class ScopeBackfillTest extends ReviewSessionTestSupport {
         .setParameter(3, installationId)
         .setParameter(4, repository)
         .setParameter(5, prNumber)
-        .executeUpdate();
+        .execute();
     tx.commit();
   }
 }
