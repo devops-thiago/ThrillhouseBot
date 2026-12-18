@@ -28,6 +28,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.CommentResponse;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.CreateCommentRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
@@ -206,7 +207,7 @@ class GitHubCommentClientTest {
   @Test
   void anIssueReadTellsAPullRequestNumberFromAnIssue() throws Exception {
     // #58: the issues endpoint serves pull requests too, marked by a pull_request object.
-    var json = new com.fasterxml.jackson.databind.ObjectMapper();
+    var json = TestMappers.strict();
     var pr =
         json.readValue(
             "{\"number\":5,\"title\":\"t\",\"body\":\"b\",\"pull_request\":{\"url\":\"u\"}}",

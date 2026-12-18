@@ -370,8 +370,8 @@ public class GitHubTokenReads {
             || conclusion == GHWorkflowRun.Conclusion.FAILURE,
         repository == null ? "" : repository.getFullName(),
         Objects.requireNonNullElse(run.getHeadBranch(), ""),
-        started == null ? 0L : started.getTime(),
-        created == null ? 0L : created.getTime());
+        started == null ? 0L : started.toEpochMilli(),
+        created == null ? 0L : created.toEpochMilli());
   }
 
   private WorkflowRun workflowRun(String auth, String slug, GHWorkflowRun run) {
@@ -459,11 +459,8 @@ public class GitHubTokenReads {
 
   private static InstallationRepository installationRepository(GHRepository repository)
       throws IOException {
-    var createdAt = repository.getCreatedAt();
     return new InstallationRepository(
-        repository.getId(),
-        repository.getFullName(),
-        createdAt == null ? null : createdAt.toInstant());
+        repository.getId(), repository.getFullName(), repository.getCreatedAt());
   }
 
   private static GitHubLabelClient.Label label(GHLabel label) {

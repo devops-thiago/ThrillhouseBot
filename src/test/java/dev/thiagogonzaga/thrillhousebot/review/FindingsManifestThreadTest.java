@@ -33,9 +33,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -52,6 +51,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.JsonNode;
 
 /**
  * #1433 review: the manifest's {@code thread} follows the rules the review posts by, so a consumer
@@ -148,7 +148,7 @@ class FindingsManifestThreadTest {
     var matcher = LINE.matcher(body.getValue().body());
     assertTrue(matcher.find(), body.getValue().body());
     var byLine = new HashMap<Integer, Boolean>();
-    for (JsonNode entry : new ObjectMapper().readTree(matcher.group(1))) {
+    for (JsonNode entry : TestMappers.strict().readTree(matcher.group(1))) {
       byLine.put(entry.get("line").asInt(), entry.get("thread").asBoolean());
     }
     return byLine;
@@ -252,7 +252,7 @@ class FindingsManifestThreadTest {
 
     assertFalse(known.contains("threadRead"), known);
     assertEquals(known.replace("}]", ",\"threadRead\":false}]"), unknown);
-    var entry = new ObjectMapper().readTree(unknown).get(0);
+    var entry = TestMappers.strict().readTree(unknown).get(0);
     assertTrue(entry.get("thread").isBoolean(), unknown);
     assertFalse(entry.get("thread").asBoolean(), unknown);
     assertFalse(entry.get("threadRead").asBoolean(), unknown);
@@ -267,7 +267,7 @@ class FindingsManifestThreadTest {
       entries = matcher.group(1);
     }
     var byLine = new HashMap<Integer, Boolean>();
-    for (JsonNode entry : new ObjectMapper().readTree(entries)) {
+    for (JsonNode entry : TestMappers.strict().readTree(entries)) {
       byLine.put(entry.get("line").asInt(), entry.get("thread").asBoolean());
     }
     return byLine;
@@ -525,8 +525,8 @@ class FindingsManifestThreadTest {
 
   private static List<String> keysOf(String entries) throws Exception {
     var keys = new ArrayList<String>();
-    for (JsonNode entry : new ObjectMapper().readTree(entries)) {
-      keys.add(entry.get("key").asText());
+    for (JsonNode entry : TestMappers.strict().readTree(entries)) {
+      keys.add(entry.get("key").asString());
     }
     return keys;
   }

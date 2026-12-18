@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.webhook;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.AllowedAccounts;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
@@ -46,11 +45,12 @@ import io.quarkiverse.githubapp.event.Repository;
 import io.quarkiverse.githubapp.event.Status;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The webhook entry: the Quarkiverse GitHub App extension verifies the {@code X-Hub-Signature-256}
@@ -289,7 +289,7 @@ public class WebhookEvents {
   private WebhookPayload parsePayload(GitHubEvent event) {
     try {
       return mapper.readValue(event.getParsedPayload().encode(), WebhookPayload.class);
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       log.error("Failed to parse webhook payload", e);
       return null;
     }

@@ -15,11 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.notification;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewResult;
@@ -29,6 +26,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Renders a {@link ReviewOutcome} into the body of an outgoing webhook (#73).
@@ -68,7 +69,7 @@ public final class NotificationPayloads {
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   /** Reads the manifest's array into the tree, so no raw value needs reflection to serialize. */
-  private static final ObjectMapper MANIFEST_READER = new ObjectMapper();
+  private static final ObjectMapper MANIFEST_READER = JsonMappers.create();
 
   private static final String FIELD_EVENT = "event";
   private static final String FIELD_TITLE = "title";
@@ -170,7 +171,7 @@ public final class NotificationPayloads {
     }
     try {
       node.set("entries", MANIFEST_READER.readTree(open.entries()));
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new IllegalStateException("The findings manifest entries are not JSON", e);
     }
   }

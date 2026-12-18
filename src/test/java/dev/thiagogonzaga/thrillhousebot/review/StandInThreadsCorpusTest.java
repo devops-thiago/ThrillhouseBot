@@ -18,8 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -40,6 +39,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #1631 on the corpus: the open threads of round 20 that report a {@code ${VAR}} or {@code
@@ -59,7 +60,7 @@ class StandInThreadsCorpusTest {
 
   private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
   private static final Path THREADS = Path.of("src/test/resources/followup/stand-in-threads.json");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -237,18 +238,18 @@ class StandInThreadsCorpusTest {
       threads.add(
           new PostedThread(
               thread.get("id").asLong(),
-              thread.get("path").asText(),
-              thread.get("title").asText(),
-              thread.get("marker").asText(),
+              thread.get("path").asString(),
+              thread.get("title").asString(),
+              thread.get("marker").asString(),
               thread.get("round").asInt()));
     }
     var entry = fixtureEntry(number);
     var files = new TreeMap<String, List<String>>();
     for (var file : entry.get("files")) {
-      assertEquals("added", file.get("status").asText());
+      assertEquals("added", file.get("status").asString());
       var lines = new ArrayList<String>();
-      file.get("lines").forEach(line -> lines.add(line.asText()));
-      files.put(file.get("path").asText(), lines);
+      file.get("lines").forEach(line -> lines.add(line.asString()));
+      files.put(file.get("path").asString(), lines);
     }
     var ranges = new HashMap<Long, int[]>();
     for (var range : entry.get("threads")) {

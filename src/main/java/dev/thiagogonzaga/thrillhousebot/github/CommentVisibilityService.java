@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -28,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Lists a pull request's conversation comments and reviews with their visibility, and minimizes
@@ -142,7 +142,7 @@ public class CommentVisibilityService {
       var pageInfo = connection.path("pageInfo");
       after =
           pageInfo.path("hasNextPage").asBoolean(false)
-              ? pageInfo.path("endCursor").asText(null)
+              ? pageInfo.path("endCursor").asString(null)
               : null;
       page++;
     } while (after != null && page < MAX_PAGES);
@@ -157,17 +157,17 @@ public class CommentVisibilityService {
   /** GraphQL names an App's bot without the {@code [bot]} suffix the REST API and config use. */
   private static Entry entry(JsonNode node) {
     var author = node.path("author");
-    var login = author.path("login").asText("");
-    if ("Bot".equals(author.path("__typename").asText()) && !login.endsWith(BOT_LOGIN_SUFFIX)) {
+    var login = author.path("login").asString("");
+    if ("Bot".equals(author.path("__typename").asString()) && !login.endsWith(BOT_LOGIN_SUFFIX)) {
       login += BOT_LOGIN_SUFFIX;
     }
     return new Entry(
-        node.path("id").asText(),
-        node.path("body").asText(""),
+        node.path("id").asString(),
+        node.path("body").asString(""),
         login,
-        Instant.parse(node.path("createdAt").asText()),
+        Instant.parse(node.path("createdAt").asString()),
         node.path("isMinimized").asBoolean(),
-        node.path("state").asText(""));
+        node.path("state").asString(""));
   }
 
   /**

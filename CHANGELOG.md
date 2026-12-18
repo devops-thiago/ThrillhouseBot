@@ -14,6 +14,10 @@ Check these before you upgrade an existing installation:
   `openssl rand -base64 32` and set it before you upgrade (`scripts/GenEnv.java` now writes a new
   one into the `.env` it generates); rotating it later signs every user out
   at their next request.
+- **PostgreSQL 16 or later is expected** (#1697): the bot is now built on Quarkus 4, whose
+  Hibernate ORM 8 assumes PostgreSQL 16 and refuses to start against an older server. The
+  `docker-compose.yml` database is already `postgres:16`; upgrade a managed database before
+  upgrading the bot.
 
 ### Added
 
@@ -60,6 +64,15 @@ Check these before you upgrade an existing installation:
   network connection are bounded only by a JDBC socket timeout, which is not set. WebSocket tickets
   are single-use across replicas. Expired rows are purged every 15 minutes. Running more than one
   replica is still not supported (the other state stays in memory).
+
+### Changed
+
+- **The bot runs on Quarkus 4** (#1697): the platform moves from 3.40 to 4.0.2, with Quarkus
+  LangChain4j 2.0.0 and the Quarkiverse GitHub App extension 3.0.0. That brings Jackson 3,
+  Vert.x 5, Hibernate ORM 8 and OpenTelemetry 1.67, so the dependency overrides for the
+  OpenTelemetry, Jackson and Guava advisories are gone (#1289). The bot keeps what Quarkus 4
+  changed by default: JSON is written with properties in declaration order and read as leniently
+  as before, telemetry is still exported over OTLP gRPC, and every review still keeps its trace.
 
 ### Fixed
 

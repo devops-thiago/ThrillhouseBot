@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.stream.Stream;
@@ -53,7 +53,7 @@ class OverviewCiNamesTest {
   private final VerdictBuilder builder =
       new VerdictBuilder(
           new PrSummaryGenerator(false),
-          new FollowUpAnalyzer(new ObjectMapper()),
+          new FollowUpAnalyzer(TestMappers.strict()),
           FollowUpRounds.BOT,
           BlockingStrictness.BALANCED);
 

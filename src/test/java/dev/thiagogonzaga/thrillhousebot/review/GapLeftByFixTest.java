@@ -23,8 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.CompareResponse;
@@ -36,6 +35,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
 
 /**
  * A follow-up round that resolves a prior finding and reports the gap its fix left (#1388), built
@@ -77,7 +77,7 @@ class GapLeftByFixTest {
       +          return true;
       """;
 
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   private final DiffLineResolver diff = new DiffLineResolver(Map.of(FILE, PATCH));
 
@@ -379,8 +379,8 @@ class GapLeftByFixTest {
   }
 
   /** The newest round, which raised nothing, and then the round that raised the prior finding. */
-  private List<String> rounds() throws JsonProcessingException {
-    var mapper = new ObjectMapper();
+  private List<String> rounds() throws JacksonException {
+    var mapper = TestMappers.strict();
     return List.of(
         mapper.writeValueAsString(new ReviewResponse(List.of(), List.of(), null)),
         mapper.writeValueAsString(roundOne));
@@ -451,8 +451,8 @@ class GapLeftByFixTest {
     return SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title());
   }
 
-  private static List<String> json(ReviewResponse round) throws JsonProcessingException {
-    return List.of(new ObjectMapper().writeValueAsString(round));
+  private static List<String> json(ReviewResponse round) throws JacksonException {
+    return List.of(TestMappers.strict().writeValueAsString(round));
   }
 
   private static ReviewResponse.Finding finding(int line, String title, String quote) {

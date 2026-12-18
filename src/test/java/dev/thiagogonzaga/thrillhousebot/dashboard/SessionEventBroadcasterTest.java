@@ -21,13 +21,15 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import jakarta.websocket.RemoteEndpoint;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 class SessionEventBroadcasterTest {
 
@@ -54,7 +56,7 @@ class SessionEventBroadcasterTest {
 
   @BeforeEach
   void setUp() {
-    mapper = new ObjectMapper();
+    mapper = TestMappers.strict();
     broadcaster = new SessionEventBroadcaster(mapper);
   }
 
@@ -766,10 +768,8 @@ class SessionEventBroadcasterTest {
   @Test
   void shouldHandleJsonProcessingException() throws Exception {
     // Use a spy on ObjectMapper to simulate serialization failure
-    ObjectMapper brokenMapper = spy(new ObjectMapper());
-    doThrow(new com.fasterxml.jackson.core.JsonProcessingException("simulated") {})
-        .when(brokenMapper)
-        .writeValueAsString(any());
+    ObjectMapper brokenMapper = spy(TestMappers.strict());
+    doThrow(new JacksonException("simulated") {}).when(brokenMapper).writeValueAsString(any());
 
     var broadcasterWithBrokenMapper = new SessionEventBroadcaster(brokenMapper);
 

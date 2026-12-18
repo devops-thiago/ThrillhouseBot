@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -432,7 +432,7 @@ class DescriptionFindingAcrossRoundsTest {
     var third =
         new VerdictBuilder(
                 new PrSummaryGenerator(false),
-                new FollowUpAnalyzer(new ObjectMapper()),
+                new FollowUpAnalyzer(TestMappers.strict()),
                 FollowUpRounds.BOT,
                 BlockingStrictness.BALANCED)
             .build(
@@ -503,7 +503,7 @@ class DescriptionFindingAcrossRoundsTest {
             "OWNER");
 
     var text =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(
                 List.of(CODE),
                 true,

@@ -21,8 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.core.JacksonException;
 
 /**
  * The status of a previous finding is free text from the model. Only {@code resolved}, {@code
@@ -203,7 +203,7 @@ class ModelGivenStatusTest {
    * stored status carries the bot's note through the stored JSON.
    */
   @Test
-  void aSupersededTheBotWroteStaysAClose() throws JsonProcessingException {
+  void aSupersededTheBotWroteStaysAClose() throws JacksonException {
     var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
     rounds.round(List.of(BLOCKER));
     rounds.pushWithout(SERVER);
@@ -212,7 +212,7 @@ class ModelGivenStatusTest {
 
     assertEquals(1, second.previousCount("superseded"), second.previousStatuses().toString());
     var stored = second.recordedResponse(new ReviewResponse(List.of(), List.of(), null));
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     var read = mapper.readValue(mapper.writeValueAsString(stored), ReviewResponse.class);
     assertEquals(FollowUpAnalyzer.SUPERSEDED_NOTE, read.previousFindingsStatus().get(0).note());
     var first = new ReviewResponse(List.of(BLOCKER), List.of(), null);

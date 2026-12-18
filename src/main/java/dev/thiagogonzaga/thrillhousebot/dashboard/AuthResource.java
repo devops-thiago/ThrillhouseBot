@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import jakarta.inject.Inject;
@@ -39,6 +38,8 @@ import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 @Path("/api/auth")
 public class AuthResource {
@@ -288,7 +289,7 @@ public class AuthResource {
       Thread.currentThread().interrupt();
       log.error("OAuth callback interrupted", e);
       throw new AuthException("OAuth callback interrupted", e);
-    } catch (IOException e) {
+    } catch (IOException | JacksonException e) {
       log.error("OAuth callback failed", e);
       return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
           .entity(Map.of(KEY_ERROR, MSG_AUTH_FAILED))

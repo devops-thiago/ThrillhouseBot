@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.exception.AuthenticationException;
 import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.exception.InternalServerException;
@@ -28,6 +27,7 @@ import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.model.chat.response.StreamingHandle;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.TokenStream;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
@@ -2298,7 +2298,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     var failed = "{\"findings\": [{\"title\": \"A\"}, {\"title\": \"B\"},]}";
     stubReviewStreams(new FakeTokenStream(failed), new FakeTokenStream("{\"findings\":[]}"));
-    var reviewParser = new ReviewResponseParser(new ObjectMapper());
+    var reviewParser = new ReviewResponseParser(TestMappers.strict());
     var retried = reviewParser.parse("{\"findings\": [{\"title\": \"A\"}, {\"title\": \"B\"}]}");
     when(parser.parse(anyString()))
         .thenThrow(new IllegalArgumentException("Model response is not valid review JSON"))
@@ -2321,7 +2321,7 @@ class AiReviewServiceTest {
                 repairer,
                 mock(SummaryResponseRepairer.class),
                 reviewParser,
-                new ObjectMapper(),
+                TestMappers.strict(),
                 tokenLedger,
                 responseCaps,
                 config));

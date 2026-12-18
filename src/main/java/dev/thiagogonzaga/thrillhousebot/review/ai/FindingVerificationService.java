@@ -17,7 +17,6 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.service.Result;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
@@ -33,7 +32,6 @@ import io.quarkus.logging.Log;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,6 +47,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Second-pass audit of review findings: a skeptical verifier call re-evaluates each candidate
@@ -864,7 +863,7 @@ public class FindingVerificationService {
       return applied;
     } catch (AiResponseTruncatedException e) {
       return salvageTruncatedVerdicts(screened, e, evidence.outcomes(), coverageSink);
-    } catch (IOException | RuntimeException e) {
+    } catch (RuntimeException e) {
       Log.warnf(
           e,
           "Finding verification failed — keeping the %d unverified finding(s)",
@@ -889,11 +888,10 @@ public class FindingVerificationService {
    * anything. When nothing at all is recoverable the parse failure is rethrown, so the caller logs
    * and fails open as before.
    */
-  private VerificationResponse parseOrSalvage(String raw, List<ReviewResponse.Finding> findings)
-      throws IOException {
+  private VerificationResponse parseOrSalvage(String raw, List<ReviewResponse.Finding> findings) {
     try {
       return mapper.readValue(ReviewResponseParser.extractJson(raw), VerificationResponse.class);
-    } catch (IOException | RuntimeException e) {
+    } catch (RuntimeException e) {
       var salvaged = salvager.salvageArray(raw, VERDICTS, VerificationResponse.Verdict.class);
       if (salvaged.isEmpty()) {
         throw e;
@@ -1975,8 +1973,7 @@ public class FindingVerificationService {
     boolean cites(ReviewResponse.Finding finding);
   }
 
-  String renderCandidates(List<ReviewResponse.Finding> findings, FindingEvidence evidence)
-      throws IOException {
+  String renderCandidates(List<ReviewResponse.Finding> findings, FindingEvidence evidence) {
     var candidates = new ArrayList<Candidate>(findings.size());
     for (var i = 0; i < findings.size(); i++) {
       candidates.add(Candidate.of(i + 1, findings.get(i), evidence));

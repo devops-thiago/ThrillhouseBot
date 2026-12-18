@@ -37,8 +37,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -93,6 +92,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Unit tests for {@link FindingPipeline}'s multi-call (map-reduce) path. */
 class FindingPipelineTest {
@@ -128,13 +129,13 @@ class FindingPipelineTest {
                 new TokenCounter()),
             deduplicator,
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -4874,7 +4875,7 @@ class FindingPipelineTest {
             new ReviewResponse.PreviousFindingStatus(
                 1, "unresolved", ModelStatusScreen.CONTRADICTED_NOTE, keyed(1, "", "").key())),
         result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(result.previousFindingsStatus(), stored.previousFindingsStatus());
     assertEquals(
         java.util.Set.of(),
@@ -4965,7 +4966,7 @@ class FindingPipelineTest {
                 1, "unresolved", "finding's file not fully in this batch's diff slice")
             : pr1647Resolved();
     assertEquals(List.of(expected), result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(List.of(expected), stored.previousFindingsStatus());
   }
 
@@ -5000,7 +5001,7 @@ class FindingPipelineTest {
             ReviewEvidence.NONE);
 
     assertEquals(List.of(pr1647Resolved()), result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(List.of(pr1647Resolved()), stored.previousFindingsStatus());
   }
 
@@ -5096,7 +5097,7 @@ class FindingPipelineTest {
             List.of(
                 new ReviewResponse(List.of(code), List.of(), null),
                 new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null)));
-    var realAnalyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var realAnalyzer = new FollowUpAnalyzer(TestMappers.strict());
     when(followUpAnalyzer.previousFindingFilesById(
             org.mockito.ArgumentMatchers
                 .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
@@ -5142,7 +5143,7 @@ class FindingPipelineTest {
                 2, "unresolved", "finding's file not fully in this batch's diff slice")
             : resolved;
     assertEquals(List.of(expected), result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(List.of(expected), stored.previousFindingsStatus());
   }
 
@@ -5482,7 +5483,7 @@ class FindingPipelineTest {
         """;
     var fixedSections =
         PrReviewPrompts.SUMMARY_SYSTEM + PrReviewPrompts.SUMMARY_USER + "d" + overview;
-    var criticalJson = new ObjectMapper().writeValueAsString(List.of(critical));
+    var criticalJson = TestMappers.strict().writeValueAsString(List.of(critical));
     var allFindings = List.of(high, medium, nullRisk, critical);
     var noteReserve =
         tokenCounter.estimateTokens(
@@ -5857,10 +5858,10 @@ class FindingPipelineTest {
         new FindingVerificationService(
             dev.thiagogonzaga.thrillhousebot.review.ai.KeyEchoingVerifier.around(findingVerifier),
             thrillhouseConfig,
-            new ObjectMapper(),
+            TestMappers.strict(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps.defaults());
     var p =
         FindingPipelines.of(
@@ -5875,13 +5876,13 @@ class FindingPipelineTest {
                 new TokenCounter()),
             deduplicator,
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -5948,13 +5949,13 @@ class FindingPipelineTest {
                 new TokenCounter()),
             deduplicator,
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             realLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -6117,8 +6118,7 @@ class FindingPipelineTest {
   @Test
   void findingsSerializationFailureFallsBackToEmptyArray() throws Exception {
     var throwingMapper = mock(ObjectMapper.class);
-    when(throwingMapper.writeValueAsString(any()))
-        .thenThrow(new JsonProcessingException("boom") {});
+    when(throwingMapper.writeValueAsString(any())).thenThrow(new JacksonException("boom") {});
     var p =
         FindingPipelines.of(
             aiReviewService,
@@ -6138,7 +6138,7 @@ class FindingPipelineTest {
             new TokenCounter(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -6248,13 +6248,13 @@ class FindingPipelineTest {
             new TokenCounter()),
         deduplicator,
         followUpAnalyzer,
-        new ObjectMapper(),
+        TestMappers.strict(),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
         new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-            new ObjectMapper()),
+            TestMappers.strict()),
         new ReviewDimensionRouter(true),
         SecurityScan.disabled(),
         SummaryVerificationService.disabled(),
@@ -7715,13 +7715,13 @@ class FindingPipelineTest {
             new TokenCounter()),
         deduplicator,
         followUpAnalyzer,
-        new ObjectMapper(),
+        TestMappers.strict(),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
         new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-            new ObjectMapper()),
+            TestMappers.strict()),
         ReviewDimensionRouter.disabled(),
         SecurityScan.disabled(),
         summaryVerification,
@@ -8039,7 +8039,7 @@ class FindingPipelineTest {
         new SummaryVerificationService(
             verifier,
             config,
-            new ObjectMapper(),
+            TestMappers.strict(),
             tokenLedger,
             TestResponseCaps.defaults(),
             new TokenCounter()));
@@ -8109,8 +8109,8 @@ class FindingPipelineTest {
             .toList();
     String answerJson;
     try {
-      answerJson = new ObjectMapper().writeValueAsString(Map.of("contradicted", contradicted));
-    } catch (JsonProcessingException e) {
+      answerJson = TestMappers.strict().writeValueAsString(Map.of("contradicted", contradicted));
+    } catch (JacksonException e) {
       throw new IllegalStateException(e);
     }
     when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))

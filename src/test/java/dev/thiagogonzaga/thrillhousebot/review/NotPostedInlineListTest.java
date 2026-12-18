@@ -27,7 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -372,7 +372,7 @@ class NotPostedInlineListTest {
   void theBulletRendersAsTheSameParagraphWhateverDescriptionFollows() throws IOException {
     List<RenderedBullet> cases;
     try (var in = getClass().getResourceAsStream("UnthreadedBulletRendered.json")) {
-      cases = new ObjectMapper().readerForListOf(RenderedBullet.class).readValue(in);
+      cases = TestMappers.strict().readerForListOf(RenderedBullet.class).readValue(in);
     }
     assertTrue(cases.size() > 20, "cases: " + cases.size());
     for (var c : cases) {
@@ -508,7 +508,7 @@ class NotPostedInlineListTest {
             new GitHubReviewClient.ReviewResponse.User("thrillhousebot"));
 
     var context =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(List.of(prior), BotIdentity.of("thrillhousebot"));
 
     assertEquals(

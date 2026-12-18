@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
@@ -35,7 +35,7 @@ import org.junit.jupiter.api.Test;
  */
 class FileSummariesDropDiagnosticsTest {
 
-  private final ReviewResponseParser parser = new ReviewResponseParser(new ObjectMapper());
+  private final ReviewResponseParser parser = new ReviewResponseParser(TestMappers.strict());
 
   private static String ch(int codePoint) {
     return String.valueOf((char) codePoint);

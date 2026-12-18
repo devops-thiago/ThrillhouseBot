@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -405,7 +405,7 @@ class OpenThreadDuplicateGuardTest {
 
   @Test
   void theModelIsToldWhatEarlierRoundsLeftOpen() {
-    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
     var context =
         analyzer.buildPreviousFindingsContext(
@@ -443,7 +443,7 @@ class OpenThreadDuplicateGuardTest {
    */
   @Test
   void anEarlierThreadThatOnlyReadsLikeANumberedFindingIsStillListed() {
-    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
     assertTrue(FollowUpAnalyzer.isSameFinding(offByOneAgain, offByOne));
 
     var context =
@@ -468,7 +468,7 @@ class OpenThreadDuplicateGuardTest {
 
   @Test
   void anEarlierFindingTheAnsweredListOrTheNumberedListCarriesIsNotListedAgain() {
-    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
     var answered =
         List.of(
             threads.get(0),
@@ -496,7 +496,7 @@ class OpenThreadDuplicateGuardTest {
    */
   @Test
   void twoOpenBlockingFindingsOnOneFileAreBothInTheList() {
-    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
     var overflow =
         finding(
             READING,
@@ -545,7 +545,7 @@ class OpenThreadDuplicateGuardTest {
   /** Two open findings on one line of a file, under two titles, are two lines of the list. */
   @Test
   void twoOpenFindingsOnOneLineAreBothInTheList() {
-    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
     var overflow = finding(READING, 2, "slice index underflows when n is zero", "let tail");
 
     var context =
@@ -587,7 +587,7 @@ class OpenThreadDuplicateGuardTest {
 
   @Test
   void theSectionRidesTheReviewBodyFallbackToo() {
-    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
     var context =
         analyzer.buildPreviousFindingsContext(

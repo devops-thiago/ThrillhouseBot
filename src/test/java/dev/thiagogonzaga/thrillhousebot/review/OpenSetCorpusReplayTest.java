@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -43,6 +42,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Replays the newest review round of four ThrillhouseBot-test pull requests (#292, #298, #303,
@@ -78,7 +79,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class OpenSetCorpusReplayTest {
 
   private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -122,7 +123,7 @@ class OpenSetCorpusReplayTest {
     var rounds = new ArrayList<ReviewResponse>();
     var heads = new TreeSet<String>();
     for (var round : root.get("rounds")) {
-      heads.add(round.get("head").asText());
+      heads.add(round.get("head").asString());
       var findings = new ArrayList<ReviewResponse.Finding>();
       for (var finding : round.get("findings")) {
         findings.add(MAPPER.treeToValue(finding, ReviewResponse.Finding.class));
@@ -142,9 +143,9 @@ class OpenSetCorpusReplayTest {
     var thread =
         new PostedThread(
             node.get("id").asLong(),
-            node.get("path").asText(),
-            node.get("title").asText(),
-            node.get("marker").asText(),
+            node.get("path").asString(),
+            node.get("title").asString(),
+            node.get("marker").asString(),
             node.get("round").asInt());
     var position = SuggestionFormatter.parseFindingMarker(thread.marker()).orElseThrow();
     var finding = rounds.get(thread.round()).findings().get(position - 1);
@@ -291,8 +292,8 @@ class OpenSetCorpusReplayTest {
     for (var node : MAPPER.readTree(array)) {
       entries.add(
           new Entry(
-              node.get("key").asText(),
-              node.get("file").asText(),
+              node.get("key").asString(),
+              node.get("file").asString(),
               node.get("line").asInt(),
               node.get("thread").asBoolean(),
               node.get("carried").asBoolean()));
