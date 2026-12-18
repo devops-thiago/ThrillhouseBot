@@ -2763,6 +2763,65 @@ class SummaryAcrossRoundsTest {
     assertEquals(1, result.doubleCheckFindings().size());
   }
 
+  /**
+   * #1831, ThrillhouseBot-test#297: the round's only finding is a double-check item that replaces
+   * an earlier one, and it gets no thread. It is still open since an earlier review, so the check
+   * run counts it as not new, and the review body that lists it keeps the delta section, which says
+   * the same and names it, and the list of the findings still open.
+   */
+  @Test
+  void aReplacementWithNoThreadKeepsTheDeltaAndTheOpenListAndIsNotNew() {
+    var lowBullet =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file(FILE)
+            .line(30)
+            .title(DOUBLE_CHECK.title())
+            .description(DOUBLE_CHECK.description())
+            .suggestionOld(DOUBLE_CHECK.suggestionOld())
+            .build();
+    var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, lowBullet), List.of(), null);
+    var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
+    var roundThree =
+        guarded(
+            new ReviewResponse(
+                List.of(RESTATED_BULLET),
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
+                null),
+            priors);
+    var result = builder.build(followUp(priors, List.of()), roundThree, CI_CLEAR, plan);
+    assertEquals(1, result.findings().size());
+    assertFalse(result.findings().get(0).postsInline());
+    assertTrue(
+        result.previousStatuses().stream()
+            .anyMatch(s -> FollowUpAnalyzer.REPLACED_NOTE.equals(s.note())),
+        result.previousStatuses().toString());
+    assertEquals(0, FollowUpDeltaSummary.newFindingCount(result));
+    var checkSummary = CheckSummaries.of(result);
+    assertTrue(checkSummary.startsWith("4 open findings: 0 new"), checkSummary);
+
+    var delta =
+        FollowUpDeltaSummary.render(result, List.of(NEW_IN_ROUND_TWO), Finding::postsInline)
+            .orElse("");
+
+    assertTrue(delta.contains("- **New findings this round:** 0\n"), delta);
+    assertTrue(delta.contains("- **Previous findings still open:** 4\n"), delta);
+    assertTrue(
+        delta.contains(
+            "- **Earlier double-check items raised again under Things to double-check:** 1\n"),
+        delta);
+    assertTrue(delta.contains(RESTATED_BULLET.title()), delta);
+    var lines = delta.lines().toList();
+    assertEquals(
+        lines.indexOf(ReadBackMarkers.PREVIOUS_END),
+        FollowUpDeltaSummary.endOfSection(lines, lines.indexOf(FollowUpDeltaSummary.DELTA_HEADING)),
+        "the section is read back to its last count");
+    var body = postedReviewBody(result, delta, List.of());
+    assertTrue(body.contains(FollowUpDeltaSummary.DELTA_HEADING), body);
+    assertTrue(body.contains(OpenFindingNames.REVIEW_BODY_LEAD_IN + "4 previous finding(s)"), body);
+  }
+
   // #961: ThrillhouseBot-test#176. Round one listed three double-check items; round two raised a
   // MEDIUM about another key on the next table row and the schema item's defect inline.
 

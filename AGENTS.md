@@ -1108,6 +1108,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   summary folds it into the round's entry as open since an earlier review; the delta section does
   not count it as new (`FollowUpDeltaSummary.newFindingCount`, #969). It names the thread on its
   own line instead (`FollowUpDeltaSummary.promotedThreads`, from the statuses under `REPLACED_NOTE`),
+  and a replacement listed again with no thread on another (`FollowUpDeltaSummary.replacements`).
+  The section renders for any round that raised a finding, new or not: a body listing only a
+  replacement lost the section and the open list with it (#1831, ThrillhouseBot-test#297),
   and the new-findings count says how many new findings have no thread (#1312) and names each new
   finding under it, so no count of the section stands without its list; the item's
   `finding_state` row becomes `replaced` (`FindingLedger.REPLACED`). The check run's counts line
