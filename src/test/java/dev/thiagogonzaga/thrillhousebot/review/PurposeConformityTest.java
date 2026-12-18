@@ -475,6 +475,22 @@ class PurposeConformityTest {
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
   }
 
+  /**
+   * A Portuguese negation counts only as a whole word: "sem" inside "processem" and "não" inside
+   * "anão" negate nothing, so the claim is still cut.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Garante que os workers processem o que foi pedido na issue #289.",
+        "O anão implementa o que foi pedido na issue #289."
+      })
+  void aPortugueseNegationInsideAWordKeepsNoClaim(String purpose) {
+    assertEquals(
+        "",
+        PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
   @Test
   void aDecomposedPortugueseSourceIsMatched() {
     var purpose =

@@ -371,21 +371,28 @@ final class PurposeConformity {
   private static final Pattern NEGATION =
       Pattern.compile("(?i)\\b(?:not|cannot|never|nor|neither|no" + SPACE + "longer)\\b|n['’]t\\b");
 
-  /** The Portuguese negations and contrast markers that govern a claim in their clause. */
+  /**
+   * The Portuguese negations and contrast markers that govern a claim in their clause, as whole
+   * words. The clause is NFC-normalised before matching, so the accented words are quoted in their
+   * precomposed form. {@link Pattern#CANON_EQ} must stay off: it lets a negation match inside a
+   * longer word ("sem" in "processem", "não" in "anão") because the lookbehind stops holding.
+   */
   private static final Pattern PORTUGUESE_NEGATION =
       Pattern.compile(
-          "(?<![\\p{L}\\p{N}_])(?:não|nunca|jamais|nem|sem|em"
+          "(?<![\\p{L}\\p{N}_])(?:"
+              + Pattern.quote("não")
+              + "|nunca|jamais|nem|sem|em"
               + SPACE
               + "vez"
               + SPACE
               + "d[eao]|ao"
               + SPACE
-              + "contrário"
+              + Pattern.quote("contrário")
               + SPACE
               + "d[eao]|diferente"
               + SPACE
               + "d[eao])(?![\\p{L}\\p{N}_])",
-          PORTUGUESE_PATTERN_FLAGS);
+          Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
   private static final Pattern AS_LEAD_NEGATION =
       Pattern.compile(
