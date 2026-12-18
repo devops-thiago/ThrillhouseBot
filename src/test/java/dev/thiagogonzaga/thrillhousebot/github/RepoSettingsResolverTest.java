@@ -740,7 +740,8 @@ class RepoSettingsResolverTest {
       assertEquals("", nullLang.language());
       assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize(null));
       assertEquals(java.util.Optional.of(""), ReviewLanguage.normalize("  "));
-      assertEquals(ReviewLanguage.SUPPORTED_TAGS, java.util.Set.of("pt-BR"));
+      var supportedTags = ReviewLanguage.SUPPORTED_TAGS;
+      assertEquals(java.util.Set.of("pt-BR"), supportedTags);
     }
   }
 
