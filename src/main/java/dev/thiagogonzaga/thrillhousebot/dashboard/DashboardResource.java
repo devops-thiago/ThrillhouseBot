@@ -28,6 +28,7 @@ import jakarta.ws.rs.core.Response;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,10 +37,6 @@ import java.util.Set;
 @Produces(MediaType.APPLICATION_JSON)
 @ApplicationScoped
 public class DashboardResource {
-
-  // Review status constants
-  private static final String STATUS_COMPLETED = "completed";
-  private static final String STATUS_FAILED = "failed";
 
   /** Upper bound for the {@code size} query parameter on /sessions. */
   static final int MAX_PAGE_SIZE = 100;
@@ -75,9 +72,11 @@ public class DashboardResource {
     return fromInScopeSince(scopeWhere)
         + " AND s."
         + FIELD_STATUS
-        + " = '"
-        + STATUS_COMPLETED
-        + "'";
+        + " IN ('"
+        + ReviewSession.STATUS_COMPLETED
+        + "', '"
+        + ReviewSession.STATUS_COMPLETED_DEGRADED
+        + "')";
   }
 
   private static String costsByModel(String scopeWhere) {
@@ -274,6 +273,8 @@ public class DashboardResource {
     detail.put("mediumFindings", session.getMediumFindings());
     detail.put("lowFindings", session.getLowFindings());
     detail.put(FIELD_STATUS, session.getStatus());
+    detail.put("failureCategory", session.getFailureCategory());
+    detail.put("degradedReasons", session.getDegradedReasons());
     detail.put("errorMessage", session.getErrorMessage());
     detail.put("aiResponseJson", session.getAiResponseJson());
     return detail;
@@ -485,9 +486,20 @@ public class DashboardResource {
     params.put(PARAM_SINCE, since);
     var where = scope.where("s", params);
 
-    var totalReviews = countInScopeSince(null, since, scope);
-    var completedReviews = countInScopeSince(STATUS_COMPLETED, since, scope);
-    var failedReviews = countInScopeSince(STATUS_FAILED, since, scope);
+    var totalReviews = countInScopeWithStatuses(null, since, scope);
+    var completedReviews =
+        countInScopeWithStatuses(
+            List.of(ReviewSession.STATUS_COMPLETED, ReviewSession.STATUS_COMPLETED_DEGRADED),
+            since,
+            scope);
+    var degradedReviews =
+        countInScopeWithStatuses(List.of(ReviewSession.STATUS_COMPLETED_DEGRADED), since, scope);
+    var failedReviews =
+        countInScopeWithStatuses(List.of(ReviewSession.STATUS_FAILED), since, scope);
+    var supersededReviews =
+        countInScopeWithStatuses(List.of(ReviewSession.STATUS_SUPERSEDED), since, scope);
+    var skippedReviews =
+        countInScopeWithStatuses(List.of(ReviewSession.STATUS_SKIPPED), since, scope);
 
     var costRow =
         reviewSessionRepository
@@ -501,6 +513,7 @@ public class DashboardResource {
             .find(
                 "SELECT s.model as model, COUNT(s) as cnt "
                     + fromInScopeSince(where)
+                    + " AND s.model IS NOT NULL"
                     + " GROUP BY s.model"
                     + " ORDER BY COUNT(s) DESC",
                 params)
@@ -508,36 +521,33 @@ public class DashboardResource {
             .firstResult();
     String topModel = extractTopModel(modelRow);
 
-    return Response.ok(
-            Map.of(
-                "totalReviews",
-                totalReviews,
-                "completedReviews",
-                completedReviews,
-                "failedReviews",
-                failedReviews,
-                KEY_TOTAL_COST,
-                totalCost,
-                "topModel",
-                topModel,
-                "skippedReviewsByReason",
-                // Skip counters carry no repository, so a login sees them only for installations
-                // whose installation-wide views it may see: the account itself, or an
-                // organization member (#1221).
-                reviewSkipEmitter.countsByReason(scope.installationWideIds()),
-                KEY_SINCE,
-                since.toString()))
-        .build();
+    var summary = new LinkedHashMap<String, Object>();
+    summary.put("totalReviews", totalReviews);
+    summary.put("completedReviews", completedReviews);
+    summary.put("degradedReviews", degradedReviews);
+    summary.put("failedReviews", failedReviews);
+    summary.put("supersededReviews", supersededReviews);
+    summary.put("skippedReviews", skippedReviews);
+    summary.put(KEY_TOTAL_COST, totalCost);
+    summary.put("topModel", topModel);
+    // Skip counters carry no repository, so a login sees them only for installations
+    // whose installation-wide views it may see: the account itself, or an
+    // organization member (#1221).
+    summary.put(
+        "skippedReviewsByReason", reviewSkipEmitter.countsByReason(scope.installationWideIds()));
+    summary.put(KEY_SINCE, since.toString());
+    return Response.ok(summary).build();
   }
 
-  /** Sessions since {@code since} in the caller's scope, optionally of one status only. */
-  private long countInScopeSince(String status, Instant since, RepositoryScope scope) {
+  /** Sessions since {@code since} in the caller's scope, optionally filtered to statuses. */
+  private long countInScopeWithStatuses(
+      List<String> statuses, Instant since, RepositoryScope scope) {
     var params = new HashMap<String, Object>();
     params.put(PARAM_SINCE, since);
     var where = FIELD_TIMESTAMP + " > :since AND " + scope.where(null, params);
-    if (status != null) {
-      where += " AND " + FIELD_STATUS + " = :" + FIELD_STATUS;
-      params.put(FIELD_STATUS, status);
+    if (statuses != null && !statuses.isEmpty()) {
+      where += " AND " + FIELD_STATUS + " IN :statuses";
+      params.put("statuses", statuses);
     }
     return nullSafeCount(reviewSessionRepository.count(where, params));
   }

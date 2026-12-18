@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.notification;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewResult;
+import dev.thiagogonzaga.thrillhousebot.review.ReviewTerminalOutcome;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -134,6 +135,14 @@ public record ReviewOutcome(
   /** {@code owner/repo}. */
   public String repository() {
     return owner + "/" + repo;
+  }
+
+  /**
+   * The canonical outcome wire status for this review notification ({@code completed}, {@code
+   * completed_degraded}, or {@code failed}) (#1372).
+   */
+  public ReviewTerminalOutcome terminalOutcome() {
+    return event == Event.FAILED ? ReviewTerminalOutcome.FAILED : result.terminalOutcome();
   }
 
   /** The pull request's page on GitHub, or on the configured GitHub Enterprise Server host. */

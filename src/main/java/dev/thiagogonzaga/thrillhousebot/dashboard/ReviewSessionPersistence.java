@@ -29,13 +29,14 @@ import java.util.function.Consumer;
 public class ReviewSessionPersistence {
 
   /**
-   * The completed prior rounds of a pull request that persisted a response, newest first. Matched
-   * by installation and repository id (#1220), so a renamed repository keeps its history and a
+   * The completed prior rounds of a pull request that persisted a response, newest first. Includes
+   * {@code completed_degraded} reviews because their findings were still posted (#1372). Matched by
+   * installation and repository id (#1220), so a renamed repository keeps its history and a
    * repository of the same name under another installation never contributes to it.
    */
   private static final String PRIOR_ROUNDS_QUERY =
-      "installationId = ?1 and repositoryId = ?2 and prNumber = ?3 and id <> ?4 and status = ?5"
-          + " and aiResponseJson is not null order by id desc";
+      "installationId = ?1 and repositoryId = ?2 and prNumber = ?3 and id <> ?4"
+          + " and status in (?5, ?6) and aiResponseJson is not null order by id desc";
 
   private final ReviewSessionRepository repository;
 
@@ -63,7 +64,8 @@ public class ReviewSessionPersistence {
             scope.repositoryId(),
             prNumber,
             excludeSessionId,
-            ReviewSession.STATUS_COMPLETED)
+            ReviewSession.STATUS_COMPLETED,
+            ReviewSession.STATUS_COMPLETED_DEGRADED)
         .firstResultOptional()
         .map(ReviewSession::getAiResponseJson);
   }
@@ -83,7 +85,8 @@ public class ReviewSessionPersistence {
             scope.repositoryId(),
             prNumber,
             excludeSessionId,
-            ReviewSession.STATUS_COMPLETED)
+            ReviewSession.STATUS_COMPLETED,
+            ReviewSession.STATUS_COMPLETED_DEGRADED)
         .stream()
         .map(ReviewSession::getAiResponseJson)
         .toList();
@@ -104,7 +107,8 @@ public class ReviewSessionPersistence {
             scope.repositoryId(),
             prNumber,
             excludeSessionId,
-            ReviewSession.STATUS_COMPLETED)
+            ReviewSession.STATUS_COMPLETED,
+            ReviewSession.STATUS_COMPLETED_DEGRADED)
         .stream()
         .map(ReviewSession::getCommitSha)
         .toList();
@@ -124,7 +128,8 @@ public class ReviewSessionPersistence {
             scope.repositoryId(),
             prNumber,
             excludeSessionId,
-            ReviewSession.STATUS_COMPLETED)
+            ReviewSession.STATUS_COMPLETED,
+            ReviewSession.STATUS_COMPLETED_DEGRADED)
         .stream()
         .map(ReviewSession::getTimestamp)
         .toList();

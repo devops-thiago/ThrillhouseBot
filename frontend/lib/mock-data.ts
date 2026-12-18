@@ -71,6 +71,8 @@ export const mockSessions: SessionListItem[] = [
     mediumFindings: 2,
     lowFindings: 0,
     status: 'completed',
+    failureCategory: null,
+    degradedReasons: [],
     timestamp: '2026-06-12T10:00:00Z',
   },
 ];
