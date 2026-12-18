@@ -63,7 +63,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
           .build();
 
   private static final ReviewResponse ROUND_ONE =
-      new ReviewResponse(List.of(OPEN), List.of(), null);
+      ReviewResponse.builder().findings(List.of(OPEN)).build();
 
   /** The only login GitHub confirmed write access for in these reviews. */
   private static final VerifiedWriters WRITERS = VerifiedWriters.of(List.of("maintainer"));
@@ -136,15 +136,15 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<ReviewResponse> priorRounds, List<GitHubReviewClient.PullRequestComment> replies) {
     var ctx = context(priorRounds, replies);
     var answer =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(
-                    1,
-                    "justified",
-                    "the author says this is by design",
-                    SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1,
+                        "justified",
+                        "the author says this is by design",
+                        SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(answer, ctx, ctx.lineResolver(), BOT);
     var result = builder.build(ctx, screened, CI_CLEAR, PLAN);
     return new Round(result, result.recordedResponse(screened));
@@ -205,7 +205,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
   /** A round that raises nothing new and reports one status, screened and judged as in a run. */
   private ReviewResult roundReporting(
       ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.PreviousFindingStatus> statuses) {
-    var answer = new ReviewResponse(List.of(), statuses, null);
+    var answer = ReviewResponse.builder().previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(answer, ctx, ctx.lineResolver(), BOT);
     return builder.build(ctx, screened, CI_CLEAR, PLAN);
   }
@@ -282,7 +282,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
         CheckSummaries.of(result));
   }
 
-  private static final String CLEAN_ROUND = json(new ReviewResponse(List.of(), List.of(), null));
+  private static final String CLEAN_ROUND = json(ReviewResponse.builder().build());
 
   @Test
   void aCleanRoundIsHeldWhenTheNewestStoredRoundCannotBeReadWhateverTheOlderOnesAre() {
@@ -348,15 +348,15 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<String> stored, List<GitHubReviewClient.PullRequestComment> replies) {
     var ctx = context(stored, new FollowUpAnalyzer(MAPPER).parsePreviousResponses(stored), replies);
     var answer =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(
-                    1,
-                    "justified",
-                    "the author says this is by design",
-                    SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1,
+                        "justified",
+                        "the author says this is by design",
+                        SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(answer, ctx, ctx.lineResolver(), BOT);
     var result = builder.build(ctx, screened, CI_CLEAR, PLAN);
     return new Round(result, result.recordedResponse(screened));
@@ -432,7 +432,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
 
   @Test
   void aCleanRoundAfterAReadableRoundThatRaisedNothingStillApproves() {
-    var ctx = storedContext(List.of(json(new ReviewResponse(List.of(), List.of(), null))));
+    var ctx = storedContext(List.of(json(ReviewResponse.builder().build())));
     assertFalse(ctx.priorRoundsUnreadable());
 
     var result = roundReporting(ctx, List.of());
@@ -454,8 +454,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
 
     // A readable round that raised nothing leaves nothing of its own to hold. The unreadable one
     // behind it has had no clean round held for it, so this clean round is the one.
-    var clean =
-        storedContext(List.of(json(new ReviewResponse(List.of(), List.of(), null)), "{not json"));
+    var clean = storedContext(List.of(json(ReviewResponse.builder().build()), "{not json"));
     var heldOnce = roundReporting(clean, List.of());
     assertEquals(ReviewState.COMMENT, heldOnce.reviewState());
     assertTrue(heldOnce.priorRoundsUnreadable());
@@ -469,7 +468,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
             List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)), false);
     var screened =
         FollowUpAnalyzer.screenModelStatuses(
-            new ReviewResponse(List.of(), List.of(), null), ctx, ctx.lineResolver(), BOT);
+            ReviewResponse.builder().build(), ctx, ctx.lineResolver(), BOT);
 
     var result = builder.build(ctx, screened, pending, PLAN);
 

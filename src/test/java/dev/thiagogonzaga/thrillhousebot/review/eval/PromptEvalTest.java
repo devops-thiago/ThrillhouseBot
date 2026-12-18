@@ -561,7 +561,7 @@ class PromptEvalTest {
             .suggestionOld(f.suggestionOld())
             .suggestionNew(f.suggestionNew())
             .build();
-    var response = new ReviewResponse(List.of(candidate), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(candidate)).build();
     // No review session exists here; the unopened sentinel key means no ceiling ever gates the
     // call and its usage is dropped by the ledger's no-open-entry guard.
     var verified =

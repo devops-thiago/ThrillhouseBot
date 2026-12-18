@@ -325,7 +325,12 @@ public class FindingPipeline {
               followUpAnalyzer.previousFindingFilesById(
                   FollowUpAnalyzer.listedPreviousFindings(
                       ctx, lineResolver, botIdentity, prText(promptInputs))));
-      aiResponse = new ReviewResponse(aiResponse.findings(), scoped, aiResponse.summary());
+      aiResponse =
+          ReviewResponse.builder()
+              .findings(aiResponse.findings())
+              .previousFindingsStatus(scoped)
+              .summary(aiResponse.summary())
+              .build();
     }
     // #60: the deterministic scan's findings join after verification, so no model grades them.
     var mentions = pathMentions(ctx, promptInputs, evidence);
@@ -387,7 +392,10 @@ public class FindingPipeline {
       throw truncation;
     }
     discloseSingleCallResponseCut(session, budgetedBatch, plan, salvaged);
-    return new ReviewResponse(salvaged.findings(), salvaged.previousFindingsStatus(), null);
+    return ReviewResponse.builder()
+        .findings(salvaged.findings())
+        .previousFindingsStatus(salvaged.previousFindingsStatus())
+        .build();
   }
 
   /**
@@ -519,7 +527,11 @@ public class FindingPipeline {
       batchStatuses.add(outcome.statuses());
     }
 
-    var aggregated = new ReviewResponse(allFindings, mergeBatchStatuses(batchStatuses), null);
+    var aggregated =
+        ReviewResponse.builder()
+            .findings(allFindings)
+            .previousFindingsStatus(mergeBatchStatuses(batchStatuses))
+            .build();
     var refined = deduplicator.dedupe(aggregated);
     // #1320: placed before any later stage reads a finding's line, so calibration, the replied and
     // litigated checks, the persisted round and the thread all use the line it is posted on.
@@ -622,10 +634,10 @@ public class FindingPipeline {
     // Placing keeps each finding and their order, so the two lists go side by side.
     var placed =
         populateMissingAnchors(
-                new ReviewResponse(
-                    present.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
-                    List.of(),
-                    null),
+                ReviewResponse.builder()
+                    .findings(
+                        present.stream().map(SupersededFindingsCarryover.Placed::finding).toList())
+                    .build(),
                 lineResolver)
             .findings();
     return IntStream.range(0, present.size())
@@ -906,7 +918,10 @@ public class FindingPipeline {
     plan.recordResponseCutFiles(filenamesOf(batch.files()));
     var batchInputs = run.prompts().forBatch(batch, "");
     var partialResponse =
-        new ReviewResponse(salvaged.findings(), salvaged.previousFindingsStatus(), null);
+        ReviewResponse.builder()
+            .findings(salvaged.findings())
+            .previousFindingsStatus(salvaged.previousFindingsStatus())
+            .build();
     return refineBatchOutcome(index, batch, batchInputs, partialResponse, run);
   }
 
@@ -941,7 +956,7 @@ public class FindingPipeline {
     return withSummary(
         session,
         finish(
-            new ReviewResponse(List.of(), List.of(), null),
+            ReviewResponse.builder().build(),
             new SupersededFindingsCarryover.Carry(
                 carriedStillInDiff(ctx, ctx.lineResolver()), List.of(), session),
             ctx,
@@ -1217,10 +1232,9 @@ public class FindingPipeline {
       return noCallGot;
     }
     var candidates =
-        new ReviewResponse(
-            noCallGot.stream().map(SupersededFindingsCarryover.Placed::finding).toList(),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(noCallGot.stream().map(SupersededFindingsCarryover.Placed::finding).toList())
+            .build();
     var kept =
         findingScreen.withoutCarriedRejectedOnThisHead(
             carry.session(), withoutAnsweredOnThePullRequest(candidates, ctx, lineResolver));
@@ -1273,7 +1287,11 @@ public class FindingPipeline {
       adjusted.add(finding);
     }
     return changed
-        ? new ReviewResponse(adjusted, response.previousFindingsStatus(), response.summary())
+        ? ReviewResponse.builder()
+            .findings(adjusted)
+            .previousFindingsStatus(response.previousFindingsStatus())
+            .summary(response.summary())
+            .build()
         : response;
   }
 

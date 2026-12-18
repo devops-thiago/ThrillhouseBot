@@ -140,7 +140,7 @@ class LinkedIssueCitationsTest {
   }
 
   private static ReviewResponse responseOf(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(List.of(findings), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(findings)).build();
   }
 
   private static ReviewResponse.Finding only(ReviewResponse response) {

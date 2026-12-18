@@ -135,7 +135,7 @@ class SummaryAcrossRoundsTest {
           .build();
 
   private static final ReviewResponse ROUND_ONE =
-      new ReviewResponse(List.of(CRITICAL, HIGH, DOUBLE_CHECK), List.of(), null);
+      ReviewResponse.builder().findings(List.of(CRITICAL, HIGH, DOUBLE_CHECK)).build();
 
   // #934's shapes. ThrillhouseBot-test#139 (Scala): a HIGH SQL injection and a second finding on
   // the same line. #145 (Node): a null-body CRITICAL and a LOW whose text restates it, one line.
@@ -235,8 +235,9 @@ class SummaryAcrossRoundsTest {
           .build();
 
   private static final ReviewResponse SHAPES_ROUND =
-      new ReviewResponse(
-          List.of(SQL_INJECTION, UNVALIDATED_ID, NULL_BODY, NULL_BODY_LOW), List.of(), null);
+      ReviewResponse.builder()
+          .findings(List.of(SQL_INJECTION, UNVALIDATED_ID, NULL_BODY, NULL_BODY_LOW))
+          .build();
 
   private final ObjectMapper mapper = TestMappers.strict();
 
@@ -291,12 +292,12 @@ class SummaryAcrossRoundsTest {
     // says nothing about the double-check one, which the backstop holds because its code is still
     // in the diff and nobody cleared it.
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
     var edited = publishFollowUp(result, first);
 
@@ -324,12 +325,12 @@ class SummaryAcrossRoundsTest {
     publishFirstRound();
     var threads = List.of(rootComment(101L, CRITICAL, 1), rootComment(102L, HIGH, 2));
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), threads, PATCH), round, CI_CLEAR, plan);
 
     var body = postedReviewBody(result, "", threads);
@@ -364,12 +365,13 @@ class SummaryAcrossRoundsTest {
   void aWithFindingsReviewListsTheStillOpenOnesUnderItsDeltaAndALaterRoundSkipsThem() {
     publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
     var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 3";
 
@@ -403,12 +405,13 @@ class SummaryAcrossRoundsTest {
     publishFirstRound();
     var threads = List.of(rootComment(101L, CRITICAL, 1), rootComment(102L, HIGH, 2));
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), threads, PATCH), round, CI_CLEAR, plan);
     var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 3";
 
@@ -432,12 +435,13 @@ class SummaryAcrossRoundsTest {
   void aBodyThatListsAnUnthreadedFindingAndOpenItemsGivesTheInstructionOnce() {
     publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
     var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 3";
 
@@ -458,7 +462,7 @@ class SummaryAcrossRoundsTest {
    */
   @Test
   void aDoubleCheckItemRaisedAgainWithAThreadIsListedWithItsThread() {
-    var onlyDoubt = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+    var onlyDoubt = ReviewResponse.builder().findings(List.of(DOUBLE_CHECK)).build();
     var again =
         ReviewResponse.Finding.builder()
             .risk("low")
@@ -470,10 +474,11 @@ class SummaryAcrossRoundsTest {
             .suggestionOld(DOUBLE_CHECK.suggestionOld())
             .build();
     var round =
-        new ReviewResponse(
-            List.of(again),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(again))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(onlyDoubt), List.of()), round, CI_CLEAR, plan);
 
     var body =
@@ -501,12 +506,13 @@ class SummaryAcrossRoundsTest {
         builder.build(context(List.of(), List.of(), true, false), ROUND_ONE, CI_CLEAR, plan);
     var firstBody = postedReviewBody(firstResult, "", List.of());
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
     var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 3";
 
@@ -652,7 +658,7 @@ class SummaryAcrossRoundsTest {
     for (var id = 1; id <= statuses.length; id++) {
       reported.add(new ReviewResponse.PreviousFindingStatus(id, statuses[id - 1], "note"));
     }
-    return new ReviewResponse(findings, reported, null);
+    return ReviewResponse.builder().findings(findings).previousFindingsStatus(reported).build();
   }
 
   private static ReviewResponse.Finding at(
@@ -1085,32 +1091,35 @@ class SummaryAcrossRoundsTest {
         List.of(
             new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
             new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"));
-    var onlyDoubt = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+    var onlyDoubt = ReviewResponse.builder().findings(List.of(DOUBLE_CHECK)).build();
 
     var first =
         verdicts.build(context(List.of(), List.of(), true, false), ROUND_ONE, CI_CLEAR, plan);
     var nothingNew =
         verdicts.build(
             followUp(List.of(ROUND_ONE), List.of()),
-            new ReviewResponse(List.of(), stillOpen, null),
+            ReviewResponse.builder().previousFindingsStatus(stillOpen).build(),
             CI_CLEAR,
             plan);
     var nothingNewOverADoubt =
         verdicts.build(
             followUp(List.of(onlyDoubt), List.of()),
-            new ReviewResponse(List.of(), List.of(), null),
+            ReviewResponse.builder().build(),
             CI_CLEAR,
             plan);
     var oneNew =
         verdicts.build(
             followUp(List.of(ROUND_ONE), List.of()),
-            new ReviewResponse(List.of(NEW_IN_ROUND_TWO), stillOpen, null),
+            ReviewResponse.builder()
+                .findings(List.of(NEW_IN_ROUND_TWO))
+                .previousFindingsStatus(stillOpen)
+                .build(),
             CI_CLEAR,
             plan);
     var oneNewOverADoubt =
         verdicts.build(
             followUp(List.of(onlyDoubt), List.of()),
-            new ReviewResponse(List.of(NEW_IN_ROUND_TWO), List.of(), null),
+            ReviewResponse.builder().findings(List.of(NEW_IN_ROUND_TWO)).build(),
             CI_CLEAR,
             plan);
 
@@ -1136,7 +1145,7 @@ class SummaryAcrossRoundsTest {
    */
   private Summaries nothingNewOverTheHighFinding(
       List<GitHubReviewClient.PullRequestComment> threads) {
-    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(HIGH)).build();
     return nothingNewOver(roundOne, new InlineComments(threads, true), "unresolved");
   }
 
@@ -1286,7 +1295,7 @@ class SummaryAcrossRoundsTest {
    */
   @Test
   void everySurfaceGivesOneAnswerForAThreadFoundNotFoundAndNotKnown() {
-    var roundOne = new ReviewResponse(List.of(HIGH), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(HIGH)).build();
     var atTheLimit = new ArrayList<GitHubReviewClient.PullRequestComment>();
     for (long id = 1; id <= ReviewContextLoader.MAX_INLINE_COMMENTS; id++) {
       atTheLimit.add(maintainerReply(5_000 + id, 4_000L, "a reply on another thread"));
@@ -1313,7 +1322,7 @@ class SummaryAcrossRoundsTest {
     // A double-check item is no exception: with its thread found too, its list gives no sentence.
     var bothFound =
         surfacesOver(
-            new ReviewResponse(List.of(HIGH, DOUBLE_CHECK), List.of(), null),
+            ReviewResponse.builder().findings(List.of(HIGH, DOUBLE_CHECK)).build(),
             new InlineComments(
                 List.of(rootComment(101L, HIGH, 1), rootComment(102L, DOUBLE_CHECK, 2)), true));
     assertTrue(bothFound.summary().contains("### Things to double-check"), bothFound.summary());
@@ -1368,7 +1377,8 @@ class SummaryAcrossRoundsTest {
 
     var seen =
         surfacesOver(
-            new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null), InlineComments.UNREAD);
+            ReviewResponse.builder().findings(List.of(DOUBLE_CHECK)).build(),
+            InlineComments.UNREAD);
 
     assertTrue(
         seen.reviewBody().contains(CRITICAL.title() + OpenFindingNames.NO_THREAD_MARK),
@@ -1385,7 +1395,7 @@ class SummaryAcrossRoundsTest {
    */
   @Test
   void aCarriedDoubleCheckItemWhoseThreadIsNotKnownKeepsTheClearingSentence() {
-    var roundOne = new ReviewResponse(List.of(HIGH, DOUBLE_CHECK), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(HIGH, DOUBLE_CHECK)).build();
 
     var notKnown = surfacesOver(roundOne, InlineComments.UNREAD);
 
@@ -1438,12 +1448,13 @@ class SummaryAcrossRoundsTest {
   void theInstructionStandsAboveTheListsOfABodyThatCouldBeCut() {
     publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
 
     var body = postedReviewBody(result, FollowUpDeltaSummary.DELTA_HEADING + "\n\n- d", List.of());
@@ -1473,16 +1484,17 @@ class SummaryAcrossRoundsTest {
   /** The other direction: nothing is added when every listed finding has a thread. */
   @Test
   void aWithFindingsReviewWhoseOpenFindingsAllHaveThreadsAddsNoInstruction() {
-    var twoThreaded = new ReviewResponse(List.of(CRITICAL, HIGH), List.of(), null);
+    var twoThreaded = ReviewResponse.builder().findings(List.of(CRITICAL, HIGH)).build();
     publishFirstRound(twoThreaded);
     var threads = List.of(rootComment(101L, CRITICAL, 1), rootComment(102L, HIGH, 2));
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result =
         builder.build(followUp(List.of(twoThreaded), threads, PATCH), round, CI_CLEAR, plan);
     var delta = FollowUpDeltaSummary.DELTA_HEADING + "\n\n- **Previous findings still open:** 2";
@@ -1498,12 +1510,12 @@ class SummaryAcrossRoundsTest {
   void guardAReviewWithNothingNewGivesTheClearingInstructionOnlyOnce() {
     publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
 
     var body = postedReviewBody(result, "", List.of());
@@ -1515,7 +1527,7 @@ class SummaryAcrossRoundsTest {
   /** A first review that threads nothing lists its items in the body, which have no thread. */
   @Test
   void aReviewBodyListingThisRoundsItemsWithNoThreadSaysHowToClearThem() {
-    var onlyDoubleCheck = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+    var onlyDoubleCheck = ReviewResponse.builder().findings(List.of(DOUBLE_CHECK)).build();
     var result =
         builder.build(context(List.of(), List.of(), true, false), onlyDoubleCheck, CI_CLEAR, plan);
 
@@ -1559,10 +1571,11 @@ class SummaryAcrossRoundsTest {
             .suggestionOld("String unused = \"\";")
             .build();
     var round =
-        new ReviewResponse(
-            List.of(speculative),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(speculative))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
 
     var body =
@@ -1580,10 +1593,11 @@ class SummaryAcrossRoundsTest {
   void aWithFindingsReviewThatStatesNoOpenCountListsNothing() {
     publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
 
     var body = postedReviewBody(result, "", List.of());
@@ -1601,14 +1615,17 @@ class SummaryAcrossRoundsTest {
     var quiet =
         builder.build(
             followUp(List.of(ROUND_ONE), List.of()),
-            new ReviewResponse(List.of(), unresolved, null),
+            ReviewResponse.builder().previousFindingsStatus(unresolved).build(),
             CI_CLEAR,
             plan);
     var quietBody = reworded(postedReviewBody(quiet, "", List.of()));
     var busy =
         builder.build(
             followUp(List.of(ROUND_ONE), List.of()),
-            new ReviewResponse(List.of(NEW_IN_ROUND_TWO), unresolved, null),
+            ReviewResponse.builder()
+                .findings(List.of(NEW_IN_ROUND_TWO))
+                .previousFindingsStatus(unresolved)
+                .build(),
             CI_CLEAR,
             plan);
     var delta = FollowUpDeltaSummary.render(busy, List.of(), Finding::postsInline).orElseThrow();
@@ -1718,14 +1735,15 @@ class SummaryAcrossRoundsTest {
                     + " explains.")
             .build();
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            summary);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .summary(summary)
+            .build();
 
     var result =
         builder.build(
-            followUp(List.of(new ReviewResponse(List.of(cited), List.of(), null)), List.of()),
+            followUp(List.of(ReviewResponse.builder().findings(List.of(cited)).build()), List.of()),
             round,
             CI_CLEAR,
             plan,
@@ -1752,13 +1770,15 @@ class SummaryAcrossRoundsTest {
     var first = publishFirstRound();
 
     var round =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "resolved", "now a prepared statement"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "resolved", "now a prepared statement"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there")))
+            .build();
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
     var edited = publishFollowUp(result, first);
 
@@ -1789,12 +1809,12 @@ class SummaryAcrossRoundsTest {
   void aDoubleCheckItemSurvivesRoundsUntilAMaintainerClearsIt() {
     var first = publishFirstRound();
     var quietRound =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
 
     // Round two found nothing, so round three still reports on round one and the double-check
     // item comes from the backstop's replay of both rounds.
@@ -1838,12 +1858,12 @@ class SummaryAcrossRoundsTest {
   void aFollowUpWithNoNewFindingsNeverCallsThePrCleanWhileEarlierFindingsAreOpen() {
     var first = publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
 
     var result =
         nudgingBuilder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_FAILING, plan);
@@ -1875,13 +1895,13 @@ class SummaryAcrossRoundsTest {
   void aFollowUpThatClosedEverythingKeepsTheCleanWording() {
     var first = publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "resolved", "prepared statement"),
-                new ReviewResponse.PreviousFindingStatus(2, "resolved", "widened to long"),
-                new ReviewResponse.PreviousFindingStatus(3, "resolved", "null-guarded")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "resolved", "prepared statement"),
+                    new ReviewResponse.PreviousFindingStatus(2, "resolved", "widened to long"),
+                    new ReviewResponse.PreviousFindingStatus(3, "resolved", "null-guarded")))
+            .build();
 
     var held =
         nudgingBuilder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_FAILING, plan);
@@ -1938,25 +1958,27 @@ class SummaryAcrossRoundsTest {
 
   /** Round one: CRITICAL (1), HIGH (2), a double-check item (3) and a concurrency HIGH (4). */
   private static final ReviewResponse ROUND_ONE_WITH_RACE =
-      new ReviewResponse(List.of(CRITICAL, HIGH, DOUBLE_CHECK, RACE), List.of(), null);
+      ReviewResponse.builder().findings(List.of(CRITICAL, HIGH, DOUBLE_CHECK, RACE)).build();
 
   /** Round two raised one finding and reported every round-one finding still open. */
   private static final ReviewResponse ROUND_TWO_RAISED_ONE =
-      new ReviewResponse(
-          List.of(NEW_IN_ROUND_TWO),
-          List.of(
-              new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-              new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
-              new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
-              new ReviewResponse.PreviousFindingStatus(4, "unresolved", "still there")),
-          null);
+      ReviewResponse.builder()
+          .findings(List.of(NEW_IN_ROUND_TWO))
+          .previousFindingsStatus(
+              List.of(
+                  new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                  new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
+                  new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
+                  new ReviewResponse.PreviousFindingStatus(4, "unresolved", "still there")))
+          .build();
 
   /** Round three: one LOW finding, and round two's finding reported still open. */
   private static final ReviewResponse ROUND_THREE =
-      new ReviewResponse(
-          List.of(LOW_NOTE),
-          List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-          null);
+      ReviewResponse.builder()
+          .findings(List.of(LOW_NOTE))
+          .previousFindingsStatus(
+              List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+          .build();
 
   private static final String WRONG_DECLINE =
       "Declining: this cannot run concurrently. Requests are handled one at a time, so there is"
@@ -2053,14 +2075,16 @@ class SummaryAcrossRoundsTest {
     var first = publishFirstRound(ROUND_ONE_WITH_RACE);
     var threads = List.of(rootComment(104L, RACE, 4), maintainerReply(204L, 104L, WRONG_DECLINE));
     var round =
-        new ReviewResponse(
-            List.of(LOW_NOTE),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(4, "unresolved", "the decline is wrong")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(LOW_NOTE))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(
+                        4, "unresolved", "the decline is wrong")))
+            .build();
 
     var result =
         builder.build(
@@ -2140,17 +2164,18 @@ class SummaryAcrossRoundsTest {
    */
   @Test
   void anEarlierRoundDeclineThatStandsDoesNotHoldApproval() {
-    var roundOne = new ReviewResponse(List.of(RACE), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(RACE)).build();
     var roundTwo =
-        new ReviewResponse(
-            List.of(NEW_IN_ROUND_TWO),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(NEW_IN_ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
     var roundThree =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "removed")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "removed")))
+            .build();
     var threads =
         List.of(
             rootComment(101L, RACE, 1),
@@ -2172,10 +2197,10 @@ class SummaryAcrossRoundsTest {
 
   /** Round three over round two and round one, raising nothing new. */
   private static final ReviewResponse QUIET_ROUND_THREE =
-      new ReviewResponse(
-          List.of(),
-          List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-          null);
+      ReviewResponse.builder()
+          .previousFindingsStatus(
+              List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+          .build();
 
   private static long tableCount(String body, String row) {
     var at = body.indexOf("| " + row + " | ");
@@ -2470,10 +2495,11 @@ class SummaryAcrossRoundsTest {
     var first = publishFirstRound();
     var priors = List.of(ROUND_TWO_OVER_ROUND_ONE, ROUND_ONE);
     var raw =
-        new ReviewResponse(
-            List.of(PROMOTED),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(PROMOTED))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
     var roundThree = guarded(raw, priors);
     assertEquals(List.of(PROMOTED), roundThree.findings());
 
@@ -2501,10 +2527,11 @@ class SummaryAcrossRoundsTest {
     var roundFour =
         builder.build(
             followUp(List.of(roundThree, ROUND_TWO_OVER_ROUND_ONE, ROUND_ONE), List.of()),
-            new ReviewResponse(
-                List.of(),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             CI_CLEAR,
             plan);
     assertEquals(4, roundFour.unresolvedPreviousCount());
@@ -2541,17 +2568,19 @@ class SummaryAcrossRoundsTest {
                 "Each episode is compared with every earlier one, so a full feed takes minutes.")
             .suggestionOld("log(user.name());")
             .build();
-    var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, item), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(CRITICAL, HIGH, item)).build();
     var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
     var first = publishFirstRound(roundOne);
 
     var result =
         builder.build(
             followUp(priors, List.of()),
-            new ReviewResponse(
-                List.of(inline, LOW_NOTE),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .findings(List.of(inline, LOW_NOTE))
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             CI_CLEAR,
             plan);
     var edited = publishFollowUp(result, first);
@@ -2648,17 +2677,19 @@ class SummaryAcrossRoundsTest {
                     + " module knows how to avoid.")
             .suggestionOld(query)
             .build();
-    var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, item), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(CRITICAL, HIGH, item)).build();
     var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
     var first = publishFirstRound(roundOne);
 
     var result =
         builder.build(
             followUp(priors, List.of()),
-            new ReviewResponse(
-                List.of(inline, LOW_NOTE),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .findings(List.of(inline, LOW_NOTE))
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             CI_CLEAR,
             plan);
     var edited = publishFollowUp(result, first);
@@ -2711,10 +2742,12 @@ class SummaryAcrossRoundsTest {
     var priors = List.of(ROUND_TWO_OVER_ROUND_ONE, ROUND_ONE);
     var roundThree =
         guarded(
-            new ReviewResponse(
-                List.of(RESTATED_BULLET),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .findings(List.of(RESTATED_BULLET))
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             priors);
     assertTrue(roundThree.findings().isEmpty());
 
@@ -2745,14 +2778,16 @@ class SummaryAcrossRoundsTest {
             .description(DOUBLE_CHECK.description())
             .suggestionOld(DOUBLE_CHECK.suggestionOld())
             .build();
-    var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, lowBullet), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(CRITICAL, HIGH, lowBullet)).build();
     var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
     var roundThree =
         guarded(
-            new ReviewResponse(
-                List.of(RESTATED_BULLET),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .findings(List.of(RESTATED_BULLET))
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             priors);
     assertEquals(List.of(RESTATED_BULLET), roundThree.findings());
 
@@ -2839,10 +2874,9 @@ class SummaryAcrossRoundsTest {
           .build();
 
   private static final ReviewResponse ROUND_ONE_176 =
-      new ReviewResponse(
-          List.of(DefectIdentityTest.POLL_INTERVAL, FREE_DAYS, DefectIdentityTest.SCHEMA),
-          List.of(),
-          null);
+      ReviewResponse.builder()
+          .findings(List.of(DefectIdentityTest.POLL_INTERVAL, FREE_DAYS, DefectIdentityTest.SCHEMA))
+          .build();
 
   /**
    * The two #176 shapes in one round: the TRACKED_PORTS item on row 8 leaves the POLL_INTERVAL item
@@ -2896,7 +2930,7 @@ class SummaryAcrossRoundsTest {
     for (var id = 1; id <= count; id++) {
       statuses.add(new ReviewResponse.PreviousFindingStatus(id, "unresolved", "still there"));
     }
-    return new ReviewResponse(raised, statuses, null);
+    return ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build();
   }
 
   /** The Risk Assessment, "including N" line and "Still present" row all name {@code open}. */
@@ -2942,7 +2976,7 @@ class SummaryAcrossRoundsTest {
     var result =
         builder.build(
             followUp(List.of(SHAPES_ROUND), List.of()),
-            new ReviewResponse(List.of(), List.of(), null),
+            ReviewResponse.builder().build(),
             CI_CLEAR,
             plan);
     var edited = publishFollowUp(result, first);
@@ -2965,7 +2999,7 @@ class SummaryAcrossRoundsTest {
   @Test
   void aReRaiseRatedHigherStaysListedBesideTheFindingItRestates() {
     var reRated = nullBodyAgain("critical");
-    var roundOne = new ReviewResponse(List.of(NULL_BODY_LOW), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(NULL_BODY_LOW)).build();
     var roundTwo = allUnresolved(List.of(reRated), 1);
     var first = publishFirstRound(roundOne);
     var second =
@@ -3037,15 +3071,15 @@ class SummaryAcrossRoundsTest {
   void anIdReportedTwiceOrNamingNoFindingIsNotCountedAsStillPresent() {
     var first = publishFirstRound();
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "said again"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
-                new ReviewResponse.PreviousFindingStatus(9, "unresolved", "no such finding")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "said again"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
+                    new ReviewResponse.PreviousFindingStatus(9, "unresolved", "no such finding")))
+            .build();
 
     var result = builder.build(followUp(List.of(ROUND_ONE), List.of()), round, CI_CLEAR, plan);
     var edited = publishFollowUp(result, first);
@@ -3284,20 +3318,21 @@ class SummaryAcrossRoundsTest {
             .suggestionOld(CRITICAL.suggestionOld())
             .suggestionNew(CRITICAL.suggestionNew())
             .build();
-    var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(CRITICAL, HIGH)).build();
     var roundTwo =
-        new ReviewResponse(
-            List.of(drifted),
-            List.of(new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
-    var roundThree = new ReviewResponse(List.of(NEW_IN_ROUND_TWO), List.of(), null);
+        ReviewResponse.builder()
+            .findings(List.of(drifted))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
+    var roundThree = ReviewResponse.builder().findings(List.of(NEW_IN_ROUND_TWO)).build();
     patches = CRITICAL_FIXED;
     var priors = List.of(roundThree, roundTwo, roundOne);
     var quiet =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
 
     var fourth = builder.build(followUp(priors, List.of()), quiet, CI_CLEAR, plan);
 
@@ -3336,16 +3371,16 @@ class SummaryAcrossRoundsTest {
             .suggestionOld(CRITICAL.suggestionOld())
             .suggestionNew(CRITICAL.suggestionNew())
             .build();
-    var roundOne = new ReviewResponse(List.of(CRITICAL), List.of(), null);
-    var roundTwo = new ReviewResponse(List.of(drifted, HIGH), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(CRITICAL)).build();
+    var roundTwo = ReviewResponse.builder().findings(List.of(drifted, HIGH)).build();
     patches = CRITICAL_FIXED;
     var round =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
 
     var result =
         builder.build(followUp(List.of(roundTwo, roundOne), List.of()), round, CI_CLEAR, plan);
@@ -3412,7 +3447,8 @@ class SummaryAcrossRoundsTest {
             .description("d")
             .suggestionOld("| `LIFTPASS_GATE_API_URL` | Base URL of the gate controller API. | |")
             .build();
-    var earlier = new ReviewResponse(List.of(injection, passback, gateUrlItem), List.of(), null);
+    var earlier =
+        ReviewResponse.builder().findings(List.of(injection, passback, gateUrlItem)).build();
     var gateUrlThread =
         ReviewResponse.Finding.builder()
             .risk("low")
@@ -3435,13 +3471,14 @@ class SummaryAcrossRoundsTest {
             .suggestionOld("sql += \" AND zones LIKE '%\" + zone + \"%'\";")
             .build();
     var round =
-        new ReviewResponse(
-            List.of(likeMatch, gateUrlThread),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "n"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "n"),
-                new ReviewResponse.PreviousFindingStatus(3, "unresolved", "n")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(likeMatch, gateUrlThread))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "n"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "n"),
+                    new ReviewResponse.PreviousFindingStatus(3, "unresolved", "n")))
+            .build();
 
     var result = builder.build(followUp(List.of(earlier), List.of()), round, CI_CLEAR, plan);
 
@@ -3483,7 +3520,7 @@ class SummaryAcrossRoundsTest {
     return nullBodyAgain(risk, "high");
   }
 
-  private static final ReviewResponse QUIET = new ReviewResponse(List.of(), List.of(), null);
+  private static final ReviewResponse QUIET = ReviewResponse.builder().build();
 
   private static List<String> openTitles(ReviewResult result) {
     return result.openPreviousFindings().stream().map(Finding::title).sorted().toList();
@@ -3563,7 +3600,7 @@ class SummaryAcrossRoundsTest {
   void twoThreadsThatReadAsOneDefectAreBothListed() {
     var later = nullBodyAgain("critical");
     assertTrue(FollowUpAnalyzer.isSameFinding(later, NULL_BODY_LOW));
-    var roundOne = new ReviewResponse(List.of(NULL_BODY_LOW), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(NULL_BODY_LOW)).build();
     var roundTwo = allUnresolved(List.of(later), 1);
     var threads = List.of(rootComment(501L, NULL_BODY_LOW, 1), rootComment(502L, later, 1));
 
@@ -3586,7 +3623,7 @@ class SummaryAcrossRoundsTest {
   @Test
   void aReplyOnOneThreadDoesNotSettleAnotherThreadThatReadsAlike() {
     var later = nullBodyAgain("critical");
-    var roundOne = new ReviewResponse(List.of(NULL_BODY_LOW), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(NULL_BODY_LOW)).build();
     var roundTwo = allUnresolved(List.of(later), 1);
     var threads =
         List.of(

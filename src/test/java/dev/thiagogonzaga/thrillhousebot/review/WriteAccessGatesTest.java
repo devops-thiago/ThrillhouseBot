@@ -122,7 +122,7 @@ class WriteAccessGatesTest {
   @Test
   void aReplyDropsAReRaisedFindingOnlyWhenItsAuthorIsConfirmed() {
     var comments = threadWithMemberReply("Declining, guarded upstream.");
-    var reRaised = new ReviewResponse(List.of(INJECTION), List.of(), null);
+    var reRaised = ReviewResponse.builder().findings(List.of(INJECTION)).build();
 
     assertTrue(
         analyzer

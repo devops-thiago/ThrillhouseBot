@@ -509,10 +509,12 @@ public class SummaryCall {
       DescriptionGapCarryover.Carry carry) {
     var merged =
         PromptLabelScrubber.scrub(
-            new ReviewResponse(
-                refined.findings(),
-                refined.previousFindingsStatus(),
-                FindingVerificationService.recount(carry.apply(summary), refined.findings())));
+            ReviewResponse.builder()
+                .findings(refined.findings())
+                .previousFindingsStatus(refined.previousFindingsStatus())
+                .summary(
+                    FindingVerificationService.recount(carry.apply(summary), refined.findings()))
+                .build());
     persistAiResponse(session, merged);
     return merged;
   }

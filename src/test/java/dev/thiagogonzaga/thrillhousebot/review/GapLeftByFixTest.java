@@ -95,7 +95,7 @@ class GapLeftByFixTest {
 
   private final String priorKey = key(prior);
 
-  private final ReviewResponse roundOne = new ReviewResponse(List.of(prior), List.of(), null);
+  private final ReviewResponse roundOne = ReviewResponse.builder().findings(List.of(prior)).build();
 
   /** The prior finding's thread, answered by the maintainer. */
   private final List<GitHubReviewClient.PullRequestComment> threads =
@@ -120,7 +120,11 @@ class GapLeftByFixTest {
   @Test
   void aGapLeftByTheFixOfAResolvedFindingIsKeptBesideTheResolution() throws Exception {
     var resolved = status("resolved", priorKey);
-    var response = new ReviewResponse(List.of(gap), List.of(resolved), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(resolved))
+            .build();
 
     var kept =
         analyzer.dropRepliedDuplicates(
@@ -136,7 +140,11 @@ class GapLeftByFixTest {
 
   @Test
   void aRestatementOfAFindingLeftUnresolvedIsStillDropped() throws Exception {
-    var response = new ReviewResponse(List.of(gap), List.of(status("unresolved", priorKey)), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("unresolved", priorKey)))
+            .build();
 
     assertTrue(
         analyzer
@@ -147,7 +155,11 @@ class GapLeftByFixTest {
 
   @Test
   void aResolutionOfAnotherFindingDoesNotKeepTheRestatement() throws Exception {
-    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", "0badc0de")), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("resolved", "0badc0de")))
+            .build();
 
     assertTrue(
         analyzer
@@ -158,7 +170,11 @@ class GapLeftByFixTest {
 
   @Test
   void aResolutionThatEchoesNoKeyDoesNotKeepTheRestatement() throws Exception {
-    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", null)), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("resolved", null)))
+            .build();
 
     assertTrue(
         analyzer
@@ -171,7 +187,10 @@ class GapLeftByFixTest {
   void aFindingQuotingThePriorCodeIsARestatementEvenWhenReindented() throws Exception {
     var sameCode = finding(gap.line(), gap.title(), "  " + PRIOR_QUOTE.strip() + "\n");
     var response =
-        new ReviewResponse(List.of(sameCode), List.of(status("resolved", priorKey)), null);
+        ReviewResponse.builder()
+            .findings(List.of(sameCode))
+            .previousFindingsStatus(List.of(status("resolved", priorKey)))
+            .build();
 
     assertTrue(
         analyzer
@@ -195,7 +214,10 @@ class GapLeftByFixTest {
     // The fix leaves its gap in the code it wrote, not in the unchanged line beside it.
     var neighbour = finding(269, gap.title(), "    var referred = candidates(changed);");
     var response =
-        new ReviewResponse(List.of(neighbour), List.of(status("resolved", priorKey)), null);
+        ReviewResponse.builder()
+            .findings(List.of(neighbour))
+            .previousFindingsStatus(List.of(status("resolved", priorKey)))
+            .build();
 
     assertTrue(FollowUpAnalyzer.isSameFinding(neighbour, prior));
     assertTrue(
@@ -241,8 +263,10 @@ class GapLeftByFixTest {
   @Test
   void anEchoedKeyIsReadWhateverItsCaseAndPadding() throws Exception {
     var response =
-        new ReviewResponse(
-            List.of(gap), List.of(status("RESOLVED", " " + priorKey.toUpperCase() + " ")), null);
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("RESOLVED", " " + priorKey.toUpperCase() + " ")))
+            .build();
 
     assertEquals(
         List.of(gap),
@@ -258,7 +282,11 @@ class GapLeftByFixTest {
     // place: its head had part of the fix, so the lines added since it are among the older
     // round's.
     var since = diffKnowing(Map.of(0, Set.of(272, 273), 1, Set.of(270, 271, 272, 273, 274)));
-    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("resolved", priorKey)))
+            .build();
 
     assertTrue(
         analyzer
@@ -271,7 +299,11 @@ class GapLeftByFixTest {
   @Test
   void aQuoteReachingALineWrittenSinceThePriorFindingIsStillAGap() throws Exception {
     var since = diffKnowing(Map.of(0, Set.of(), 1, Set.of(275, 276)));
-    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("resolved", priorKey)))
+            .build();
     var reaching =
         finding(274, gap.title(), "    }\n      for (var symbol : symbols) {\n" + GAP_QUOTE + "\n");
 
@@ -318,7 +350,11 @@ class GapLeftByFixTest {
                          if (receiver == null ? line.contains(symbol) : namedAfter(receiver, symbol)) {
                            return true;
                 """));
-    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("resolved", priorKey)))
+            .build();
 
     assertTrue(since.quotesOnlyLinesUnchangedSince(1, FILE, GAP_QUOTE, gap.line()));
     assertTrue(
@@ -356,7 +392,11 @@ class GapLeftByFixTest {
                 +        if (receiver == null ? line.contains(symbol) : namedAfter(receiver, symbol)) {
                 +          return true;
                 """));
-    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("resolved", priorKey)))
+            .build();
 
     assertTrue(since.quotesOnlyLinesUnchangedSince(0, FILE, GAP_QUOTE, gap.line()));
     assertEquals(
@@ -368,7 +408,11 @@ class GapLeftByFixTest {
 
   @Test
   void aRoundWhoseChangedLinesAreNotKnownKeepsTheGap() throws Exception {
-    var response = new ReviewResponse(List.of(gap), List.of(status("resolved", priorKey)), null);
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(gap))
+            .previousFindingsStatus(List.of(status("resolved", priorKey)))
+            .build();
 
     assertEquals(
         List.of(gap),
@@ -382,7 +426,7 @@ class GapLeftByFixTest {
   private List<String> rounds() throws JacksonException {
     var mapper = TestMappers.strict();
     return List.of(
-        mapper.writeValueAsString(new ReviewResponse(List.of(), List.of(), null)),
+        mapper.writeValueAsString(ReviewResponse.builder().build()),
         mapper.writeValueAsString(roundOne));
   }
 

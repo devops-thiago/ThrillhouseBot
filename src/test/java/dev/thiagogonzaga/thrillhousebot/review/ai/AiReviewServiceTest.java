@@ -125,7 +125,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
     service.review(
@@ -170,7 +170,7 @@ class AiReviewServiceTest {
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("not json"))
         .thenAnswer(inv -> new FakeTokenStream("{\"findings\":[]}"));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(anyString()))
         .thenThrow(new IllegalArgumentException("Model response is not valid review JSON"))
         .thenReturn(parsed);
@@ -187,7 +187,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}").withThinking("Check the null path."));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -207,7 +207,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}").withThinking("Check the null path."));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -222,7 +222,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}").withThinking("Check the null path."));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.reviewBatch(session, PROMPT_INPUTS, 1, 2);
 
@@ -239,7 +239,7 @@ class AiReviewServiceTest {
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new AiReviewException(null, 1, new RuntimeException())))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -260,7 +260,7 @@ class AiReviewServiceTest {
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new RuntimeException("provider down")))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -283,7 +283,7 @@ class AiReviewServiceTest {
 
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.reviewBatch(session, PROMPT_INPUTS, 1, 2);
 
@@ -296,7 +296,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     var response = service.reviewBatch(session, PROMPT_INPUTS, 2, 4);
 
@@ -323,8 +323,7 @@ class AiReviewServiceTest {
     when(prSummarizer.summarizeStream(
             anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parseSummary(anyString()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parseSummary(anyString())).thenReturn(ReviewResponse.builder().build());
 
     var response =
         service.summarize(session, new AiReviewService.SummaryInputs("ctx", "[]", "files", "", ""));
@@ -370,7 +369,7 @@ class AiReviewServiceTest {
     when(parser.parse(anyString()))
         .thenThrow(new IllegalArgumentException("bad json"))
         .thenThrow(new IllegalArgumentException("bad json"))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var response = service.review(session, PROMPT_INPUTS);
 
@@ -403,9 +402,7 @@ class AiReviewServiceTest {
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new OrphanedAfterCompleteTokenStream(2_000));
     // Timeout wins before parse; stub is present to document the intended happy-path return value.
-    lenient()
-        .when(parser.parse(anyString()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    lenient().when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     assertThrows(AiReviewException.class, () -> service.review(session, PROMPT_INPUTS));
 
@@ -594,7 +591,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
     stubReviewStreams(new HangingTokenStream(), new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     assertNotNull(service.review(session, PROMPT_INPUTS));
 
@@ -614,7 +611,7 @@ class AiReviewServiceTest {
         new ErrorTokenStream(new RuntimeException("provider down")),
         new ErrorTokenStream(new RuntimeException("provider down")),
         new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     assertNotNull(service.review(session, PROMPT_INPUTS));
 
@@ -646,8 +643,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new CompleteOnlyTokenStream("{\"findings\":[]}"));
-    when(parser.parse("{\"findings\":[]}"))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse("{\"findings\":[]}")).thenReturn(ReviewResponse.builder().build());
 
     var response = service.review(session, PROMPT_INPUTS);
 
@@ -662,7 +658,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream("abcdefghij", 1));
-    when(parser.parse("abcdefghij")).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse("abcdefghij")).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -710,7 +706,7 @@ class AiReviewServiceTest {
     var payload = "x".repeat(768);
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream(payload, 256));
-    when(parser.parse(payload)).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(payload)).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -727,7 +723,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new DelayedChunkTokenStream("abcdef", 1, 300));
-    when(parser.parse("abcdef")).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse("abcdef")).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -763,7 +759,7 @@ class AiReviewServiceTest {
     var chunk = "x".repeat(500);
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream(chunk + chunk + chunk + chunk + chunk));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -894,7 +890,7 @@ class AiReviewServiceTest {
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenThrow(new RuntimeException())
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -1086,7 +1082,7 @@ class AiReviewServiceTest {
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new ErrorTokenStream(new RuntimeException("transient")))
         .thenReturn(new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     var response = uncappedService.review(session, PROMPT_INPUTS);
 
@@ -1219,7 +1215,7 @@ class AiReviewServiceTest {
                   ? TruncatedTokenStream.reasoningExhausted(starts)
                   : new FakeTokenStream("{\"findings\":[]}");
             });
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse("{\"findings\":[]}")).thenReturn(parsed);
 
     var response = service.review(session, PROMPT_INPUTS);
@@ -1343,7 +1339,7 @@ class AiReviewServiceTest {
             + "x".repeat(2 * InlinedDeliberationGuard.BOUND_CHARS)
             + "\"}]}\n```";
     var calls = stubStepDownRepeat(new FakeTokenStream(answer, 400));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(answer)).thenReturn(parsed);
 
     assertSame(parsed, service.review(session, PROMPT_INPUTS));
@@ -1364,7 +1360,7 @@ class AiReviewServiceTest {
         "Let me check package.json: {\"name\": \"app\"} changed its version. "
             + deliberation(2 * InlinedDeliberationGuard.BOUND_CHARS);
     var calls = stubStepDownRepeat(new FakeTokenStream(content, 400));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(content)).thenReturn(parsed);
 
     assertSame(parsed, service.review(session, PROMPT_INPUTS));
@@ -1389,7 +1385,7 @@ class AiReviewServiceTest {
                 calls.incrementAndGet() == 1
                     ? TruncatedTokenStream.reasoningExhausted(starts)
                     : new FakeTokenStream(content, 400));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(content)).thenReturn(parsed);
 
     assertSame(parsed, service.review(session, PROMPT_INPUTS));
@@ -1409,7 +1405,7 @@ class AiReviewServiceTest {
     var content = deliberation(2 * InlinedDeliberationGuard.BOUND_CHARS);
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenReturn(new FakeTokenStream(content, 400));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(content)).thenReturn(parsed);
 
     assertSame(parsed, service.review(session, PROMPT_INPUTS));
@@ -1483,7 +1479,7 @@ class AiReviewServiceTest {
                   ? TruncatedTokenStream.reasoningExhausted(starts)
                   : new FakeTokenStream("{\"findings\":[]}");
             });
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse("{\"findings\":[]}")).thenReturn(parsed);
 
     var response = service.review(session, PROMPT_INPUTS);
@@ -1512,7 +1508,7 @@ class AiReviewServiceTest {
                   ? TruncatedTokenStream.reasoningExhausted(starts)
                   : new FakeTokenStream("{\"findings\":[]}");
             });
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parseSummary("{\"findings\":[]}")).thenReturn(parsed);
 
     var response =
@@ -1556,7 +1552,7 @@ class AiReviewServiceTest {
                   ? TruncatedTokenStream.reasoningExhausted(starts)
                   : new FakeTokenStream("{\"findings\":[]}");
             });
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parseSummary("{\"findings\":[]}")).thenReturn(parsed);
 
     var response =
@@ -1726,7 +1722,7 @@ class AiReviewServiceTest {
     // stream open until the test ends it, so the second call's only options are to queue on the
     // gate or to open a second stream beside it; which one happened is read, not timed.
     when(reviewConfig.maxAiRetries()).thenReturn(1);
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
     var gate = new ModelCallGate(1, Duration.ofSeconds(30), System::nanoTime);
     var limited = serviceGatedBy(gate);
     var inFlight = new AtomicInteger();
@@ -1949,7 +1945,7 @@ class AiReviewServiceTest {
   void aRoutedReviewCallGoesToTheRoutedModelAndTheSummaryDoesNot() {
     // #43: the route is the review's, decided once and read off the ledger by every review call.
     when(tokenLedger.routedModel(42L)).thenReturn(Optional.of("cheap"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
     var models =
         recordReviewModels(
             new FakeTokenStream("{\"findings\":[]}"), new FakeTokenStream("{\"findings\":[]}"));
@@ -1961,8 +1957,7 @@ class AiReviewServiceTest {
               summaryModels.add(String.valueOf(ModelOverride.current()));
               return new FakeTokenStream("{\"summary\":{}}");
             });
-    when(parser.parseSummary(anyString()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parseSummary(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(reviewSession(), PROMPT_INPUTS);
     service.reviewBatch(reviewSession(), PROMPT_INPUTS, 1, 2);
@@ -1978,7 +1973,7 @@ class AiReviewServiceTest {
   void aRateLimitMovesTheRemainingAttemptsToTheFallbackModelWithoutTheThrottleWait() {
     when(routing.fallbackModel()).thenReturn(Optional.of("backup"));
     when(reviewConfig.maxAiRetries()).thenReturn(3);
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
     var models =
         recordReviewModels(
             new ErrorTokenStream(new RateLimitException(new HttpException(429, "slow down"))),
@@ -2007,7 +2002,7 @@ class AiReviewServiceTest {
   void aFailureThatIsNotTheProvidersKeepsTheFirstModel() {
     when(routing.fallbackModel()).thenReturn(Optional.of("backup"));
     when(reviewConfig.maxAiRetries()).thenReturn(2);
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
     var models =
         recordReviewModels(
             new ErrorTokenStream(new RuntimeException("connection reset")),
@@ -2222,7 +2217,7 @@ class AiReviewServiceTest {
   /** Runs a two-attempt review whose first stream is {@code failing}; returns the waits between. */
   private List<Duration> retrySleepsAfter(TokenStream failing) {
     when(reviewConfig.maxAiRetries()).thenReturn(2);
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
     stubReviewStreams(failing, new FakeTokenStream("{\"findings\":[]}"));
     var slept = new CopyOnWriteArrayList<Duration>();
     var spiedService = spy(service);
@@ -2258,7 +2253,7 @@ class AiReviewServiceTest {
     stubReviewStreams(new FakeTokenStream("{\"findings\": [{\"title\": \"t\",}]}"));
     var refusal = new IllegalArgumentException("Model response is not valid review JSON");
     when(parser.parse(anyString())).thenThrow(refusal);
-    var repaired = new ReviewResponse(List.of(), List.of(), null);
+    var repaired = ReviewResponse.builder().build();
     when(repairService.repair(anyLong(), any(), anyString(), any()))
         .thenReturn(Optional.of(new ResponseRepairService.Repair(repaired, "{}")));
 
@@ -2280,7 +2275,7 @@ class AiReviewServiceTest {
   void aFailedRepairLeavesTheFullRetryAsItWas() {
     ReviewSession session = reviewSession();
     stubReviewStreams(new FakeTokenStream("not json"), new FakeTokenStream("{\"findings\":[]}"));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(anyString()))
         .thenThrow(new IllegalArgumentException("Model response is not valid review JSON"))
         .thenReturn(parsed);
@@ -2356,7 +2351,7 @@ class AiReviewServiceTest {
   void anEmptyAnswerIsNotRepaired() {
     ReviewSession session = reviewSession();
     stubReviewStreams(new FakeTokenStream(""), new FakeTokenStream("{\"findings\":[]}"));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(anyString()))
         .thenThrow(new IllegalArgumentException("Model returned an empty response"))
         .thenReturn(parsed);
@@ -2376,7 +2371,7 @@ class AiReviewServiceTest {
         new ErrorTokenStream(new RuntimeException("connection reset")),
         new ErrorTokenStream(new RateLimitException(new HttpException(429, SLOT_REFUSAL))),
         new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
     var quick =
         new AiReviewService(
             prReviewer,
@@ -2405,7 +2400,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(reviewConfig.aiTimeoutSeconds()).thenReturn(1);
     stubReviewStreams(new HangingTokenStream(), new FakeTokenStream("{\"findings\":[]}"));
-    when(parser.parse(anyString())).thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(parser.parse(anyString())).thenReturn(ReviewResponse.builder().build());
 
     service.review(session, PROMPT_INPUTS);
 
@@ -2433,7 +2428,7 @@ class AiReviewServiceTest {
         .thenReturn(new FakeTokenStream("{\"summary\": ["));
     when(parser.parseSummary(anyString()))
         .thenThrow(new IllegalArgumentException("Model response is not valid review JSON"));
-    var repaired = new ReviewResponse(List.of(), List.of(), null);
+    var repaired = ReviewResponse.builder().build();
     when(repairService.repair(anyLong(), eq(AiResponses.ModelLane.CONCISE), anyString(), any()))
         .thenReturn(Optional.of(new ResponseRepairService.Repair(repaired, "{}")));
 
@@ -2456,10 +2451,10 @@ class AiReviewServiceTest {
         .thenThrow(new IllegalArgumentException("Model response is not valid review JSON"));
     var repairedBody = "{\"summary\": {\"pr_purpose\": \"p\", \"file_summaries\": \"a.py: x\"}}";
     var repaired =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build());
+        ReviewResponse.builder()
+            .summary(
+                ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build())
+            .build();
     when(repairService.repair(anyLong(), eq(AiResponses.ModelLane.CONCISE), anyString(), any()))
         .thenReturn(Optional.of(new ResponseRepairService.Repair(repaired, repairedBody)));
     when(parser.unreadFileSummaries(repairedBody)).thenReturn(Optional.of("a.py: x"));
@@ -2480,7 +2475,7 @@ class AiReviewServiceTest {
     ReviewSession session = reviewSession();
     when(repairService.enabled()).thenReturn(false);
     stubReviewStreams(new FakeTokenStream("not json"), new FakeTokenStream("{\"findings\":[]}"));
-    var parsed = new ReviewResponse(List.of(), List.of(), null);
+    var parsed = ReviewResponse.builder().build();
     when(parser.parse(anyString()))
         .thenThrow(new IllegalArgumentException("Model response is not valid review JSON"))
         .thenReturn(parsed);
@@ -2523,14 +2518,14 @@ class AiReviewServiceTest {
             anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(new FakeTokenStream(raw));
     var parsed =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            ReviewResponse.Summary.builder()
-                .overallAssessment("ok")
-                .prPurpose("p")
-                .descriptionGaps(List.of("gap"))
-                .build());
+        ReviewResponse.builder()
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("ok")
+                    .prPurpose("p")
+                    .descriptionGaps(List.of("gap"))
+                    .build())
+            .build();
     when(parser.parseSummary(raw)).thenReturn(parsed);
     when(parser.unreadFileSummaries(raw)).thenReturn(Optional.of("a.py: adds X"));
     var rows = List.of(new ReviewResponse.FileSummary("a.py", "Adds X"));
@@ -2552,20 +2547,20 @@ class AiReviewServiceTest {
             anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenAnswer(inv -> new FakeTokenStream("{}"));
     var withRows =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            ReviewResponse.Summary.builder()
-                .overallAssessment("ok")
-                .prPurpose("p")
-                .fileSummaries(List.of(new ReviewResponse.FileSummary("a.py", "x")))
-                .build());
+        ReviewResponse.builder()
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("ok")
+                    .prPurpose("p")
+                    .fileSummaries(List.of(new ReviewResponse.FileSummary("a.py", "x")))
+                    .build())
+            .build();
     var noRows =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build());
-    var noSummary = new ReviewResponse(List.of(), List.of(), null);
+        ReviewResponse.builder()
+            .summary(
+                ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build())
+            .build();
+    var noSummary = ReviewResponse.builder().build();
     when(parser.parseSummary(anyString())).thenReturn(withRows, noRows, noSummary, noRows);
     when(parser.unreadFileSummaries(anyString()))
         .thenReturn(Optional.empty(), Optional.of("a.py: x"));
@@ -2586,10 +2581,10 @@ class AiReviewServiceTest {
     stubReviewStreams(new FakeTokenStream("{\"findings\":[]}"));
     when(parser.parse(anyString()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(),
-                List.of(),
-                ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build()));
+            ReviewResponse.builder()
+                .summary(
+                    ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("p").build())
+                .build());
 
     service.review(session, PROMPT_INPUTS);
 

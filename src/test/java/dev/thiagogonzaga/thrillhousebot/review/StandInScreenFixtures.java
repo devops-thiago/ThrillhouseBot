@@ -104,7 +104,7 @@ final class StandInScreenFixtures {
     for (var scan : SCANS) {
       var screened =
           scan.withoutStandInSecrets(
-              new ReviewResponse(List.of(finding), List.of(), null), resolver(files));
+              ReviewResponse.builder().findings(List.of(finding)).build(), resolver(files));
       assertTrue(screened.findings().isEmpty(), finding.title() + " was kept");
     }
   }
@@ -113,7 +113,7 @@ final class StandInScreenFixtures {
     for (var scan : SCANS) {
       var screened =
           scan.withoutStandInSecrets(
-              new ReviewResponse(List.of(finding), List.of(), null), resolver(files));
+              ReviewResponse.builder().findings(List.of(finding)).build(), resolver(files));
       assertEquals(List.of(finding), screened.findings(), finding.title() + " was dropped");
     }
   }
@@ -124,7 +124,7 @@ final class StandInScreenFixtures {
     for (var scan : SCANS) {
       verdicts.add(
           scan.withoutStandInSecrets(
-                  new ReviewResponse(List.of(finding), List.of(), null), resolvers.get())
+                  ReviewResponse.builder().findings(List.of(finding)).build(), resolvers.get())
               .findings()
               .isEmpty());
     }

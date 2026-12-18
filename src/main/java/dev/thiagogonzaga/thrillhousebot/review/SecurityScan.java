@@ -724,10 +724,11 @@ public class SecurityScan {
           cleared.size(),
           duplicates);
     }
-    return new ReviewResponse(
-        kept,
-        statuses,
-        scrub(FindingVerificationService.recount(response.summary(), kept), scrubber));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(statuses)
+        .summary(scrub(FindingVerificationService.recount(response.summary(), kept), scrubber))
+        .build();
   }
 
   /** The identified detections by each of their {@linkplain Detection#aliases aliases}. */
@@ -760,10 +761,11 @@ public class SecurityScan {
         "Security scan: dropped %d model secret finding(s) on a line that assigns only an"
             + " interpolation or a placeholder",
         response.findings().size() - kept.size());
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   /**

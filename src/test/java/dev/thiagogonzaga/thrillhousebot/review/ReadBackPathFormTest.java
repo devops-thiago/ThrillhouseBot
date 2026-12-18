@@ -113,10 +113,10 @@ class ReadBackPathFormTest {
 
     var kept =
         FollowUpAnalyzer.withoutConversationCleared(
-            new ReviewResponse(List.of(prior), List.of(), null),
+            ReviewResponse.builder().findings(List.of(prior)).build(),
             List.of(
-                new ReviewResponse(List.of(), List.of(), null),
-                new ReviewResponse(List.of(prior), List.of(), null)),
+                ReviewResponse.builder().build(),
+                ReviewResponse.builder().findings(List.of(prior)).build()),
             List.of(Instant.parse("2026-01-03T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z")),
             cleared,
             new DiffLineResolver(

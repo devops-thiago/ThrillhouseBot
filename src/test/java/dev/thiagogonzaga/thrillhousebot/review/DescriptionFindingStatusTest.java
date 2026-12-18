@@ -433,10 +433,7 @@ class DescriptionFindingStatusTest {
         "the resolved status names a thread the publisher resolves");
     assertEquals(
         List.of("resolved"),
-        second
-            .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
-            .previousFindingsStatus()
-            .stream()
+        second.recordedResponse(ReviewResponse.builder().build()).previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::status)
             .toList());
     assertTrue(
@@ -459,10 +456,7 @@ class DescriptionFindingStatusTest {
     assertEquals(List.of(TITLE), rounds.open().stream().map(Finding::title).toList());
     assertEquals(
         List.of("unresolved"),
-        second
-            .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
-            .previousFindingsStatus()
-            .stream()
+        second.recordedResponse(ReviewResponse.builder().build()).previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::status)
             .toList());
   }
