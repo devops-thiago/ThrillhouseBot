@@ -31,8 +31,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -569,7 +569,7 @@ class ApprovalOnPushTest {
                 ReviewListing.MAX_LISTED_REVIEWS, review(9L, "COMMENTED", "sha1", "someone")));
     when(graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[
@@ -592,7 +592,7 @@ class ApprovalOnPushTest {
     // GitHub dismissed the approval on the push, and the listing no longer reaches back to it.
     when(graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},

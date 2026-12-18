@@ -31,12 +31,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.exception.AuthenticationException;
 import dev.langchain4j.exception.HttpException;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane;
@@ -72,7 +72,7 @@ class ResponseRepairServiceTest {
   private final ThrillhouseConfig.ReviewConfig reviewConfig =
       mock(ThrillhouseConfig.ReviewConfig.class);
   private final ReviewTokenLedger ledger = mock(ReviewTokenLedger.class);
-  private final ReviewResponseParser parser = new ReviewResponseParser(new ObjectMapper());
+  private final ReviewResponseParser parser = new ReviewResponseParser(TestMappers.strict());
 
   private ResponseRepairService service;
 
@@ -88,7 +88,7 @@ class ResponseRepairServiceTest {
         reviewRepairer,
         summaryRepairer,
         parser,
-        new ObjectMapper(),
+        TestMappers.strict(),
         ledger,
         TestResponseCaps.defaults(),
         config);

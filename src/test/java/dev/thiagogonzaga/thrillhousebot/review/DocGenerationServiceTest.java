@@ -21,7 +21,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -94,7 +94,7 @@ class DocGenerationServiceTest {
 
   private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
   private final SuggestionFormatter suggestionFormatter = new SuggestionFormatter();
-  private final DocGenerationParser parser = new DocGenerationParser(new ObjectMapper());
+  private final DocGenerationParser parser = new DocGenerationParser(TestMappers.strict());
 
   private DocGenerationService service;
 

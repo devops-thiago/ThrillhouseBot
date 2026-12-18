@@ -25,7 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #932: a model finding that quoted a credential is stored with the literal redacted — its anchor
@@ -63,7 +64,7 @@ class RedactedSecretAcrossRoundsTest {
 
   private final String secretLine = "PAYMENT_API_KEY = \"" + value + "\"";
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   private final SecurityScan scan = new SecurityScan(true, false, 3.5, List.of());
 

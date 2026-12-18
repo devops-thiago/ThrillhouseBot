@@ -25,8 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient.CreateCommitRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient.CreatePullRequestRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGitDataClient.CreateRefRequest;
@@ -49,6 +48,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #1499: the calls the {@code /fix} command pushes a fix with, through the real REST client against
@@ -63,7 +64,7 @@ class GitHubGitDataClientTest {
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String ROOT = "/repos/o/r";
   private static final String BRANCH = "thrillhousebot/fix-7-99-c1c1c1c";
-  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final ObjectMapper JSON = TestMappers.strict();
 
   private GitHubStub stub;
   private GitHubGitDataClient client;
@@ -83,7 +84,7 @@ class GitHubGitDataClientTest {
   }
 
   /** Fails unless the stub got exactly one request, and it is this one. */
-  private void assertSent(String method, String path, String body) throws JsonProcessingException {
+  private void assertSent(String method, String path, String body) throws JacksonException {
     assertEquals(1, stub.received().size(), () -> "requests sent: " + stub.received());
     var sent = stub.received().getFirst();
     assertEquals(method + " " + ROOT + path, sent.method() + " " + sent.uri());

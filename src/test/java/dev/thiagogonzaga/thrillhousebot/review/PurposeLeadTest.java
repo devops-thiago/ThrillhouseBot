@@ -28,8 +28,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -291,7 +291,7 @@ class PurposeLeadTest {
     var partial =
         "{\"findings\":[],\"summary\":{\"total_findings\":0,\"critical\":0,\"high\":0,"
             + "\"medium\":0,\"low\":0,\"overall_assessment\":\"Solid.\",\"pr_purpose\":"
-            + new ObjectMapper().writeValueAsString(PURPOSE_293)
+            + TestMappers.strict().writeValueAsString(PURPOSE_293)
             + ",\"description_gaps\":[]},\"previous_findings_status\":[{\"id\":7";
     when(aiReviewService.summarize(any(), any()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length", partial, true));
@@ -496,7 +496,7 @@ class PurposeLeadTest {
     return new SummaryVerificationService(
         verifier,
         config,
-        new ObjectMapper(),
+        TestMappers.strict(),
         tokenLedger,
         TestResponseCaps.defaults(),
         new TokenCounter());
@@ -524,12 +524,12 @@ class PurposeLeadTest {
             new TokenCounter()),
         deduplicator,
         followUp,
-        new ObjectMapper(),
+        TestMappers.strict(),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
-        new TruncatedResponseSalvager(new ObjectMapper()),
+        new TruncatedResponseSalvager(TestMappers.strict()),
         ReviewDimensionRouter.disabled(),
         SecurityScan.disabled(),
         verification,
@@ -612,7 +612,7 @@ class PurposeLeadTest {
     var builder =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
-            new FollowUpAnalyzer(new ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             FollowUpRounds.BOT,
             BlockingStrictness.BALANCED);
     var ctx = new FollowUpRounds(BlockingStrictness.BALANCED).context(List.of());

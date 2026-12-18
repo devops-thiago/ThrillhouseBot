@@ -20,7 +20,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -56,7 +56,7 @@ class FollowUpAnalyzerTest {
   private static final FollowUpAnalyzer.Threads RATED =
       new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   private static final String BOT = "thrillhousebot";
 
@@ -1260,7 +1260,7 @@ class FollowUpAnalyzerTest {
             .description("Desc")
             .build();
     var previousJson =
-        new ObjectMapper()
+        TestMappers.strict()
             .writeValueAsString(new ReviewResponse(List.of(misPathed), List.of(), null));
     var reported = List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still"));
 
@@ -3195,7 +3195,7 @@ class FollowUpAnalyzerTest {
 
   @Test
   void recheckShouldBeDisabledByConfig() {
-    var disabled = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var disabled = new FollowUpAnalyzer(TestMappers.strict(), false);
     var comments =
         raceThread(
             "Not changed — pause() is only ever called from the /pause command path, which runs"
@@ -3384,7 +3384,7 @@ class FollowUpAnalyzerTest {
         List.of(
             comment(700L, null, PAUSE_FILE, "**MEDIUM — " + RACE_TITLE + "**", BOT),
             comment(701L, 700L, PAUSE_FILE, "Won't fix, by design.", "fork-author", "CONTRIBUTOR"));
-    var recheckOff = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var recheckOff = new FollowUpAnalyzer(TestMappers.strict(), false);
 
     for (Supplier<String> code : List.<Supplier<String>>of(() -> DISPATCHING_DIFF, () -> "")) {
       assertEquals(
@@ -3612,7 +3612,7 @@ class FollowUpAnalyzerTest {
             "Not changed — pause() is only ever called from the /pause command path, which runs"
                 + " asynchronously on the review executor after the webhook has returned 200.");
 
-    var configured = new FollowUpAnalyzer(new ObjectMapper(), config);
+    var configured = new FollowUpAnalyzer(TestMappers.strict(), config);
 
     assertEquals(
         "justified",
@@ -3774,7 +3774,7 @@ class FollowUpAnalyzerTest {
 
   @Test
   void conversationDeclineShouldBeRecordedJustifiedWhenTheRecheckIsDisabled() {
-    var disabled = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var disabled = new FollowUpAnalyzer(TestMappers.strict(), false);
 
     var rechecked =
         disabled.recheckDeclines(
@@ -6708,7 +6708,7 @@ class FollowUpAnalyzerTest {
     assertEquals(
         MODEL_REASON,
         modelUnresolved(
-                new FollowUpAnalyzer(new ObjectMapper(), false), MODEL_REASON, RACE_WRONG_DECLINE)
+                new FollowUpAnalyzer(TestMappers.strict(), false), MODEL_REASON, RACE_WRONG_DECLINE)
             .get(0)
             .note());
   }
@@ -6859,7 +6859,7 @@ class FollowUpAnalyzerTest {
     assertStands(
         race(
             raceBackstop(
-                new FollowUpAnalyzer(new ObjectMapper(), false),
+                new FollowUpAnalyzer(TestMappers.strict(), false),
                 threads,
                 () -> "+counter.bump();")));
   }
@@ -7386,7 +7386,7 @@ class FollowUpAnalyzerTest {
             .description("d")
             .build();
     var stored =
-        new ObjectMapper()
+        TestMappers.strict()
             .writeValueAsString(
                 new ReviewResponse(List.of(), List.of(), null)
                     .withClosedEarlierRound(List.of(finding)));
@@ -7855,7 +7855,7 @@ class FollowUpAnalyzerTest {
   @Test
   void anEarlierRoundConversationDeclineStandsWhenTheRecheckIsOff() {
     var held =
-        new FollowUpAnalyzer(new ObjectMapper(), false)
+        new FollowUpAnalyzer(TestMappers.strict(), false)
             .heldPreviousFindings(
                 List.of(new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
                 null,
@@ -7980,7 +7980,7 @@ class FollowUpAnalyzerTest {
     var statuses = raceStatuses(RACE_STANDING_DECLINE);
 
     assertTrue(
-        new FollowUpAnalyzer(new ObjectMapper(), false)
+        new FollowUpAnalyzer(TestMappers.strict(), false)
             .survivingEarlierRoundDeclines(
                 statuses, threads, BOT_ID, KnownWriters.ALL, () -> "+counter.bump();")
             .isEmpty(),

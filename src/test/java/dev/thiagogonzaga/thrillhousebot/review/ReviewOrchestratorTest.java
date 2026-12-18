@@ -19,9 +19,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -78,6 +77,9 @@ import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 import org.mockito.stubbing.Answer;
 import org.mockito.stubbing.OngoingStubbing;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
  * Unit tests for {@link ReviewOrchestrator}.
@@ -148,7 +150,7 @@ class ReviewOrchestratorTest {
 
   @Mock private PrLabeler labeler;
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   private ReviewDiffFormatter diffFormatter;
 
@@ -7934,8 +7936,7 @@ class ReviewOrchestratorTest {
       var session = new ReviewSession();
 
       ObjectMapper badMapper = mock(ObjectMapper.class);
-      when(badMapper.writeValueAsString(any()))
-          .thenThrow(new com.fasterxml.jackson.core.JsonProcessingException("fail") {});
+      when(badMapper.writeValueAsString(any())).thenThrow(new JacksonException("fail") {});
       var budgetPlanner =
           new DiffBudgetPlanner(
               diffFormatter, new TokenCounter(), config, new ActiveModelSettings(config, "m"));
@@ -8323,7 +8324,7 @@ class ReviewOrchestratorTest {
   @Nested
   class UnresolvedPreviousGating {
 
-    private final FollowUpAnalyzer realAnalyzer = new FollowUpAnalyzer(new ObjectMapper());
+    private final FollowUpAnalyzer realAnalyzer = new FollowUpAnalyzer(TestMappers.strict());
 
     private void delegateFollowUpAnalyzer() {
       when(followUpAnalyzer.toStatuses(any()))
@@ -8772,7 +8773,7 @@ class ReviewOrchestratorTest {
   @Nested
   class ApproveBackstop {
 
-    private final FollowUpAnalyzer realAnalyzer = new FollowUpAnalyzer(new ObjectMapper());
+    private final FollowUpAnalyzer realAnalyzer = new FollowUpAnalyzer(TestMappers.strict());
 
     private void delegateStatusGate() {
       when(followUpAnalyzer.toStatuses(any()))
@@ -11372,7 +11373,7 @@ class ReviewOrchestratorTest {
   @Nested
   class SupersededRunCarryover {
 
-    private final FollowUpAnalyzer realAnalyzer = new FollowUpAnalyzer(new ObjectMapper());
+    private final FollowUpAnalyzer realAnalyzer = new FollowUpAnalyzer(TestMappers.strict());
 
     /** A finding the superseded run generated, verified and then never posted (#806). */
     private static final ReviewResponse.Finding VERIFIED_BY_SUPERSEDED_RUN =

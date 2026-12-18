@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -99,7 +99,7 @@ class FollowUpAnalyzerLearningsTest {
       +    executor.execute(() -> execute(ctx));
       """;
 
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyTo, String path, String body, String author, String association) {
@@ -355,7 +355,7 @@ class FollowUpAnalyzerLearningsTest {
   @Test
   void nothingIsRememberedWhenTheRecheckDidNotRun() {
     var comments = thread(NESTED, 500L, FLAT_THREADS);
-    var recheckOff = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var recheckOff = new FollowUpAnalyzer(TestMappers.strict(), false);
 
     assertTrue(
         recheckOff

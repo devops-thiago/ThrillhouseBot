@@ -25,7 +25,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -326,11 +326,11 @@ class ModelSuppliedTextInLogLinesTest {
   /** {@link FollowUpAnalyzer} dropping a re-raise a maintainer already answered. */
   @Test
   void aCraftedTitleCannotForgeARecordFromTheRepliedDuplicateDrop() {
-    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
     var priorJson =
         "{\"findings\": [{\"risk\": \"medium\", \"file\": \"src/B.java\", \"line\": 5,"
             + " \"title\": "
-            + new ObjectMapper().valueToTree(FORGED_TITLE)
+            + TestMappers.strict().valueToTree(FORGED_TITLE)
             + ", \"description\": \"d\"}]}";
     var botComment =
         new GitHubReviewClient.PullRequestComment(
@@ -381,12 +381,12 @@ class ModelSuppliedTextInLogLinesTest {
                 new TokenCounter()),
             mock(FindingDeduplicator.class),
             mock(FollowUpAnalyzer.class),
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.of("thrillhousebot"),
             mock(DiffBudgetPlanner.class),
             new TokenCounter(),
             mock(ReviewTokenLedger.class),
-            new TruncatedResponseSalvager(new ObjectMapper()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -410,7 +410,7 @@ class ModelSuppliedTextInLogLinesTest {
 
   /** A verification service whose verifier is off, so only the deterministic screens run. */
   private static FindingVerificationService screeningOnlyService() {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     var config = mock(ThrillhouseConfig.class);
     var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
     when(config.review()).thenReturn(reviewConfig);
@@ -510,7 +510,7 @@ class ModelSuppliedTextInLogLinesTest {
   /** {@link FindingVerificationService} logging the verdict that rejected a finding. */
   @Test
   void aCraftedTitleCannotForgeARecordFromTheVerifierRejection() {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     var verifier = mock(FindingVerifier.class);
     var config = mock(ThrillhouseConfig.class);
     var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);

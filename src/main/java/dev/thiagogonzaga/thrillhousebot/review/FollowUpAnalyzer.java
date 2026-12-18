@@ -15,8 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -54,6 +52,8 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Analyzes follow-up reviews by comparing new findings against prior reviews. */
 @ApplicationScoped
@@ -6023,7 +6023,7 @@ public class FollowUpAnalyzer {
         return EMPTY_RESPONSE;
       }
       return parsed;
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       Log.warn("Could not parse previous AI response, falling back to review body context", e);
       return EMPTY_RESPONSE;
     }

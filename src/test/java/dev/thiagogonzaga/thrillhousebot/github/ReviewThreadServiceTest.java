@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,13 +32,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 class ReviewThreadServiceTest {
 
   @Mock private GitHubGraphQLClient graphQLClient;
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   private final List<Duration> waits = new ArrayList<>();
 
@@ -52,7 +53,7 @@ class ReviewThreadServiceTest {
             graphQLClient, new GitHubWriteRetry(waits::add, () -> Instant.EPOCH));
   }
 
-  private void stubResponse(String json) throws JsonProcessingException {
+  private void stubResponse(String json) throws JacksonException {
     when(graphQLClient.execute(anyString(), any())).thenReturn(mapper.readTree(json));
   }
 

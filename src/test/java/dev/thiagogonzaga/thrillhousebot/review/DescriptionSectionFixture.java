@@ -15,8 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
@@ -25,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Renders a summary and reads back its Description vs. Implementation section, for tests. */
 final class DescriptionSectionFixture {
@@ -147,7 +148,7 @@ final class DescriptionSectionFixture {
     private static ReviewResponse readBack(ReviewResponse response) {
       try {
         return MAPPER.readValue(MAPPER.writeValueAsString(response), ReviewResponse.class);
-      } catch (JsonProcessingException e) {
+      } catch (JacksonException e) {
         throw new IllegalStateException(e);
       }
     }
@@ -158,7 +159,7 @@ final class DescriptionSectionFixture {
 
   private static final String BOT_LOGIN = "thrillhousebot[bot]";
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
 
   /** The section's bullets, without the list marker; empty when the section is not rendered. */
   static List<String> bullets(String rendered) {

@@ -15,8 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -48,6 +46,8 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jboss.logging.Logger;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The summary call every review ends with, on every lane (#664), and what becomes of the review
@@ -679,7 +679,7 @@ public class SummaryCall {
   private String findingsJson(List<ReviewResponse.Finding> findings) {
     try {
       return mapper.writeValueAsString(findings);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       log.warn("Failed to serialize aggregated findings for the summary call", e);
       return "[]";
     }
@@ -870,7 +870,7 @@ public class SummaryCall {
   void persistAiResponse(ReviewSession session, ReviewResponse aiResponse) {
     try {
       session.setAiResponseJson(mapper.writeValueAsString(aiResponse));
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       // Not left as it was: an earlier step's draft would be replayed as this round's result.
       session.setAiResponseJson(RESULT_NOT_STORED);
       log.warn(
