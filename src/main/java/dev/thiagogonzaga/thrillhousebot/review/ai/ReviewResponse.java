@@ -31,8 +31,10 @@ public record ReviewResponse(
     // The findings of rounds older than the effective previous one that this round closed (their
     // code left the diff, or a maintainer cleared them), recorded so a later round does not close
     // and name them again (#1066). Never written by the model: ReviewResponseParser drops the field
-    // from every answer, every lane rebuilds the response through builder() without naming it
-    // before it is persisted, and the orchestrator sets it only after the verdict.
+    // from every answer, the two steps that persist a response (SummaryCall.persistWithSummary and
+    // PromptLabelScrubber.scrub) rebuild it through builder() without naming it, and the
+    // orchestrator sets it only after the verdict. The steps before them that name it carry on
+    // what the response they were handed had (StoredRoundRecordsTest lists them).
     @JsonProperty("closed_earlier_round") List<Finding> closedEarlierRound,
     // What the review calls judged of each acceptance criterion of the linked issue (#1200). On a
     // call's answer: its verdicts as the model wrote them, read by ReviewResponseParser on its
@@ -193,7 +195,7 @@ public record ReviewResponse(
       @JsonProperty("evidence") String note,
       // The key of the issue that lists the criterion. Written only on a stored round, by the bot,
       // from the linked-issue section (LinkedIssueRecords); never read from a model answer, which
-      // ReviewResponseParser builds through builder() without its criterion verdicts.
+      // ReviewResponseParser builds through the three-argument constructor.
       @JsonProperty("issue") @JsonInclude(JsonInclude.Include.NON_NULL) String issueKey,
       // The head commit the round that gave the verdict reviewed, written with the issue's key:
       // a stored verdict speaks only for that commit.

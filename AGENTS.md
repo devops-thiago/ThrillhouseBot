@@ -471,6 +471,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   what it does not name is dropped: the lanes rely on that for `closedEarlierRound`,
   `linkedIssueCriteria` and `heldForUnreadableRound`, which the model must never write
   (`ReviewResponseBuilderTest.aRebuildThatNamesOnlyWhatItKeepsDropsTheRecordsOfAStoredRound`).
+  `StoredRoundRecordsTest.noStepOfTheReviewCarriesARecordOfAStoredRoundButTheListedOnes` lists
+  the steps that name one of the three; the two that persist a response,
+  `SummaryCall.persistWithSummary` and `PromptLabelScrubber.scrub`, name none. A step that starts
+  naming one is added there with the reason it may carry it.
   `toBuilder()` is private for that reason: only `withFindings`, `withClosedEarlierRound`,
   `withLinkedIssueCriteria` and `asRecorded` copy every component, and
   `ReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` checks the copy through
