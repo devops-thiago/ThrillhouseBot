@@ -1434,43 +1434,34 @@ class VerdictBuilderTest {
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
           inlineComments,
       List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
-    return new ReviewContextLoader.ReviewContext(
-        List.of(),
-        "diff",
-        "",
-        0,
-        List.of(),
-        List.of(PRIOR_JSON),
-        List.of(PRIOR_RESPONSE),
-        false,
-        true,
-        PRIOR_JSON,
-        inlineComments,
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(new FileDiff("src/Gone.java", "modified", 1, 0, 1, "")),
-        () ->
-            new DiffLineResolver(Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")),
-        null,
-        conversation,
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        false,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(),
+            () ->
+                new DiffLineResolver(
+                    Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")))
+        .diff("diff")
+        .priorAiResponseJsons(List.of(PRIOR_JSON))
+        .priorAiResponses(List.of(PRIOR_RESPONSE))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(PRIOR_JSON)
+        .inlineComments(inlineComments)
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder("src/Gone.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
+        .conversationComments(conversation)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   /** The verdict over a round that reported the cleared finding unresolved twice. */
   private ReviewResult buildOverUnresolvedTwice(ReviewContextLoader.ReviewContext ctx) {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     return builderWithRealAnalyzer(summaryGenerator)
         .build(ctx, UNRESOLVED_TWICE_RESPONSE, CI_CLEAR, plan);
   }
