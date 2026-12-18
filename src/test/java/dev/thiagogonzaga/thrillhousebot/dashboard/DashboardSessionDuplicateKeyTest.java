@@ -55,6 +55,8 @@ class DashboardSessionDuplicateKeyTest {
   void aSecondSessionWithTheSameHashFailsAndLeavesTheFirstRow() {
     var expires = START.plusSeconds(3600);
     sessions.store(HASH, "first", "v1:first-token", "first-avatar", "First", START, expires);
+    var secondCreated = START.plusSeconds(1);
+    var secondExpires = START.plusSeconds(7200);
 
     var thrown =
         assertThrows(
@@ -66,8 +68,8 @@ class DashboardSessionDuplicateKeyTest {
                     "v1:second-token",
                     "second-avatar",
                     "Second",
-                    START.plusSeconds(1),
-                    START.plusSeconds(7200)));
+                    secondCreated,
+                    secondExpires));
     assertConstraintViolation(thrown);
 
     var row = sessions.find(HASH);
@@ -84,11 +86,11 @@ class DashboardSessionDuplicateKeyTest {
   void aSecondTicketWithTheSameHashFailsAndLeavesTheFirstRow() throws Exception {
     var expires = START.plusSeconds(60);
     tickets.store(HASH, "v1:first-session", expires);
+    var secondExpires = START.plusSeconds(120);
 
     var thrown =
         assertThrows(
-            RuntimeException.class,
-            () -> tickets.store(HASH, "v1:second-session", START.plusSeconds(120)));
+            RuntimeException.class, () -> tickets.store(HASH, "v1:second-session", secondExpires));
     assertConstraintViolation(thrown);
 
     tx.begin();

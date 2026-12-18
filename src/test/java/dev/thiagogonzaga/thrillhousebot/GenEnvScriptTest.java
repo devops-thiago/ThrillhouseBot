@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -74,7 +75,7 @@ class GenEnvScriptTest {
         "the session key is standard Base64 of 32 bytes, which Base64.getDecoder() accepts");
     assertEquals(32, Base64.getDecoder().decode(firstKey).length, "the first key is 32 bytes");
     assertEquals(32, Base64.getDecoder().decode(secondKey).length, "the second key is 32 bytes");
-    assertFalse(firstKey.equals(secondKey), "two runs write different keys");
+    assertNotEquals(firstKey, secondKey, "two runs write different keys");
     assertTrue(first.output().contains("Session key : ✅ generated"), first.output());
     assertFalse(first.output().contains(firstKey), "the first run does not print its key");
     assertFalse(second.output().contains(secondKey), "the second run does not print its key");
