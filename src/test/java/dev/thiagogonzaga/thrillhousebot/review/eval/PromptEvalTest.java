@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -66,7 +66,6 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * Opt-in regression suite for the review and verifier prompts (issue #113): replays each labeled
@@ -297,7 +296,7 @@ class PromptEvalTest {
         new AiReviewService.SummaryInputs(
             PromptTemplateEscaper.fence(
                 PromptSections.prContext(orEmpty(spec.prTitle()), orEmpty(spec.prDescription()))),
-            PromptTemplateEscaper.escape(TestMappers.strict().writeValueAsString(spec.findings())),
+            PromptTemplateEscaper.escape(new ObjectMapper().writeValueAsString(spec.findings())),
             PromptTemplateEscaper.escape(overview.toString()),
             "",
             PrReviewPrompts.DIAGRAM_REQUEST);

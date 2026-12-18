@@ -33,8 +33,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.StalledCalls;
 import io.quarkiverse.githubapp.GitHubClientProvider;
@@ -59,13 +60,10 @@ import org.kohsuke.github.GHRepository;
 import org.kohsuke.github.GitHub;
 import org.kohsuke.github.HttpException;
 import org.mockito.ArgumentCaptor;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 class GitHubIssuesProviderTest {
 
-  private static final ObjectMapper JSON = TestMappers.strict();
+  private static final ObjectMapper JSON = new ObjectMapper();
 
   private GitHubClientProvider clientProvider;
   private GitHub gitHub;
@@ -111,7 +109,9 @@ class GitHubIssuesProviderTest {
     var response = mock(Response.class);
     var parsed = JSON.readTree(json);
     var dataNode = parsed.path("data");
-    var dataObj = dataNode.isObject() ? (ObjectNode) dataNode : JSON.createObjectNode();
+    var dataJson = (dataNode.isMissingNode() || dataNode.isNull()) ? "{}" : dataNode.toString();
+    var reader = jakarta.json.Json.createReader(new java.io.StringReader(dataJson));
+    var dataObj = reader.readObject();
     when(response.hasData()).thenReturn(true);
     when(response.getData()).thenReturn(dataObj);
     when(response.hasError()).thenReturn(parsed.has("errors"));
@@ -722,6 +722,16 @@ class GitHubIssuesProviderTest {
       doThrow(new IllegalStateException("boom"))
           .when(graphQLClient)
           .executeSync(anyString(), any(java.util.Map.class));
+      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+
+      // Data that is not JSON falls back to the body's links.
+      var badResp = mock(Response.class);
+      var badData = mock(jakarta.json.JsonObject.class);
+      when(badResp.hasData()).thenReturn(true);
+      when(badResp.getData()).thenReturn(badData);
+      when(badData.toString()).thenReturn("{invalid");
+      when(badResp.hasError()).thenReturn(false);
+      doReturn(badResp).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
       assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
 
       // data == null

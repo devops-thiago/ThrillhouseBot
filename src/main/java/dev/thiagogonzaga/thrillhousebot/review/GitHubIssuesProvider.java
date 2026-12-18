@@ -15,6 +15,10 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import dev.thiagogonzaga.thrillhousebot.config.BoundedCall;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
@@ -36,8 +40,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.regex.Pattern;
 import org.kohsuke.github.GHFileNotFoundException;
 import org.kohsuke.github.GHRepository;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.MissingNode;
 
 /**
  * The GitHub Issues {@link IssueTrackerProvider} (#58): links a pull request to issues of its own
@@ -165,7 +167,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
       addCandidate(candidates, lookup, number, VIA_CLOSING_REFERENCE);
     }
     if (candidates.isEmpty() && lookup.fromBranch()) {
-      var branchNumber = branchIssueNumber(links.path("headRefName").asString(""));
+      var branchNumber = branchIssueNumber(links.path("headRefName").asText(""));
       if (branchNumber > 0) {
         addCandidate(candidates, lookup, branchNumber, VIA_BRANCH);
       }
@@ -535,7 +537,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
   }
 
   private static JsonNode links(DynamicGraphQLClient client, TicketLookup lookup)
-      throws ExecutionException, InterruptedException {
+      throws ExecutionException, InterruptedException, JsonProcessingException {
     var variables = new LinkedHashMap<String, Object>();
     variables.put("owner", lookup.owner());
     variables.put("name", lookup.repo());
@@ -554,14 +556,14 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
     if (data == null) {
       return MissingNode.getInstance();
     }
-    return data.path("repository").path("pullRequest");
+    return new ObjectMapper().readTree(data.toString()).path("repository").path("pullRequest");
   }
 
   /** Issue numbers of {@code owner/repo} among the query's closing references. */
   static List<Integer> closingReferences(JsonNode pullRequest, String owner, String repo) {
     var numbers = new ArrayList<Integer>();
     for (var node : pullRequest.path("closingIssuesReferences").path("nodes")) {
-      var nameWithOwner = node.path("repository").path("nameWithOwner").asString("");
+      var nameWithOwner = node.path("repository").path("nameWithOwner").asText("");
       if (node.path(NUMBER).isInt() && sameRepository(nameWithOwner, owner, repo)) {
         numbers.add(node.path(NUMBER).asInt());
       }

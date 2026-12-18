@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDimensionRouter;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -227,7 +227,7 @@ class EvalCorpusTest {
 
   @Test
   void repairCasesCarryAFailedAnswerAndWhatTheRepairMustKeep() {
-    var parser = new ReviewResponseParser(TestMappers.strict());
+    var parser = new ReviewResponseParser(new ObjectMapper());
     var kinds = new HashSet<String>();
     for (EvalCase c : corpus) {
       if (!c.isRepairCase()) {

@@ -28,7 +28,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.URI;
-import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -126,19 +125,15 @@ class BoundedGitHubConnectorTest {
 
   @Test
   void anAddressThatIsNotAUriIsAnIoFailure() throws Exception {
-    // hub4j refuses such an address before it calls a connector, so the connector is called here.
-    var request = mock(GitHubConnectorRequest.class);
-    when(request.url()).thenReturn(notAUri(stub.url() + "/with space/app"));
+    var github =
+        new GitHubBuilder()
+            .withEndpoint(stub.url() + "/with space")
+            .withConnector(connector)
+            .build();
 
-    var thrown = assertThrows(IOException.class, () -> connector.send(request));
+    var thrown = assertThrows(IOException.class, github::getApp);
 
-    assertEquals("Invalid URL", thrown.getMessage());
+    assertTrue(StalledCalls.causes(thrown).anyMatch(e -> "Invalid URL".equals(e.getMessage())));
     assertEquals(List.of(), stub.received());
-  }
-
-  /** A URL whose text is not a URI, which only the deprecated constructor builds. */
-  @SuppressWarnings("deprecation")
-  static URL notAUri(String address) throws IOException {
-    return new URL(address);
   }
 }

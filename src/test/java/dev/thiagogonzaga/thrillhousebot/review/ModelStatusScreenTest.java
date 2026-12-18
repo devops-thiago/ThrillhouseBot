@@ -20,7 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,8 +29,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * #1322: a model status must echo the key of the finding listed under its id, and a "resolved" is
@@ -40,7 +39,7 @@ import tools.jackson.databind.ObjectMapper;
 class ModelStatusScreenTest {
 
   private static final Path PR1315 = Path.of("src/test/resources/followup/pr1315");
-  private static final ObjectMapper MAPPER = TestMappers.strict();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private static List<ReviewResponse.Finding> round3() throws IOException {
     return MAPPER

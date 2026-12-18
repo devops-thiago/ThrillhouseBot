@@ -18,7 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -31,7 +31,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * Replays follow-up rounds in which the code, not the model, settles a previous finding (#1409), as
@@ -42,7 +41,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 class RoundFinalStatusReplayTest {
 
-  private static final ObjectMapper MAPPER = TestMappers.strict();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");

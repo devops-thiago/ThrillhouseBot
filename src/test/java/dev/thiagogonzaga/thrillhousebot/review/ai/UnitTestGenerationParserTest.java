@@ -17,13 +17,12 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 class UnitTestGenerationParserTest {
 
-  private final UnitTestGenerationParser parser =
-      new UnitTestGenerationParser(TestMappers.strict());
+  private final UnitTestGenerationParser parser = new UnitTestGenerationParser(new ObjectMapper());
 
   @Test
   void parsesTheProposedTestFiles() {

@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.service.Result;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -23,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -31,8 +34,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * The repair step (#1079, {@code REVIEW_RESPONSE_REPAIR_ENABLED}, on by default): when a review or
@@ -189,7 +190,7 @@ public class ResponseRepairService {
               + " answer wrote",
           ledgerKey, rows.size(), rows.size() == 1 ? "y" : "ies");
       return rows.isEmpty() ? Optional.empty() : Optional.of(rows);
-    } catch (RuntimeException e) {
+    } catch (IOException | RuntimeException e) {
       Log.warnf(
           "Response repair for review session %d could not read the file summaries it asked for"
               + " (%s); the walkthrough keeps its rows unsummarized",
@@ -202,14 +203,15 @@ public class ResponseRepairService {
    * The rows of the re-ask's answer whose path is non-blank and in {@code text}, so a row the
    * re-ask made up is never rendered.
    */
-  private List<ReviewResponse.FileSummary> readFileSummaries(String raw, String text) {
+  private List<ReviewResponse.FileSummary> readFileSummaries(String raw, String text)
+      throws IOException {
     JsonNode root =
         mapper.readTree(
             ReviewResponseParser.extractJson(raw, List.of(ReviewResponseParser.FILE_SUMMARIES)));
     var rows = new ArrayList<ReviewResponse.FileSummary>();
     for (var entry : root.path(ReviewResponseParser.FILE_SUMMARIES)) {
-      var path = entry.path("path").asString("").strip();
-      var summary = entry.path("summary").asString("").strip();
+      var path = entry.path("path").asText("").strip();
+      var summary = entry.path("summary").asText("").strip();
       if (!path.isEmpty() && !summary.isEmpty() && namesPath(text, path)) {
         rows.add(new ReviewResponse.FileSummary(path, summary));
       }

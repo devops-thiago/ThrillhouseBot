@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,7 +126,7 @@ class CarriedFindingIdentityTest {
   void theIdentityIsKeptByAChangeAndIsNoPartOfTheFinding() throws IOException {
     var carried = OWN.carriedAs("record-1");
     var changed = carried.with("low", "low", "src/B.java", 9, "Other", "e", null, "new();");
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
 
     assertEquals("record-1", carried.carriedId());
     assertEquals("record-1", changed.carriedId());

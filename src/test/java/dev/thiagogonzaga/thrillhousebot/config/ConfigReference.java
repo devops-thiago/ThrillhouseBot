@@ -33,7 +33,6 @@ import com.sun.source.util.TreePathScanner;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.ConfigMappingInterface;
 import io.smallrye.config.ConfigMappingInterface.Property;
-import io.smallrye.config.ConfigMappingLoader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
@@ -169,7 +168,7 @@ final class ConfigReference {
       }
     }
     var walker = new Walker(docs, base, profiled, errors);
-    walker.walk(mappingOf(root), PREFIX, null);
+    walker.walk(ConfigMappingInterface.getConfigurationInterface(root), PREFIX, null);
     var other = otherVariables(entries, walker.leafKeys, walker.aliases, errors);
     if (!errors.isEmpty()) {
       throw new IllegalStateException(
@@ -186,16 +185,6 @@ final class ConfigReference {
                         e.getValue().stream().sorted(Comparator.comparing(Row::property)).toList()))
             .toList();
     return new Reference(other, sections);
-  }
-
-  /** The mapping SmallRye Config generates for {@code root}, which lists its properties. */
-  private static ConfigMappingInterface mappingOf(Class<?> root) {
-    return ConfigMappingLoader.getGeneratedConfigClasses(root).stream()
-        .filter(ConfigMappingInterface.class::isInstance)
-        .map(ConfigMappingInterface.class::cast)
-        .filter(mapping -> mapping.getInterfaceType() == root)
-        .findFirst()
-        .orElseThrow(() -> new IllegalStateException(root + " is not a config mapping"));
   }
 
   /** Walks the mapping tree and collects one row per leaf, grouped by the leaf's parent prefix. */

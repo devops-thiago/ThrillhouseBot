@@ -28,7 +28,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -55,7 +55,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * The summary comment across rounds (#917): each round builds its verdict with the real {@link
@@ -238,7 +237,7 @@ class SummaryAcrossRoundsTest {
       new ReviewResponse(
           List.of(SQL_INJECTION, UNVALIDATED_ID, NULL_BODY, NULL_BODY_LOW), List.of(), null);
 
-  private final ObjectMapper mapper = TestMappers.strict();
+  private final ObjectMapper mapper = new ObjectMapper();
 
   /** The diff every round's context reads; a test that moves the head replaces it. */
   private Map<String, String> patches = PATCHES;
@@ -1636,7 +1635,7 @@ class SummaryAcrossRoundsTest {
 
   /** What a later round with no persisted response reads out of the review {@code body}. */
   private static String priorContextFrom(String body) {
-    return new FollowUpAnalyzer(TestMappers.strict())
+    return new FollowUpAnalyzer(new ObjectMapper())
         .buildPreviousFindingsContext(
             List.of(new GitHubReviewClient.ReviewResponse(1L, body, "COMMENTED", "sha", BOT_USER)),
             BOT);

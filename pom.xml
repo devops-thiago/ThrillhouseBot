@@ -20,14 +20,20 @@
         <project.build.outputTimestamp>2026-12-08T17:27:57Z</project.build.outputTimestamp>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
-        <quarkus.platform.version>4.0.2.1</quarkus.platform.version>
-        <quarkus-langchain4j.version>2.0.0</quarkus-langchain4j.version>
+        <quarkus.platform.version>3.40.1.2</quarkus.platform.version>
+        <quarkus-langchain4j.version>1.15.1</quarkus-langchain4j.version>
+        <!-- Quarkus 3.40 is incompatible with OTel 1.67; keep both BOMs at 1.62 until #1289
+             can be upgraded together with the platform. The known advisory remains tracked there. -->
         <!-- Quarkiverse GitHub App: handles the webhook entry (HMAC signature, delivery
-             parsing, event dispatch). Built against Quarkus 4.0.x. Bump only together with the
-             quarkus-github-api it pulls. -->
-        <quarkus-github-app.version>3.0.0</quarkus-github-app.version>
+             parsing, event dispatch). Built against Quarkus 3.36.x, forward compatible with
+             this platform. Bump only together with the quarkus-github-api it pulls. -->
+        <quarkus-github-app.version>2.16.0</quarkus-github-app.version>
+        <opentelemetry.version>1.62.0</opentelemetry.version>
+        <opentelemetry.alpha.version>1.62.0-alpha</opentelemetry.alpha.version>
         <!-- Keep in lockstep with the prometheus-metrics version opentelemetry-exporter-prometheus ships -->
-        <prometheus-metrics.version>1.8.0</prometheus-metrics.version>
+        <prometheus-metrics.version>1.10.0</prometheus-metrics.version>
+        <jackson-bom.version>2.23.0</jackson-bom.version>
+        <guava-bom.version>33.8.0-jre</guava-bom.version>
         <skipITs>true</skipITs>
         <!-- JUnit tag filters for surefire; the eval profile flips them to run PromptEvalTest -->
         <surefire.groups></surefire.groups>
@@ -63,6 +69,58 @@
 
     <dependencyManagement>
         <dependencies>
+            <!--
+                CVE override for opentelemetry-api GHSA-rcgg-9c38-7xpx, fixed
+                in 1.62.0 while quarkus-bom manages 1.60.1. Must be declared
+                before the quarkus-bom import: the first BOM to manage an
+                artifact wins. Remove once the platform ships >= 1.62.0.
+                Do NOT override netty the same way: Quarkus's GraalVM
+                substitutions target the platform's netty line, and a newer
+                netty breaks the native build (netty CVEs are instead fixed
+                by the platform's own 4.1.135.Final since Quarkus 3.36.2).
+            -->
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-bom</artifactId>
+                <version>${opentelemetry.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-bom-alpha</artifactId>
+                <version>${opentelemetry.alpha.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!--
+                CVE override for jackson-databind GHSA-5jmj-h7xm-6q6v / CVE-2026-54515
+                (@JsonIgnoreProperties deserialization bypass). quarkus-bom 3.36.3 manages 2.21.4
+                (vulnerable); the 2.21.x fix (2.21.5) is not yet on Maven Central, so bump to
+                2.22.0 — the next published release OSV reports clean. Declared before the
+                quarkus-bom import so this BOM wins. Remove once the platform ships a fixed jackson.
+            -->
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${jackson-bom.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!--
+                CVE override for guava GHSA-xxph-c9ww-hj94 / CVE-2026-102554
+                (unbounded allocation when deserializing CompactHashMap and
+                related collections), fixed in 33.7.2 while quarkus-bom 3.40.1.1
+                manages 33.6.0. Declared before the quarkus-bom import so this
+                BOM wins. Remove once the platform ships a fixed guava.
+            -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava-bom</artifactId>
+                <version>${guava-bom.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>${quarkus.platform.group-id}</groupId>
                 <artifactId>${quarkus.platform.artifact-id}</artifactId>

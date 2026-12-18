@@ -29,8 +29,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -42,8 +44,6 @@ import java.util.logging.Level;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.OngoingStubbing;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
 
 class ReviewListingTest {
 
@@ -70,17 +70,17 @@ class ReviewListingTest {
     return reviews;
   }
 
-  private void approvalsBy(String login, String nodes) throws JacksonException {
+  private void approvalsBy(String login, String nodes) throws JsonProcessingException {
     ownReviewsBy(login, nodes, "");
   }
 
   private void ownReviewsBy(String login, String approved, String dismissed)
-      throws JacksonException {
+      throws JsonProcessingException {
     ownReviewsBy(login, approved, dismissed, "");
   }
 
-  private static JsonNode json(String text) throws JacksonException {
-    return TestMappers.strict().readTree(text);
+  private static JsonNode json(String text) throws JsonProcessingException {
+    return new ObjectMapper().readTree(text);
   }
 
   @Test
@@ -173,7 +173,8 @@ class ReviewListingTest {
       "{\"fullDatabaseId\":\"50\",\"commit\":{\"oid\":\"sha5\"}}";
 
   /** The first answer for {@code login}: one approval, one dismissed review, and a page before. */
-  private void firstPageOfManyDismissedBy(String login, String pageInfo) throws JacksonException {
+  private void firstPageOfManyDismissedBy(String login, String pageInfo)
+      throws JsonProcessingException {
     when(graphQLClient.execute(
             eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
         .thenReturn(
@@ -481,7 +482,7 @@ class ReviewListingTest {
 
   /** The answer for {@code login} with each of the three lists it is asked for. */
   private void ownReviewsBy(String login, String approved, String dismissed, String pending)
-      throws JacksonException {
+      throws JsonProcessingException {
     when(graphQLClient.execute(
             eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
         .thenReturn(

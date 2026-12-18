@@ -22,10 +22,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
@@ -73,7 +73,7 @@ class FindingVerificationServiceTest {
   }
 
   private FindingVerificationService serviceWith(ReviewTokenLedger ledger) {
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
     return new FindingVerificationService(
         KeyEchoingVerifier.around(verifier),
         config,
@@ -3417,7 +3417,7 @@ class FindingVerificationServiceTest {
 
   /** The service reading the verifier's answer as it is, with no key added to a keyless verdict. */
   private FindingVerificationService serviceReadingVerdictsAsWritten() {
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
     return new FindingVerificationService(
         verifier,
         config,

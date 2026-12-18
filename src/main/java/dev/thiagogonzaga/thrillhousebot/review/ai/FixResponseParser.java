@@ -15,10 +15,10 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
+import java.io.IOException;
 
 /** Parses the {@link FixGenerator}'s raw JSON output into a {@link FixResponse}. */
 @ApplicationScoped
@@ -38,7 +38,7 @@ public class FixResponseParser {
     try {
       // Models sometimes wrap the JSON in ```json fences or leading prose.
       return mapper.readValue(ReviewResponseParser.extractJson(raw), FixResponse.class);
-    } catch (JacksonException e) {
+    } catch (IOException e) {
       throw new IllegalArgumentException("Model response is not valid fix JSON", e);
     }
   }

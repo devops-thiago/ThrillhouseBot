@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
@@ -23,7 +24,6 @@ import java.util.Map;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.JsonNode;
 
 /**
  * Looks up and resolves pull request review threads via GraphQL — the REST API can list inline
@@ -159,22 +159,22 @@ public class ReviewThreadService {
   /** Adds {@code node}'s thread under its root comment's id, when it names both. */
   private static void putThread(Map<Long, ThreadRef> threads, JsonNode node) {
     var firstComment = node.path("comments").path("nodes").path(0);
-    if (firstComment.path("databaseId").isNumber() && node.path("id").isString()) {
+    if (firstComment.path("databaseId").isNumber() && node.path("id").isTextual()) {
       var visibleRootId =
           firstComment.path("isMinimized").asBoolean()
               ? null
-              : firstComment.path("id").asString(null);
+              : firstComment.path("id").asText(null);
       threads.put(
           firstComment.path("databaseId").asLong(),
           new ThreadRef(
-              node.path("id").asString(), node.path("isResolved").asBoolean(), visibleRootId));
+              node.path("id").asText(), node.path("isResolved").asBoolean(), visibleRootId));
     }
   }
 
   /** The cursor of the next page, or null when this page is the last. */
   private static String nextCursor(JsonNode pageInfo) {
     return pageInfo.path("hasNextPage").asBoolean(false)
-        ? pageInfo.path("endCursor").asString(null)
+        ? pageInfo.path("endCursor").asText(null)
         : null;
   }
 
@@ -236,8 +236,8 @@ public class ReviewThreadService {
   private static String createdThreadId(JsonNode response) {
     var created =
         response.path("data").path("addPullRequestReviewThread").path("thread").path("id");
-    if (created.isString()) {
-      return created.asString();
+    if (created.isTextual()) {
+      return created.asText();
     }
     var refusal = GitHubGraphQLException.from(response.path(ERRORS));
     throw refusal.isThrottled() ? refusal.asHttpThrottle() : refusal;

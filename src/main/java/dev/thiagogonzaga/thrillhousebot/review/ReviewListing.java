@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
@@ -31,7 +32,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
-import tools.jackson.databind.JsonNode;
 
 /**
  * The pull request's reviews as the bot acts on them: the listing {@link
@@ -344,7 +344,7 @@ public class ReviewListing {
         return;
       }
       try {
-        page = olderDismissed(pull, login, page.path(PAGE_INFO).path(START_CURSOR).asString());
+        page = olderDismissed(pull, login, page.path(PAGE_INFO).path(START_CURSOR).asText());
       } catch (RuntimeException e) {
         Log.warnf(
             e,
@@ -364,7 +364,7 @@ public class ReviewListing {
 
   private static boolean hasPageBefore(JsonNode page) {
     var info = page.path(PAGE_INFO);
-    return info.path("hasPreviousPage").asBoolean() && info.path(START_CURSOR).isString();
+    return info.path("hasPreviousPage").asBoolean() && info.path(START_CURSOR).isTextual();
   }
 
   /**
@@ -384,7 +384,7 @@ public class ReviewListing {
     int unreadable = 0;
     for (JsonNode node : nodes) {
       // GitHub hands review ids out in order, and the REST dismissal takes this same id.
-      var id = node.path(FULL_DATABASE_ID).asString("");
+      var id = node.path(FULL_DATABASE_ID).asText("");
       if (!REVIEW_ID.matcher(id).matches()) {
         unreadable++;
       } else if (seen.add(Long.parseLong(id))) {
@@ -393,7 +393,7 @@ public class ReviewListing {
                 Long.parseLong(id),
                 "",
                 state,
-                node.path("commit").path("oid").asString(null),
+                node.path("commit").path("oid").asText(null),
                 // The answer names an App without the "[bot]" its REST login ends in.
                 new GitHubReviewClient.ReviewResponse.User(login)));
       }

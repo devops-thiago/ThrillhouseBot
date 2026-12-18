@@ -19,13 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * The open-findings manifest (#1433): what it carries, that it is the set the summary renders, and
@@ -33,7 +32,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 class FindingsManifestTest {
 
-  private static final ObjectMapper MAPPER = TestMappers.strict();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private static final Pattern LINE =
       Pattern.compile("^<!-- thrillhousebot:findings v=1 (.*) -->$");
@@ -109,19 +108,18 @@ class FindingsManifestTest {
     assertEquals(2, entries.size());
     var first = entries.get(0);
     assertEquals(
-        SuggestionFormatter.findingKey("src/A.java", 12, "NPE on load"),
-        first.get("key").asString());
-    assertEquals("src/A.java", first.get("file").asString());
+        SuggestionFormatter.findingKey("src/A.java", 12, "NPE on load"), first.get("key").asText());
+    assertEquals("src/A.java", first.get("file").asText());
     assertEquals(12, first.get("line").asInt());
-    assertEquals("high", first.get("risk").asString());
-    assertEquals("high", first.get("confidence").asString());
-    assertEquals("open", first.get("status").asString());
+    assertEquals("high", first.get("risk").asText());
+    assertEquals("high", first.get("confidence").asText());
+    assertEquals("open", first.get("status").asText());
     assertTrue(first.get("thread").asBoolean());
     assertTrue(first.get("hasSuggestion").asBoolean());
     assertFalse(first.get("carried").asBoolean());
     var second = entries.get(1);
-    assertEquals("medium", second.get("risk").asString());
-    assertEquals("low", second.get("confidence").asString());
+    assertEquals("medium", second.get("risk").asText());
+    assertEquals("low", second.get("confidence").asText());
     assertFalse(second.get("thread").asBoolean());
     assertFalse(second.get("hasSuggestion").asBoolean());
   }
@@ -134,9 +132,9 @@ class FindingsManifestTest {
     var entries = manifest(result(List.of(fresh), List.of(earlier)));
 
     assertEquals(2, entries.size());
-    assertEquals("src/Old.java", entries.get(0).get("file").asString());
+    assertEquals("src/Old.java", entries.get(0).get("file").asText());
     assertTrue(entries.get(0).get("carried").asBoolean());
-    assertEquals("src/New.java", entries.get(1).get("file").asString());
+    assertEquals("src/New.java", entries.get(1).get("file").asText());
     assertFalse(entries.get(1).get("carried").asBoolean());
   }
 
@@ -153,7 +151,7 @@ class FindingsManifestTest {
                 List.of()));
 
     var files = new ArrayList<String>();
-    entries.forEach(e -> files.add(e.get("file").asString()));
+    entries.forEach(e -> files.add(e.get("file").asText()));
     assertEquals(List.of("d", "c", "b", "a"), files);
   }
 
@@ -162,7 +160,7 @@ class FindingsManifestTest {
     var entries =
         manifest(result(List.of(finding(null, Confidence.HIGH, "a", 1, "t", null)), List.of()));
 
-    assertEquals("low", entries.get(0).get("risk").asString());
+    assertEquals("low", entries.get(0).get("risk").asText());
   }
 
   @Test
@@ -170,7 +168,7 @@ class FindingsManifestTest {
     var entries =
         manifest(result(List.of(finding(RiskLevel.HIGH, null, "a", 1, "t", null)), List.of()));
 
-    assertEquals("high", entries.get(0).get("confidence").asString());
+    assertEquals("high", entries.get(0).get("confidence").asText());
   }
 
   @Test
@@ -195,7 +193,7 @@ class FindingsManifestTest {
                     List.of()))
             .get(0)
             .get("file")
-            .asString());
+            .asText());
   }
 
   @Test
@@ -210,7 +208,7 @@ class FindingsManifestTest {
     assertFalse(line.contains("\t"));
     assertFalse(line.contains("\r"));
     assertFalse(line.contains("\u0001"));
-    assertEquals(path, manifest(result(findings, List.of())).get(0).get("file").asString());
+    assertEquals(path, manifest(result(findings, List.of())).get(0).get("file").asText());
   }
 
   @Test
@@ -220,7 +218,7 @@ class FindingsManifestTest {
             result(
                 List.of(finding(RiskLevel.HIGH, Confidence.HIGH, null, 1, "t", null)), List.of()));
 
-    assertEquals("", entries.get(0).get("file").asString());
+    assertEquals("", entries.get(0).get("file").asText());
   }
 
   @Test
@@ -260,6 +258,6 @@ class FindingsManifestTest {
     var array = line.substring(line.indexOf('['), line.length() - " -->".length());
     var entries = MAPPER.readTree(array);
     assertEquals(FindingsManifest.MAX_ENTRIES, entries.size());
-    entries.forEach(e -> assertEquals("high", e.get("risk").asString()));
+    entries.forEach(e -> assertEquals("high", e.get("risk").asText()));
   }
 }

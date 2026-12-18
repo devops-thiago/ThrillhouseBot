@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -68,7 +68,7 @@ class WriteAccessGatesTest {
 
   private static final String PATCH = "@@ -10,1 +10,1 @@\n-old\n+new";
 
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
 
   private static GitHubReviewClient.PullRequestComment root() {
     return new GitHubReviewClient.PullRequestComment(

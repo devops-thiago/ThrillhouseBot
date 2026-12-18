@@ -29,7 +29,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -100,7 +100,7 @@ class SecurityScanTest {
 
   /** Every text the bot stores or posts for a finding set: persisted JSON and each comment body. */
   private static String everySurface(ReviewResponse response) throws Exception {
-    var sb = new StringBuilder(TestMappers.strict().writeValueAsString(response));
+    var sb = new StringBuilder(new ObjectMapper().writeValueAsString(response));
     var formatter = new SuggestionFormatter();
     for (var finding : response.findings()) {
       sb.append('\n')

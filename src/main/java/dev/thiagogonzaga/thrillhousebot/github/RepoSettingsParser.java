@@ -15,8 +15,10 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
-import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -37,9 +39,6 @@ import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.SequenceNode;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Parses the YAML in a repository's {@code .github/thrillhousebot.yml} into {@link RepoSettings}.
@@ -120,7 +119,7 @@ final class RepoSettingsParser {
   static final int MAX_ARTIFACT_NAME_LENGTH = 256;
 
   /** Converts the loaded object graph to a tree; no YAML of its own is parsed through it. */
-  private static final ObjectMapper MAPPER = JsonMappers.create();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private RepoSettingsParser() {}
 
@@ -331,7 +330,7 @@ final class RepoSettingsParser {
       case MISSING, NULL -> List.of();
       case ARRAY -> sanitize(scalarEntries(node), source);
       // A lone scalar is split on commas, matching how the global key is written as an env var.
-      case STRING -> sanitize(splitPatternList(node.asString()), source);
+      case STRING -> sanitize(splitPatternList(node.asText()), source);
       default -> {
         log.warn("Repository config {}: review.ignored-files is not a list; ignoring it", source);
         yield List.of();
@@ -354,7 +353,7 @@ final class RepoSettingsParser {
       log.warn("Repository config {}: review.coverage-artifact is not a name; ignoring it", source);
       return "";
     }
-    var name = node.asString().trim();
+    var name = node.asText().trim();
     if (name.length() > MAX_ARTIFACT_NAME_LENGTH) {
       log.warn("Repository config {}: dropping an over-long coverage-artifact name", source);
       return "";
@@ -376,7 +375,7 @@ final class RepoSettingsParser {
           "Repository config {}: review.language is not a language tag; using English", source);
       return "";
     }
-    var raw = node.asString();
+    var raw = node.asText();
     var normalized = ReviewLanguage.normalize(raw);
     if (normalized.isEmpty()) {
       var safeRaw = LogSafe.oneLine(raw);
@@ -402,7 +401,7 @@ final class RepoSettingsParser {
       log.warn("Repository config {}: review.check-fail-on is not a scalar; ignoring it", source);
       return null;
     }
-    return node.asString().strip().toLowerCase(Locale.ROOT);
+    return node.asText().strip().toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -453,8 +452,8 @@ final class RepoSettingsParser {
     var instructionsNode = element.path("instructions");
     // Two shapes of "no value" have to be told apart. A key written out with nothing after it
     // (`path:`) reaches us as an empty string and is caught by the blank check below; an explicit
-    // `path: null` (or `path: ~`) is a NullNode, which is no glob anybody wrote, so isScalar()
-    // rejects it before it can be read as a pattern.
+    // `path: null` (or `path: ~`) is a NullNode, whose asText() is the literal "null" — a glob
+    // nobody wrote — so isScalar() rejects it before it can be trimmed into a usable pattern.
     if (!isScalar(pathNode) || !isScalar(instructionsNode)) {
       log.warn(
           "Repository config {}: skipping a path-instructions entry without a scalar"
@@ -462,8 +461,8 @@ final class RepoSettingsParser {
           source);
       return null;
     }
-    var path = pathNode.asString().trim();
-    var instructions = instructionsNode.asString().strip();
+    var path = pathNode.asText().trim();
+    var instructions = instructionsNode.asText().strip();
     if (path.isEmpty() || instructions.isEmpty()) {
       log.warn(
           "Repository config {}: skipping a path-instructions entry with a blank field", source);

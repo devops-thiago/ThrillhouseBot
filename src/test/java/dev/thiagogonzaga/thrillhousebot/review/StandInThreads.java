@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -35,7 +35,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.function.UnaryOperator;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * Fixtures for the #1631 tests: an open finding carried from an earlier round is held to the
@@ -52,7 +51,7 @@ final class StandInThreads {
 
   private StandInThreads() {}
 
-  static final ObjectMapper MAPPER = TestMappers.strict();
+  static final ObjectMapper MAPPER = new ObjectMapper();
 
   static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
 

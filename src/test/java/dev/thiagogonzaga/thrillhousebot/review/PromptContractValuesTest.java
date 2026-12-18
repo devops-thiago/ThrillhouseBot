@@ -21,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixGeneratorPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FixResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
@@ -40,7 +41,6 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
-import tools.jackson.core.JacksonException;
 
 /**
  * The values a prompt tells the model to write are the values the code reads. Each list here is
@@ -121,7 +121,7 @@ class PromptContractValuesTest {
     var verdict = new LinkedHashMap<String, Object>();
     jsonNames(ReviewResponse.CriterionVerdict.class).forEach(name -> verdict.put(name, "met"));
     try {
-      var mapper = TestMappers.strict();
+      var mapper = new ObjectMapper();
       return new ReviewResponseParser(mapper)
           .parse(
               mapper.writeValueAsString(
@@ -132,7 +132,7 @@ class PromptContractValuesTest {
                       List.of(),
                       "linked_issue_criteria",
                       List.of(verdict))));
-    } catch (JacksonException e) {
+    } catch (JsonProcessingException e) {
       throw new IllegalStateException(e);
     }
   }
@@ -168,7 +168,7 @@ class PromptContractValuesTest {
 
   /** The statuses of {@code candidates} the follow-up analysis keeps from a model's answer. */
   private static Set<String> keptStatuses(Set<String> candidates) {
-    var analyzer = new FollowUpAnalyzer(TestMappers.strict());
+    var analyzer = new FollowUpAnalyzer(new ObjectMapper());
     var asked = new ArrayList<ReviewResponse.PreviousFindingStatus>();
     candidates.forEach(
         status ->

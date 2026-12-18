@@ -33,10 +33,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
 import java.io.IOException;
@@ -113,7 +113,7 @@ class SummaryVerificationServiceTest {
     return new SummaryVerificationService(
         verifier,
         config,
-        TestMappers.strict(),
+        new ObjectMapper(),
         ledger,
         TestResponseCaps.defaults(),
         new TokenCounter());

@@ -22,7 +22,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -31,7 +31,6 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
-import tools.jackson.databind.ObjectMapper;
 
 /** Shared mock wiring and {@link AuthResource} construction for dashboard auth tests. */
 final class AuthResourceTestFixtures {
@@ -45,7 +44,7 @@ final class AuthResourceTestFixtures {
     final DashboardAccessChecker accessChecker = mock(DashboardAccessChecker.class);
     final DashboardSessionStore sessionStore = mock(DashboardSessionStore.class);
     final HttpClient httpClient = mock(HttpClient.class);
-    final ObjectMapper objectMapper = TestMappers.strict();
+    final ObjectMapper objectMapper = new ObjectMapper();
 
     private Context(Supplier<Instant> clock) {
       // An in-memory stand-in for the persisted store: same create/find/invalidate/endRejected

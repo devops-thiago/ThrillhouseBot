@@ -15,13 +15,13 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.util.LinkedHashSet;
 import java.util.regex.Pattern;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
  * A GraphQL operation GitHub answered without doing it. GraphQL reports a refusal in the response's
@@ -63,12 +63,12 @@ public final class GitHubGraphQLException extends RuntimeException {
     var messages = new LinkedHashSet<String>();
     var throttled = false;
     for (var error : errors) {
-      var message = LogSafe.oneLine(error.path("message").asString(""));
+      var message = LogSafe.oneLine(error.path("message").asText(""));
       if (!message.isEmpty()) {
         messages.add(message);
       }
       throttled |=
-          "RATE_LIMITED".equals(error.path("type").asString(""))
+          "RATE_LIMITED".equals(error.path("type").asText(""))
               || THROTTLE_WORDING.matcher(message).find();
     }
     var refusal = messages.isEmpty() ? "no data and no error message" : String.join("; ", messages);

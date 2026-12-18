@@ -29,7 +29,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -1359,7 +1358,7 @@ class VerdictBuilderTest {
     var realBuilder =
         new VerdictBuilder(
             summaryGenerator,
-            new FollowUpAnalyzer(TestMappers.strict()),
+            new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             BlockingStrictness.BALANCED);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
@@ -1378,7 +1377,7 @@ class VerdictBuilderTest {
     var realBuilder =
         new VerdictBuilder(
             summaryGenerator,
-            new FollowUpAnalyzer(TestMappers.strict()),
+            new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             BlockingStrictness.BALANCED);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
@@ -1570,7 +1569,7 @@ class VerdictBuilderTest {
   private static VerdictBuilder builderWithRealAnalyzer(PrSummaryGenerator summaryGenerator) {
     return new VerdictBuilder(
         summaryGenerator,
-        new FollowUpAnalyzer(TestMappers.strict()),
+        new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         BlockingStrictness.BALANCED);
   }

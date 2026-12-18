@@ -21,7 +21,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -88,7 +88,7 @@ class PrImprovementServiceTest {
 
   private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
   private final SuggestionFormatter suggestionFormatter = new SuggestionFormatter();
-  private final ImprovementParser parser = new ImprovementParser(TestMappers.strict());
+  private final ImprovementParser parser = new ImprovementParser(new ObjectMapper());
 
   private PrImprovementService service;
 

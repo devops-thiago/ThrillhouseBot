@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -390,7 +390,7 @@ class OpenSetRoundsTest {
     var capped =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
-            new FollowUpAnalyzer(TestMappers.strict()),
+            new FollowUpAnalyzer(new ObjectMapper()),
             FollowUpRounds.BOT,
             config);
     var copy =

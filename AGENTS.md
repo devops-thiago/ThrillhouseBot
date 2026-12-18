@@ -2459,21 +2459,6 @@ structured command replies, and generator output) must preserve these invariants
   not. `PlainHttpDefaultTest` pins the shipped default and `HttpsListenerTest` boots with a
   certificate.
 
-## JSON mappers
-
-- The code uses Jackson 3 (`tools.jackson`); the annotations stay in
-  `com.fasterxml.jackson.annotation`. Jackson 2 is still on the classpath through LangChain4j:
-  do not import `com.fasterxml.jackson.databind` or `.core`, an `ObjectMapper` of that package is
-  not a bean.
-- Never write `new ObjectMapper()`. `config/JsonMappers` holds the settings every mapper shares
-  (declaration-order properties, enums by name, no failure on trailing text or on `null` for a
-  primitive) and applies them to the injected mapper; code that is not handed that one calls
-  `JsonMappers.create()`, and a test calls `TestMappers.strict()`, which also fails on an unknown
-  property.
-- A Jackson failure is a `JacksonException`, which is unchecked: a `catch (IOException e)` no
-  longer catches it. On a `JsonNode`, `asString()` throws for an object or an array; pass a
-  default (`asString("")`) where the value comes from a model or a repository file.
-
 ## Native image
 
 - The production image is GraalVM native. A class Jackson binds by reflection (a record the bot

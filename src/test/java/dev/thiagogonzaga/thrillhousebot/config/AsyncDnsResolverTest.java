@@ -23,7 +23,7 @@ import io.netty.resolver.DefaultAddressResolverGroup;
 import io.netty.resolver.dns.DnsAddressResolverGroup;
 import io.quarkus.test.junit.QuarkusTest;
 import io.vertx.core.Vertx;
-import io.vertx.core.internal.VertxInternal;
+import io.vertx.core.impl.VertxInternal;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.junit.jupiter.api.Test;
@@ -46,7 +46,7 @@ class AsyncDnsResolverTest {
 
   @Test
   void hostnamesResolveThroughTheAsyncResolverNotTheBlockingJdkOne() {
-    var group = ((VertxInternal) vertx).nameResolver().nettyAddressResolverGroup();
+    var group = ((VertxInternal) vertx).nettyAddressResolverGroup();
 
     assertNotSame(DefaultAddressResolverGroup.INSTANCE, group);
     assertInstanceOf(DnsAddressResolverGroup.class, group);

@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.service.Result;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
@@ -30,8 +32,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * The opt-in summary verification step (#1078, {@code REVIEW_SUMMARY_VERIFICATION_ENABLED}, off by
@@ -375,7 +375,7 @@ public class SummaryVerificationService {
   }
 
   /** The findings as the call reads them: location, grade, title and description. */
-  private String findingsJson(List<ReviewResponse.Finding> findings) {
+  private String findingsJson(List<ReviewResponse.Finding> findings) throws IOException {
     var rows = new ArrayList<LinkedHashMap<String, Object>>();
     for (var finding : findings) {
       var row = new LinkedHashMap<String, Object>();
@@ -419,10 +419,10 @@ public class SummaryVerificationService {
     }
     var ids = new LinkedHashMap<String, Verdict>();
     for (var entry : root.path(ROOT_KEY)) {
-      var id = entry.path("id").asString("").strip();
-      var evidence = entry.path("evidence").asString("").strip();
+      var id = entry.path("id").asText("").strip();
+      var evidence = entry.path("evidence").asText("").strip();
       if (!id.isEmpty() && !evidence.isEmpty()) {
-        var source = SummaryStatements.Source.of(entry.path("source").asString(null));
+        var source = SummaryStatements.Source.of(entry.path("source").asText(null));
         ids.putIfAbsent(id.toUpperCase(Locale.ROOT), new Verdict(evidence, source));
       }
     }

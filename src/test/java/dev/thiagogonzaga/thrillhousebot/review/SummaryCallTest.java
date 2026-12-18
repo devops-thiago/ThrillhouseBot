@@ -29,8 +29,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
@@ -45,8 +46,6 @@ import java.util.List;
 import java.util.logging.Level;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * Unit tests for {@link SummaryCall} on its own (#1787). The summary step as a review reaches it,
@@ -68,11 +67,11 @@ class SummaryCallTest {
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
-        new TruncatedResponseSalvager(TestMappers.strict()));
+        new TruncatedResponseSalvager(new ObjectMapper()));
   }
 
   private SummaryCall summaryCall() {
-    return summaryCall(SummaryVerificationService.disabled(), TestMappers.strict());
+    return summaryCall(SummaryVerificationService.disabled(), new ObjectMapper());
   }
 
   private static ReviewSession session() {
@@ -223,7 +222,7 @@ class SummaryCallTest {
         .thenReturn(new ReviewResponse(List.of(), List.of(), written));
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
 
-    summaryCall(verification, TestMappers.strict())
+    summaryCall(verification, new ObjectMapper())
         .withSummary(
             session,
             oneFinding(),
@@ -253,7 +252,8 @@ class SummaryCallTest {
   @Test
   void aResultThatCannotBeWrittenIsStoredAsLost() throws Exception {
     var throwingMapper = mock(ObjectMapper.class);
-    when(throwingMapper.writeValueAsString(any())).thenThrow(new JacksonException("boom") {});
+    when(throwingMapper.writeValueAsString(any()))
+        .thenThrow(new JsonProcessingException("boom") {});
     var session = session();
     session.setAiResponseJson("{\"draft\":true}");
 

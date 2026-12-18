@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 class FindingBuilderTest {
@@ -107,7 +107,7 @@ class FindingBuilderTest {
 
   @Test
   void aStoredFindingIsReadAndWrittenBackUnchanged() throws Exception {
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
 
     var read = mapper.readValue(STORED_FINDING, ReviewResponse.Finding.class);
     var written = mapper.writeValueAsString(full());

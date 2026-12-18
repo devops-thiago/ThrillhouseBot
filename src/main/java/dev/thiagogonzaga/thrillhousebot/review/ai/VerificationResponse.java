@@ -16,16 +16,17 @@
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import io.quarkus.runtime.annotations.RegisterForReflection;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import tools.jackson.core.JsonParser;
-import tools.jackson.databind.DeserializationContext;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ValueDeserializer;
-import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * Verdicts returned by the finding verifier, keyed by the candidate finding's 1-based id and the
@@ -91,10 +92,11 @@ public record VerificationResponse(List<Verdict> verdicts) {
    * (code sent as a list of lines), anything else as absent.
    */
   @RegisterForReflection
-  public static final class LenientText extends ValueDeserializer<String> {
+  public static final class LenientText extends JsonDeserializer<String> {
 
     @Override
-    public String deserialize(JsonParser parser, DeserializationContext context) {
+    public String deserialize(JsonParser parser, DeserializationContext context)
+        throws IOException {
       var lines = texts(parser.readValueAsTree());
       return lines.isEmpty() ? null : String.join("\n", lines);
     }
@@ -102,10 +104,11 @@ public record VerificationResponse(List<Verdict> verdicts) {
 
   /** Reads a list of strings leniently: one string as a list of one, any non-string skipped. */
   @RegisterForReflection
-  public static final class LenientTextList extends ValueDeserializer<List<String>> {
+  public static final class LenientTextList extends JsonDeserializer<List<String>> {
 
     @Override
-    public List<String> deserialize(JsonParser parser, DeserializationContext context) {
+    public List<String> deserialize(JsonParser parser, DeserializationContext context)
+        throws IOException {
       return texts(parser.readValueAsTree());
     }
   }
@@ -113,12 +116,12 @@ public record VerificationResponse(List<Verdict> verdicts) {
   /** The string {@code node} is, or the string elements of the array it is, in order. */
   static List<String> texts(JsonNode node) {
     var texts = new ArrayList<String>();
-    if (node.isString()) {
-      texts.add(node.asString());
+    if (node.isTextual()) {
+      texts.add(node.asText());
     } else if (node.isArray()) {
       for (var element : node) {
-        if (element.isString()) {
-          texts.add(element.asString());
+        if (element.isTextual()) {
+          texts.add(element.asText());
         }
       }
     }

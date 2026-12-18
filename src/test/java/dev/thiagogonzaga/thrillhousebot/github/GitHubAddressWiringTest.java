@@ -100,7 +100,7 @@ class GitHubAddressWiringTest {
     extension.getInstallationClient(7).getRepository("octo/repo");
     try (var graphql = extension.getInstallationGraphQLClient(7)) {
       assertEquals(
-          "bot", graphql.executeSync(QUERY).getData().path("viewer").path("login").asString());
+          "bot", graphql.executeSync(QUERY).getData().getJsonObject("viewer").getString("login"));
     }
 
     assertReceived("GET /api/v3/app", "Bearer ");

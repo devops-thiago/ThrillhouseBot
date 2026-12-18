@@ -32,8 +32,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.CreatePullRequestCommentRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.CreateReviewRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
@@ -947,7 +947,7 @@ class GitHubReviewClientTest {
   @Test
   void aReviewResponseReadsItsGraphQLNodeId() throws Exception {
     var review =
-        TestMappers.strict()
+        new ObjectMapper()
             .readValue(
                 "{\"id\":9,\"body\":\"\",\"state\":\"PENDING\",\"commit_id\":\"sha\","
                     + "\"user\":null,\"node_id\":\"PRR_kwDO\"}",

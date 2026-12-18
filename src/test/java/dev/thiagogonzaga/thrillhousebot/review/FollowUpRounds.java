@@ -15,7 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -35,7 +35,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * A pull request reviewed round after round, each round fed what the round before it left: the
@@ -48,7 +47,7 @@ final class FollowUpRounds {
 
   static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
 
-  private static final ObjectMapper MAPPER = TestMappers.strict();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
   private static final GitHubReviewClient.ReviewResponse.User MAINTAINER =

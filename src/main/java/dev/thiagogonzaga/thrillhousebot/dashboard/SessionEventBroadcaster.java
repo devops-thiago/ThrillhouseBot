@@ -16,6 +16,8 @@
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -31,8 +33,6 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 @ApplicationScoped
 public final class SessionEventBroadcaster {
@@ -149,7 +149,7 @@ public final class SessionEventBroadcaster {
   private String serialize(SessionEvent event) {
     try {
       return mapper.writeValueAsString(event);
-    } catch (JacksonException e) {
+    } catch (JsonProcessingException e) {
       log.error("Failed to serialize session event", e);
       return null;
     }

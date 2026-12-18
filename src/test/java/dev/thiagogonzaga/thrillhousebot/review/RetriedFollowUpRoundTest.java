@@ -27,7 +27,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -62,7 +62,6 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * #939, end to end on ThrillhouseBot-test#146's shape: round one posted its findings (two of them
@@ -89,7 +88,7 @@ class RetriedFollowUpRoundTest {
       "pub fn sync_sensors() { let page = fetch(1); store(page); }";
   private static final String COPY_LINE = "COPY target/release/coldchain /app/coldchain";
 
-  private final ObjectMapper mapper = TestMappers.strict();
+  private final ObjectMapper mapper = new ObjectMapper();
   private final String token = new FakeCredentials(939).githubToken();
   private final SecurityScan scan = new SecurityScan(true, true, 3.5, List.of());
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(mapper);

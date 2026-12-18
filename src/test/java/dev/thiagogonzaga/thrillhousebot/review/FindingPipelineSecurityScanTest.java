@@ -26,7 +26,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -96,9 +96,9 @@ class FindingPipelineSecurityScanTest {
         new FindingVerificationService(
             mock(FindingVerifier.class),
             config,
-            TestMappers.strict(),
+            new ObjectMapper(),
             tokenLedger,
-            new TruncatedResponseSalvager(TestMappers.strict()),
+            new TruncatedResponseSalvager(new ObjectMapper()),
             TestResponseCaps.defaults());
 
     pipeline =
@@ -114,12 +114,12 @@ class FindingPipelineSecurityScanTest {
                 new TokenCounter()),
             new FindingDeduplicator(),
             followUpAnalyzer,
-            TestMappers.strict(),
+            new ObjectMapper(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
-            new TruncatedResponseSalvager(TestMappers.strict()),
+            new TruncatedResponseSalvager(new ObjectMapper()),
             ReviewDimensionRouter.disabled(),
             new SecurityScan(true, true, 3.5, List.of()),
             SummaryVerificationService.disabled(),

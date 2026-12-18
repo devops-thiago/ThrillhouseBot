@@ -15,11 +15,21 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
-import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -31,17 +41,6 @@ import java.util.StringJoiner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.json.JsonFactory;
-import tools.jackson.core.json.JsonReadFeature;
-import tools.jackson.databind.DatabindException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.introspect.BeanPropertyDefinition;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ArrayNode;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 @ApplicationScoped
 public class ReviewResponseParser {
@@ -126,12 +125,10 @@ public class ReviewResponseParser {
   @Inject
   public ReviewResponseParser(ObjectMapper mapper) {
     this.mapper = mapper;
-    var summaryType = mapper.constructType(ReviewResponse.Summary.class);
-    var introspector = mapper.deserializationConfig().classIntrospectorInstance();
     this.summaryFields =
-        introspector
-            .introspectForDeserialization(
-                summaryType, introspector.introspectClassAnnotations(summaryType))
+        mapper
+            .getDeserializationConfig()
+            .introspect(mapper.constructType(ReviewResponse.Summary.class))
             .findProperties()
             .stream()
             .map(BeanPropertyDefinition::getName)
@@ -200,7 +197,7 @@ public class ReviewResponseParser {
     ReviewResponse response;
     try {
       response = mapper.treeToValue(root, ReviewResponse.class);
-    } catch (JacksonException e) {
+    } catch (JsonProcessingException e) {
       response = parseWithoutSummary(root, e);
     }
     return verdicts.isEmpty() ? response : response.withLinkedIssueCriteria(verdicts);
@@ -230,9 +227,7 @@ public class ReviewResponseParser {
   /** {@code node}'s non-blank text field {@code name}, or {@code null}. */
   private static String textOf(JsonNode node, String name) {
     var value = node.get(name);
-    return value != null && value.isString() && !value.asString().isBlank()
-        ? value.asString()
-        : null;
+    return value != null && value.isTextual() && !value.asText().isBlank() ? value.asText() : null;
   }
 
   /**
@@ -327,7 +322,7 @@ public class ReviewResponseParser {
     try (var parser = mapper.createParser(json.substring(start))) {
       JsonNode node = mapper.readTree(parser);
       return new Document(node, start + (int) parser.currentLocation().getCharOffset());
-    } catch (JacksonException e) {
+    } catch (IOException e) {
       throw new IllegalArgumentException("Model response is not valid review JSON", e);
     }
   }
@@ -501,7 +496,7 @@ public class ReviewResponseParser {
    * ReviewResponse#summary()} null-guards it. If the failure was not confined to the summary,
    * report the original mapping error.
    */
-  private ReviewResponse parseWithoutSummary(JsonNode root, JacksonException cause) {
+  private ReviewResponse parseWithoutSummary(JsonNode root, JsonProcessingException cause) {
     if (root instanceof ObjectNode rootObject && rootObject.hasNonNull(SUMMARY)) {
       var withoutSummary = rootObject.deepCopy();
       withoutSummary.remove(SUMMARY);
@@ -512,7 +507,7 @@ public class ReviewResponseParser {
                 + " kept %d finding(s). Mapping error: %s",
             salvaged.findings().size(), cause.getMessage());
         return salvaged;
-      } catch (JacksonException _) {
+      } catch (JsonProcessingException _) {
         // The failure was not confined to the summary — fall through to the original error.
       }
     }
@@ -525,8 +520,8 @@ public class ReviewResponseParser {
    * exception type callers catch, but say so in the message (with the failing path) so the two
    * failure classes are distinguishable in the logs.
    */
-  static IllegalArgumentException schemaMismatch(JacksonException cause) {
-    if (cause instanceof DatabindException mapping) {
+  static IllegalArgumentException schemaMismatch(JsonProcessingException cause) {
+    if (cause instanceof JsonMappingException mapping) {
       return new IllegalArgumentException(
           "Model response was valid JSON but did not match the review schema at "
               + mapping.getPathReference(),
@@ -588,7 +583,7 @@ public class ReviewResponseParser {
           || (value.isIntegralNumber() && value.canConvertToInt())) {
         continue;
       }
-      var number = value.isString() ? parseCount(value.asString()) : null;
+      var number = value.isTextual() ? parseCount(value.asText()) : null;
       if (number != null) {
         summary.put(field, number.intValue());
         coerced++;
@@ -648,7 +643,7 @@ public class ReviewResponseParser {
     if (value.isObject()) {
       item.setAll((ObjectNode) value);
     } else {
-      item.put(STATUS, value.asString(""));
+      item.put(STATUS, value.asText());
     }
     if (!item.has("id")) {
       item.put("id", parseFindingId(key));
@@ -691,7 +686,7 @@ public class ReviewResponseParser {
         // Already-conforming arrays stay untouched
         return;
       }
-    } else if (gaps.isString()) {
+    } else if (gaps.isTextual()) {
       normalized.add(gaps);
     } else {
       normalized.add(flattenGap(gaps));
@@ -707,7 +702,7 @@ public class ReviewResponseParser {
   private static boolean flattenInto(ArrayNode normalized, JsonNode gaps) {
     var changed = false;
     for (var gap : gaps) {
-      if (gap.isString() || gap.isNull()) {
+      if (gap.isTextual() || gap.isNull()) {
         normalized.add(gap);
       } else {
         normalized.add(flattenGap(gap));
@@ -721,23 +716,23 @@ public class ReviewResponseParser {
    * Flattens one mis-shaped gap element to a string: objects join their string-valued fields {@code
    * ": "}-separated in a stable order — {@code "claim"} first when present (the field the
    * production shape led with), then the rest in emission order; non-string scalars flatten via
-   * {@code asString()}; arrays, and objects without any string-valued field, degrade to their JSON
+   * {@code asText()}; arrays, and objects without any string-valued field, degrade to their JSON
    * text. Non-string members of an object that does have string-valued fields (e.g. {@code line:
    * 42}) are dropped by design — the gap list renders prose, and the string fields carry it.
    */
   private static String flattenGap(JsonNode gap) {
     if (!gap.isObject()) {
-      return gap.isValueNode() ? gap.asString() : gap.toString();
+      return gap.isValueNode() ? gap.asText() : gap.toString();
     }
     var parts = new ArrayList<String>();
     var claim = gap.get("claim");
-    if (claim != null && claim.isString()) {
-      parts.add(claim.asString());
+    if (claim != null && claim.isTextual()) {
+      parts.add(claim.asText());
     }
     parts.addAll(
         gap.properties().stream()
-            .filter(entry -> entry.getValue().isString() && !"claim".equals(entry.getKey()))
-            .map(entry -> entry.getValue().asString())
+            .filter(entry -> entry.getValue().isTextual() && !"claim".equals(entry.getKey()))
+            .map(entry -> entry.getValue().asText())
             .toList());
     return parts.isEmpty() ? gap.toString() : String.join(": ", parts);
   }
@@ -811,17 +806,17 @@ public class ReviewResponseParser {
    * the node is not a string or its text is not such a document.
    */
   private JsonNode embeddedJson(JsonNode fileSummaries) {
-    if (!fileSummaries.isString()) {
+    if (!fileSummaries.isTextual()) {
       return null;
     }
-    var text = fileSummaries.asString().strip();
+    var text = fileSummaries.asText().strip();
     if (!text.startsWith("[") && !text.startsWith("{")) {
       return null;
     }
     try {
       // A document that opens on a bracket or a brace reads as an array or an object.
       return mapper.readTree(text);
-    } catch (JacksonException _) {
+    } catch (JsonProcessingException _) {
       return null;
     }
   }
@@ -847,11 +842,11 @@ public class ReviewResponseParser {
       if (field.isMissingNode()) {
         field = root.path(FILE_SUMMARIES);
       }
-      if (!field.isString() || field.asString().isBlank() || embeddedJson(field) != null) {
+      if (!field.isTextual() || field.asText().isBlank() || embeddedJson(field) != null) {
         return Optional.empty();
       }
-      return Optional.of(field.asString());
-    } catch (RuntimeException _) {
+      return Optional.of(field.asText());
+    } catch (JsonProcessingException | RuntimeException _) {
       return Optional.empty();
     }
   }
@@ -943,7 +938,7 @@ public class ReviewResponseParser {
    */
   private static boolean conformsToFileSummarySchema(JsonNode fileSummaries) {
     for (var entry : fileSummaries) {
-      if (!entry.isObject() || !entry.path(PATH).isString() || !entry.path(SUMMARY).isString()) {
+      if (!entry.isObject() || !entry.path(PATH).isTextual() || !entry.path(SUMMARY).isTextual()) {
         return false;
       }
     }
@@ -972,13 +967,13 @@ public class ReviewResponseParser {
     if (value.isObject()) {
       path = firstTextual(value, PATH_KEYS, path);
       summary = firstTextual(value, SUMMARY_KEYS, null);
-    } else if (value.isString() && key != null) {
-      summary = value.asString();
-    } else if (value.isString()) {
-      var separator = value.asString().indexOf(':');
+    } else if (value.isTextual() && key != null) {
+      summary = value.asText();
+    } else if (value.isTextual()) {
+      var separator = value.asText().indexOf(':');
       if (separator >= 0) {
-        path = value.asString().substring(0, separator);
-        summary = value.asString().substring(separator + 1);
+        path = value.asText().substring(0, separator);
+        summary = value.asText().substring(separator + 1);
       }
     }
     if (usable(path) && usable(summary)) {
@@ -998,8 +993,8 @@ public class ReviewResponseParser {
   private static String firstTextual(JsonNode node, List<String> keys, String fallback) {
     for (var key : keys) {
       var value = node.get(key);
-      if (value != null && value.isString()) {
-        return value.asString();
+      if (value != null && value.isTextual()) {
+        return value.asText();
       }
     }
     return fallback;
@@ -1070,12 +1065,8 @@ public class ReviewResponseParser {
   private static final JsonFactory PROBE_FACTORY =
       JsonFactory.builder().enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS).build();
 
-  /**
-   * Reads an array candidate's tree, to tell whether it is finding-shaped. The array is one
-   * document of a longer body, so what follows it is not an error.
-   */
-  private static final ObjectMapper PROBE_MAPPER =
-      JsonMappers.configure(JsonMapper.builder(PROBE_FACTORY)).build();
+  /** Reads an array candidate's tree, to tell whether it is finding-shaped. */
+  private static final ObjectMapper PROBE_MAPPER = new ObjectMapper(PROBE_FACTORY);
 
   /**
    * Like {@link #extractJson(String)}, but anchored on the answer rather than on the first bracket
@@ -1353,7 +1344,7 @@ public class ReviewResponseParser {
         var end = start + (int) parser.currentLocation().getCharOffset();
         charsParsed += end - start;
         return end;
-      } catch (JacksonException e) {
+      } catch (IOException e) {
         if (endsAtTheCut(e, chars, start)) {
           charsParsed += chars.length - start;
           return CUT;
@@ -1415,22 +1406,25 @@ public class ReviewResponseParser {
    * Where a failed parse that began at {@code start} stopped, as an index into the body; {@code
    * start} itself when the failure carries no location, which only a non-parse failure lacks.
    */
-  static int failureOffset(JacksonException failure, int start) {
-    var offset = failure.getLocation().getCharOffset();
-    return offset < 0 ? start : start + (int) offset;
+  static int failureOffset(IOException failure, int start) {
+    if (failure instanceof JsonProcessingException parseError && parseError.getLocation() != null) {
+      return start + (int) parseError.getLocation().getCharOffset();
+    }
+    return start;
   }
 
   /**
    * Whether a parse of the object at {@code start} failed only because the input ended. Jackson
    * says so in more than one way: an end inside a string or before a closing brace raises {@link
-   * tools.jackson.core.exc.UnexpectedEndOfInputException} at the end of input, an end just after a
-   * comma raises a plain parse error there, and an end inside {@code true}, {@code false} or {@code
-   * null} raises one at the start of the partial literal. So the test is what lies past the error's
+   * com.fasterxml.jackson.core.io.JsonEOFException} at the end of input, an end just after a comma
+   * raises a plain parse error there, and an end inside {@code true}, {@code false} or {@code null}
+   * raises one at the start of the partial literal. So the test is what lies past the error's
    * location: nothing, or the start of a literal. Anything but a parse error with a location is not
    * a cut; the probe's input is an in-memory array, so no other failure is expected.
    */
-  static boolean endsAtTheCut(JacksonException failure, char[] chars, int start) {
-    if (failure.getLocation().getCharOffset() < 0) {
+  static boolean endsAtTheCut(IOException failure, char[] chars, int start) {
+    if (!(failure instanceof JsonProcessingException parseError)
+        || parseError.getLocation() == null) {
       return false;
     }
     var at = failureOffset(failure, start);

@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -152,7 +152,7 @@ class ReviewResponseTest {
          "file_summaries": [{"path": "src/A.java", "summary": "adds guard"}]}}
         """;
 
-    var response = TestMappers.strict().readValue(json, ReviewResponse.class);
+    var response = new ObjectMapper().readValue(json, ReviewResponse.class);
 
     assertEquals(1, response.summary().fileSummaries().size());
     assertEquals("src/A.java", response.summary().fileSummaries().get(0).path());
@@ -167,7 +167,7 @@ class ReviewResponseTest {
          "walkthrough_diagram": "flowchart TD\\n A-->B"}}
         """;
 
-    var response = TestMappers.strict().readValue(json, ReviewResponse.class);
+    var response = new ObjectMapper().readValue(json, ReviewResponse.class);
 
     assertEquals("flowchart TD\n A-->B", response.summary().walkthroughDiagram());
   }
@@ -179,7 +179,7 @@ class ReviewResponseTest {
     var response = new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts);
 
     assertEquals(verdicts, response.withClosedEarlierRound(List.of()).linkedIssueCriteria());
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
     assertTrue(mapper.writeValueAsString(response).contains("\"linked_issue_criteria\""));
     assertFalse(
         mapper
@@ -194,12 +194,12 @@ class ReviewResponseTest {
 
   @Test
   void aStoredVerdictKeepsItsIssueAndHeadUnderTheStoredNames() throws Exception {
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
     var stored = new ReviewResponse.CriterionVerdict("c", "unmet", "e", "o/r#9", "abc");
 
     var written = mapper.readTree(mapper.writeValueAsString(stored));
-    assertEquals("o/r#9", written.path("issue").asString());
-    assertEquals("abc", written.path("head").asString());
+    assertEquals("o/r#9", written.path("issue").asText());
+    assertEquals("abc", written.path("head").asText());
     assertEquals(5, written.size());
 
     var read = mapper.treeToValue(written, ReviewResponse.CriterionVerdict.class);
@@ -289,7 +289,7 @@ class ReviewResponseTest {
 
   @Test
   void aStoredSummaryIsReadAndWrittenBackUnchanged() throws Exception {
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
 
     var read = mapper.readValue(STORED_SUMMARY, ReviewResponse.Summary.class);
 
@@ -314,7 +314,7 @@ class ReviewResponseTest {
   @Test
   void aSummaryWithoutItsOptionalFieldsIsReadAsAnEmptyBuiltOne() throws Exception {
     var read =
-        TestMappers.strict()
+        new ObjectMapper()
             .readValue(
                 "{\"total_findings\": 2, \"overall_assessment\": \"ok\"}",
                 ReviewResponse.Summary.class);
@@ -325,7 +325,7 @@ class ReviewResponseTest {
 
   @Test
   void aBuiltSummaryIsWrittenWithTheStoredFieldNamesAndNoOther() throws Exception {
-    var mapper = TestMappers.strict();
+    var mapper = new ObjectMapper();
     var built = mapper.readValue(STORED_SUMMARY, ReviewResponse.Summary.class).toBuilder().build();
 
     var written = mapper.readTree(mapper.writeValueAsString(built));
