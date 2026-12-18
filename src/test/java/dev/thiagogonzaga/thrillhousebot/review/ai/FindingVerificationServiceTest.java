@@ -114,15 +114,16 @@ class FindingVerificationServiceTest {
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .overallAssessment("assessment")
-            .prPurpose("purpose")
-            .descriptionGaps(List.of("gap"))
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .descriptionGaps(List.of("gap"))
+                .build())
+        .build();
   }
 
   /**
@@ -609,7 +610,7 @@ class FindingVerificationServiceTest {
 
   @Test
   void shouldSkipVerificationWhenNoFindings() {
-    var original = new ReviewResponse(List.of(), List.of(), null);
+    var original = ReviewResponse.builder().build();
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -1897,7 +1898,8 @@ class FindingVerificationServiceTest {
 
   @Test
   void shouldHandleNullSummaryWhenRecounting() {
-    var original = new ReviewResponse(List.of(finding("critical", "high", "Bug")), List.of(), null);
+    var original =
+        ReviewResponse.builder().findings(List.of(finding("critical", "high", "Bug"))).build();
     when(verifier.verify(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(

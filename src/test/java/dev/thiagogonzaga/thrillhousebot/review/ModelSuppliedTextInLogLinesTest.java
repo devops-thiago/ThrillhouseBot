@@ -191,15 +191,16 @@ class ModelSuppliedTextInLogLinesTest {
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .medium(findings.length)
-            .overallAssessment("assessment")
-            .prPurpose("purpose")
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .medium(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .build())
+        .build();
   }
 
   /**
@@ -498,7 +499,7 @@ class ModelSuppliedTextInLogLinesTest {
             () ->
                 FollowUpAnalyzer.withoutPreviouslyLitigated(
                     current,
-                    List.of(new ReviewResponse(List.of(prior), List.of(), null)),
+                    List.of(ReviewResponse.builder().findings(List.of(prior)).build()),
                     List.of(),
                     List.of(clearing),
                     BotIdentity.of("thrillhousebot"),

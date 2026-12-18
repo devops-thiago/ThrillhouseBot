@@ -572,10 +572,11 @@ public class AiReviewService {
         .flatMap(text -> repairService.fileSummaries(ReviewTokenLedger.keyFor(session), text))
         .map(
             rows ->
-                new ReviewResponse(
-                    response.findings(),
-                    response.previousFindingsStatus(),
-                    summary.withFileSummaries(rows)))
+                ReviewResponse.builder()
+                    .findings(response.findings())
+                    .previousFindingsStatus(response.previousFindingsStatus())
+                    .summary(summary.withFileSummaries(rows))
+                    .build())
         .orElse(response);
   }
 

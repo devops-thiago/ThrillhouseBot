@@ -275,7 +275,7 @@ class ReviewOrchestratorTest {
     lenient().when(reviewConfig.maxAiCalls()).thenReturn(6);
     lenient()
         .when(aiReviewService.summarize(any(ReviewSession.class), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(reviewConfig.maxReviewComments()).thenReturn(10);
     lenient()
         .when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
@@ -515,7 +515,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldProduceEmptyResultWhenNoFindings() {
-      var aiResponse = new ReviewResponse(List.of(), List.of(), null);
+      var aiResponse = ReviewResponse.builder().build();
 
       var result =
           verdictBuilder.buildResult(
@@ -537,7 +537,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldHoldApproveAndDiscloseWhenDiffTruncated() {
-      var aiResponse = new ReviewResponse(List.of(), List.of(), null);
+      var aiResponse = ReviewResponse.builder().build();
 
       var result =
           verdictBuilder.buildResult(
@@ -580,7 +580,7 @@ class ReviewOrchestratorTest {
       var realVerdict =
           new VerdictBuilder(
               new PrSummaryGenerator(false), followUpAnalyzer, BOT_ID, BlockingStrictness.BALANCED);
-      var aiResponse = new ReviewResponse(List.of(), List.of(), null);
+      var aiResponse = ReviewResponse.builder().build();
 
       var result =
           realVerdict.buildResult(
@@ -599,7 +599,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void truncatedFollowUpReviewBodyDisclosesPartialAndOmitsZeroUnresolved() {
-      var aiResponse = new ReviewResponse(List.of(), List.of(), null);
+      var aiResponse = ReviewResponse.builder().build();
       var result =
           verdictBuilder.buildResult(
               aiResponse,
@@ -1226,19 +1226,19 @@ class ReviewOrchestratorTest {
     @Test
     void truncatedFirstReviewWithFindingsStillPostsBodyDisclosingPartialReview() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("medium")
-                      .file("src/Main.java")
-                      .line(10)
-                      .title("Bug")
-                      .description("desc")
-                      .suggestionOld("old")
-                      .suggestionNew("new")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .file("src/Main.java")
+                          .line(10)
+                          .title("Bug")
+                          .description("desc")
+                          .suggestionOld("old")
+                          .suggestionNew("new")
+                          .build()))
+              .build();
       var result =
           verdictBuilder.buildResult(
               aiResponse,
@@ -1274,7 +1274,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldHandleNullFindingsInAiResponse() {
-      var aiResponse = new ReviewResponse(null, null, null);
+      var aiResponse = new ReviewResponse(null, null, null, null, null, false);
 
       var result =
           verdictBuilder.buildResult(
@@ -1295,20 +1295,20 @@ class ReviewOrchestratorTest {
     @Test
     void shouldOnlyCommentWhenCriticalFindingHasLowConfidence() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("critical")
-                      .confidence("medium")
-                      .file("src/Auth.java")
-                      .line(10)
-                      .title("Speculative framework claim")
-                      .description("Might fail at runtime")
-                      .suggestionOld("old")
-                      .suggestionNew("new")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("critical")
+                          .confidence("medium")
+                          .file("src/Auth.java")
+                          .line(10)
+                          .title("Speculative framework claim")
+                          .description("Might fail at runtime")
+                          .suggestionOld("old")
+                          .suggestionNew("new")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1328,19 +1328,19 @@ class ReviewOrchestratorTest {
     @Test
     void shouldClassifyCriticalFinding() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("critical")
-                      .file("src/Auth.java")
-                      .line(10)
-                      .title("SQL Injection")
-                      .description("Unsanitized input")
-                      .suggestionOld("old")
-                      .suggestionNew("new")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("critical")
+                          .file("src/Auth.java")
+                          .line(10)
+                          .title("SQL Injection")
+                          .description("Unsanitized input")
+                          .suggestionOld("old")
+                          .suggestionNew("new")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1362,17 +1362,17 @@ class ReviewOrchestratorTest {
     @Test
     void shouldClassifyHighFinding() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("high")
-                      .file("src/Service.java")
-                      .line(20)
-                      .title("NPE Risk")
-                      .description("Missing null check")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/Service.java")
+                          .line(20)
+                          .title("NPE Risk")
+                          .description("Missing null check")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1392,19 +1392,19 @@ class ReviewOrchestratorTest {
     @Test
     void shouldClassifyMediumFindingAsComment() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("medium")
-                      .file("src/Util.java")
-                      .line(5)
-                      .title("Naming")
-                      .description("Poor variable name")
-                      .suggestionOld("oldName")
-                      .suggestionNew("newName")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .file("src/Util.java")
+                          .line(5)
+                          .title("Naming")
+                          .description("Poor variable name")
+                          .suggestionOld("oldName")
+                          .suggestionNew("newName")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1424,18 +1424,18 @@ class ReviewOrchestratorTest {
     @Test
     void shouldClassifyLowFindingAsComment() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("low")
-                      .file("src/Style.java")
-                      .line(1)
-                      .title("Formatting")
-                      .description("Missing trailing newline")
-                      .suggestionNew("\n")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("low")
+                          .file("src/Style.java")
+                          .line(1)
+                          .title("Formatting")
+                          .description("Missing trailing newline")
+                          .suggestionNew("\n")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1455,42 +1455,42 @@ class ReviewOrchestratorTest {
     @Test
     void shouldTrackHighestRiskAcrossMixedFindings() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("low")
-                      .file("f1")
-                      .line(1)
-                      .title("Low risk")
-                      .description("desc")
-                      .build(),
-                  ReviewResponse.Finding.builder()
-                      .risk("critical")
-                      .file("f2")
-                      .line(2)
-                      .title("Critical risk")
-                      .description("desc")
-                      .suggestionOld("old")
-                      .suggestionNew("new")
-                      .build(),
-                  ReviewResponse.Finding.builder()
-                      .risk("medium")
-                      .file("f3")
-                      .line(3)
-                      .title("Medium risk")
-                      .description("desc")
-                      .build(),
-                  ReviewResponse.Finding.builder()
-                      .risk("high")
-                      .file("f4")
-                      .line(4)
-                      .title("High risk")
-                      .description("desc")
-                      .suggestionOld("old")
-                      .suggestionNew("new")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("low")
+                          .file("f1")
+                          .line(1)
+                          .title("Low risk")
+                          .description("desc")
+                          .build(),
+                      ReviewResponse.Finding.builder()
+                          .risk("critical")
+                          .file("f2")
+                          .line(2)
+                          .title("Critical risk")
+                          .description("desc")
+                          .suggestionOld("old")
+                          .suggestionNew("new")
+                          .build(),
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .file("f3")
+                          .line(3)
+                          .title("Medium risk")
+                          .description("desc")
+                          .build(),
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("f4")
+                          .line(4)
+                          .title("High risk")
+                          .description("desc")
+                          .suggestionOld("old")
+                          .suggestionNew("new")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1526,19 +1526,20 @@ class ReviewOrchestratorTest {
       when(followUpAnalyzer.toStatuses(aiStatuses)).thenReturn(mappedStatuses);
 
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("high")
-                      .file("src/X.java")
-                      .line(1)
-                      .title("Old issue")
-                      .description("Still present")
-                      .suggestionOld("old")
-                      .suggestionNew("new")
-                      .build()),
-              aiStatuses,
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("high")
+                          .file("src/X.java")
+                          .line(1)
+                          .title("Old issue")
+                          .description("Still present")
+                          .suggestionOld("old")
+                          .suggestionNew("new")
+                          .build()))
+              .previousFindingsStatus(aiStatuses)
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1560,17 +1561,17 @@ class ReviewOrchestratorTest {
           .thenReturn("## Summary\n\nTest summary content");
 
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("medium")
-                      .file("src/Y.java")
-                      .line(12)
-                      .title("Issue")
-                      .description("Description")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("medium")
+                          .file("src/Y.java")
+                          .line(12)
+                          .title("Issue")
+                          .description("Description")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1588,7 +1589,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldGenerateSummaryEvenWhenNoFindings() {
-      var aiResponse = new ReviewResponse(List.of(), List.of(), null);
+      var aiResponse = ReviewResponse.builder().build();
       when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
           .thenReturn("Clean summary with celebration");
 
@@ -1609,17 +1610,17 @@ class ReviewOrchestratorTest {
     @Test
     void shouldMapUnknownRiskToLow() {
       var aiResponse =
-          new ReviewResponse(
-              List.of(
-                  ReviewResponse.Finding.builder()
-                      .risk("unknown-severity")
-                      .file("src/Z.java")
-                      .line(5)
-                      .title("Weird")
-                      .description("Unknown risk level from AI")
-                      .build()),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      ReviewResponse.Finding.builder()
+                          .risk("unknown-severity")
+                          .file("src/Z.java")
+                          .line(5)
+                          .title("Weird")
+                          .description("Unknown risk level from AI")
+                          .build()))
+              .build();
 
       var result =
           verdictBuilder.buildResult(
@@ -1809,7 +1810,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void unreadableCiHoldsApprovalAndIsDisclosedAsItsOwnSignal() {
-      var clean = new ReviewResponse(List.of(), List.of(), null);
+      var clean = ReviewResponse.builder().build();
       var result =
           verdictBuilder.buildResult(
               clean,
@@ -2104,7 +2105,8 @@ class ReviewOrchestratorTest {
         // names an issue of its own, which a parsed answer never carries.
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(List.of(), List.of(), null)
+                ReviewResponse.builder()
+                    .build()
                     .withLinkedIssueCriteria(
                         List.of(
                             new ReviewResponse.CriterionVerdict(
@@ -2193,8 +2195,7 @@ class ReviewOrchestratorTest {
         }
         when(followUpAnalyzer.parsePreviousResponses(earlier)).thenReturn(parsed);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(
-                new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts));
+            .thenReturn(ReviewResponse.builder().build().withLinkedIssueCriteria(verdicts));
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -2390,7 +2391,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -2448,7 +2449,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -2763,7 +2764,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         doThrow(new RuntimeException("422 Unprocessable Entity"))
             .when(checkRunClient)
             .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
@@ -2829,7 +2830,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("## PR summary");
         doThrow(new RuntimeException("comment 500"))
@@ -2884,7 +2885,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         when(reviewClient.createReview(
                 anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
             .thenThrow(new RuntimeException("502 Bad Gateway"));
@@ -2945,7 +2946,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         doThrow(new RuntimeException("db down")).when(sessionPersistence).update(anyLong(), any());
 
         orchestrator.review(
@@ -3011,7 +3012,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         // A real, enabled notifier whose executor refuses the delivery — the failure it meets while
         // the process shuts down — so the path under test is one production can actually take.
         var notifications = mock(ThrillhouseConfig.NotificationsConfig.class);
@@ -3145,7 +3146,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("## Summary\nEverything's coming up Thrillhouse! 🎉");
 
@@ -3233,9 +3234,9 @@ class ReviewOrchestratorTest {
                 .build();
         // #664: labels are a summary field, written by the summary call the review ends with.
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         when(aiReviewService.summarize(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+            .thenReturn(ReviewResponse.builder().summary(summary).build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -3295,7 +3296,7 @@ class ReviewOrchestratorTest {
                 .prPurpose("adds a thing")
                 .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+            .thenReturn(ReviewResponse.builder().summary(summary).build());
         doThrow(new RuntimeException("labeler boom")).when(labeler).applyOrSuggest(any());
 
         orchestrator.review(
@@ -3374,7 +3375,7 @@ class ReviewOrchestratorTest {
                 .prPurpose("adds a thing")
                 .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+            .thenReturn(ReviewResponse.builder().summary(summary).build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -3433,7 +3434,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         doAnswer(
                 invocation -> {
@@ -3499,17 +3500,17 @@ class ReviewOrchestratorTest {
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description("Improve naming")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description("Improve naming")
+                                .build()))
+                    .build());
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
                 .commitSha("abcdefgh")
@@ -3565,18 +3566,19 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description(
-                                "Improve naming\n\n" + FindingVerificationService.UNVERIFIED_NOTE)
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description(
+                                    "Improve naming\n\n"
+                                        + FindingVerificationService.UNVERIFIED_NOTE)
+                                .build()))
+                    .build());
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
                 .commitSha("abcdefgh")
@@ -3654,17 +3656,17 @@ class ReviewOrchestratorTest {
             .thenReturn(new GitHubCommentClient.CommentResponse(77L, "http://comment"));
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description("Improve naming")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description("Improve naming")
+                                .build()))
+                    .build());
 
         var request =
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -3726,17 +3728,17 @@ class ReviewOrchestratorTest {
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description("Improve naming")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description("Improve naming")
+                                .build()))
+                    .build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -3819,25 +3821,25 @@ class ReviewOrchestratorTest {
         when(sessionPersistence.findAllPriorAiResponseJsons(
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of("{\"round\":2}", "{\"round\":1}"));
-        var round2 = new ReviewResponse(List.of(), List.of(), null);
-        var round1 = new ReviewResponse(List.of(), List.of(), null);
+        var round2 = ReviewResponse.builder().build();
+        var round1 = ReviewResponse.builder().build();
         when(followUpAnalyzer.parsePreviousResponses(List.of("{\"round\":2}", "{\"round\":1}")))
             .thenReturn(List.of(round2, round1));
         when(followUpAnalyzer.toStatuses(any())).thenReturn(List.of());
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description("Improve naming")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description("Improve naming")
+                                .build()))
+                    .build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -3929,23 +3931,23 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of("{\"round\":1}"));
         when(followUpAnalyzer.parsePreviousResponses(List.of("{\"round\":1}")))
-            .thenReturn(List.of(new ReviewResponse(List.of(), List.of(), null)));
+            .thenReturn(List.of(ReviewResponse.builder().build()));
         when(followUpAnalyzer.toStatuses(any()))
             .thenReturn(List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")));
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description("Improve naming")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description("Improve naming")
+                                .build()))
+                    .build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -4278,24 +4280,24 @@ class ReviewOrchestratorTest {
       when(followUpAnalyzer.parsePreviousResponses(List.of("{\"round\":1}")))
           .thenReturn(
               List.of(
-                  new ReviewResponse(
-                      List.of(
-                          ReviewResponse.Finding.builder()
-                              .risk("medium")
-                              .file("src/Main.java")
-                              .line(5)
-                              .title("Null check")
-                              .description("Guard it")
-                              .build(),
-                          ReviewResponse.Finding.builder()
-                              .risk("low")
-                              .file("src/Old.java")
-                              .line(20)
-                              .title("Dead branch")
-                              .description("Drop it")
-                              .build()),
-                      List.of(),
-                      null)));
+                  ReviewResponse.builder()
+                      .findings(
+                          List.of(
+                              ReviewResponse.Finding.builder()
+                                  .risk("medium")
+                                  .file("src/Main.java")
+                                  .line(5)
+                                  .title("Null check")
+                                  .description("Guard it")
+                                  .build(),
+                              ReviewResponse.Finding.builder()
+                                  .risk("low")
+                                  .file("src/Old.java")
+                                  .line(20)
+                                  .title("Dead branch")
+                                  .description("Drop it")
+                                  .build()))
+                      .build()));
       when(followUpAnalyzer.toStatuses(any()))
           .thenReturn(
               List.of(
@@ -4305,7 +4307,7 @@ class ReviewOrchestratorTest {
           .when(suggestionFormatter.formatReviewComment(any()))
           .thenReturn("**Medium** — fix this");
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenReturn(new ReviewResponse(raised, List.of(), null));
+          .thenReturn(ReviewResponse.builder().findings(raised).build());
       if (failRendering) {
         when(followUpSummaryConfig.enabled()).thenThrow(new RuntimeException("config unavailable"));
       }
@@ -4407,7 +4409,7 @@ class ReviewOrchestratorTest {
       when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
           .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+          .thenReturn(ReviewResponse.builder().build());
       orchestrator.review(
           ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
               .commitSha("abcdefgh")
@@ -4469,23 +4471,23 @@ class ReviewOrchestratorTest {
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of("{\"round\":1}"));
         when(followUpAnalyzer.parsePreviousResponses(List.of("{\"round\":1}")))
-            .thenReturn(List.of(new ReviewResponse(List.of(), List.of(), null)));
+            .thenReturn(List.of(ReviewResponse.builder().build()));
         when(followUpAnalyzer.toStatuses(any()))
             .thenReturn(List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")));
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description("Improve naming")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description("Improve naming")
+                                .build()))
+                    .build());
         lenient()
             .when(
                 commentClient.createComment(
@@ -4566,7 +4568,7 @@ class ReviewOrchestratorTest {
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -4648,7 +4650,7 @@ class ReviewOrchestratorTest {
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         doThrow(new RuntimeException("summary post failed"))
             .when(commentClient)
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -4720,7 +4722,7 @@ class ReviewOrchestratorTest {
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -4787,18 +4789,18 @@ class ReviewOrchestratorTest {
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING);
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .confidence("low")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Possible NPE")
-                            .description("verify the caller")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .confidence("low")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Possible NPE")
+                                .description("verify the caller")
+                                .build()))
+                    .build());
         if (summaryFails) {
           doThrow(new RuntimeException("summary post failed"))
               .when(commentClient)
@@ -4879,17 +4881,17 @@ class ReviewOrchestratorTest {
         when(suggestionFormatter.formatReviewComment(any())).thenReturn("**Medium** — fix this");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("medium")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("Style")
-                            .description("Improve naming")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("medium")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("Style")
+                                .description("Improve naming")
+                                .build()))
+                    .build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -4979,7 +4981,7 @@ class ReviewOrchestratorTest {
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
 
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -5106,19 +5108,19 @@ class ReviewOrchestratorTest {
         when(suggestionFormatter.formatReviewComment(any(), anyBoolean())).thenReturn("critical");
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("critical")
-                            .file("src/Main.java")
-                            .line(10)
-                            .title("SQLi")
-                            .description("Unsanitized input")
-                            .suggestionOld("old")
-                            .suggestionNew("new")
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("critical")
+                                .file("src/Main.java")
+                                .line(10)
+                                .title("SQLi")
+                                .description("Unsanitized input")
+                                .suggestionOld("old")
+                                .suggestionNew("new")
+                                .build()))
+                    .build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
@@ -5227,7 +5229,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         // The head is the reviewed sha while the context loads, then moves before the post — the
         // #701 shape: a push landing during the minutes-long model call.
         when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
@@ -7924,7 +7926,7 @@ class ReviewOrchestratorTest {
     @Test
     void shouldSerializeReviewResponseIntoSession() {
       var session = new ReviewSession();
-      var response = new ReviewResponse(List.of(), List.of(), null);
+      var response = ReviewResponse.builder().build();
 
       findingPipeline.persistAiResponse(session, response);
 
@@ -7964,7 +7966,7 @@ class ReviewOrchestratorTest {
               SummaryVerificationService.disabled(),
               mock(ModelRouter.class));
 
-      var response = new ReviewResponse(List.of(), List.of(), null);
+      var response = ReviewResponse.builder().build();
       // An earlier step of the run stored what it had; the final result then cannot be stored.
       session.setAiResponseJson("{\"findings\":[]}");
       failingPipeline.persistAiResponse(session, response);
@@ -8037,14 +8039,14 @@ class ReviewOrchestratorTest {
               .build();
 
       var response =
-          new ReviewResponse(
-              List.of(
-                  findingWithAnchor,
-                  findingWithoutAnchor,
-                  findingOnContextLine,
-                  findingOutsideDiff),
-              List.of(),
-              null);
+          ReviewResponse.builder()
+              .findings(
+                  List.of(
+                      findingWithAnchor,
+                      findingWithoutAnchor,
+                      findingOnContextLine,
+                      findingOutsideDiff))
+              .build();
 
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
 
@@ -8091,7 +8093,7 @@ class ReviewOrchestratorTest {
 
       var updated =
           findingPipeline.populateMissingAnchors(
-              new ReviewResponse(List.of(near, far), List.of(), null), lineResolver);
+              ReviewResponse.builder().findings(List.of(near, far)).build(), lineResolver);
 
       var moved = updated.findings().get(0);
       assertEquals(12, moved.line());
@@ -8126,7 +8128,7 @@ class ReviewOrchestratorTest {
       var placed =
           findingPipeline
               .populateMissingAnchors(
-                  new ReviewResponse(List.of(finding), List.of(), null), lineResolver)
+                  ReviewResponse.builder().findings(List.of(finding)).build(), lineResolver)
               .findings()
               .getFirst();
 
@@ -8138,7 +8140,7 @@ class ReviewOrchestratorTest {
     @Test
     void shouldReturnOriginalResponseWhenFindingsIsEmpty() {
       var lineResolver = new DiffLineResolver(Map.of());
-      var response = new ReviewResponse(List.of(), List.of(), null);
+      var response = ReviewResponse.builder().build();
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
       assertSame(response, updated);
     }
@@ -8165,7 +8167,7 @@ class ReviewOrchestratorTest {
               .suggestionOld("  new_line()  ")
               .suggestionNew("fixed_line()")
               .build();
-      var response = new ReviewResponse(List.of(finding), List.of(), null);
+      var response = ReviewResponse.builder().findings(List.of(finding)).build();
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
       assertSame(response, updated);
     }
@@ -8190,7 +8192,7 @@ class ReviewOrchestratorTest {
               .description("Desc")
               .suggestionNew("new_line()")
               .build();
-      var response = new ReviewResponse(List.of(finding), List.of(), null);
+      var response = ReviewResponse.builder().findings(List.of(finding)).build();
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
       assertSame(response, updated);
     }
@@ -8226,7 +8228,7 @@ class ReviewOrchestratorTest {
               .title("Bump")
               .description("Desc")
               .build();
-      var response = new ReviewResponse(List.of(exact, miscased), List.of(), null);
+      var response = ReviewResponse.builder().findings(List.of(exact, miscased)).build();
 
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
 
@@ -8258,7 +8260,7 @@ class ReviewOrchestratorTest {
 
       var updated =
           findingPipeline.populateMissingAnchors(
-              new ReviewResponse(List.of(finding), List.of(), null), lineResolver);
+              ReviewResponse.builder().findings(List.of(finding)).build(), lineResolver);
 
       assertEquals("docs/CONFIG-CSHARP.md", updated.findings().getFirst().file());
       assertEquals("| `PERMIT_TTL` | 30 |", updated.findings().getFirst().suggestionOld());
@@ -8292,7 +8294,7 @@ class ReviewOrchestratorTest {
 
       var updated =
           findingPipeline.populateMissingAnchors(
-              new ReviewResponse(List.of(finding), List.of(), null), lineResolver);
+              ReviewResponse.builder().findings(List.of(finding)).build(), lineResolver);
 
       assertEquals(3, updated.findings().getFirst().line());
       assertEquals("| a | b |", updated.findings().getFirst().suggestionNew());
@@ -8312,7 +8314,7 @@ class ReviewOrchestratorTest {
               .description("Desc")
               .suggestionOld("new()")
               .build();
-      var response = new ReviewResponse(List.of(finding), List.of(), null);
+      var response = ReviewResponse.builder().findings(List.of(finding)).build();
 
       var updated = findingPipeline.populateMissingAnchors(response, lineResolver);
 
@@ -8334,7 +8336,7 @@ class ReviewOrchestratorTest {
     }
 
     private ReviewResponse responseWithStatuses(ReviewResponse.PreviousFindingStatus... statuses) {
-      return new ReviewResponse(List.of(), List.of(statuses), null);
+      return ReviewResponse.builder().previousFindingsStatus(List.of(statuses)).build();
     }
 
     @Test
@@ -8784,7 +8786,7 @@ class ReviewOrchestratorTest {
 
     private ReviewResult buildWithBackstop(List<ReviewResult.PreviousFindingStatus> backstop) {
       return verdictBuilder.buildResult(
-          new ReviewResponse(List.of(), List.of(), null),
+          ReviewResponse.builder().build(),
           false,
           new VerdictBuilder.DiffStats(0, 0, 0),
           List.of(), // changedFiles
@@ -8894,7 +8896,7 @@ class ReviewOrchestratorTest {
                 anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         when(followUpAnalyzer.heldPreviousFindings(
                 any(ReviewContextLoader.ReviewContext.class),
                 any(),
@@ -8945,7 +8947,7 @@ class ReviewOrchestratorTest {
                 anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         var gone =
             ReviewResponse.Finding.builder()
                 .risk("high")
@@ -8997,7 +8999,7 @@ class ReviewOrchestratorTest {
                 anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(followUpRequest());
 
@@ -9022,7 +9024,7 @@ class ReviewOrchestratorTest {
                 anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("previous context");
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("ThrillhouseBot PR Summary\n\nAll clear!");
 
@@ -9083,7 +9085,7 @@ class ReviewOrchestratorTest {
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         // The silent drop: this round reports neither the finding nor a status for it.
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(followUpRequest());
 
@@ -9160,10 +9162,11 @@ class ReviewOrchestratorTest {
             .thenReturn(Map.of(100L, new ReviewThreadService.ThreadRef("T1", false)));
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenReturn(
-                new ReviewResponse(
-                    List.of(),
-                    List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "declined")),
-                    null));
+                ReviewResponse.builder()
+                    .previousFindingsStatus(
+                        List.of(
+                            new ReviewResponse.PreviousFindingStatus(1, "justified", "declined")))
+                    .build());
 
         orchestrator.review(followUpRequest());
 
@@ -9207,7 +9210,7 @@ class ReviewOrchestratorTest {
                 anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
             .thenReturn("1. [MEDIUM] src/Main.java:10 — Dropped finding");
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn(PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing new.\n");
 
@@ -9797,7 +9800,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         // The request named no head: the review reports the one it read and reviewed.
         try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
@@ -9865,7 +9868,7 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         orchestrator.review(
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
@@ -9920,7 +9923,7 @@ class ReviewOrchestratorTest {
       when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
           .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+          .thenReturn(ReviewResponse.builder().build());
     }
 
     private ReviewOrchestrator.ReviewRequest request() {
@@ -10204,13 +10207,13 @@ class ReviewOrchestratorTest {
       orchestrator = newOrchestrator();
       when(aiReviewService.summarize(any(ReviewSession.class), any()))
           .thenReturn(
-              new ReviewResponse(
-                  List.of(),
-                  List.of(),
-                  ReviewResponse.Summary.builder()
-                      .overallAssessment("Looks fine.")
-                      .prPurpose("Adds a cache.")
-                      .build()));
+              ReviewResponse.builder()
+                  .summary(
+                      ReviewResponse.Summary.builder()
+                          .overallAssessment("Looks fine.")
+                          .prPurpose("Adds a cache.")
+                          .build())
+                  .build());
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = sessionWithPublicId();
         mockedStatic
@@ -10387,7 +10390,7 @@ class ReviewOrchestratorTest {
                   "The window drops a sample, and the failing \"test\" check fails on exactly this.")
               .build();
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenReturn(new ReviewResponse(List.of(offByOne), List.of(), null));
+          .thenReturn(ReviewResponse.builder().findings(List.of(offByOne)).build());
       ciFailureContext =
           new CiFailureContextResolver(checkRunClient, null, null, true, false, 4000);
       orchestrator = newOrchestrator();
@@ -10465,7 +10468,7 @@ class ReviewOrchestratorTest {
                       + " as written.")
               .build();
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenReturn(new ReviewResponse(List.of(offByOne), List.of(), null));
+          .thenReturn(ReviewResponse.builder().findings(List.of(offByOne)).build());
       ciFailureContext =
           new CiFailureContextResolver(checkRunClient, logReads, fetcher, true, false, 4000);
       orchestrator = newOrchestrator();
@@ -11109,7 +11112,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldDowngradeApproveToCommentWhenOffendingCiChecksExist() {
-      var aiResponse = new ReviewResponse(List.of(), List.of(), null);
+      var aiResponse = ReviewResponse.builder().build();
       var offending = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"));
 
       var result =
@@ -11454,8 +11457,9 @@ class ReviewOrchestratorTest {
       // Run 1 finds one thing; the replacement finds nothing of its own — the #806 shape, where
       // the only run that posts is the quiet one.
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
-          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+          .thenReturn(
+              ReviewResponse.builder().findings(List.of(VERIFIED_BY_SUPERSEDED_RUN)).build())
+          .thenReturn(ReviewResponse.builder().build());
       // The head is abcdefgh while run 1 loads its context and d4389d2aa by the time it would
       // post; every later read (run 2's whole life) sees d4389d2aa.
       when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
@@ -11741,7 +11745,7 @@ class ReviewOrchestratorTest {
                 invocation ->
                     ownAnswer != null
                         ? ownAnswer.answer(invocation)
-                        : new ReviewResponse(ownFindings, List.of(), null));
+                        : ReviewResponse.builder().findings(ownFindings).build());
         when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
             .thenAnswer(
                 invocation -> {
@@ -11753,7 +11757,7 @@ class ReviewOrchestratorTest {
                     failedCalls++;
                     throw new IllegalStateException("the model did not answer");
                   }
-                  return new ReviewResponse(List.of(), List.of(), null);
+                  return ReviewResponse.builder().build();
                 });
         carryover.stash(
             new SupersededFindingsCarryover.Supersession(
@@ -12170,8 +12174,9 @@ class ReviewOrchestratorTest {
             invocation -> {
               var diff = invocation.<PromptInputs>getArgument(1).diff();
               var raised = run == 1 ? List.of(verifiedByTheSupersededRun()) : own;
-              return new ReviewResponse(
-                  diff.contains("### src/Main.java") ? raised : List.of(), List.of(), null);
+              return ReviewResponse.builder()
+                  .findings(diff.contains("### src/Main.java") ? raised : List.of())
+                  .build();
             };
         when(aiReviewService.review(any(ReviewSession.class), any())).thenAnswer(call);
         when(aiReviewService.reviewBatch(any(ReviewSession.class), any(), anyInt(), anyInt()))
@@ -12528,8 +12533,9 @@ class ReviewOrchestratorTest {
             .thenReturn(withBlobs(List.of(notReceivedByTheCall(Lane.ONE_BUDGETED_CALL))))
             .thenReturn(withBlobs(List.of(receivedByTheCall(Lane.ONE_BUDGETED_CALL))));
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(verifiedByTheSupersededRun()), List.of(), null))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(
+                ReviewResponse.builder().findings(List.of(verifiedByTheSupersededRun())).build())
+            .thenReturn(ReviewResponse.builder().build());
         var asked = new ArrayList<List<String>>();
         when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
@@ -12667,12 +12673,12 @@ class ReviewOrchestratorTest {
               .build();
       Answer<ReviewResponse> raisesItAgain =
           invocation ->
-              new ReviewResponse(
-                  invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
-                      ? List.of(fresh)
-                      : List.of(),
-                  List.of(),
-                  null);
+              ReviewResponse.builder()
+                  .findings(
+                      invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
+                          ? List.of(fresh)
+                          : List.of())
+                  .build();
       ownAnswer = raisesItAgain;
 
       var findings = replacementFindings(files, files, List.of(carried), List.of());
@@ -12798,12 +12804,12 @@ class ReviewOrchestratorTest {
               .build();
       ownAnswer =
           invocation ->
-              new ReviewResponse(
-                  invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
-                      ? List.of(own)
-                      : List.of(),
-                  List.of(),
-                  null);
+              ReviewResponse.builder()
+                  .findings(
+                      invocation.<PromptInputs>getArgument(1).diff().contains("### src/Main.java")
+                          ? List.of(own)
+                          : List.of())
+                  .build();
 
       return replacementFindings(reviewed, files, List.of(carried), List.of()).stream()
           .map(f -> f.line() + " " + f.confidence())
@@ -12951,9 +12957,10 @@ class ReviewOrchestratorTest {
             .thenReturn(session);
         stubTwoRuns();
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
+            .thenReturn(
+                ReviewResponse.builder().findings(List.of(VERIFIED_BY_SUPERSEDED_RUN)).build())
             .thenThrow(new IllegalStateException("model unavailable"))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(ReviewResponse.builder().build());
 
         assertFalse(orchestrator.review(requestFor("abcdefgh")).isPresent());
         assertFalse(orchestrator.review(requestFor("d4389d2aa")).isPresent());
@@ -13024,9 +13031,10 @@ class ReviewOrchestratorTest {
                 .suggestionNew("x")
                 .build();
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(VERIFIED_BY_SUPERSEDED_RUN), List.of(), null))
-            .thenReturn(new ReviewResponse(List.of(own), List.of(), null))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(
+                ReviewResponse.builder().findings(List.of(VERIFIED_BY_SUPERSEDED_RUN)).build())
+            .thenReturn(ReviewResponse.builder().findings(List.of(own)).build())
+            .thenReturn(ReviewResponse.builder().build());
         var reads = new AtomicInteger();
         when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenAnswer(
@@ -13120,12 +13128,12 @@ class ReviewOrchestratorTest {
         when(aiReviewService.review(any(ReviewSession.class), any()))
             .thenAnswer(
                 invocation ->
-                    new ReviewResponse(
-                        run == 1 || run == 2 && second == SecondRun.RAISES_IT_ITSELF
-                            ? List.of(VERIFIED_BY_SUPERSEDED_RUN)
-                            : List.of(),
-                        List.of(),
-                        null));
+                    ReviewResponse.builder()
+                        .findings(
+                            run == 1 || run == 2 && second == SecondRun.RAISES_IT_ITSELF
+                                ? List.of(VERIFIED_BY_SUPERSEDED_RUN)
+                                : List.of())
+                        .build());
         var putToTheSecondRunsVerifier = new ArrayList<String>();
         when(findingVerificationService.verify(anyLong(), any(), any(), any()))
             .thenAnswer(
@@ -13285,7 +13293,7 @@ class ReviewOrchestratorTest {
   class LearningsThroughReview {
 
     private void runReview(GitHubPullRequestClient.FileDiff... files) {
-      runReview(new ReviewResponse(List.of(), List.of(), null), files);
+      runReview(ReviewResponse.builder().build(), files);
     }
 
     private ReviewSession runReview(
@@ -13373,7 +13381,7 @@ class ReviewOrchestratorTest {
               .build();
       var session =
           runReview(
-              new ReviewResponse(List.of(raw), List.of(), null),
+              ReviewResponse.builder().findings(List.of(raw)).build(),
               GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
                   .status("modified")
                   .additions(1)
@@ -13425,7 +13433,7 @@ class ReviewOrchestratorTest {
               .build();
       var session =
           runReview(
-              new ReviewResponse(List.of(raw), List.of(), null),
+              ReviewResponse.builder().findings(List.of(raw)).build(),
               GitHubPullRequestClient.FileDiff.builder("b/Dockerfile")
                   .status("modified")
                   .additions(1)
@@ -13708,7 +13716,7 @@ class ReviewOrchestratorTest {
       when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
           .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
       when(aiReviewService.review(any(ReviewSession.class), any()))
-          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+          .thenReturn(ReviewResponse.builder().build());
 
       var realSummary = new PrSummaryGenerator(false);
       verdictBuilder =
@@ -13774,18 +13782,18 @@ class ReviewOrchestratorTest {
           .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
       when(aiReviewService.review(any(ReviewSession.class), any()))
           .thenReturn(
-              new ReviewResponse(
-                  List.of(
-                      ReviewResponse.Finding.builder()
-                          .risk("high")
-                          .confidence("high")
-                          .file("src/Main.java")
-                          .line(10)
-                          .title("Bug")
-                          .description("Null deref")
-                          .build()),
-                  List.of(),
-                  null));
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("high")
+                              .confidence("high")
+                              .file("src/Main.java")
+                              .line(10)
+                              .title("Bug")
+                              .description("Null deref")
+                              .build()))
+                  .build());
       when(findingVerificationService.verify(anyLong(), any(), any(), any()))
           .thenAnswer(
               inv -> {
@@ -14074,22 +14082,22 @@ class ReviewOrchestratorTest {
     }
 
     private static ReviewResponse cleanResponse() {
-      return new ReviewResponse(List.of(), List.of(), null);
+      return ReviewResponse.builder().build();
     }
 
     private static ReviewResponse blockingFinding() {
-      return new ReviewResponse(
-          List.of(
-              ReviewResponse.Finding.builder()
-                  .risk("high")
-                  .confidence("high")
-                  .file(FILE)
-                  .line(LINE)
-                  .title(FINDING_TITLE)
-                  .description("The new line dereferences a null receiver.")
-                  .build()),
-          List.of(),
-          null);
+      return ReviewResponse.builder()
+          .findings(
+              List.of(
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .confidence("high")
+                      .file(FILE)
+                      .line(LINE)
+                      .title(FINDING_TITLE)
+                      .description("The new line dereferences a null receiver.")
+                      .build()))
+          .build();
     }
 
     private static GitHubReviewClient.ReviewResponse standingApproval() {
@@ -14182,7 +14190,7 @@ class ReviewOrchestratorTest {
               .build();
 
       runCheckFailOnReview(
-          new ReviewResponse(List.of(mediumFinding), List.of(), null),
+          ReviewResponse.builder().findings(List.of(mediumFinding)).build(),
           GitHubPullRequestClient.FileDiff.builder("Main.java")
               .status("modified")
               .additions(1)
@@ -14217,7 +14225,7 @@ class ReviewOrchestratorTest {
               .build();
 
       runCheckFailOnReview(
-          new ReviewResponse(List.of(lowFinding), List.of(), null),
+          ReviewResponse.builder().findings(List.of(lowFinding)).build(),
           GitHubPullRequestClient.FileDiff.builder("Main.java")
               .status("modified")
               .additions(1)
@@ -14246,7 +14254,7 @@ class ReviewOrchestratorTest {
                       99L, "ci-build", "in_progress", null, null, null, null)));
 
       runCheckFailOnReview(
-          new ReviewResponse(List.of(), List.of(), null),
+          ReviewResponse.builder().build(),
           GitHubPullRequestClient.FileDiff.builder("Main.java")
               .status("modified")
               .additions(1)

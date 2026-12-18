@@ -193,13 +193,14 @@ class OverviewCiNamesTest {
 
   private String summary(String purpose, String section, List<ReviewResponse.Finding> raised) {
     var response =
-        new ReviewResponse(
-            raised,
-            List.of(),
-            ReviewResponse.Summary.builder()
-                .overallAssessment("Looks fine.")
-                .prPurpose(purpose)
-                .build());
+        ReviewResponse.builder()
+            .findings(raised)
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("Looks fine.")
+                    .prPurpose(purpose)
+                    .build())
+            .build();
     var ctx = new FollowUpRounds(BlockingStrictness.BALANCED).context(raised);
     return builder
         .build(ctx, response, CI_CLEAR, PLAN, "", CiFailureCitations.parse(section))

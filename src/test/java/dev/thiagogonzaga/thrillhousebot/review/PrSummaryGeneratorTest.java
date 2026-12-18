@@ -3739,15 +3739,14 @@ class PrSummaryGeneratorTest {
         - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
         """;
     var prior =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            null,
-            List.of(),
-            LinkedIssueRecords.ofRound(
-                List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", "no size check")),
-                issue,
-                "h"));
+        ReviewResponse.builder()
+            .linkedIssueCriteria(
+                LinkedIssueRecords.ofRound(
+                    List.of(
+                        new ReviewResponse.CriterionVerdict(criterion, "unmet", "no size check")),
+                    issue,
+                    "h"))
+            .build();
     var records = LinkedIssueRecords.standing(List.of(), List.of(prior), issue, "h");
     var sources =
         PrSummaryGenerator.DescriptionSources.builder()

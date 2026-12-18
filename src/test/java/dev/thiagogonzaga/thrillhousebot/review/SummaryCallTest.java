@@ -93,20 +93,20 @@ class SummaryCallTest {
   }
 
   private static ReviewResponse oneFinding() {
-    return new ReviewResponse(
-        List.of(
-            ReviewResponse.Finding.builder()
-                .risk("medium")
-                .confidence("high")
-                .file("a.java")
-                .line(1)
-                .title("A")
-                .description("desc")
-                .suggestionOld("old line")
-                .suggestionNew("new line")
-                .build()),
-        List.of(),
-        null);
+    return ReviewResponse.builder()
+        .findings(
+            List.of(
+                ReviewResponse.Finding.builder()
+                    .risk("medium")
+                    .confidence("high")
+                    .file("a.java")
+                    .line(1)
+                    .title("A")
+                    .description("desc")
+                    .suggestionOld("old line")
+                    .suggestionNew("new line")
+                    .build()))
+        .build();
   }
 
   /**
@@ -181,7 +181,7 @@ class SummaryCallTest {
     var written =
         ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("Adds a cache.").build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), written));
+        .thenReturn(ReviewResponse.builder().summary(written).build());
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
 
     var result =
@@ -220,7 +220,7 @@ class SummaryCallTest {
     var written =
         ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("Adds a cache.").build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), written));
+        .thenReturn(ReviewResponse.builder().summary(written).build());
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
 
     summaryCall(verification, TestMappers.strict())

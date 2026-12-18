@@ -54,8 +54,8 @@ class ConversationClearedDuplicateTest {
   /** The newest round raised nothing; the older one raised the finding. */
   private final List<ReviewResponse> priorRounds =
       List.of(
-          new ReviewResponse(List.of(), List.of(), null),
-          new ReviewResponse(List.of(prior), List.of(), null));
+          ReviewResponse.builder().build(),
+          ReviewResponse.builder().findings(List.of(prior)).build());
 
   /** Newest first, like the rounds: the directive below is written between the two. */
   private final List<Instant> roundStarts =
@@ -95,12 +95,12 @@ class ConversationClearedDuplicateTest {
   @Test
   void aChangeToAnotherFileTheFindingNamesKeepsIt() {
     var naming = finding(prior.title(), prior.description() + " The deploy.env file sets none.");
-    var response = new ReviewResponse(List.of(reRaised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(reRaised)).build();
 
     var kept =
         FollowUpAnalyzer.withoutConversationCleared(
             response,
-            List.of(new ReviewResponse(List.of(naming), List.of(), null)),
+            List.of(ReviewResponse.builder().findings(List.of(naming)).build()),
             List.of(roundStarts.get(1)),
             cleared,
             new DiffLineResolver(
@@ -119,8 +119,9 @@ class ConversationClearedDuplicateTest {
 
   @Test
   void aDirectiveDoesNotCoverARoundThatStartedAfterIt() {
-    var response = new ReviewResponse(List.of(reRaised), List.of(), null);
-    var raisedAgainAfterTheClear = List.of(new ReviewResponse(List.of(prior), List.of(), null));
+    var response = ReviewResponse.builder().findings(List.of(reRaised)).build();
+    var raisedAgainAfterTheClear =
+        List.of(ReviewResponse.builder().findings(List.of(prior)).build());
 
     var kept =
         FollowUpAnalyzer.withoutConversationCleared(
@@ -144,7 +145,7 @@ class ConversationClearedDuplicateTest {
     var keptForTheComments = screen(reRaised, untimed, unchangedSinceTheOlderRound());
     var keptForTheRounds =
         FollowUpAnalyzer.withoutConversationCleared(
-            new ReviewResponse(List.of(reRaised), List.of(), null),
+            ReviewResponse.builder().findings(List.of(reRaised)).build(),
             priorRounds,
             Arrays.asList(null, null),
             cleared,
@@ -188,7 +189,7 @@ class ConversationClearedDuplicateTest {
 
   @Test
   void aConversationWithNoCommentLeavesTheResponseAsItWas() {
-    var response = new ReviewResponse(List.of(reRaised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(reRaised)).build();
 
     assertSame(
         response,
@@ -213,7 +214,7 @@ class ConversationClearedDuplicateTest {
       List<GitHubCommentClient.IssueComment> comments,
       DiffLineResolver.RoundChanges changes) {
     return FollowUpAnalyzer.withoutConversationCleared(
-        new ReviewResponse(List.of(finding), List.of(), null),
+        ReviewResponse.builder().findings(List.of(finding)).build(),
         priorRounds,
         roundStarts,
         comments,

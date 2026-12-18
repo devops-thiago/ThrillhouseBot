@@ -64,10 +64,11 @@ public class FindingDeduplicator {
       }
       merged.add(merge(cluster));
     }
-    return new ReviewResponse(
-        merged,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), merged));
+    return ReviewResponse.builder()
+        .findings(merged)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), merged))
+        .build();
   }
 
   private static List<List<ReviewResponse.Finding>> cluster(List<ReviewResponse.Finding> findings) {

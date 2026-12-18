@@ -456,11 +456,12 @@ final class LinkedIssueCitations {
       }
     }
     return changed
-        ? new ReviewResponse(
-            kept,
-            response.previousFindingsStatus(),
-            response.summary(),
-            response.closedEarlierRound())
+        ? ReviewResponse.builder()
+            .findings(kept)
+            .previousFindingsStatus(response.previousFindingsStatus())
+            .summary(response.summary())
+            .closedEarlierRound(response.closedEarlierRound())
+            .build()
         : response;
   }
 

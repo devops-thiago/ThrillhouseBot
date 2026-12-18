@@ -727,7 +727,11 @@ public final class PromptLabelScrubber {
                         s.id(), s.status(), scrub(s.note()), s.key()))
             .toList();
     var scrubbed =
-        new ReviewResponse(findings, statuses, summary == null ? null : scrub(summary, paths));
+        ReviewResponse.builder()
+            .findings(findings)
+            .previousFindingsStatus(statuses)
+            .summary(summary == null ? null : scrub(summary, paths))
+            .build();
     return scrubbed.equals(response) ? response : scrubbed;
   }
 

@@ -118,7 +118,7 @@ final class DescriptionSectionFixture {
               .apply(summary(gaps, List.of()));
       // The two calls the orchestrator and the verdict builder make, not a copy of what they do.
       var response =
-          PromptLabelScrubber.scrub(new ReviewResponse(List.of(), List.of(), carried))
+          PromptLabelScrubber.scrub(ReviewResponse.builder().summary(carried).build())
               .withLinkedIssueCriteria(LinkedIssueRecords.ofRound(verdicts, linkedIssues, head));
       var records =
           LinkedIssueRecords.standing(response.linkedIssueCriteria(), stored, linkedIssues, head);
