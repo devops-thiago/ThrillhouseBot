@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -892,10 +893,11 @@ public class FindingVerificationService {
     try {
       return mapper.readValue(ReviewResponseParser.extractJson(raw), VerificationResponse.class);
     } catch (RuntimeException e) {
-      var salvaged = salvager.salvageArray(raw, VERDICTS, VerificationResponse.Verdict.class);
-      if (salvaged.isEmpty()) {
-        throw e;
-      }
+      // Nothing recoverable: the caller gets the parse failure itself.
+      var salvaged =
+          Optional.of(salvager.salvageArray(raw, VERDICTS, VerificationResponse.Verdict.class))
+              .filter(verdicts -> !verdicts.isEmpty())
+              .orElseThrow(() -> e);
       var candidates = findings.size();
       var verified = candidatesCovered(salvaged, findings);
       Log.warnf(
