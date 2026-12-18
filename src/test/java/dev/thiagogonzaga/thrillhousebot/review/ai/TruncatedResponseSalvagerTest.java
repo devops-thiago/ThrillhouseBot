@@ -349,7 +349,7 @@ class TruncatedResponseSalvagerTest {
   }
 
   @Test
-  void closeQuietlySwallowsACloseFailure() throws Exception {
+  void closeQuietlySwallowsACloseFailure() {
     // A string-backed parser cannot fail to close; the swallow is contract, tested directly so
     // the finally block can never mask a salvage result with a close-time surprise.
     var parser = mock(JsonParser.class);
