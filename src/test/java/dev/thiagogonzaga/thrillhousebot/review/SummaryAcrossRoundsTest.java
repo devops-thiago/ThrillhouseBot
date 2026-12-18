@@ -2808,9 +2808,7 @@ class SummaryAcrossRoundsTest {
     assertTrue(delta.contains("- **New findings this round:** 0\n"), delta);
     assertTrue(delta.contains("- **Previous findings still open:** 4\n"), delta);
     assertTrue(
-        delta.contains(
-            "- **Earlier double-check items raised again under Things to double-check:** 1\n"),
-        delta);
+        delta.contains("- **Earlier double-check items raised again with no thread:** 1\n"), delta);
     assertTrue(delta.contains(RESTATED_BULLET.title()), delta);
     var lines = delta.lines().toList();
     assertEquals(
@@ -2820,6 +2818,9 @@ class SummaryAcrossRoundsTest {
     var body = postedReviewBody(result, delta, List.of());
     assertTrue(body.contains(FollowUpDeltaSummary.DELTA_HEADING), body);
     assertTrue(body.contains(OpenFindingNames.REVIEW_BODY_LEAD_IN + "4 previous finding(s)"), body);
+    // A later round reads the item back once, from the listing, not again from the delta.
+    var context = priorContextFrom(body);
+    assertEquals(1, occurrences(context, RESTATED_BULLET.title()), context);
   }
 
   // #961: ThrillhouseBot-test#176. Round one listed three double-check items; round two raised a

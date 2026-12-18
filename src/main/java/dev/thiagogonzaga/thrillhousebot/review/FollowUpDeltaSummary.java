@@ -45,8 +45,9 @@ import java.util.regex.Pattern;
  * findings are named under their count like the closed ones and those threads, so every count of
  * the section has its list: a round that posted four threads, three of them for earlier items, read
  * "New findings this round: 1" and named the new one nowhere (ThrillhouseBot-test#298). A finding
- * that replaces an earlier item and goes under "Things to double-check" again is counted the same
- * way, as still open, and named on a line of its own (#1831).
+ * that replaces an earlier item and gets no thread (listed under "Things to double-check" again, or
+ * past the comment cap) is counted the same way, as still open, and named on a line of its own
+ * (#1831).
  *
  * <p>Only a finding the round raised or a closure earns a delta. Findings that merely stay open
  * never add a section on their own. A superseded finding refreshing the PR summary does not
@@ -81,7 +82,7 @@ final class FollowUpDeltaSummary {
   private static final String PROMOTED_COUNT =
       "- **Earlier double-check items now posted as threads:** ";
   private static final String LISTED_AGAIN_COUNT =
-      "- **Earlier double-check items raised again under Things to double-check:** ";
+      "- **Earlier double-check items raised again with no thread:** ";
   private static final String UNTHREADED_SUFFIX = " under Things to double-check)";
 
   /** A count, and on the new-findings line how many of them have no thread (#1312). */
@@ -268,7 +269,7 @@ final class FollowUpDeltaSummary {
   /**
    * This round's findings that carry an earlier double-check item, each named once: {@code threads}
    * are the ones the round is set to post a thread for ({@link #promotedThreads}), {@code listed}
-   * the ones it lists under "Things to double-check" again (#1831).
+   * the ones that get no thread (#1831).
    */
   record Replacements(List<Finding> threads, List<Finding> listed) {}
 
