@@ -1411,7 +1411,7 @@ public class VerdictBuilder {
             summaryInputs.openPrevious(),
             summaryInputs.checkRunSettings().blockingStrictness());
     var outstanding = open.listed();
-    ReviewState state =
+    var state =
         ReviewState.fromFindings(
             outstanding, summaryInputs.checkRunSettings().blockingStrictness());
     // #645: count the outstanding findings whose severity cleared the mode's bar but whose

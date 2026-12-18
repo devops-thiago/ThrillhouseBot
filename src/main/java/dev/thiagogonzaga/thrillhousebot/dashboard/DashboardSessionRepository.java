@@ -177,7 +177,7 @@ public class DashboardSessionRepository
     if (hashes.isEmpty()) {
       return 0;
     }
-    return (int) deleteExpiredQuery(hashes, now).executeUpdate();
+    return deleteExpiredQuery(hashes, now).executeUpdate();
   }
 
   /** The delete behind {@link #deleteExpired}, its only caller, with the store's timeout. */
@@ -206,7 +206,7 @@ public class DashboardSessionRepository
           "at most " + MAX_LIVE_HASHES + " session hashes per query, got " + hashes.size());
     }
     List<?> rows = liveExpiriesQuery(hashes, now).getResultList();
-    var result = new HashMap<String, Instant>(rows.size());
+    var result = HashMap.<String, Instant>newHashMap(rows.size());
     for (var row : rows) {
       Object[] parts = (Object[]) row;
       result.put((String) parts[0], (Instant) parts[1]);

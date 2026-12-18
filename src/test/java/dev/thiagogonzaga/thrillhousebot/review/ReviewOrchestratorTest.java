@@ -9677,8 +9677,9 @@ class ReviewOrchestratorTest {
     void theStartLineOfAReviewThatNamesItsHeadIsUnchanged() {
       when(authClient.getAuthHeader(123L, "repo")).thenThrow(new RuntimeException("no token"));
 
+      var request = manualRequest("pushsha1");
       try (var log = CapturedLog.of(ReviewOrchestrator.class)) {
-        assertThrows(RuntimeException.class, () -> orchestrator.review(manualRequest("pushsha1")));
+        assertThrows(RuntimeException.class, () -> orchestrator.review(request));
 
         assertEquals(
             List.of("Starting review for owner/repo #7 (sha: pushsha1)"), log.at(Level.INFO));

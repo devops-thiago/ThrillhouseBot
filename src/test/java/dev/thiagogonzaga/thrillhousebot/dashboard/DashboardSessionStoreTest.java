@@ -37,7 +37,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 /**
  * Dashboard sessions and WebSocket tickets kept in the database (#23): a session created by one
@@ -89,7 +88,7 @@ class DashboardSessionStoreTest {
         SessionCipher.forKey(key),
         sessions,
         tickets,
-        org.mockito.Mockito.mock(Vertx.class),
+        mock(Vertx.class),
         now::get,
         nanos::incrementAndGet,
         Runnable::run);
@@ -101,7 +100,7 @@ class DashboardSessionStoreTest {
         SessionCipher.forKey(key()),
         sessions,
         tickets,
-        org.mockito.Mockito.mock(Vertx.class),
+        mock(Vertx.class),
         now::get,
         nanos::incrementAndGet,
         Runnable::run);
@@ -112,7 +111,7 @@ class DashboardSessionStoreTest {
         cipher,
         sessions,
         tickets,
-        org.mockito.Mockito.mock(Vertx.class),
+        mock(Vertx.class),
         now::get,
         nanos::incrementAndGet,
         Runnable::run);
@@ -268,13 +267,13 @@ class DashboardSessionStoreTest {
   /** Every lookup reads the database (B8): two lookups are two reads, even back to back. */
   @Test
   void theDatabaseIsReadForEveryLookup() {
-    var spy = Mockito.spy(sessions);
+    var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
             SessionCipher.forKey(key),
             spy,
             tickets,
-            Mockito.mock(Vertx.class),
+            mock(Vertx.class),
             now::get,
             nanos::incrementAndGet,
             Runnable::run);
@@ -387,13 +386,13 @@ class DashboardSessionStoreTest {
   /** A failure the repository already wrapped is passed on unchanged, never wrapped twice. */
   @Test
   void aStoreExceptionFromTheRepositoryIsPassedOnUnchanged() {
-    var spy = Mockito.spy(sessions);
+    var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
             SessionCipher.forKey(key),
             spy,
             tickets,
-            Mockito.mock(Vertx.class),
+            mock(Vertx.class),
             now::get,
             nanos::incrementAndGet,
             Runnable::run);
@@ -528,13 +527,13 @@ class DashboardSessionStoreTest {
 
   @Test
   void aBlankOrUnknownOrOversizedTicketIsRefusedWithoutTouchingTheDatabase() {
-    var spy = Mockito.spy(tickets);
+    var spy = spy(tickets);
     var store =
         new DashboardSessionStore(
             SessionCipher.forKey(key),
             sessions,
             spy,
-            Mockito.mock(Vertx.class),
+            mock(Vertx.class),
             now::get,
             nanos::incrementAndGet,
             Runnable::run);
@@ -551,13 +550,13 @@ class DashboardSessionStoreTest {
 
   @Test
   void anUnknownOversizedOrNullSessionIdIsRefusedWithoutTouchingTheDatabase() {
-    var spy = Mockito.spy(sessions);
+    var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
             SessionCipher.forKey(key),
             spy,
             tickets,
-            Mockito.mock(Vertx.class),
+            mock(Vertx.class),
             now::get,
             nanos::incrementAndGet,
             Runnable::run);
@@ -571,13 +570,13 @@ class DashboardSessionStoreTest {
   /** The no-key warning is logged once, however many lookups follow. */
   @Test
   void theNoKeyWarningIsLoggedOncePerStore() {
-    var spy = Mockito.spy(sessions);
+    var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
             new SessionCipher(java.util.Optional.empty()),
             spy,
             tickets,
-            Mockito.mock(Vertx.class),
+            mock(Vertx.class),
             now::get,
             nanos::incrementAndGet,
             Runnable::run);
@@ -601,13 +600,13 @@ class DashboardSessionStoreTest {
 
   @Test
   void aDatabaseFailureIsNeverReadAsASession() {
-    var spy = Mockito.spy(sessions);
+    var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
             SessionCipher.forKey(key),
             spy,
             tickets,
-            Mockito.mock(Vertx.class),
+            mock(Vertx.class),
             now::get,
             nanos::incrementAndGet,
             Runnable::run);
@@ -619,20 +618,21 @@ class DashboardSessionStoreTest {
 
   @Test
   void aStoreWithoutAKeyAnswersNoSessionAndStoresNone() {
-    var spy = Mockito.spy(sessions);
+    var spy = spy(sessions);
     var store =
         new DashboardSessionStore(
             new SessionCipher(java.util.Optional.empty()),
             spy,
             tickets,
-            Mockito.mock(Vertx.class),
+            mock(Vertx.class),
             now::get,
             nanos::incrementAndGet,
             Runnable::run);
 
+    var token = token();
     assertThrows(
         DashboardSessionStoreException.class,
-        () -> store.createSession("octocat", token(), null, null));
+        () -> store.createSession("octocat", token, null, null));
     assertTrue(store.findSession("anything").isEmpty());
     assertTrue(store.redeemSocketTicket("ticket").isEmpty());
     verify(spy, never()).find(any());
@@ -647,7 +647,7 @@ class DashboardSessionStoreTest {
   void aCipherEnvironmentFailureIsAnErrorAndTheRowStays() {
     var store = store();
     var sessionId = createSession(store);
-    var broken = Mockito.mock(SessionCipher.class);
+    var broken = mock(SessionCipher.class);
     when(broken.hasKey()).thenReturn(true);
     when(broken.decrypt(any(), any()))
         .thenThrow(new IllegalStateException("AES-GCM is not available"));
@@ -715,8 +715,7 @@ class DashboardSessionStoreTest {
     expireTicketRow(hash(expiredTicket), START.minusSeconds(60));
 
     var purge =
-        new DashboardSessionPurge(
-            sessions, tickets, Mockito.mock(Vertx.class), now::get, Runnable::run);
+        new DashboardSessionPurge(sessions, tickets, mock(Vertx.class), now::get, Runnable::run);
     assertEquals(2, purge.purge());
 
     assertNull(sessionRow(hash(expired)));
@@ -856,8 +855,8 @@ class DashboardSessionStoreTest {
     var handler =
         new java.util.logging.Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord record) {
-            records.add(record);
+          public void publish(java.util.logging.LogRecord logRecord) {
+            records.add(logRecord);
           }
 
           @Override

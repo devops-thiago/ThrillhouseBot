@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -140,17 +141,24 @@ class DashboardWebSocketHandshakeTest {
   /**
    * Waits, with a deadline, until exactly {@code count} sockets are connected: the handshake runs
    * on a worker thread, so "the first socket wins" is a race unless the first is admitted first.
-   * Exactly, not at least, so a socket another test left open cannot answer for this one.
+   * Exactly, not at least, so a socket another test left open cannot answer for this one. The
+   * client sees no signal when the endpoint registers or drops a socket, so the count is read every
+   * 10 ms on a scheduler until it matches or five seconds pass.
    */
-  private boolean awaitConnected(int count) throws InterruptedException {
-    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (System.nanoTime() < deadline) {
-      if (broadcaster.getConnectedCount() == count) {
-        return true;
-      }
-      Thread.sleep(10);
+  private boolean awaitConnected(int count) {
+    var reached = new CompletableFuture<Boolean>().completeOnTimeout(false, 5, TimeUnit.SECONDS);
+    try (var poller = Executors.newSingleThreadScheduledExecutor()) {
+      poller.scheduleWithFixedDelay(
+          () -> {
+            if (broadcaster.getConnectedCount() == count) {
+              reached.complete(true);
+            }
+          },
+          0,
+          10,
+          TimeUnit.MILLISECONDS);
+      return reached.join() || broadcaster.getConnectedCount() == count;
     }
-    return broadcaster.getConnectedCount() == count;
   }
 
   @Test

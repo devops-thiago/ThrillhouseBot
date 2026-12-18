@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.random.RandomGenerator;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -519,5 +520,35 @@ class GitHubTokenRefreshBackoffTest {
 
     assertEquals("read", result);
     assertEquals(2, calls.get());
+  }
+
+  @Test
+  void theJitterDrawsBelowItsBoundFromTheGeneratorSuppliedAtEachWait() {
+    var supplied = new AtomicInteger();
+    var bounds = new ArrayList<Long>();
+    RandomGenerator lastBelowBound =
+        new RandomGenerator() {
+          @Override
+          public long nextLong() {
+            return 0L;
+          }
+
+          @Override
+          public long nextLong(long bound) {
+            bounds.add(bound);
+            return bound - 1;
+          }
+        };
+    var jitter =
+        GitHubTokenRefresh.jitterFrom(
+            () -> {
+              supplied.incrementAndGet();
+              return lastBelowBound;
+            });
+
+    assertEquals(999L, jitter.applyAsLong(1_000L));
+    assertEquals(1_999L, jitter.applyAsLong(2_000L));
+    assertEquals(List.of(1_000L, 2_000L), bounds);
+    assertEquals(2, supplied.get(), "the generator is asked for at every wait");
   }
 }

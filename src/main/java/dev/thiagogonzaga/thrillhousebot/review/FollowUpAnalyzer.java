@@ -5465,7 +5465,7 @@ public class FollowUpAnalyzer {
       DiffLineResolver lineResolver,
       BotIdentity botIdentity,
       String prText) {
-    return statusScreen(ctx, lineResolver, botIdentity, prText).screen(response);
+    return ModelStatusScreen.forRound(ctx, lineResolver, botIdentity, prText).screen(response);
   }
 
   /**
@@ -5481,19 +5481,7 @@ public class FollowUpAnalyzer {
       DiffLineResolver lineResolver,
       BotIdentity botIdentity,
       String prText) {
-    return statusScreen(ctx, lineResolver, botIdentity, prText).screen(statuses);
-  }
-
-  private static ModelStatusScreen statusScreen(
-      ReviewContextLoader.ReviewContext ctx,
-      DiffLineResolver lineResolver,
-      BotIdentity botIdentity,
-      String prText) {
-    return new ModelStatusScreen(
-        priorListing(ctx, () -> lineResolver, botIdentity, prText),
-        lineResolver,
-        VerdictBuilder.renameTargets(ctx.files()),
-        prText);
+    return ModelStatusScreen.forRound(ctx, lineResolver, botIdentity, prText).screen(statuses);
   }
 
   /**

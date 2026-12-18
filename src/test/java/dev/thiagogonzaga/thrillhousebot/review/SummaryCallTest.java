@@ -114,7 +114,8 @@ class SummaryCallTest {
    */
   @Test
   void itsLinesAreLoggedUnderThePipelinesCategory() {
-    assertEquals(FindingPipeline.class.getName(), SummaryCall.LOG_CATEGORY);
+    var category = SummaryCall.LOG_CATEGORY;
+    assertEquals(FindingPipeline.class.getName(), category);
     var plan = plan();
 
     List<String> warnings;

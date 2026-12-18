@@ -63,11 +63,20 @@ public class PrSummaryGenerator {
 
   private final boolean deepLinksEnabled;
 
+  /**
+   * The parts of the summary that each have their own switch: the walkthrough diagram, the large-PR
+   * note and the merge-risk section.
+   */
+  private record OptionalSections(
+      boolean diagramEnabled, LargePrNudge largePrNudge, MergeRiskSection mergeRisk) {}
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
-        config.review().diagram().enabled(),
-        LargePrNudge.from(config.review().largePrNudge()),
+        new OptionalSections(
+            config.review().diagram().enabled(),
+            LargePrNudge.from(config.review().largePrNudge()),
+            MergeRiskSection.from(config.review().mergeRisk())),
         SummaryLayout.from(config.review().summaryCollapse()),
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
@@ -78,8 +87,7 @@ public class PrSummaryGenerator {
             config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
         BrandChrome.from(config),
-        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled(),
-        MergeRiskSection.from(config.review().mergeRisk()));
+        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled());
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -92,14 +100,12 @@ public class PrSummaryGenerator {
    */
   PrSummaryGenerator(boolean diagramEnabled, MergeRiskSection mergeRisk) {
     this(
-        diagramEnabled,
-        LargePrNudge.DISABLED,
+        new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk),
         new SummaryLayout(true, Set.of(), 0),
         new SummaryRibbon(true, false),
         BotIdentity.from(null),
         BrandChrome.PLAIN,
-        false,
-        mergeRisk);
+        false);
   }
 
   /** Visible for tests: pins the diagram switch and the large-PR nudge policy together. */
@@ -170,32 +176,28 @@ public class PrSummaryGenerator {
       BrandChrome brand,
       boolean deepLinksEnabled) {
     this(
-        diagramEnabled,
-        largePrNudge,
+        new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED),
         layout,
         ribbon,
         BotIdentity.from(null),
         brand,
-        deepLinksEnabled,
-        MergeRiskSection.DISABLED);
+        deepLinksEnabled);
   }
 
   private PrSummaryGenerator(
-      boolean diagramEnabled,
-      LargePrNudge largePrNudge,
+      OptionalSections sections,
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
       BrandChrome brand,
-      boolean deepLinksEnabled,
-      MergeRiskSection mergeRisk) {
-    this.diagramEnabled = diagramEnabled;
-    this.largePrNudge = largePrNudge;
+      boolean deepLinksEnabled) {
+    this.diagramEnabled = sections.diagramEnabled();
+    this.largePrNudge = sections.largePrNudge();
     this.layout = layout;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
-    this.mergeRisk = mergeRisk;
+    this.mergeRisk = sections.mergeRisk();
     this.deepLinksEnabled = deepLinksEnabled;
   }
 
