@@ -188,7 +188,6 @@ final class ConfigReference {
     return new Reference(other, sections);
   }
 
-  /** Walks the mapping tree and collects one row per leaf, grouped by the leaf's parent prefix. */
   /** The mapping SmallRye Config generates for {@code root}, which lists its properties. */
   private static ConfigMappingInterface mappingOf(Class<?> root) {
     return ConfigMappingLoader.getGeneratedConfigClasses(root).stream()
@@ -199,6 +198,7 @@ final class ConfigReference {
         .orElseThrow(() -> new IllegalStateException(root + " is not a config mapping"));
   }
 
+  /** Walks the mapping tree and collects one row per leaf, grouped by the leaf's parent prefix. */
   private static final class Walker {
     private final Map<String, DocCommentTree> docs;
     private final Map<String, Entry> base;
