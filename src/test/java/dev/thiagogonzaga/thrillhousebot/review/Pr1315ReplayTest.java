@@ -296,7 +296,11 @@ class Pr1315ReplayTest {
     // The pipeline scopes statuses over the same list the prompt numbered.
     assertEquals(
         listing.findings(), FollowUpAnalyzer.listedPreviousFindings(ctx, lineResolver, BOT));
-    var raw = new ReviewResponse(raised, answer(listing, effectiveStatuses, resolves), null);
+    var raw =
+        ReviewResponse.builder()
+            .findings(raised)
+            .previousFindingsStatus(answer(listing, effectiveStatuses, resolves))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(

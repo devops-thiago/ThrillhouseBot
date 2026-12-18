@@ -1129,8 +1129,11 @@ public class FindingVerificationService {
     if (kept.size() == response.findings().size()) {
       return response;
     }
-    return new ReviewResponse(
-        kept, response.previousFindingsStatus(), recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), kept))
+        .build();
   }
 
   /** Whether the text's last non-blank clause is an unretracted no-defect conclusion. */
@@ -1197,7 +1200,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(adjusted, response.previousFindingsStatus(), response.summary());
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -1262,8 +1269,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(
-        adjusted, response.previousFindingsStatus(), recount(response.summary(), adjusted));
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), adjusted))
+        .build();
   }
 
   /**
@@ -1349,7 +1359,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(adjusted, response.previousFindingsStatus(), response.summary());
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -2037,8 +2051,11 @@ public class FindingVerificationService {
     Log.infof(
         "Finding verification: %d kept, %d downgraded, %d rejected, %d kept unscreened",
         kept.size() - downgraded - unscreened, downgraded, rejected, unscreened);
-    return new ReviewResponse(
-        kept, response.previousFindingsStatus(), recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), kept))
+        .build();
   }
 
   /** What changed between a finding as raised and as the verifier kept it. */
@@ -2090,10 +2107,12 @@ public class FindingVerificationService {
    * so the summary stands as it is.
    */
   public static ReviewResponse markUnscreened(ReviewResponse response) {
-    return new ReviewResponse(
-        response.findings().stream().map(FindingVerificationService::markUnscreened).toList(),
-        response.previousFindingsStatus(),
-        response.summary());
+    return ReviewResponse.builder()
+        .findings(
+            response.findings().stream().map(FindingVerificationService::markUnscreened).toList())
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**

@@ -90,7 +90,7 @@ class SecurityScanTest {
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(List.of(findings), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(findings)).build();
   }
 
   private static ReviewResponse merge(
@@ -1558,7 +1558,8 @@ class SecurityScanTest {
     var s = scan(true, false);
     var result = s.scan(files);
     long before = SecurityScan.IDENTITY_COMPARISONS.get();
-    var merged = s.merge(new ReviewResponse(models, List.of(), null), result, List.of(), Set.of());
+    var merged =
+        s.merge(ReviewResponse.builder().findings(models).build(), result, List.of(), Set.of());
     // One earlier-round lookup per detection and none for the doc findings, which name no
     // identifier, where a walk over every secret for every finding makes 2,500.
     assertEquals(50L, SecurityScan.IDENTITY_COMPARISONS.get() - before);
@@ -1791,7 +1792,10 @@ class SecurityScanTest {
     var merged =
         scan(true, false)
             .merge(
-                new ReviewResponse(List.of(quoting), List.of(status), null),
+                ReviewResponse.builder()
+                    .findings(List.of(quoting))
+                    .previousFindingsStatus(List.of(status))
+                    .build(),
                 scan(true, false).scan(files),
                 List.of(),
                 Set.of());
@@ -1864,10 +1868,10 @@ class SecurityScanTest {
     var roundOne = s.merge(response(), s.scan(files), List.of(), Set.of());
     assertEquals(2, roundOne.findings().size());
     var roundTwo =
-        new ReviewResponse(
-            List.of(modelFinding("rust/src/main.rs", 3, "Poller never started", "unwired")),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(modelFinding("rust/src/main.rs", 3, "Poller never started", "unwired")))
+            .build();
 
     var merged =
         s.merge(
@@ -1999,10 +2003,10 @@ class SecurityScanTest {
 
     // The model claims it resolved; the scan still sees it.
     var reported =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed " + token)),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed " + token)))
+            .build();
     var merged = s.merge(reported, s.scan(moved), previous, Set.of());
 
     assertTrue(merged.findings().isEmpty(), "no second comment for the same secret");
@@ -2097,10 +2101,10 @@ class SecurityScanTest {
     var s = scan(true, false);
     var previous = s.merge(response(), s.scan(files), List.of(), Set.of()).findings();
     var justified =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "test value")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "test value")))
+            .build();
     var merged = s.merge(justified, s.scan(files), previous, Set.of());
     assertEquals("justified", merged.previousFindingsStatus().get(0).status());
     assertEquals("test value", merged.previousFindingsStatus().get(0).note());
@@ -2192,10 +2196,10 @@ class SecurityScanTest {
                 Set.of())
             .findings();
     var model =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
     var merged =
         s.merge(
             model,
@@ -2258,12 +2262,12 @@ class SecurityScanTest {
     var token = fake.githubToken();
     var s = scan(true, false);
     var reported =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "resolved", "moved " + token),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "no secret here")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "resolved", "moved " + token),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "no secret here")))
+            .build();
     var merged =
         s.merge(
             reported,
@@ -2450,7 +2454,7 @@ class SecurityScanTest {
     var merged =
         merge(
             scan(true, false),
-            new ReviewResponse(List.of(), List.of(), summary),
+            ReviewResponse.builder().summary(summary).build(),
             List.of(added("a.env", "K=" + key)));
     var scrubbed = merged.summary();
     assertEquals(1, scrubbed.totalFindings());
@@ -2808,12 +2812,12 @@ class SecurityScanTest {
 
     // A maintainer's own decline on the new thread, as the model reports it, is kept as written.
     var reported =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "justified", "a fixture"),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "justified", "a fixture"),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+            .build();
     assertEquals(
         List.of(
             new ReviewResponse.PreviousFindingStatus(1, "justified", "a fixture"),
@@ -2868,7 +2872,8 @@ class SecurityScanTest {
       long before = SecurityScan.IDENTITY_COMPARISONS.get();
       var merged =
           scan(true, false)
-              .merge(new ReviewResponse(models, List.of(), null), result, List.of(), Set.of());
+              .merge(
+                  ReviewResponse.builder().findings(models).build(), result, List.of(), Set.of());
       long comparisons = SecurityScan.IDENTITY_COMPARISONS.get() - before;
       assertTrue(comparisons <= 3L * n, "n=" + n + ": " + comparisons);
       assertEquals(2 * n, merged.findings().size());
@@ -2888,7 +2893,8 @@ class SecurityScanTest {
     var s = scan(true, false);
     var result = s.scan(files);
     long before = SecurityScan.IDENTITY_COMPARISONS.get();
-    var merged = s.merge(new ReviewResponse(models, List.of(), null), result, List.of(), Set.of());
+    var merged =
+        s.merge(ReviewResponse.builder().findings(models).build(), result, List.of(), Set.of());
     assertEquals(2L * n, SecurityScan.IDENTITY_COMPARISONS.get() - before);
     assertEquals(n, merged.findings().size());
     assertTrue(
@@ -2915,7 +2921,7 @@ class SecurityScanTest {
     long before = SecurityScan.IDENTITY_COMPARISONS.get();
     var merged =
         s.merge(
-            new ReviewResponse(models, List.of(), null),
+            ReviewResponse.builder().findings(models).build(),
             result,
             firstRound,
             Set.of(),

@@ -478,8 +478,8 @@ class DescriptionFindingAcrossRoundsTest {
             .build();
     var older =
         List.of(
-            new ReviewResponse(List.of(copy), List.of(), null),
-            new ReviewResponse(List.of(FINDING), List.of(), null));
+            ReviewResponse.builder().findings(List.of(copy)).build(),
+            ReviewResponse.builder().findings(List.of(FINDING)).build());
     var listing = new PriorListing(List.of(CODE, FINDING), List.of(0, 2), 1);
     var root =
         new GitHubReviewClient.PullRequestComment(

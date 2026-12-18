@@ -120,7 +120,7 @@ class ReviewContextBuilderTest {
             List.of(
                 new GitHubReviewClient.ReviewResponse(1, "body", "COMMENTED", "sha", user, "n")),
             List.of("{}"),
-            List.of(new ReviewResponse(List.of(), List.of(), null)),
+            List.of(ReviewResponse.builder().build()),
             false,
             true,
             "{}",

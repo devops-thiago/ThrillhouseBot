@@ -77,7 +77,7 @@ class PriorOverviewCarryoverTest {
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {
-    return new ReviewResponse(List.of(finding()), List.of(), summary);
+    return ReviewResponse.builder().findings(List.of(finding())).summary(summary).build();
   }
 
   /**
@@ -456,10 +456,9 @@ class PriorOverviewCarryoverTest {
   void theOverviewComesFromTheRoundTheHeadWasComparedAgainst() {
     // The newest round raised nothing, so the round the head check names is the one before it.
     var newestClean =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            ReviewResponse.Summary.builder().prPurpose("A newer, other purpose.").build());
+        ReviewResponse.builder()
+            .summary(ReviewResponse.Summary.builder().prPurpose("A newer, other purpose.").build())
+            .build();
 
     var kept = PriorOverviewCarryover.fill(null, context(List.of(newestClean, round(PRIOR)), true));
 

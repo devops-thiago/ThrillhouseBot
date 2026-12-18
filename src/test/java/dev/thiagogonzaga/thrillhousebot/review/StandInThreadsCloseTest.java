@@ -149,7 +149,7 @@ class StandInThreadsCloseTest {
     var asNew =
         SecurityScan.disabled()
             .withoutStandInSecrets(
-                new ReviewResponse(List.of(UNEXPANDED), List.of(), null),
+                ReviewResponse.builder().findings(List.of(UNEXPANDED)).build(),
                 new DiffLineResolver(Map.of(NODE_CI, added(NODE_CI_LINES))));
     assertEquals(List.of(UNEXPANDED), asNew.findings());
 

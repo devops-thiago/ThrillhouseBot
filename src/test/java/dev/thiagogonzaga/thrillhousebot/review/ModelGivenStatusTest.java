@@ -124,7 +124,7 @@ class ModelGivenStatusTest {
         assertEquals(
             List.of("unresolved"),
             second
-                .recordedResponse(new ReviewResponse(raised, List.of(), null))
+                .recordedResponse(ReviewResponse.builder().findings(raised).build())
                 .previousFindingsStatus()
                 .stream()
                 .map(ReviewResponse.PreviousFindingStatus::status)
@@ -178,12 +178,13 @@ class ModelGivenStatusTest {
         var rounds = new FollowUpRounds(mode);
         rounds.alreadyStored(List.of(BLOCKER));
         rounds.alreadyStored(
-            new ReviewResponse(
-                raised,
-                List.of(
-                    new ReviewResponse.PreviousFindingStatus(
-                        1, "superseded", "The handler was rewritten.", null)),
-                null));
+            ReviewResponse.builder()
+                .findings(raised)
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(
+                            1, "superseded", "The handler was rewritten.", null)))
+                .build());
         rounds.modelReports = reports;
         for (var later = 0; later < 2; later++) {
           var result = rounds.round(List.of());
@@ -211,11 +212,11 @@ class ModelGivenStatusTest {
     var second = rounds.round(List.of());
 
     assertEquals(1, second.previousCount("superseded"), second.previousStatuses().toString());
-    var stored = second.recordedResponse(new ReviewResponse(List.of(), List.of(), null));
+    var stored = second.recordedResponse(ReviewResponse.builder().build());
     var mapper = TestMappers.strict();
     var read = mapper.readValue(mapper.writeValueAsString(stored), ReviewResponse.class);
     assertEquals(FollowUpAnalyzer.SUPERSEDED_NOTE, read.previousFindingsStatus().get(0).note());
-    var first = new ReviewResponse(List.of(BLOCKER), List.of(), null);
+    var first = ReviewResponse.builder().findings(List.of(BLOCKER)).build();
     assertEquals(Set.of(1), FollowUpAnalyzer.settledPreviousIds(List.of(read, first)));
     // The model says nothing about the finding in the rounds after.
     rounds.modelReports = false;
@@ -238,12 +239,12 @@ class ModelGivenStatusTest {
     var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
     rounds.alreadyStored(List.of(BLOCKER));
     rounds.alreadyStored(
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(
-                    1, "superseded", "The handler was rewritten.", null)),
-            null));
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "superseded", "The handler was rewritten.", null)))
+            .build());
     rounds.pushWithout(SERVER);
     rounds.modelReports = false;
 
@@ -318,7 +319,7 @@ class ModelGivenStatusTest {
       assertEquals(
           List.of("resolved"),
           second
-              .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
+              .recordedResponse(ReviewResponse.builder().build())
               .previousFindingsStatus()
               .stream()
               .map(ReviewResponse.PreviousFindingStatus::status)
@@ -339,37 +340,38 @@ class ModelGivenStatusTest {
         "The code this finding targeted is no longer in this revision's diff (removed by a"
             + " force-push or a later commit) \u2014 superseded.";
     assertEquals(FollowUpAnalyzer.SUPERSEDED_NOTE, note);
-    var first = new ReviewResponse(List.of(BLOCKER), List.of(), null);
+    var first = ReviewResponse.builder().findings(List.of(BLOCKER)).build();
 
     for (var stored : List.of(note, note + " ", "\n" + note + "\n")) {
       var second =
-          new ReviewResponse(
-              List.of(),
-              List.of(new ReviewResponse.PreviousFindingStatus(1, "Superseded", stored, null)),
-              null);
+          ReviewResponse.builder()
+              .previousFindingsStatus(
+                  List.of(new ReviewResponse.PreviousFindingStatus(1, "Superseded", stored, null)))
+              .build();
 
       assertEquals(Set.of(1), FollowUpAnalyzer.settledPreviousIds(List.of(second, first)));
     }
     var reworded =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "superseded", note + " Gone.", null)),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "superseded", note + " Gone.", null)))
+            .build();
     assertEquals(Set.of(), FollowUpAnalyzer.settledPreviousIds(List.of(reworded, first)));
   }
 
   /** The prompt hides a finding a newer round settled; a model-written superseded settles none. */
   @Test
   void aModelWrittenSupersededSettlesNothing() {
-    var first = new ReviewResponse(List.of(BLOCKER), List.of(), null);
+    var first = ReviewResponse.builder().findings(List.of(BLOCKER)).build();
     var second =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "superseded", "It moved.", null),
-                new ReviewResponse.PreviousFindingStatus(2, "Superseded", null, null)),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "superseded", "It moved.", null),
+                    new ReviewResponse.PreviousFindingStatus(2, "Superseded", null, null)))
+            .build();
 
     assertEquals(Set.of(), FollowUpAnalyzer.settledPreviousIds(List.of(second, first)));
   }

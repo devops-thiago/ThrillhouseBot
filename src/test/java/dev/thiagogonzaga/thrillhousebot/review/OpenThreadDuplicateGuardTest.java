@@ -89,15 +89,16 @@ class OpenThreadDuplicateGuardTest {
               + " o.push(x) } } o }");
 
   private final ReviewResponse roundOne =
-      new ReviewResponse(List.of(offByOne, pagination), List.of(), null);
+      ReviewResponse.builder().findings(List.of(offByOne, pagination)).build();
 
   private final ReviewResponse roundTwo =
-      new ReviewResponse(
-          List.of(quadratic),
-          List.of(
-              new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-              new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")),
-          null);
+      ReviewResponse.builder()
+          .findings(List.of(quadratic))
+          .previousFindingsStatus(
+              List.of(
+                  new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                  new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there")))
+          .build();
 
   /** Newest first, as the context carries them. */
   private final List<ReviewResponse> priors = List.of(roundTwo, roundOne);
@@ -142,10 +143,11 @@ class OpenThreadDuplicateGuardTest {
   @Test
   void aReRaiseOfAFindingAnEarlierRoundLeftOpenOnItsThreadIsDropped() {
     var response =
-        new ReviewResponse(
-            List.of(offByOneAgain, paginationAgain, nan),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(offByOneAgain, paginationAgain, nan))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
 
     var guarded = guard(response, threads);
 
@@ -185,15 +187,16 @@ class OpenThreadDuplicateGuardTest {
 
     assertEquals(
         List.of(nan),
-        guard(new ReviewResponse(List.of(listed, nan), List.of(), null), threads).findings());
+        guard(ReviewResponse.builder().findings(List.of(listed, nan)).build(), threads).findings());
     assertEquals(
         List.of(inline, nan),
-        guard(new ReviewResponse(List.of(inline, nan), List.of(), null), threads).findings());
+        guard(ReviewResponse.builder().findings(List.of(inline, nan)).build(), threads).findings());
   }
 
   @Test
   void aReRaiseOfTheEffectivePreviousRoundsOpenFindingIsDroppedToo() {
-    var guarded = guard(new ReviewResponse(List.of(quadraticAgain, nan), List.of(), null), threads);
+    var guarded =
+        guard(ReviewResponse.builder().findings(List.of(quadraticAgain, nan)).build(), threads);
 
     assertEquals(List.of(nan), guarded.findings());
   }
@@ -233,7 +236,9 @@ class OpenThreadDuplicateGuardTest {
             .build();
 
     var guarded =
-        guard(new ReviewResponse(List.of(escalated, identical, lower), List.of(), null), threads);
+        guard(
+            ReviewResponse.builder().findings(List.of(escalated, identical, lower)).build(),
+            threads);
 
     assertEquals(List.of(escalated), guarded.findings());
     assertTrue(FollowUpAnalyzer.duplicatesOpenThread(identical, offByOne));
@@ -271,10 +276,11 @@ class OpenThreadDuplicateGuardTest {
   void aFindingTheCurrentRoundResolvesIsNotGuarded() {
     // Its thread is about to close, so a finding on the same defect is not a second open thread.
     var response =
-        new ReviewResponse(
-            List.of(quadraticAgain),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(quadraticAgain))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
 
     assertSame(response, guard(response, threads));
   }
@@ -282,11 +288,12 @@ class OpenThreadDuplicateGuardTest {
   @Test
   void aFindingALaterRoundClosedIsNotGuarded() {
     var closing =
-        new ReviewResponse(
-            List.of(quadratic),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "intended")),
-            null);
-    var response = new ReviewResponse(List.of(offByOneAgain), List.of(), null);
+        ReviewResponse.builder()
+            .findings(List.of(quadratic))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "intended")))
+            .build();
+    var response = ReviewResponse.builder().findings(List.of(offByOneAgain)).build();
 
     assertSame(
         response,
@@ -301,7 +308,7 @@ class OpenThreadDuplicateGuardTest {
         new DiffLineResolver(
             Map.of(
                 READING, "@@ -0,0 +1,1 @@\n+pub fn recent_average() {}\n", CLIENT, CLIENT_PATCH));
-    var response = new ReviewResponse(List.of(offByOneAgain), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(offByOneAgain)).build();
 
     assertSame(
         response,
@@ -311,7 +318,7 @@ class OpenThreadDuplicateGuardTest {
 
   @Test
   void aFindingThatNeverGotAThreadIsNotGuarded() {
-    var response = new ReviewResponse(List.of(offByOneAgain), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(offByOneAgain)).build();
 
     assertSame(response, guard(response, List.of(threads.get(1), threads.get(2))));
   }
@@ -319,7 +326,7 @@ class OpenThreadDuplicateGuardTest {
   @Test
   void aThreadOnADifferentFindingThatReusedTheMarkerDoesNotCount() {
     // finding=1 on reading.rs is round two's thread, not round one's off-by-one finding.
-    var response = new ReviewResponse(List.of(offByOneAgain), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(offByOneAgain)).build();
 
     assertSame(response, guard(response, List.of(threads.get(2))));
   }
@@ -329,15 +336,15 @@ class OpenThreadDuplicateGuardTest {
     var legacy = comment(31, null, READING, "**🟠 HIGH — " + offByOne.title() + "**\n\nno marker");
 
     var guarded =
-        guard(new ReviewResponse(List.of(offByOneAgain), List.of(), null), List.of(legacy));
+        guard(ReviewResponse.builder().findings(List.of(offByOneAgain)).build(), List.of(legacy));
 
     assertTrue(guarded.findings().isEmpty());
   }
 
   @Test
   void theResponseIsReturnedUntouchedWhenThereIsNothingToGuard() {
-    var response = new ReviewResponse(List.of(offByOneAgain), List.of(), null);
-    var empty = new ReviewResponse(List.of(), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(offByOneAgain)).build();
+    var empty = ReviewResponse.builder().build();
 
     assertSame(empty, guard(empty, threads));
     assertSame(response, guard(response, List.of()));
@@ -385,10 +392,11 @@ class OpenThreadDuplicateGuardTest {
   @Test
   void anEarlierFindingALaterRoundResolvedOrWhoseCodeLeftTheDiffIsNotOpen() {
     var resolving =
-        new ReviewResponse(
-            List.of(quadratic),
-            List.of(new ReviewResponse.PreviousFindingStatus(2, "resolved", "paginates now")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(quadratic))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(2, "resolved", "paginates now")))
+            .build();
     var moved =
         new DiffLineResolver(
             Map.of(
@@ -506,7 +514,7 @@ class OpenThreadDuplicateGuardTest {
     var sameTitleElsewhere =
         finding(READING, 6, offByOne.title(), "pub fn is_excursion(t: f64) -> bool { t > 8.0 }");
     var first =
-        new ReviewResponse(List.of(offByOne, overflow, sameTitleElsewhere), List.of(), null);
+        ReviewResponse.builder().findings(List.of(offByOne, overflow, sameTitleElsewhere)).build();
     var posted =
         List.of(keyed(31, offByOne, 1), keyed(32, overflow, 2), keyed(33, sameTitleElsewhere, 3));
 

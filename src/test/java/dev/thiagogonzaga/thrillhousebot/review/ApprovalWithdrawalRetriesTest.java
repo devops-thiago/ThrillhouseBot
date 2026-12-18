@@ -1571,8 +1571,7 @@ class ApprovalWithdrawalRetriesTest {
 
   @Test
   void aStoredRoundKeepsThatItWasHeldThroughEveryCopyOfIt() {
-    var held =
-        new ReviewResponse(List.of(), List.of(), null).asRecorded(List.of(), List.of(), true);
+    var held = ReviewResponse.builder().build().asRecorded(List.of(), List.of(), true);
 
     assertTrue(held.heldForUnreadableRound());
     assertTrue(held.withFindings(List.of()).heldForUnreadableRound());

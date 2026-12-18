@@ -56,7 +56,7 @@ class StandInCostTest {
     for (int run = 0; run < 2; run++) {
       var resolver = new DiffLineResolver(Map.of(file, patch));
       long start = System.nanoTime();
-      scan.withoutStandInSecrets(new ReviewResponse(findings, List.of(), null), resolver);
+      scan.withoutStandInSecrets(ReviewResponse.builder().findings(findings).build(), resolver);
       fastest = Math.min(fastest, (System.nanoTime() - start) / 1_000_000);
     }
     return fastest;
@@ -145,7 +145,7 @@ class StandInCostTest {
   private static void screen(List<String> lines, List<ReviewResponse.Finding> findings) {
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(findings, List.of(), null),
+            ReviewResponse.builder().findings(findings).build(),
             new DiffLineResolver(Map.of("Dockerfile", patch(lines))));
   }
 
@@ -203,7 +203,7 @@ class StandInCostTest {
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(Collections.nCopies(30, finding), List.of(), null),
+            ReviewResponse.builder().findings(Collections.nCopies(30, finding)).build(),
             new DiffLineResolver(Map.of(".github/workflows/ci.yml", patch(lines))));
 
     long judged = StandInFile.CHARACTERS_JUDGED.get() - before;
@@ -281,7 +281,7 @@ class StandInCostTest {
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of("Dockerfile", patch(lines))));
 
     long weighed = StandInLines.NAMES_WEIGHED.get() - before;
@@ -315,7 +315,7 @@ class StandInCostTest {
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of("Dockerfile", patch(lines))));
 
     long visited = StandInLines.STAGE_LINES_VISITED.get() - before;
@@ -337,7 +337,7 @@ class StandInCostTest {
             .build();
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of(file, patch(lines))));
   }
 
@@ -409,7 +409,7 @@ class StandInCostTest {
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of(file, patch(lines))));
 
     long visited = StandInLines.YAML_LINES_VISITED.get() - before;
@@ -442,7 +442,7 @@ class StandInCostTest {
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of(file, patch(lines))));
 
     long visited = StandInLines.YAML_LINES_VISITED.get() - before;

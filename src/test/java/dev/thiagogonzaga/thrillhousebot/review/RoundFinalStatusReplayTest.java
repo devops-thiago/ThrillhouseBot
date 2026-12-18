@@ -117,7 +117,7 @@ class RoundFinalStatusReplayTest {
           "MEMBER");
 
   private static final ReviewResponse ROUND_ONE =
-      new ReviewResponse(List.of(SETTLED, KEPT), List.of(), null);
+      ReviewResponse.builder().findings(List.of(SETTLED, KEPT)).build();
 
   private final VerdictBuilder builder =
       new VerdictBuilder(
@@ -203,7 +203,11 @@ class RoundFinalStatusReplayTest {
     var ctx = context(priorRounds, head);
     var lineResolver = ctx.lineResolver();
     var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT);
-    var raw = new ReviewResponse(raised, unresolvedForEvery(listing), null);
+    var raw =
+        ReviewResponse.builder()
+            .findings(raised)
+            .previousFindingsStatus(unresolvedForEvery(listing))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -256,12 +260,15 @@ class RoundFinalStatusReplayTest {
   @Test
   void theStoredStatusIsTheRoundsFinalStatusNotTheModels() {
     var answer =
-        new ReviewResponse(
-            List.of(ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(SETTLED)),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still", keyOf(KEPT))),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "unresolved", "still", keyOf(SETTLED)),
+                    new ReviewResponse.PreviousFindingStatus(
+                        2, "unresolved", "still", keyOf(KEPT))))
+            .build();
     var ctx = context(List.of(ROUND_ONE), CLEARED);
     var result = builder.build(ctx, answer, CI_CLEAR, PLAN);
 
@@ -283,14 +290,16 @@ class RoundFinalStatusReplayTest {
   @Test
   void theStoredStatusKeepsTheFirstKeyEchoedUnderItsId() {
     var answer =
-        new ReviewResponse(
-            List.of(ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", null),
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(SETTLED)),
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(KEPT)),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still", null)),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", null),
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "unresolved", "still", keyOf(SETTLED)),
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(KEPT)),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still", null)))
+            .build();
     var ctx = context(List.of(ROUND_ONE), CLEARED);
     var result = builder.build(ctx, answer, CI_CLEAR, PLAN);
 

@@ -118,10 +118,11 @@ class RedactedSecretAcrossRoundsTest {
 
     var round =
         scan.merge(
-            new ReviewResponse(
-                List.of(),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             scan.scan(List.of(head())),
             first.findings(),
             Set.of());
@@ -137,7 +138,7 @@ class RedactedSecretAcrossRoundsTest {
 
     var round =
         scan.merge(
-            new ReviewResponse(List.of(), List.of(), null),
+            ReviewResponse.builder().build(),
             scan.scan(List.of(head())),
             first.findings(),
             Set.of());
@@ -153,27 +154,27 @@ class RedactedSecretAcrossRoundsTest {
     var stored = roundOne();
     var unlocatable = stored.findings().get(0);
     var drifted =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk(unlocatable.risk())
-                    .confidence(unlocatable.confidence())
-                    .file(unlocatable.file())
-                    .line(unlocatable.line())
-                    .title(unlocatable.title())
-                    .description(unlocatable.description())
-                    .suggestionOld("PAYMENT_KEY = settings.get(\"key\")")
-                    .suggestionNew(unlocatable.suggestionNew())
-                    .build(),
-                stored.findings().get(1)),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk(unlocatable.risk())
+                        .confidence(unlocatable.confidence())
+                        .file(unlocatable.file())
+                        .line(unlocatable.line())
+                        .title(unlocatable.title())
+                        .description(unlocatable.description())
+                        .suggestionOld("PAYMENT_KEY = settings.get(\"key\")")
+                        .suggestionNew(unlocatable.suggestionNew())
+                        .build(),
+                    stored.findings().get(1)))
+            .build();
     var reported =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
-    var omitted = new ReviewResponse(List.of(), List.of(), null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
+    var omitted = ReviewResponse.builder().build();
 
     for (var round : List.of(reported, omitted)) {
       var unchanged = builder.build(context(List.of(drifted), head(), true), round, CI_CLEAR, plan);
@@ -199,10 +200,11 @@ class RedactedSecretAcrossRoundsTest {
 
     var round =
         scan.merge(
-            new ReviewResponse(
-                List.of(),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             scan.scan(List.of(movedHead())),
             first.findings(),
             Set.of());
@@ -225,7 +227,7 @@ class RedactedSecretAcrossRoundsTest {
   private ReviewResponse roundOne() throws Exception {
     var stored =
         scan.merge(
-            new ReviewResponse(List.of(modelFinding()), List.of(), null),
+            ReviewResponse.builder().findings(List.of(modelFinding())).build(),
             scan.scan(List.of(head())),
             List.of(),
             Set.of());

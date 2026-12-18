@@ -458,7 +458,7 @@ class DescriptionGapCarryoverTest {
                       new ReviewResponse.CriterionVerdict(
                           criterion, "unmet", "no check", issue, "7a88113"))
               .toList();
-      return new ReviewResponse(List.of(), List.of(), null, List.of(), verdicts);
+      return ReviewResponse.builder().linkedIssueCriteria(verdicts).build();
     }
 
     private static List<String> carried(
@@ -489,7 +489,7 @@ class DescriptionGapCarryoverTest {
               new ReviewResponse.CriterionVerdict(CAP_CRITERION, "unmet", "no check", null, null),
               new ReviewResponse.CriterionVerdict(TTL_CRITERION, "unmet", "no check", null, null));
       var stored = LinkedIssueRecords.ofRound(answered, LINKED_113, "7a88113");
-      var earlier = List.of(new ReviewResponse(List.of(), List.of(), null, List.of(), stored));
+      var earlier = List.of(ReviewResponse.builder().linkedIssueCriteria(stored).build());
 
       assertEquals(
           TicketContextResolver.linkedKeys(LINKED_113),
@@ -526,20 +526,17 @@ class DescriptionGapCarryoverTest {
       assertEquals(expected, carried(TTL_ONLY, List.of(), gaps));
       assertEquals(expected, carried(TTL_ONLY, List.of(round("#200", CAP_CRITERION)), gaps));
       var unkeyed =
-          new ReviewResponse(
-              List.of(),
-              List.of(),
-              null,
-              List.of(),
-              List.of(new ReviewResponse.CriterionVerdict(CAP_CRITERION, "unmet", "no check")));
+          ReviewResponse.builder()
+              .linkedIssueCriteria(
+                  List.of(new ReviewResponse.CriterionVerdict(CAP_CRITERION, "unmet", "no check")))
+              .build();
       assertEquals(expected, carried(TTL_ONLY, List.of(unkeyed), gaps));
       var unnamed =
-          new ReviewResponse(
-              List.of(),
-              List.of(),
-              null,
-              List.of(),
-              List.of(new ReviewResponse.CriterionVerdict(null, "unmet", "no check", "#113", "a")));
+          ReviewResponse.builder()
+              .linkedIssueCriteria(
+                  List.of(
+                      new ReviewResponse.CriterionVerdict(null, "unmet", "no check", "#113", "a")))
+              .build();
       assertEquals(expected, carried(TTL_ONLY, List.of(unnamed), gaps));
     }
 

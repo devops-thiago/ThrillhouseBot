@@ -364,7 +364,7 @@ final class StandInThreads {
 
     /** A stored round that raised {@code findings}, each posted on its own thread. */
     PullRequest round(ReviewResponse.Finding... findings) {
-      stored.add(new ReviewResponse(List.of(findings), List.of(), null));
+      stored.add(ReviewResponse.builder().findings(List.of(findings)).build());
       for (var i = 0; i < findings.length; i++) {
         var finding = findings[i];
         comments.add(
@@ -478,7 +478,10 @@ final class StandInThreads {
               scan);
       var result =
           verdicts.build(
-              ctx, new ReviewResponse(List.of(), model.apply(shown), null), CI_CLEAR, PLAN);
+              ctx,
+              ReviewResponse.builder().previousFindingsStatus(model.apply(shown)).build(),
+              CI_CLEAR,
+              PLAN);
       return new Replayed(result, previous, List.copyOf(comments));
     }
   }

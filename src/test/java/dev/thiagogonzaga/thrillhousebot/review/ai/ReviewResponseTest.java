@@ -37,7 +37,7 @@ class ReviewResponseTest {
             .description("d")
             .build());
 
-    var response = new ReviewResponse(findings, null, null);
+    var response = ReviewResponse.builder().findings(findings).build();
 
     // Modifying the original list should not affect the record's list
     findings.add(
@@ -57,7 +57,7 @@ class ReviewResponseTest {
     var statuses = new ArrayList<ReviewResponse.PreviousFindingStatus>();
     statuses.add(new ReviewResponse.PreviousFindingStatus(1, "resolved", "done"));
 
-    var response = new ReviewResponse(List.of(), statuses, null);
+    var response = ReviewResponse.builder().previousFindingsStatus(statuses).build();
 
     // Modifying the original list should not affect the record's list
     statuses.add(new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still"));
@@ -67,7 +67,7 @@ class ReviewResponseTest {
 
   @Test
   void compactConstructorShouldNotThrowNpeForNullFindings() {
-    var response = new ReviewResponse(null, null, null);
+    var response = new ReviewResponse(null, null, null, null, null, false);
 
     assertNotNull(response.findings());
     assertTrue(response.findings().isEmpty());
@@ -75,7 +75,7 @@ class ReviewResponseTest {
 
   @Test
   void compactConstructorShouldNotThrowNpeForNullPreviousFindingsStatus() {
-    var response = new ReviewResponse(List.of(), null, null);
+    var response = new ReviewResponse(List.of(), null, null, null, null, false);
 
     assertNotNull(response.previousFindingsStatus());
     assertTrue(response.previousFindingsStatus().isEmpty());
@@ -103,7 +103,12 @@ class ReviewResponseTest {
             .prPurpose("adds endpoint")
             .build();
 
-    var response = new ReviewResponse(findings, statuses, summary);
+    var response =
+        ReviewResponse.builder()
+            .findings(findings)
+            .previousFindingsStatus(statuses)
+            .summary(summary)
+            .build();
 
     assertEquals(1, response.findings().size());
     assertEquals("critical", response.findings().get(0).risk());
@@ -176,14 +181,14 @@ class ReviewResponseTest {
   void criterionVerdictsSurviveRecordingTheClosedEarlierRoundAndAreWrittenOnlyWhenPresent()
       throws Exception {
     var verdicts = List.of(new ReviewResponse.CriterionVerdict("c", "unmet", "e"));
-    var response = new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts);
+    var response = ReviewResponse.builder().build().withLinkedIssueCriteria(verdicts);
 
     assertEquals(verdicts, response.withClosedEarlierRound(List.of()).linkedIssueCriteria());
     var mapper = TestMappers.strict();
     assertTrue(mapper.writeValueAsString(response).contains("\"linked_issue_criteria\""));
     assertFalse(
         mapper
-            .writeValueAsString(new ReviewResponse(List.of(), List.of(), null))
+            .writeValueAsString(ReviewResponse.builder().build())
             .contains("linked_issue_criteria"));
     // A rebuilt response carries none, and a null list or element reads as none.
     var withNull = new ArrayList<ReviewResponse.CriterionVerdict>();

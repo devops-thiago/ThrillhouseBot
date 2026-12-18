@@ -395,12 +395,13 @@ public class ResponseRepairService {
     if (!changed) {
       return repaired;
     }
-    return new ReviewResponse(
-        findings,
-        statuses,
-        repaired.summary(),
-        repaired.closedEarlierRound(),
-        repaired.linkedIssueCriteria());
+    return ReviewResponse.builder()
+        .findings(findings)
+        .previousFindingsStatus(statuses)
+        .summary(repaired.summary())
+        .closedEarlierRound(repaired.closedEarlierRound())
+        .linkedIssueCriteria(repaired.linkedIssueCriteria())
+        .build();
   }
 
   /** {@code finding} at the file and line {@code original} writes; itself when they agree. */
