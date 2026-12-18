@@ -27,12 +27,12 @@
              quarkus-github-api it pulls. -->
         <quarkus-github-app.version>3.0.0</quarkus-github-app.version>
         <!-- Keep in lockstep with the prometheus-metrics version opentelemetry-exporter-prometheus ships -->
-        <prometheus-metrics.version>1.8.0</prometheus-metrics.version>
+        <prometheus-metrics.version>1.10.0</prometheus-metrics.version>
         <skipITs>true</skipITs>
         <!-- JUnit tag filters for surefire; the eval profile flips them to run PromptEvalTest -->
         <surefire.groups></surefire.groups>
         <surefire.excluded.groups>eval</surefire.excluded.groups>
-        <surefire-plugin.version>3.6.1</surefire-plugin.version>
+        <surefire-plugin.version>3.7.0</surefire-plugin.version>
         <!-- Default for @{argLine} in surefire; overwritten by the JaCoCo agent when active -->
         <argLine></argLine>
         <spotless.version>3.12.0</spotless.version>
