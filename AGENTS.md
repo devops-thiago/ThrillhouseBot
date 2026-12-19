@@ -494,6 +494,14 @@ also posts a finding through the publisher and finds its thread from the stored 
   through the canonical constructor and its `@JsonProperty` names
   (`GitHubReviewResponseBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
   `GitHubReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(id)` (#1835) takes the id GitHub gave
+  the check run. The name, the status and the conclusion are adjacent strings, so each is set by
+  name; left unset a check run has no name, no status, no conclusion, no app, no output panel,
+  no check suite and no start time. It is not `WebhookPayload.CheckRun`, the webhook's record.
+  `SupersededCheckRuns.pending` copies a run through `toBuilder()`, changing its status,
+  conclusion and output; every other one is read by Jackson through the canonical constructor
+  and its `@JsonProperty` names (`CheckRunBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
+  `CheckRunBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

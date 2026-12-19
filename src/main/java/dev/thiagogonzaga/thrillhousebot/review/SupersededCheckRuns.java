@@ -288,7 +288,6 @@ final class SupersededCheckRuns {
   }
 
   private static CheckRun pending(CheckRun run) {
-    return new CheckRun(
-        run.id(), run.name(), "queued", null, run.app(), null, run.checkSuite(), run.startedAt());
+    return run.toBuilder().status("queued").conclusion(null).output(null).build();
   }
 }
