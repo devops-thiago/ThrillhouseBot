@@ -148,9 +148,10 @@
     When webhooks and the dashboard use separate hosts, pass the dashboard host
     to <code>--host</code> (it sets <code>DASHBOARD_URL</code>; loopback hosts
     like <code>localhost:8080</code> default to <code>http://</code>, and an
-    explicit <code>http://</code> or <code>https://</code> scheme is kept). If
-    you chose a custom App name, <code>GenEnv.java</code> also writes
-    <code>GITHUB_BOT_LOGINS=&lt;slug&gt;[bot]</code> automatically.
+    explicit <code>https://</code> scheme — or <code>http://</code> on loopback
+    hosts <code>localhost</code>, <code>127.0.0.1</code> and <code>[::1]</code>
+    — is kept). If you chose a custom App name, <code>GenEnv.java</code> also
+    writes <code>GITHUB_BOT_LOGINS=&lt;slug&gt;[bot]</code> automatically.
   </p>
   <p>
     If you registered the app on another GitHub address, ask that GitHub for

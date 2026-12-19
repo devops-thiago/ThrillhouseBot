@@ -253,6 +253,8 @@ class GenEnvScriptTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
+        "http://bot.example.com",
+        "http://dash.internal.example.com:8080",
         "ftp://bot.example.com",
         "https://user:secret@bot.example.com",
         "bot example.com",

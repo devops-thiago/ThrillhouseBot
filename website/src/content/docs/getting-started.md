@@ -69,8 +69,9 @@ gh api --method POST /app-manifests/<code>/conversions \
 
 When webhooks and the dashboard live on separate hosts, pass the **dashboard
 host** to `--host` (it sets `DASHBOARD_URL`; loopback hosts like
-`localhost:8080` default to `http://`, and an explicit `http://` or `https://`
-scheme is preserved). When the App slug differs from the
+`localhost:8080` default to `http://`, and an explicit `https://` scheme — or
+`http://` on loopback hosts `localhost`, `127.0.0.1` and `[::1]` — is
+preserved). When the App slug differs from the
 default (`thrillhousebot` / `thrillhouse-bot`), the script also writes
 `GITHUB_BOT_LOGINS=<slug>[bot]`. It also writes a new random
 `DASHBOARD_SESSION_KEY`, which dashboard login needs, and leaves `AI_API_KEY`

@@ -84,9 +84,10 @@ The script also writes a new random `DASHBOARD_SESSION_KEY`, which dashboard
 sign-in needs, and writes `GITHUB_BOT_LOGINS=<slug>[bot]` whenever the converted
 app's `slug` differs from the defaults (`thrillhousebot`, `thrillhouse-bot`),
 refusing a malformed `slug` without writing `.env`. `--host` sets
-`DASHBOARD_URL` and accepts a bare host name or an explicit `http://` /
-`https://` address (bare loopback hosts such as `localhost:8080` default to
-`http://`). The script overwrites an existing `.env`, so running it again on a
+`DASHBOARD_URL` and accepts a bare host name or an explicit `https://` address
+(plain `http://` is accepted only for loopback hosts `localhost`, `127.0.0.1`
+and `[::1]`, which also default to `http://` when given without a scheme). The
+script overwrites an existing `.env`, so running it again on a
 bot in use rotates the key and signs every dashboard user out.
 
 ## What each credential is for

@@ -7,8 +7,9 @@
 /// `<your-host>` placeholder is written for you to fill in. When webhooks and
 /// the dashboard live on different hosts, pass the dashboard host to --host
 /// (it sets DASHBOARD_URL). --host accepts a bare host name or an explicit
-/// http:// or https:// address; bare loopback hosts (localhost, 127.0.0.1,
-/// [::1]) default to http:// and other bare hosts default to https://.
+/// https:// address (plain http:// is only allowed for loopback hosts:
+/// localhost, 127.0.0.1 and [::1]); bare loopback hosts default to http://
+/// and other bare hosts default to https://.
 ///
 /// When the App slug in the conversion JSON differs from the defaults covered
 /// by application.properties (`thrillhousebot`, `thrillhouse-bot`), the script
@@ -213,9 +214,10 @@ java.util.Map<String, String> options(String[] args) {
   return options;
 }
 
-/// Builds DASHBOARD_URL from --host: accepts an explicit http:// or https:// scheme,
-/// defaults bare loopback hosts (localhost, 127.0.0.1, [::1]) to http:// and other bare
-/// hosts to https://, and strips trailing slashes.
+/// Builds DASHBOARD_URL from --host: accepts an explicit https:// scheme (or
+/// http:// only for loopback hosts: localhost, 127.0.0.1 and [::1]), defaults
+/// bare loopback hosts to http:// and other bare hosts to https://, and strips
+/// trailing slashes.
 /// Throws IllegalArgumentException without repeating the value when --host is unusable.
 String resolveDashboardUrl(String host) {
   if (host == null) {
@@ -225,12 +227,13 @@ String resolveDashboardUrl(String host) {
   if (trimmed.isEmpty()
       || trimmed.startsWith("//")
       || trimmed.chars().anyMatch(Character::isWhitespace)) {
-    throw new IllegalArgumentException("--host must be a host name or http(s) address");
+    throw new IllegalArgumentException("--host must be a host name or https:// address");
   }
   var hasHttpScheme = trimmed.matches("(?i)^https?://.*");
   if (!hasHttpScheme && trimmed.matches("(?i)^[a-z][a-z0-9+.-]*:(?!\\d+(?:/|$)).*")) {
     throw new IllegalArgumentException(
-        "--host must use http:// or https://, or be a bare host name");
+        "--host must use https:// (or http:// for localhost, 127.0.0.1 or [::1]), or be a bare"
+            + " host name");
   }
   var candidate = (hasHttpScheme ? trimmed : "https://" + trimmed).replaceAll("/+$", "");
   java.net.URI uri;
@@ -252,8 +255,14 @@ String resolveDashboardUrl(String host) {
     throw new IllegalArgumentException("--host must not contain a query or fragment");
   }
   var scheme = uri.getScheme().toLowerCase(java.util.Locale.ROOT);
-  if (!hasHttpScheme && isLoopbackHost(uri.getHost())) {
+  var loopback = isLoopbackHost(uri.getHost());
+  if (!hasHttpScheme && loopback) {
     scheme = "http";
+  }
+  if (scheme.equals("http") && !loopback) {
+    throw new IllegalArgumentException(
+        "--host must use https:// (plain http:// is only allowed for localhost, 127.0.0.1 or"
+            + " [::1])");
   }
   return scheme + candidate.substring(candidate.indexOf("://"));
 }
