@@ -17,12 +17,13 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.Statement;
 import jakarta.persistence.TypedQuery;
 import java.time.Instant;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -109,27 +110,15 @@ class DashboardSocketTicketRepositoryBuilderTest {
   }
 
   @Test
-  void purgeExpiredReadsAndDeletesThroughTheirBuilders() {
-    @SuppressWarnings("unchecked")
-    TypedQuery<String> select = mock(TypedQuery.class);
-    doReturn(select).when(repo).expiredHashesQuery(NOW, 10);
-    when(select.getResultList()).thenReturn(List.of("a", "b"));
-    doReturn(delete).when(repo).deleteExpiredQuery(List.of("a", "b"), NOW);
-    when(delete.execute()).thenReturn(2);
-
-    assertEquals(2, repo.purgeExpired(NOW, 10));
-    verify(select).getResultList();
-    verify(delete).execute();
-  }
-
-  @Test
-  void purgeExpiredWithNothingExpiredRunsNoDelete() {
-    @SuppressWarnings("unchecked")
-    TypedQuery<String> select = mock(TypedQuery.class);
-    doReturn(select).when(repo).expiredHashesQuery(NOW, 10);
-    when(select.getResultList()).thenReturn(List.of());
+  void purgeExpiredRunsThisTablesPurgeOnTheRepositorysEntityManager() {
+    var em = mock(EntityManager.class);
+    doReturn(em).when(repo).getEntityManager();
+    doReturn(mock(TypedQuery.class, RETURNS_SELF))
+        .when(em)
+        .createQuery(DashboardSocketTicketRepository.EXPIRED.select(), String.class);
 
     assertEquals(0, repo.purgeExpired(NOW, 10));
-    verify(repo, never()).deleteExpiredQuery(any(), any());
+    verify(em).createQuery(DashboardSocketTicketRepository.EXPIRED.select(), String.class);
+    verify(em, never()).createStatement(anyString());
   }
 }

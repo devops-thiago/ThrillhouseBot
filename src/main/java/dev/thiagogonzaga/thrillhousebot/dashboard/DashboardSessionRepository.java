@@ -56,6 +56,13 @@ public class DashboardSessionRepository
    */
   static final int MAX_LIVE_HASHES = 500;
 
+  /** The expired-row purge of this table, oldest first, re-checking the expiry in the delete. */
+  static final ExpiredRowPurge EXPIRED =
+      new ExpiredRowPurge(
+          "select s.sessionHash from DashboardSessionRow s where s.expiresAt <= ?1"
+              + " order by s.expiresAt",
+          "delete from DashboardSessionRow s where s.sessionHash in ?1 and s.expiresAt <= ?2");
+
   /**
    * Writes one session row. The insert runs as one HQL statement with the store's timeout, so a
    * locked table cannot hang the OAuth callback: a {@code persist} runs the INSERT only at flush,
@@ -148,47 +155,7 @@ public class DashboardSessionRepository
    */
   @Transactional
   public int purgeExpired(Instant now, int limit) {
-    return deleteExpired(expiredHashes(now, limit), now);
-  }
-
-  /** Up to {@code limit} hashes expired at {@code now}, oldest first. */
-  List<String> expiredHashes(Instant now, int limit) {
-    return expiredHashesQuery(now, limit).getResultList();
-  }
-
-  /** The read behind {@link #expiredHashes}, with the store's timeout. Visible for tests. */
-  TypedQuery<String> expiredHashesQuery(Instant now, int limit) {
-    return getEntityManager()
-        .createQuery(
-            "select s.sessionHash from DashboardSessionRow s where s.expiresAt <= ?1"
-                + " order by s.expiresAt",
-            String.class)
-        .setParameter(1, now)
-        .setMaxResults(limit)
-        .setHint(SpecHints.HINT_SPEC_QUERY_TIMEOUT, QUERY_TIMEOUT_MS);
-  }
-
-  /**
-   * Deletes the rows of {@code hashes} that are still expired at {@code now}. The expiry is checked
-   * again in the delete itself, so a row that became live between the select and the delete stays.
-   */
-  @Transactional
-  int deleteExpired(List<String> hashes, Instant now) {
-    if (hashes.isEmpty()) {
-      return 0;
-    }
-    return deleteExpiredQuery(hashes, now).execute();
-  }
-
-  /** The delete behind {@link #deleteExpired}, its only caller, with the store's timeout. */
-  Statement deleteExpiredQuery(List<String> hashes, Instant now) {
-    return getEntityManager()
-        .createStatement(
-            "delete from DashboardSessionRow r where r.sessionHash in ?1"
-                + " and r.expiresAt <= ?2")
-        .setParameter(1, hashes)
-        .setParameter(2, now)
-        .setHint(SpecHints.HINT_SPEC_QUERY_TIMEOUT, QUERY_TIMEOUT_MS);
+    return EXPIRED.purge(getEntityManager(), now, limit);
   }
 
   /**
