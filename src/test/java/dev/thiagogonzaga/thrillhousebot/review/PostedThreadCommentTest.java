@@ -264,11 +264,7 @@ class PostedThreadCommentTest {
                 .patch("@@ -0,0 +1,1 @@\n+API_KEY=" + new FakeCredentials(7).googleApiKey() + "\n")
                 .build());
     var scanned =
-        scan.merge(
-                new ReviewResponse(List.of(), List.of(), null),
-                scan.scan(files),
-                List.of(),
-                Set.of())
+        scan.merge(ReviewResponse.builder().build(), scan.scan(files), List.of(), Set.of())
             .findings()
             .get(0);
     var marker = scanned.description().substring(scanned.description().lastIndexOf("<!--"));

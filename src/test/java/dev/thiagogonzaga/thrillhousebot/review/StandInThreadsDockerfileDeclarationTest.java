@@ -126,7 +126,7 @@ class StandInThreadsDockerfileDeclarationTest {
     var asNew =
         SecurityScan.disabled()
             .withoutStandInSecrets(
-                new ReviewResponse(List.of(VET_BOARD_TOKEN), List.of(), null),
+                ReviewResponse.builder().findings(List.of(VET_BOARD_TOKEN)).build(),
                 new DiffLineResolver(Map.of(ANGULAR, patch)));
     assertTrue(asNew.findings().isEmpty(), "a new finding is screened as before");
     assertHeld(patch, VET_BOARD_TOKEN, earlierRound);
@@ -313,7 +313,7 @@ class StandInThreadsDockerfileDeclarationTest {
     var asNew =
         SecurityScan.disabled()
             .withoutStandInSecrets(
-                new ReviewResponse(List.of(copy), List.of(), null),
+                ReviewResponse.builder().findings(List.of(copy)).build(),
                 new DiffLineResolver(Map.of(ANGULAR, added(lines))));
     assertEquals(List.of(copy), asNew.findings(), "a new finding is kept");
 

@@ -62,7 +62,7 @@ final class PrePublishGuardFixtures {
         checkRunId,
         DETAILS,
         context(List.of(), SupersededFindingsCarryover.Carried.NONE),
-        new ReviewResponse(List.of(VERIFIED), List.of(), null),
+        ReviewResponse.builder().findings(List.of(VERIFIED)).build(),
         result(List.of()));
   }
 

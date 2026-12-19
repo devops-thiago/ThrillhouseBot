@@ -27,7 +27,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -62,6 +62,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #939, end to end on ThrillhouseBot-test#146's shape: round one posted its findings (two of them
@@ -88,7 +89,7 @@ class RetriedFollowUpRoundTest {
       "pub fn sync_sensors() { let page = fetch(1); store(page); }";
   private static final String COPY_LINE = "COPY target/release/coldchain /app/coldchain";
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
   private final String token = new FakeCredentials(939).githubToken();
   private final SecurityScan scan = new SecurityScan(true, true, 3.5, List.of());
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(mapper);
@@ -230,7 +231,7 @@ class RetriedFollowUpRoundTest {
     var roundOne =
         persisted(
             scan.merge(
-                new ReviewResponse(List.of(offByOne, pagination), List.of(), null),
+                ReviewResponse.builder().findings(List.of(offByOne, pagination)).build(),
                 scan.scan(files),
                 List.of(),
                 Set.of()));
@@ -238,14 +239,15 @@ class RetriedFollowUpRoundTest {
     // Round two, same head: one new finding, every round-one finding reported unresolved.
     var roundTwo =
         persisted(
-            new ReviewResponse(
-                List.of(artifact),
-                List.of(
-                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
-                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
-                    new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
-                    new ReviewResponse.PreviousFindingStatus(4, "unresolved", "still there")),
-                null));
+            ReviewResponse.builder()
+                .findings(List.of(artifact))
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                        new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still there"),
+                        new ReviewResponse.PreviousFindingStatus(3, "unresolved", "still there"),
+                        new ReviewResponse.PreviousFindingStatus(4, "unresolved", "still there")))
+                .build());
     var threads = new ArrayList<GitHubReviewClient.PullRequestComment>();
     postedThreads(threads, roundOne, 100);
     postedThreads(threads, roundTwo, 200);
@@ -261,24 +263,26 @@ class RetriedFollowUpRoundTest {
             "t > 8.0 is false for NaN, so a failed probe never reports an excursion.",
             EXCURSION_LINE);
     var retried =
-        new ReviewResponse(
-            List.of(
-                finding(
-                    READING,
-                    2,
-                    "recent_average is off by one and panics on empty input",
-                    offByOne.description(),
-                    AVERAGE_LINE),
-                pagination,
-                finding(
-                    DOCKERFILE,
-                    2,
-                    "Dockerfile copies a binary that no stage produces",
-                    artifact.description(),
-                    COPY_LINE),
-                nan),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    finding(
+                        READING,
+                        2,
+                        "recent_average is off by one and panics on empty input",
+                        offByOne.description(),
+                        AVERAGE_LINE),
+                    pagination,
+                    finding(
+                        DOCKERFILE,
+                        2,
+                        "Dockerfile copies a binary that no stage produces",
+                        artifact.description(),
+                        COPY_LINE),
+                    nan))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
     when(prReviewer.reviewStream(any(PromptInputs.class)))
         .thenAnswer(inv -> new FakeTokenStream("I reviewed the diff; here are my findings."))
         .thenAnswer(inv -> new FakeTokenStream(mapper.writeValueAsString(retried)));
@@ -349,8 +353,7 @@ class RetriedFollowUpRoundTest {
     // Round one's root-user finding was stored without its anchor, so the scan's own exact key
     // (file, title, anchor) does not recognise the detection; the open-thread guard still does.
     var scanned =
-        scan.merge(
-            new ReviewResponse(List.of(), List.of(), null), scan.scan(files), List.of(), Set.of());
+        scan.merge(ReviewResponse.builder().build(), scan.scan(files), List.of(), Set.of());
     var anchorless = new ArrayList<ReviewResponse.Finding>();
     for (var f : scanned.findings()) {
       anchorless.add(
@@ -363,8 +366,8 @@ class RetriedFollowUpRoundTest {
               .description(f.description())
               .build());
     }
-    var roundOne = persisted(new ReviewResponse(anchorless, List.of(), null));
-    var roundTwo = persisted(new ReviewResponse(List.of(artifact), List.of(), null));
+    var roundOne = persisted(ReviewResponse.builder().findings(anchorless).build());
+    var roundTwo = persisted(ReviewResponse.builder().findings(List.of(artifact)).build());
     var threads = new ArrayList<GitHubReviewClient.PullRequestComment>();
     postedThreads(threads, roundOne, 100);
     postedThreads(threads, roundTwo, 200);

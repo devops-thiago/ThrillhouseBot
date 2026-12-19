@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #1701: which findings {@link DescriptionClaims} reads as about the PR text. Only one whose title
@@ -109,14 +110,14 @@ class DescriptionClaimsTest {
           .build();
 
   private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
 
   /** The finding the corpus pull request {@code pr} stored under {@code title}. */
   private static ReviewResponse.Finding corpusFinding(String pr, String title) throws IOException {
     for (var round :
         MAPPER.readTree(Files.readString(CORPUS.resolve(pr + ".json"))).get("rounds")) {
       for (var finding : round.get("findings")) {
-        if (title.equals(finding.path("title").asText())) {
+        if (title.equals(finding.path("title").asString())) {
           return MAPPER.treeToValue(finding, ReviewResponse.Finding.class);
         }
       }

@@ -18,7 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -31,6 +31,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Replays follow-up rounds in which the code, not the model, settles a previous finding (#1409), as
@@ -41,7 +42,7 @@ import org.junit.jupiter.api.Test;
  */
 class RoundFinalStatusReplayTest {
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -116,7 +117,7 @@ class RoundFinalStatusReplayTest {
           "MEMBER");
 
   private static final ReviewResponse ROUND_ONE =
-      new ReviewResponse(List.of(SETTLED, KEPT), List.of(), null);
+      ReviewResponse.builder().findings(List.of(SETTLED, KEPT)).build();
 
   private final VerdictBuilder builder =
       new VerdictBuilder(
@@ -202,7 +203,11 @@ class RoundFinalStatusReplayTest {
     var ctx = context(priorRounds, head);
     var lineResolver = ctx.lineResolver();
     var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT);
-    var raw = new ReviewResponse(raised, unresolvedForEvery(listing), null);
+    var raw =
+        ReviewResponse.builder()
+            .findings(raised)
+            .previousFindingsStatus(unresolvedForEvery(listing))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -255,12 +260,15 @@ class RoundFinalStatusReplayTest {
   @Test
   void theStoredStatusIsTheRoundsFinalStatusNotTheModels() {
     var answer =
-        new ReviewResponse(
-            List.of(ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(SETTLED)),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still", keyOf(KEPT))),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "unresolved", "still", keyOf(SETTLED)),
+                    new ReviewResponse.PreviousFindingStatus(
+                        2, "unresolved", "still", keyOf(KEPT))))
+            .build();
     var ctx = context(List.of(ROUND_ONE), CLEARED);
     var result = builder.build(ctx, answer, CI_CLEAR, PLAN);
 
@@ -276,28 +284,37 @@ class RoundFinalStatusReplayTest {
 
   /**
    * A status keeps the first key the model echoed under its id; an entry without a key, or a
-   * repeated id, does not replace it.
+   * repeated id, does not replace it. The cleared finding the model reported three times is stored,
+   * and counted, as one resolved status.
    */
   @Test
   void theStoredStatusKeepsTheFirstKeyEchoedUnderItsId() {
     var answer =
-        new ReviewResponse(
-            List.of(ROUND_TWO),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", null),
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(SETTLED)),
-                new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(KEPT)),
-                new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still", null)),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(ROUND_TWO))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", null),
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "unresolved", "still", keyOf(SETTLED)),
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still", keyOf(KEPT)),
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still", null)))
+            .build();
     var ctx = context(List.of(ROUND_ONE), CLEARED);
     var result = builder.build(ctx, answer, CI_CLEAR, PLAN);
 
     var stored = result.recordedResponse(answer);
 
     assertEquals(
-        Arrays.asList(keyOf(SETTLED), keyOf(SETTLED), keyOf(SETTLED), null),
+        Arrays.asList(keyOf(SETTLED), null),
         stored.previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::key)
             .toList());
+    assertEquals(
+        List.of("resolved", "unresolved"),
+        stored.previousFindingsStatus().stream()
+            .map(ReviewResponse.PreviousFindingStatus::status)
+            .toList());
+    assertEquals(1, result.resolvedPreviousCount());
   }
 }

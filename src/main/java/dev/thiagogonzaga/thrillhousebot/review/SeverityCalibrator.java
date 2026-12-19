@@ -432,10 +432,11 @@ public final class SeverityCalibrator {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(
-        adjusted,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), adjusted));
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), adjusted))
+        .build();
   }
 
   /** Whether the finding states the mutable external reference class, without an escalation. */

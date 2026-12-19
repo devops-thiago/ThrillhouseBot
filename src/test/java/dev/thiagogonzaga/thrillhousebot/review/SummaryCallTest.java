@@ -29,9 +29,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
@@ -46,6 +45,8 @@ import java.util.List;
 import java.util.logging.Level;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Unit tests for {@link SummaryCall} on its own (#1787). The summary step as a review reaches it,
@@ -67,11 +68,11 @@ class SummaryCallTest {
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
-        new TruncatedResponseSalvager(new ObjectMapper()));
+        new TruncatedResponseSalvager(TestMappers.strict()));
   }
 
   private SummaryCall summaryCall() {
-    return summaryCall(SummaryVerificationService.disabled(), new ObjectMapper());
+    return summaryCall(SummaryVerificationService.disabled(), TestMappers.strict());
   }
 
   private static ReviewSession session() {
@@ -92,20 +93,20 @@ class SummaryCallTest {
   }
 
   private static ReviewResponse oneFinding() {
-    return new ReviewResponse(
-        List.of(
-            ReviewResponse.Finding.builder()
-                .risk("medium")
-                .confidence("high")
-                .file("a.java")
-                .line(1)
-                .title("A")
-                .description("desc")
-                .suggestionOld("old line")
-                .suggestionNew("new line")
-                .build()),
-        List.of(),
-        null);
+    return ReviewResponse.builder()
+        .findings(
+            List.of(
+                ReviewResponse.Finding.builder()
+                    .risk("medium")
+                    .confidence("high")
+                    .file("a.java")
+                    .line(1)
+                    .title("A")
+                    .description("desc")
+                    .suggestionOld("old line")
+                    .suggestionNew("new line")
+                    .build()))
+        .build();
   }
 
   /**
@@ -114,7 +115,8 @@ class SummaryCallTest {
    */
   @Test
   void itsLinesAreLoggedUnderThePipelinesCategory() {
-    assertEquals(FindingPipeline.class.getName(), SummaryCall.LOG_CATEGORY);
+    var category = SummaryCall.LOG_CATEGORY;
+    assertEquals(FindingPipeline.class.getName(), category);
     var plan = plan();
 
     List<String> warnings;
@@ -179,7 +181,7 @@ class SummaryCallTest {
     var written =
         ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("Adds a cache.").build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), written));
+        .thenReturn(ReviewResponse.builder().summary(written).build());
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
 
     var result =
@@ -218,10 +220,10 @@ class SummaryCallTest {
     var written =
         ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("Adds a cache.").build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), written));
+        .thenReturn(ReviewResponse.builder().summary(written).build());
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
 
-    summaryCall(verification, new ObjectMapper())
+    summaryCall(verification, TestMappers.strict())
         .withSummary(
             session,
             oneFinding(),
@@ -251,8 +253,7 @@ class SummaryCallTest {
   @Test
   void aResultThatCannotBeWrittenIsStoredAsLost() throws Exception {
     var throwingMapper = mock(ObjectMapper.class);
-    when(throwingMapper.writeValueAsString(any()))
-        .thenThrow(new JsonProcessingException("boom") {});
+    when(throwingMapper.writeValueAsString(any())).thenThrow(new JacksonException("boom") {});
     var session = session();
     session.setAiResponseJson("{\"draft\":true}");
 

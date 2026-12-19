@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -156,6 +157,21 @@ public class DashboardSessionStore {
 
     static CacheEntry tombstone(long nowNanos) {
       return new CacheEntry(true, Instant.EPOCH, nowNanos);
+    }
+
+    /**
+     * {@code current} re-opened until {@code expiresAt} after a database read at {@code readNanos};
+     * a tombstone stays one, and the later of the two confirmations is kept. With no entry yet the
+     * read is the only confirmation.
+     */
+    static CacheEntry confirmed(CacheEntry current, Instant expiresAt, long readNanos) {
+      if (current == null) {
+        return open(expiresAt, readNanos);
+      }
+      if (current.closed()) {
+        return current;
+      }
+      return open(expiresAt, Math.max(current.checkedNanos(), readNanos));
     }
   }
 
@@ -359,13 +375,7 @@ public class DashboardSessionStore {
         live.compute(
             sessionHash,
             (k, cur) ->
-                cur != null && cur.closed()
-                    ? cur
-                    : CacheEntry.open(
-                        loaded.session().expiresAt(),
-                        Math.max(
-                            cur != null ? cur.checkedNanos() : Long.MIN_VALUE,
-                            loaded.readNanos())));
+                CacheEntry.confirmed(cur, loaded.session().expiresAt(), loaded.readNanos()));
     return !entry.closed();
   }
 
@@ -524,56 +534,81 @@ public class DashboardSessionStore {
    */
   void reconfirm() {
     try {
-      var now = clock.get();
-      var candidates =
-          live.entrySet().stream()
-              .filter(e -> !e.getValue().closed() && e.getValue().expiresAt().isAfter(now))
-              .map(Map.Entry::getKey)
-              .toList();
-      if (candidates.size() > MAX_RECONFIRM_BATCHES * RECONFIRM_BATCH) {
-        if (tooManyWarning.allow()) {
-          Log.warnf(
-              "%d dashboard sessions are waiting to be re-checked on this replica; only %d are"
-                  + " checked by the re-check loop, and the rest are confirmed only by their"
-                  + " connections' 25 s access re-check, which also stops them receiving events"
-                  + " once it falls behind",
-              candidates.size(), MAX_RECONFIRM_BATCHES * RECONFIRM_BATCH);
-        }
-        candidates = candidates.subList(0, MAX_RECONFIRM_BATCHES * RECONFIRM_BATCH);
-      }
+      var candidates = reconfirmCandidates(clock.get());
       for (var start = 0; start < candidates.size(); start += RECONFIRM_BATCH) {
-        var chunk = candidates.subList(start, Math.min(start + RECONFIRM_BATCH, candidates.size()));
-        var readNanos = nanoClock.getAsLong();
-        var found = storeCall(() -> sessions.liveExpiries(chunk, clock.get()));
-        for (var hash : chunk) {
-          live.computeIfPresent(
-              hash,
-              (k, cur) ->
-                  cur.closed()
-                      ? cur
-                      : found.containsKey(k)
-                          ? CacheEntry.open(
-                              cur.expiresAt(), Math.max(cur.checkedNanos(), readNanos))
-                          : CacheEntry.tombstone(nanoClock.getAsLong()));
-        }
+        reconfirmBatch(
+            candidates.subList(start, Math.min(start + RECONFIRM_BATCH, candidates.size())));
       }
     } catch (RuntimeException e) {
-      if (stopped.get()) {
-        Log.debugf(
-            "The dashboard session re-check failed after shutdown: %s",
-            LogSafe.oneLine(e.toString()));
-      } else {
-        if (reconfirmFailureWarning.allow()) {
-          Log.warnf(
-              "The dashboard session re-check failed; live events keep flowing for up to 30 s past"
-                  + " the last confirmation, then stop until a round succeeds: %s",
-              DashboardSessionStoreExceptionMapper.causeChain(e));
-        }
-        Log.debug("The dashboard session re-check failed", e);
-      }
+      reconfirmFailed(e);
     } finally {
       sweep();
     }
+  }
+
+  /**
+   * The hashes of the open entries not expired at {@code now}, at most {@link
+   * #MAX_RECONFIRM_BATCHES} batches of them; a longer list is cut, with a rate-limited warning.
+   */
+  private List<String> reconfirmCandidates(Instant now) {
+    var candidates =
+        live.entrySet().stream()
+            .filter(e -> !e.getValue().closed() && e.getValue().expiresAt().isAfter(now))
+            .map(Map.Entry::getKey)
+            .toList();
+    var limit = MAX_RECONFIRM_BATCHES * RECONFIRM_BATCH;
+    if (candidates.size() <= limit) {
+      return candidates;
+    }
+    if (tooManyWarning.allow()) {
+      Log.warnf(
+          "%d dashboard sessions are waiting to be re-checked on this replica; only %d are"
+              + " checked by the re-check loop, and the rest are confirmed only by their"
+              + " connections' 25 s access re-check, which also stops them receiving events"
+              + " once it falls behind",
+          candidates.size(), limit);
+    }
+    return candidates.subList(0, limit);
+  }
+
+  /**
+   * Re-confirms one batch with one query: an entry the query answers is confirmed as of the time
+   * the read started, one it does not answer becomes a tombstone, and a tombstone stays one.
+   */
+  private void reconfirmBatch(List<String> chunk) {
+    var readNanos = nanoClock.getAsLong();
+    var found = storeCall(() -> sessions.liveExpiries(chunk, clock.get()));
+    for (var hash : chunk) {
+      live.computeIfPresent(
+          hash,
+          (k, cur) -> {
+            if (cur.closed()) {
+              return cur;
+            }
+            return found.containsKey(k)
+                ? CacheEntry.confirmed(cur, cur.expiresAt(), readNanos)
+                : CacheEntry.tombstone(nanoClock.getAsLong());
+          });
+    }
+  }
+
+  /**
+   * Logs a failed re-check round: at DEBUG once the store has stopped, else a rate-limited WARN.
+   */
+  private void reconfirmFailed(RuntimeException e) {
+    if (stopped.get()) {
+      Log.debugf(
+          "The dashboard session re-check failed after shutdown: %s",
+          LogSafe.oneLine(e.toString()));
+      return;
+    }
+    if (reconfirmFailureWarning.allow()) {
+      Log.warnf(
+          "The dashboard session re-check failed; live events keep flowing for up to 30 s past"
+              + " the last confirmation, then stop until a round succeeds: %s",
+          DashboardSessionStoreExceptionMapper.causeChain(e));
+    }
+    Log.debug("The dashboard session re-check failed", e);
   }
 
   /**

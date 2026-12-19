@@ -21,8 +21,8 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -110,7 +110,7 @@ class FixServiceTest {
   @Mock private ReviewTokenLedger tokenLedger;
 
   private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
-  private final FixResponseParser parser = new FixResponseParser(new ObjectMapper());
+  private final FixResponseParser parser = new FixResponseParser(TestMappers.strict());
 
   private FixService service;
 
@@ -1655,7 +1655,7 @@ class FixServiceTest {
            "search": "int x = 1;", "replace": "int x = 2;"}
         ], "notes": ""}
         """
-            .formatted(new ObjectMapper().writeValueAsString(summary)));
+            .formatted(TestMappers.strict().writeValueAsString(summary)));
 
     service.execute(task());
 

@@ -89,7 +89,7 @@ class StandInScreenBudgetTest {
     for (var scan : SCANS) {
       var screened =
           scan.withoutStandInSecrets(
-              new ReviewResponse(List.of(onTheArgument, onThePlaceholder), List.of(), null),
+              ReviewResponse.builder().findings(List.of(onTheArgument, onThePlaceholder)).build(),
               resolver(dockerfile));
       assertEquals(List.of(onTheArgument), screened.findings());
     }

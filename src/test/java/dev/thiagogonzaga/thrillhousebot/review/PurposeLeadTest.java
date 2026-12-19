@@ -28,8 +28,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -162,9 +162,8 @@ class PurposeLeadTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Round 20", "sha");
     session.id = 42L;
     when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-    when(aiReviewService.review(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
+    when(aiReviewService.review(any(), any())).thenReturn(ReviewResponse.builder().build());
     when(findingVerification.verify(anyLong(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
@@ -291,7 +290,7 @@ class PurposeLeadTest {
     var partial =
         "{\"findings\":[],\"summary\":{\"total_findings\":0,\"critical\":0,\"high\":0,"
             + "\"medium\":0,\"low\":0,\"overall_assessment\":\"Solid.\",\"pr_purpose\":"
-            + new ObjectMapper().writeValueAsString(PURPOSE_293)
+            + TestMappers.strict().writeValueAsString(PURPOSE_293)
             + ",\"description_gaps\":[]},\"previous_findings_status\":[{\"id\":7";
     when(aiReviewService.summarize(any(), any()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length", partial, true));
@@ -479,7 +478,7 @@ class PurposeLeadTest {
   private ReviewResponse.Summary summaryAfter(
       ReviewResponse.Summary answer, ReviewContextLoader.ReviewContext ctx, boolean checked) {
     when(aiReviewService.summarize(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
     var verification = checked ? checkOn() : SummaryVerificationService.disabled();
     return pipeline(verification)
         .run(session, inputs(), ctx, plan(), new DiffLineResolver(Map.of()), ReviewEvidence.NONE)
@@ -496,7 +495,7 @@ class PurposeLeadTest {
     return new SummaryVerificationService(
         verifier,
         config,
-        new ObjectMapper(),
+        TestMappers.strict(),
         tokenLedger,
         TestResponseCaps.defaults(),
         new TokenCounter());
@@ -524,12 +523,12 @@ class PurposeLeadTest {
             new TokenCounter()),
         deduplicator,
         followUp,
-        new ObjectMapper(),
+        TestMappers.strict(),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
-        new TruncatedResponseSalvager(new ObjectMapper()),
+        new TruncatedResponseSalvager(TestMappers.strict()),
         ReviewDimensionRouter.disabled(),
         SecurityScan.disabled(),
         verification,
@@ -581,7 +580,7 @@ class PurposeLeadTest {
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {
-    return new ReviewResponse(List.of(), List.of(), summary);
+    return ReviewResponse.builder().summary(summary).build();
   }
 
   /** A context over {@code files}; {@code sameHead} when the previous round reviewed this head. */
@@ -612,14 +611,14 @@ class PurposeLeadTest {
     var builder =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
-            new FollowUpAnalyzer(new ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             FollowUpRounds.BOT,
             BlockingStrictness.BALANCED);
     var ctx = new FollowUpRounds(BlockingStrictness.BALANCED).context(List.of());
     return builder
         .build(
             ctx,
-            new ReviewResponse(List.of(), List.of(), summary),
+            ReviewResponse.builder().summary(summary).build(),
             new CiStatusEvaluator.CiEvaluation(List.of(), false),
             plan(),
             "",

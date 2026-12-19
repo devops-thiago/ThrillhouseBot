@@ -24,10 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane;
 import org.junit.jupiter.api.Test;
 
@@ -234,7 +234,7 @@ class AiResponsesTest {
                 AiResponses.textOrThrowOnTruncation(cutShort, "Finding verification", CONCISE_CAP));
 
     var salvaged =
-        new TruncatedResponseSalvager(new ObjectMapper())
+        new TruncatedResponseSalvager(TestMappers.strict())
             .salvageArray(thrown.partialBody(), "verdicts", VerificationResponse.Verdict.class);
 
     assertEquals(1, salvaged.size(), "the verdict that closed before the cut is recoverable");

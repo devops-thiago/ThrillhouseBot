@@ -505,7 +505,11 @@ final class PathMentions {
       }
     }
     return changedAny
-        ? new ReviewResponse(findings, response.previousFindingsStatus(), response.summary())
+        ? ReviewResponse.builder()
+            .findings(findings)
+            .previousFindingsStatus(response.previousFindingsStatus())
+            .summary(response.summary())
+            .build()
         : response;
   }
 

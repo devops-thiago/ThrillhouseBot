@@ -124,11 +124,12 @@ final class DeclineLearningGuard {
       }
     }
     return changed
-        ? new ReviewResponse(
-            kept,
-            response.previousFindingsStatus(),
-            FindingVerificationService.recount(response.summary(), kept),
-            response.closedEarlierRound())
+        ? ReviewResponse.builder()
+            .findings(kept)
+            .previousFindingsStatus(response.previousFindingsStatus())
+            .summary(FindingVerificationService.recount(response.summary(), kept))
+            .closedEarlierRound(response.closedEarlierRound())
+            .build()
         : response;
   }
 

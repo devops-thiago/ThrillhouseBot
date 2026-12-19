@@ -17,12 +17,13 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
-import jakarta.persistence.Query;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Statement;
 import jakarta.persistence.TypedQuery;
 import java.time.Instant;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -40,7 +41,7 @@ class DashboardSocketTicketRepositoryBuilderTest {
   @SuppressWarnings("unchecked")
   private final TypedQuery<DashboardSocketTicketRow> find = mock(TypedQuery.class);
 
-  private final Query delete = mock(Query.class);
+  private final Statement delete = mock(Statement.class);
 
   private static DashboardSocketTicketRow row(Instant expiresAt) {
     var row = new DashboardSocketTicketRow();
@@ -52,13 +53,13 @@ class DashboardSocketTicketRepositoryBuilderTest {
 
   @Test
   void storeExecutesTheInsertBuilder() {
-    var query = mock(Query.class);
+    var query = mock(Statement.class);
     var expires = NOW.plusSeconds(60);
     doReturn(query).when(repo).insertQuery("t", "v1:session", expires);
 
     repo.store("t", "v1:session", expires);
 
-    verify(query).executeUpdate();
+    verify(query).execute();
   }
 
   @Test
@@ -66,14 +67,14 @@ class DashboardSocketTicketRepositoryBuilderTest {
     doReturn(find).when(repo).findQuery("t");
     doReturn(delete).when(repo).deleteRowQuery("t");
     when(find.getSingleResultOrNull()).thenReturn(row(NOW.plusSeconds(60)));
-    when(delete.executeUpdate()).thenReturn(1);
+    when(delete.execute()).thenReturn(1);
 
     var redemption = repo.redeem("t", NOW);
 
     assertTrue(redemption.won());
     assertEquals("v1:session", redemption.encryptedSessionId());
     verify(find).getSingleResultOrNull();
-    verify(delete).executeUpdate();
+    verify(delete).execute();
   }
 
   @Test
@@ -81,10 +82,10 @@ class DashboardSocketTicketRepositoryBuilderTest {
     doReturn(find).when(repo).findQuery("t");
     doReturn(delete).when(repo).deleteRowQuery("t");
     when(find.getSingleResultOrNull()).thenReturn(row(NOW.plusSeconds(60)));
-    when(delete.executeUpdate()).thenReturn(0);
+    when(delete.execute()).thenReturn(0);
 
     assertFalse(repo.redeem("t", NOW).won());
-    verify(delete).executeUpdate();
+    verify(delete).execute();
   }
 
   @Test
@@ -92,10 +93,10 @@ class DashboardSocketTicketRepositoryBuilderTest {
     doReturn(find).when(repo).findQuery("t");
     doReturn(delete).when(repo).deleteRowQuery("t");
     when(find.getSingleResultOrNull()).thenReturn(row(NOW));
-    when(delete.executeUpdate()).thenReturn(1);
+    when(delete.execute()).thenReturn(1);
 
     assertFalse(repo.redeem("t", NOW).won());
-    verify(delete).executeUpdate();
+    verify(delete).execute();
   }
 
   @Test
@@ -109,27 +110,15 @@ class DashboardSocketTicketRepositoryBuilderTest {
   }
 
   @Test
-  void purgeExpiredReadsAndDeletesThroughTheirBuilders() {
-    @SuppressWarnings("unchecked")
-    TypedQuery<String> select = mock(TypedQuery.class);
-    doReturn(select).when(repo).expiredHashesQuery(NOW, 10);
-    when(select.getResultList()).thenReturn(List.of("a", "b"));
-    doReturn(delete).when(repo).deleteExpiredQuery(List.of("a", "b"), NOW);
-    when(delete.executeUpdate()).thenReturn(2);
-
-    assertEquals(2, repo.purgeExpired(NOW, 10));
-    verify(select).getResultList();
-    verify(delete).executeUpdate();
-  }
-
-  @Test
-  void purgeExpiredWithNothingExpiredRunsNoDelete() {
-    @SuppressWarnings("unchecked")
-    TypedQuery<String> select = mock(TypedQuery.class);
-    doReturn(select).when(repo).expiredHashesQuery(NOW, 10);
-    when(select.getResultList()).thenReturn(List.of());
+  void purgeExpiredRunsThisTablesPurgeOnTheRepositorysEntityManager() {
+    var em = mock(EntityManager.class);
+    doReturn(em).when(repo).getEntityManager();
+    doReturn(mock(TypedQuery.class, RETURNS_SELF))
+        .when(em)
+        .createQuery(DashboardSocketTicketRepository.EXPIRED.select(), String.class);
 
     assertEquals(0, repo.purgeExpired(NOW, 10));
-    verify(repo, never()).deleteExpiredQuery(any(), any());
+    verify(em).createQuery(DashboardSocketTicketRepository.EXPIRED.select(), String.class);
+    verify(em, never()).createStatement(anyString());
   }
 }

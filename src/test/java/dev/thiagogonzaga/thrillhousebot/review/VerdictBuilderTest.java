@@ -29,6 +29,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -154,8 +155,7 @@ class VerdictBuilderTest {
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
-  private static final ReviewResponse CLEAN_RESPONSE =
-      new ReviewResponse(List.of(), List.of(), null);
+  private static final ReviewResponse CLEAN_RESPONSE = ReviewResponse.builder().build();
 
   /**
    * A response posting {@code posted} low-risk model findings of which {@code verified} carry a
@@ -175,7 +175,7 @@ class VerdictBuilderTest {
               .build();
       findings.add(i < verified ? finding : FindingVerificationService.markUnscreened(finding));
     }
-    return new ReviewResponse(findings, List.of(), null);
+    return ReviewResponse.builder().findings(findings).build();
   }
 
   private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
@@ -647,14 +647,14 @@ class VerdictBuilderTest {
     var file =
         FileDiff.builder("a.java").status("modified").additions(1).changes(1).patch("").build();
     var prior =
-        new ReviewResponse(
-                List.of(),
-                List.of(),
+        ReviewResponse.builder()
+            .summary(
                 ReviewResponse.Summary.builder()
                     .prPurpose("Adds a cache layer.")
                     .fileSummaries(
                         List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")))
                     .build())
+            .build()
             .withLinkedIssueCriteria(verdicts);
     return ReviewContextLoader.ReviewContext.builder(
             List.of(file), () -> new DiffLineResolver(Map.of()))
@@ -721,7 +721,7 @@ class VerdictBuilderTest {
 
   /** The degraded round's response: the previous round's overview, carried whole. */
   private static ReviewResponse carriedOverviewResponse(ReviewContextLoader.ReviewContext ctx) {
-    return new ReviewResponse(List.of(), List.of(), PriorOverviewCarryover.fill(null, ctx));
+    return ReviewResponse.builder().summary(PriorOverviewCarryover.fill(null, ctx)).build();
   }
 
   @Test
@@ -1305,18 +1305,18 @@ class VerdictBuilderTest {
       """;
 
   private static final ReviewResponse PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(
-              ReviewResponse.Finding.builder()
-                  .risk("high")
-                  .file("src/Gone.java")
-                  .line(10)
-                  .title("Unsafe regex")
-                  .description("d")
-                  .suggestionOld("quote(label)")
-                  .build()),
-          List.of(),
-          null);
+      ReviewResponse.builder()
+          .findings(
+              List.of(
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("src/Gone.java")
+                      .line(10)
+                      .title("Unsafe regex")
+                      .description("d")
+                      .suggestionOld("quote(label)")
+                      .build()))
+          .build();
 
   /** A follow-up context whose current diff contains only {@code file}. */
   private static ReviewContextLoader.ReviewContext followUpContext(String file) {
@@ -1348,17 +1348,17 @@ class VerdictBuilderTest {
   }
 
   private static final ReviewResponse UNRESOLVED_PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(),
-          List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-          null);
+      ReviewResponse.builder()
+          .previousFindingsStatus(
+              List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+          .build();
 
   @Test
   void unresolvedPriorFindingWhoseCodeLeftTheDiffIsSupersededAndDoesNotHoldApprove() {
     var realBuilder =
         new VerdictBuilder(
             summaryGenerator,
-            new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             BlockingStrictness.BALANCED);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
@@ -1377,7 +1377,7 @@ class VerdictBuilderTest {
     var realBuilder =
         new VerdictBuilder(
             summaryGenerator,
-            new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             BlockingStrictness.BALANCED);
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
@@ -1411,6 +1411,97 @@ class VerdictBuilderTest {
     assertFalse(result.hasSupersededPrevious());
   }
 
+  /** The model reported the prior round's one finding unresolved twice. */
+  private static final ReviewResponse UNRESOLVED_TWICE_RESPONSE =
+      ReviewResponse.builder()
+          .previousFindingsStatus(
+              List.of(
+                  new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                  new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+          .build();
+
+  private static final dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+          .User
+      MAINTAINER =
+          new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
+              "maintainer");
+
+  /**
+   * The prior round's finding, still in the diff, with {@code inlineComments} on the pull request
+   * and {@code conversation} on its conversation.
+   */
+  private static ReviewContextLoader.ReviewContext unsafeRegexStillPresent(
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
+          inlineComments,
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(),
+            () ->
+                new DiffLineResolver(
+                    Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")))
+        .diff("diff")
+        .priorAiResponseJsons(List.of(PRIOR_JSON))
+        .priorAiResponses(List.of(PRIOR_RESPONSE))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(PRIOR_JSON)
+        .inlineComments(inlineComments)
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder("src/Gone.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
+        .conversationComments(conversation)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
+  }
+
+  /** The verdict over a round that reported the cleared finding unresolved twice. */
+  private ReviewResult buildOverUnresolvedTwice(ReviewContextLoader.ReviewContext ctx) {
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
+    return builderWithRealAnalyzer(summaryGenerator)
+        .build(ctx, UNRESOLVED_TWICE_RESPONSE, CI_CLEAR, plan);
+  }
+
+  @Test
+  void aFindingClearedFromTheConversationIsCountedResolvedOnceWhenTheModelReportedItTwice() {
+    var clear =
+        IssueComments.of(
+            900L,
+            "@thrillhousebot resolved `src/Gone.java:10` — Unsafe regex",
+            MAINTAINER,
+            "MEMBER");
+
+    var result = buildOverUnresolvedTwice(unsafeRegexStillPresent(List.of(), List.of(clear)));
+
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(0, result.unresolvedPreviousCount());
+  }
+
+  @Test
+  void aFindingClearedOnItsOwnThreadIsCountedResolvedOnceWhenTheModelReportedItTwice() {
+    var threads =
+        List.of(
+            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
+                300L,
+                null,
+                "src/Gone.java",
+                "**🟠 HIGH — Unsafe regex**\n\nd\n\n" + SuggestionFormatter.findingMarker(1),
+                new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
+                    "thrillhousebot[bot]"),
+                "NONE"),
+            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
+                400L, 300L, "src/Gone.java", "@thrillhousebot resolved", MAINTAINER, "MEMBER"));
+
+    var result = buildOverUnresolvedTwice(unsafeRegexStillPresent(threads, List.of()));
+
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(0, result.unresolvedPreviousCount());
+  }
+
   /** Prior round from the dogfood PR: the pause() race the maintainer went on to decline. */
   private static final String RACE_FILE = "src/main/java/.../webhook/PrPauseService.java";
 
@@ -1418,21 +1509,21 @@ class VerdictBuilderTest {
       "Race condition in pause() can cause a UniqueConstraint violation under concurrent webhooks";
 
   private static final ReviewResponse RACE_PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(
-              ReviewResponse.Finding.builder()
-                  .risk("medium")
-                  .confidence("low")
-                  .file(RACE_FILE)
-                  .line(60)
-                  .title(RACE_TITLE)
-                  .description(
-                      "pause() checks for an existing PausedPr and then inserts one; two deliveries"
-                          + " can both pass the check before either inserts.")
-                  .suggestionOld("if (repository.find(pr) == null) {")
-                  .build()),
-          List.of(),
-          null);
+      ReviewResponse.builder()
+          .findings(
+              List.of(
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .confidence("low")
+                      .file(RACE_FILE)
+                      .line(60)
+                      .title(RACE_TITLE)
+                      .description(
+                          "pause() checks for an existing PausedPr and then inserts one; two deliveries"
+                              + " can both pass the check before either inserts.")
+                      .suggestionOld("if (repository.find(pr) == null) {")
+                      .build()))
+          .build();
 
   /** The dogfood PR's command path: each command is handed to the shared review executor. */
   private static final String DISPATCHING_DIFF =
@@ -1468,17 +1559,17 @@ class VerdictBuilderTest {
                   "MEMBER"));
 
   private static final ReviewResponse DECLINED_PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(),
-          List.of(
-              new ReviewResponse.PreviousFindingStatus(
-                  1, "justified", "maintainer says the path cannot run concurrently")),
-          null);
+      ReviewResponse.builder()
+          .previousFindingsStatus(
+              List.of(
+                  new ReviewResponse.PreviousFindingStatus(
+                      1, "justified", "maintainer says the path cannot run concurrently")))
+          .build();
 
   private static VerdictBuilder builderWithRealAnalyzer(PrSummaryGenerator summaryGenerator) {
     return new VerdictBuilder(
         summaryGenerator,
-        new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
+        new FollowUpAnalyzer(TestMappers.strict()),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         BlockingStrictness.BALANCED);
   }
@@ -2195,7 +2286,7 @@ class VerdictBuilderTest {
             .title("title")
             .description("desc")
             .build();
-    var response = new ReviewResponse(List.of(hedged), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(hedged)).build();
 
     var result =
         strictBuilder.build(
@@ -2230,7 +2321,7 @@ class VerdictBuilderTest {
             .title("title")
             .description("desc")
             .build();
-    var response = new ReviewResponse(List.of(hedged), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(hedged)).build();
 
     var result =
         fallbackBuilder.build(
@@ -2264,7 +2355,7 @@ class VerdictBuilderTest {
     var nonBlocking =
         defaults.build(
             contextWithLineCapOmissions(0),
-            new ReviewResponse(List.of(hedged), List.of(), null),
+            ReviewResponse.builder().findings(List.of(hedged)).build(),
             CI_CLEAR,
             FULL_COVERAGE);
     assertEquals(ReviewState.COMMENT, nonBlocking.reviewState());
@@ -2749,7 +2840,7 @@ class VerdictBuilderTest {
             .title("title")
             .description("desc")
             .build();
-    var response = new ReviewResponse(List.of(hedged), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(hedged)).build();
 
     var result =
         nullModeBuilder.build(
@@ -2776,18 +2867,18 @@ class VerdictBuilderTest {
 
   /** Round 1: the one MEDIUM finding this PR ever raised. */
   private static final ReviewResponse CARRIED_ROUND =
-      new ReviewResponse(
-          List.of(
-              ReviewResponse.Finding.builder()
-                  .risk("medium")
-                  .file(CARRIED_FILE)
-                  .line(166)
-                  .title("Undecodable content")
-                  .description("d")
-                  .suggestionOld(CARRIED_ANCHOR)
-                  .build()),
-          List.of(),
-          null);
+      ReviewResponse.builder()
+          .findings(
+              List.of(
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file(CARRIED_FILE)
+                      .line(166)
+                      .title("Undecodable content")
+                      .description("d")
+                      .suggestionOld(CARRIED_ANCHOR)
+                      .build()))
+          .build();
 
   /**
    * Round 3 of the PR #449 sequence, with round 2 having found nothing and reported round 1's
@@ -2796,10 +2887,10 @@ class VerdictBuilderTest {
    */
   private static ReviewContextLoader.ReviewContext afterZeroFindingRound(String carriedStatus) {
     var zeroFindingRound =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, carriedStatus, "n")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, carriedStatus, "n")))
+            .build();
     return ReviewContextLoader.ReviewContext.builder(
             List.of(),
             () ->
@@ -2833,10 +2924,10 @@ class VerdictBuilderTest {
   void unresolvedCountAcrossAZeroFindingRoundStaysAtTheOneRealFinding() {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var stillUnresolved =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
 
     var result =
         builderWithRealAnalyzer(summaryGenerator)
@@ -2857,10 +2948,10 @@ class VerdictBuilderTest {
   void resolvedPriorFindingNoLongerPhantomHoldsApproveAfterAZeroFindingRound() {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var resolvedNow =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
 
     var result =
         builderWithRealAnalyzer(summaryGenerator)
@@ -2898,7 +2989,7 @@ class VerdictBuilderTest {
   }
 
   private static ReviewResponse responseWithFindings(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(List.of(findings), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(findings)).build();
   }
 
   private ReviewResult verdictFor(VerdictBuilder verdictBuilder, ReviewResponse response) {
@@ -3523,7 +3614,7 @@ class VerdictBuilderTest {
         builderForFailOn(CheckFailOn.MEDIUM)
             .build(
                 contextWithLineCapOmissions(0),
-                new ReviewResponse(List.of(medium), List.of(), null),
+                ReviewResponse.builder().findings(List.of(medium)).build(),
                 CI_CLEAR,
                 plan);
     assertEquals(ReviewState.COMMENT, mediumResult.reviewState());
@@ -3533,7 +3624,7 @@ class VerdictBuilderTest {
         builderForFailOn(CheckFailOn.MEDIUM)
             .build(
                 contextWithLineCapOmissions(0),
-                new ReviewResponse(List.of(low), List.of(), null),
+                ReviewResponse.builder().findings(List.of(low)).build(),
                 CI_CLEAR,
                 plan);
     assertEquals(ReviewState.COMMENT, lowUnderMedium.reviewState());
@@ -3543,7 +3634,7 @@ class VerdictBuilderTest {
         builderForFailOn(CheckFailOn.MEDIUM)
             .build(
                 contextWithLineCapOmissions(0),
-                new ReviewResponse(List.of(highLowConf), List.of(), null),
+                ReviewResponse.builder().findings(List.of(highLowConf)).build(),
                 CI_CLEAR,
                 plan);
     assertEquals(ReviewState.COMMENT, hedgedHighUnderMedium.reviewState());
@@ -3553,7 +3644,7 @@ class VerdictBuilderTest {
         builderForFailOn(CheckFailOn.ANY)
             .build(
                 contextWithLineCapOmissions(0),
-                new ReviewResponse(List.of(low), List.of(), null),
+                ReviewResponse.builder().findings(List.of(low)).build(),
                 CI_CLEAR,
                 plan);
     assertEquals(ReviewState.COMMENT, lowUnderAny.reviewState());
@@ -3596,18 +3687,18 @@ class VerdictBuilderTest {
         builderForFailOn(CheckFailOn.BLOCKING)
             .build(
                 contextWithRepoCheckFailOn(CheckFailOn.ANY),
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("low")
-                            .confidence("high")
-                            .file("a.java")
-                            .line(2)
-                            .title("Low")
-                            .description("d")
-                            .build()),
-                    List.of(),
-                    null),
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("low")
+                                .confidence("high")
+                                .file("a.java")
+                                .line(2)
+                                .title("Low")
+                                .description("d")
+                                .build()))
+                    .build(),
                 CI_CLEAR,
                 plan);
     assertEquals(ReviewState.COMMENT, repoOverrideOnLow.reviewState());
@@ -3617,18 +3708,18 @@ class VerdictBuilderTest {
         builderForFailOn(CheckFailOn.ANY)
             .build(
                 contextWithRepoCheckFailOn(CheckFailOn.BLOCKING),
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("low")
-                            .confidence("high")
-                            .file("a.java")
-                            .line(2)
-                            .title("Low")
-                            .description("d")
-                            .build()),
-                    List.of(),
-                    null),
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("low")
+                                .confidence("high")
+                                .file("a.java")
+                                .line(2)
+                                .title("Low")
+                                .description("d")
+                                .build()))
+                    .build(),
                 CI_CLEAR,
                 plan);
     assertEquals(ReviewState.COMMENT, repoLoosensOnDefaultBranch.reviewState());
@@ -3663,7 +3754,7 @@ class VerdictBuilderTest {
     var res =
         mediumBuilder.build(
             contextWithLineCapOmissions(0),
-            new ReviewResponse(List.of(med), List.of(), null),
+            ReviewResponse.builder().findings(List.of(med)).build(),
             CI_CLEAR,
             plan);
     assertEquals(ReviewState.COMMENT, res.reviewState());
@@ -3679,7 +3770,7 @@ class VerdictBuilderTest {
     var fallbackRes =
         fallbackBuilder.build(
             contextWithLineCapOmissions(0),
-            new ReviewResponse(List.of(med), List.of(), null),
+            ReviewResponse.builder().findings(List.of(med)).build(),
             CI_CLEAR,
             plan);
     assertEquals("neutral", fallbackRes.checkRunConclusion());
@@ -3706,7 +3797,7 @@ class VerdictBuilderTest {
     var res =
         nullBuilder.build(
             contextWithRepoCheckFailOn(null),
-            new ReviewResponse(List.of(med), List.of(), null),
+            ReviewResponse.builder().findings(List.of(med)).build(),
             CI_CLEAR,
             plan);
     assertEquals("neutral", res.checkRunConclusion());
@@ -3740,31 +3831,31 @@ class VerdictBuilderTest {
           "title": "Unsafe regex", "description": "d"}]}
         """;
     var prior =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("low")
-                    .file("src/Gone.java")
-                    .line(10)
-                    .title("Unsafe regex")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("low")
+                        .file("src/Gone.java")
+                        .line(10)
+                        .title("Unsafe regex")
+                        .description("d")
+                        .build()))
+            .build();
     var current =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("high")
-                    .confidence("high")
-                    .file("src/Gone.java")
-                    .line(10)
-                    .title("Unsafe regex")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("src/Gone.java")
+                        .line(10)
+                        .title("Unsafe regex")
+                        .description("d")
+                        .build()))
+            .build();
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
 
     var result =
@@ -3814,18 +3905,18 @@ class VerdictBuilderTest {
     var bot = BotIdentity.from(List.of("thrillhousebot[bot]"));
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
     var low =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("low")
-                    .confidence("high")
-                    .file("a.java")
-                    .line(1)
-                    .title("Low")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("Low")
+                        .description("d")
+                        .build()))
+            .build();
 
     var warnStrict =
         new VerdictBuilder(

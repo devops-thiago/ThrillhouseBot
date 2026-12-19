@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A previous finding's status from the content of its file (#1319): unchanged since the round that
@@ -48,7 +49,7 @@ class ContentStatusTest {
   private static final FollowUpAnalyzer.Threads RATED =
       new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final String FILE = "src/A.java";
   private static final String OTHER = "src/B.java";
@@ -203,8 +204,8 @@ class ContentStatusTest {
             .description("d")
             .suggestionOld("")
             .build();
-    var older = new ReviewResponse(List.of(GUARD, answered, unchanged), List.of(), null);
-    var effective = new ReviewResponse(List.of(ELSEWHERE), List.of(), null);
+    var older = ReviewResponse.builder().findings(List.of(GUARD, answered, unchanged)).build();
+    var effective = ReviewResponse.builder().findings(List.of(ELSEWHERE)).build();
     var root =
         new GitHubReviewClient.PullRequestComment(
             9L,
@@ -268,8 +269,8 @@ class ContentStatusTest {
     var description = Pr1647Fixture.FINDING;
     var rounds =
         List.of(
-            new ReviewResponse(List.of(ELSEWHERE), List.of(), null),
-            new ReviewResponse(List.of(GUARD, description, unknownChange), List.of(), null));
+            ReviewResponse.builder().findings(List.of(ELSEWHERE)).build(),
+            ReviewResponse.builder().findings(List.of(GUARD, description, unknownChange)).build());
     var diff =
         new DiffLineResolver(
             Map.of(FILE, ANCHOR_KEPT, "pom.xml", Pr1647Fixture.POM_PATCH),
@@ -312,8 +313,8 @@ class ContentStatusTest {
 
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(MAPPER);
 
-  private String round(ReviewResponse.Finding... findings) throws IOException {
-    return MAPPER.writeValueAsString(new ReviewResponse(List.of(findings), List.of(), null));
+  private String round(ReviewResponse.Finding... findings) {
+    return MAPPER.writeValueAsString(ReviewResponse.builder().findings(List.of(findings)).build());
   }
 
   private static ReviewResponse.PreviousFindingStatus unresolved(int id) {
@@ -321,7 +322,7 @@ class ContentStatusTest {
   }
 
   @Test
-  void aFindingOnAnUnchangedFileIsNeverSupersededWhateverItsAnchorReads() throws IOException {
+  void aFindingOnAnUnchangedFileIsNeverSupersededWhateverItsAnchorReads() {
     // #1318's shape: the anchor does not match the patch, the file is byte-identical, another file
     // changed.
     var statuses = List.of(unresolved(1));
@@ -338,7 +339,7 @@ class ContentStatusTest {
   }
 
   @Test
-  void aFindingWhoseCodeLeftWhileItsReplacementLandedIsResolvedNotSuperseded() throws IOException {
+  void aFindingWhoseCodeLeftWhileItsReplacementLandedIsResolvedNotSuperseded() {
     var replaced = diff(REPLACED, FileChange.CHANGED);
     var removed = diff(REMOVED, FileChange.CHANGED);
 
@@ -397,8 +398,8 @@ class ContentStatusTest {
 
   private List<FollowUpAnalyzer.HeldPrevious> backstop(
       DiffLineResolver diff, List<ReviewResponse.PreviousFindingStatus> statuses) {
-    var older = new ReviewResponse(List.of(GUARD), List.of(), null);
-    var effective = new ReviewResponse(List.of(ELSEWHERE), List.of(), null);
+    var older = ReviewResponse.builder().findings(List.of(GUARD)).build();
+    var effective = ReviewResponse.builder().findings(List.of(ELSEWHERE)).build();
     return analyzer.heldPreviousFindings(
         List.of(effective, older),
         statuses,
@@ -620,9 +621,9 @@ class ContentStatusTest {
     // Newest first: round 6 (the effective round), round 5, round 2.
     var priors =
         List.of(
-            new ReviewResponse(List.of(dockerfile), List.of(), null),
-            new ReviewResponse(List.of(crlfThread), List.of(), null),
-            new ReviewResponse(List.of(crlfItem), List.of(), null));
+            ReviewResponse.builder().findings(List.of(dockerfile)).build(),
+            ReviewResponse.builder().findings(List.of(crlfThread)).build(),
+            ReviewResponse.builder().findings(List.of(crlfItem)).build());
     var diff =
         new DiffLineResolver(
             Map.of(),

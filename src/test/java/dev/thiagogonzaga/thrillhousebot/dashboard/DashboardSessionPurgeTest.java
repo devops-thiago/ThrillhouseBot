@@ -270,8 +270,8 @@ class DashboardSessionPurgeTest {
     var handler =
         new java.util.logging.Handler() {
           @Override
-          public void publish(java.util.logging.LogRecord record) {
-            records.add(record);
+          public void publish(java.util.logging.LogRecord logRecord) {
+            records.add(logRecord);
           }
 
           @Override

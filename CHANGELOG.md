@@ -14,6 +14,10 @@ Check these before you upgrade an existing installation:
   `openssl rand -base64 32` and set it before you upgrade (`scripts/GenEnv.java` now writes a new
   one into the `.env` it generates); rotating it later signs every user out
   at their next request.
+- **PostgreSQL 16 or later is expected** (#1697): the bot is now built on Quarkus 4, whose
+  Hibernate ORM 8 assumes PostgreSQL 16 and refuses to start against an older server. The
+  `docker-compose.yml` database is already `postgres:16`; upgrade a managed database before
+  upgrading the bot.
 
 ### Added
 
@@ -63,8 +67,27 @@ Check these before you upgrade an existing installation:
   are single-use across replicas. Expired rows are purged every 15 minutes. Running more than one
   replica is still not supported (the other state stays in memory).
 
+### Changed
+
+- **The bot runs on Quarkus 4** (#1697): the platform moves from 3.40 to 4.0.2, with Quarkus
+  LangChain4j 2.0.0 and the Quarkiverse GitHub App extension 3.0.0. That brings Jackson 3,
+  Vert.x 5, Hibernate ORM 8 and OpenTelemetry 1.67, so the dependency overrides for the
+  OpenTelemetry, Jackson and Guava advisories are gone (#1289). The bot keeps what Quarkus 4
+  changed by default: JSON is written with properties in declaration order and read as leniently
+  as before, telemetry is still exported over OTLP gRPC, and every review still keeps its trace.
+
 ### Fixed
 
+- **The hourly webhook delivery-id purge no longer stops for good after a JVM error** (#1838): when
+  handing a run to its executor failed with an `Error` rather than an exception (for example
+  `OutOfMemoryError` while starting the thread), the purge stayed marked as running and never ran
+  again until a restart. It now clears that mark whatever the failure, so the next hourly tick runs.
+- **A re-raised double-check item no longer hides the review's delta** (#1831): when a round
+  posted no thread and its one finding replaced an item listed earlier under "Things to
+  double-check", the review body dropped the "changes since the last review" section and the
+  list of findings still open, while the check run counted the item as not new. The section now
+  renders for any round that raises a finding, counts the item as still open as the check run
+  does, and names it on its own line.
 - **"What this PR does" no longer posts "One medium finding holds: …"** (#1705): the screen that
   cuts a sentence stating a finding count read a number before a singular "finding" as a count only
   when a word such as "remains" or "stays" came next. It now also reads one when the next word is
@@ -207,6 +230,12 @@ Check these before you upgrade an existing installation:
   its thread, or a `@thrillhousebot declined <path>:<line> — <title>` comment on the PR
   conversation with the reason on the next line. A decline that the re-check turned down still
   says to reply again, since a second reply ends that re-check.
+- **A cleared finding the model reported twice counts as resolved once** (#1731): when the model
+  reported an earlier finding twice in one follow-up review, and a maintainer had cleared it with
+  `@thrillhousebot resolved` on the PR conversation or on its own thread, each report became a
+  resolved finding, so the review said "Previous findings resolved: 2" for one finding. Such a
+  finding is now resolved once, and, when it was cleared on the PR conversation, its thread still
+  gets the reply that records the clear.
 - **A finding on parsing or validation code no longer says its inputs "belong to this rule's
   domain"** (#1707): the review call is asked to label an input it made up as "input not in the
   diff", and to check that such an input belongs to the rule's expected domain. A finding joined

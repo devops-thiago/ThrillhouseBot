@@ -101,7 +101,8 @@ class StandInScreenTriggerTest {
       assertEquals(
           both,
           scan.withoutStandInSecrets(
-                  new ReviewResponse(both, List.of(), null), resolver(added(workflow, untrusted)))
+                  ReviewResponse.builder().findings(both).build(),
+                  resolver(added(workflow, untrusted)))
               .findings());
     }
     // A script's text counts, a comment in it too: it is no comment of the workflow's.

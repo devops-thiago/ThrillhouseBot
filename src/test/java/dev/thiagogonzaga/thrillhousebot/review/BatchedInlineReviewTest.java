@@ -37,8 +37,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
@@ -161,7 +161,7 @@ class BatchedInlineReviewTest {
   }
 
   private static GitHubGraphQLException graphQLRefusal(String json) throws Exception {
-    return GitHubGraphQLException.from(new ObjectMapper().readTree(json));
+    return GitHubGraphQLException.from(TestMappers.strict().readTree(json));
   }
 
   @Test
@@ -729,7 +729,7 @@ class BatchedInlineReviewTest {
     var graphQL = mock(GitHubGraphQLClient.class);
     when(graphQL.execute(any(), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
@@ -874,7 +874,7 @@ class BatchedInlineReviewTest {
     assertFalse(body.contains("found no issues"), body);
     assertFalse(VerdictDigest.without(body).contains("- Check "), body);
     var readBack =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(
                 List.of(
                     new GitHubReviewClient.ReviewResponse(

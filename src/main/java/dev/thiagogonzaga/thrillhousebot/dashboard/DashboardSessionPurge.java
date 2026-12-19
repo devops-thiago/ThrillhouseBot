@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
+import dev.thiagogonzaga.thrillhousebot.PurgeTimer;
 import io.quarkus.logging.Log;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
@@ -25,9 +26,6 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -51,11 +49,8 @@ public class DashboardSessionPurge {
 
   private final DashboardSessionRepository sessions;
   private final DashboardSocketTicketRepository tickets;
-  private final Vertx vertx;
   private final Supplier<Instant> clock;
-  private final Executor purger;
-  private final AtomicBoolean running = new AtomicBoolean();
-  private volatile long timerId = -1;
+  private final PurgeTimer timer;
 
   @Inject
   public DashboardSessionPurge(
@@ -65,8 +60,7 @@ public class DashboardSessionPurge {
         tickets,
         vertx,
         Instant::now,
-        Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("dashboard-session-purge-", 0).factory()));
+        PurgeTimer.virtualThreads("dashboard-session-purge-"));
   }
 
   /** Visible for tests: a controllable clock, and where the purge runs. */
@@ -78,23 +72,22 @@ public class DashboardSessionPurge {
       Executor purger) {
     this.sessions = sessions;
     this.tickets = tickets;
-    this.vertx = vertx;
     this.clock = clock;
-    this.purger = purger;
+    this.timer =
+        new PurgeTimer(
+            vertx,
+            INTERVAL,
+            purger,
+            () -> purgeTables(sessions, tickets, clock.get()),
+            DashboardSessionPurge::refused);
   }
 
   void onStart(@Observes StartupEvent event) {
-    timerId = vertx.setPeriodic(INTERVAL.toMillis(), id -> schedule());
-    schedule();
+    timer.start();
   }
 
   void onStop(@Observes ShutdownEvent event) {
-    if (timerId >= 0) {
-      vertx.cancelTimer(timerId);
-    }
-    if (purger instanceof ExecutorService service) {
-      service.shutdownNow();
-    }
+    timer.stop();
   }
 
   /**
@@ -103,35 +96,19 @@ public class DashboardSessionPurge {
    * again (the same guard as {@code DashboardSessionStore.scheduleReconfirm}).
    */
   void schedule() {
-    if (!running.compareAndSet(false, true)) {
-      return;
-    }
-    var submitted = false;
-    try {
-      purger.execute(
-          () -> {
-            try {
-              purge();
-            } finally {
-              running.set(false);
-            }
-          });
-      submitted = true;
-    } catch (RuntimeException e) {
-      Log.warnf(
-          "Could not schedule the dashboard session purge: %s",
-          DashboardSessionStoreExceptionMapper.causeChain(e));
-      Log.debug("Could not schedule the dashboard session purge", e);
-    } finally {
-      if (!submitted) {
-        running.set(false);
-      }
-    }
+    timer.schedule();
+  }
+
+  private static void refused(RuntimeException e) {
+    Log.warnf(
+        "Could not schedule the dashboard session purge: %s",
+        DashboardSessionStoreExceptionMapper.causeChain(e));
+    Log.debug("Could not schedule the dashboard session purge", e);
   }
 
   /** Whether a purge is running. Visible for tests. */
   boolean running() {
-    return running.get();
+    return timer.running();
   }
 
   /**
@@ -141,7 +118,12 @@ public class DashboardSessionPurge {
    * @return how many rows it deleted
    */
   int purge() {
-    var now = clock.get();
+    return purgeTables(sessions, tickets, clock.get());
+  }
+
+  /** The run behind {@link #purge}, static so the constructor can hand it to the timer. */
+  private static int purgeTables(
+      DashboardSessionRepository sessions, DashboardSocketTicketRepository tickets, Instant now) {
     var total = 0;
     // One table's failure does not skip the other's purge.
     total += purgeTable("session", sessions::purgeExpired, now);

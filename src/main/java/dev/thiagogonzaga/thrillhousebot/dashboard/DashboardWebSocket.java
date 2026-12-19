@@ -154,9 +154,8 @@ public class DashboardWebSocket {
     if (t instanceof Error) {
       log.error("Dashboard WebSocket authentication failed; closing it", t);
     } else {
-      log.warn(
-          "Dashboard WebSocket authentication could not run; closing it: {}",
-          DashboardSessionStoreExceptionMapper.causeChain(t));
+      var causes = DashboardSessionStoreExceptionMapper.causeChain(t);
+      log.warn("Dashboard WebSocket authentication could not run; closing it: {}", causes);
       log.debug("Dashboard WebSocket authentication could not run", t);
     }
     if (authenticating.remove(session)) {

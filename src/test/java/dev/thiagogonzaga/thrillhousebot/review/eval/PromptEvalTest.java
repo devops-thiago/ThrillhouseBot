@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -66,6 +66,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Opt-in regression suite for the review and verifier prompts (issue #113): replays each labeled
@@ -296,7 +297,7 @@ class PromptEvalTest {
         new AiReviewService.SummaryInputs(
             PromptTemplateEscaper.fence(
                 PromptSections.prContext(orEmpty(spec.prTitle()), orEmpty(spec.prDescription()))),
-            PromptTemplateEscaper.escape(new ObjectMapper().writeValueAsString(spec.findings())),
+            PromptTemplateEscaper.escape(TestMappers.strict().writeValueAsString(spec.findings())),
             PromptTemplateEscaper.escape(overview.toString()),
             "",
             PrReviewPrompts.DIAGRAM_REQUEST);
@@ -560,7 +561,7 @@ class PromptEvalTest {
             .suggestionOld(f.suggestionOld())
             .suggestionNew(f.suggestionNew())
             .build();
-    var response = new ReviewResponse(List.of(candidate), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(candidate)).build();
     // No review session exists here; the unopened sentinel key means no ceiling ever gates the
     // call and its usage is dropped by the ledger's no-open-entry guard.
     var verified =

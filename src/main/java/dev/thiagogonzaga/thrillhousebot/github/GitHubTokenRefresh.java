@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Supplier;
+import java.util.random.RandomGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -116,7 +117,15 @@ final class GitHubTokenRefresh {
     this(
         delay -> Thread.sleep(delay.toMillis()),
         Instant::now,
-        bound -> ThreadLocalRandom.current().nextLong(bound));
+        jitterFrom(ThreadLocalRandom::current));
+  }
+
+  /**
+   * Jitter in {@code [0, bound)} drawn from the generator {@code random} supplies at each wait, so
+   * every thread backing off draws from its own {@link ThreadLocalRandom}.
+   */
+  static LongUnaryOperator jitterFrom(Supplier<RandomGenerator> random) {
+    return bound -> random.get().nextLong(bound);
   }
 
   /**

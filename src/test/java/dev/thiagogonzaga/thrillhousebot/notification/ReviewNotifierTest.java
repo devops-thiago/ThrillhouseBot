@@ -25,7 +25,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
@@ -211,11 +211,11 @@ class ReviewNotifierTest {
     assertThat(request.event()).isEqualTo("review.completed");
     assertThat(request.userAgent()).isEqualTo("ThrillhouseBot/0.7.0");
     assertThat(request.deliveryId()).isNotBlank();
-    var json = new ObjectMapper().readTree(request.body());
-    assertThat(json.get("timestamp").asText()).isEqualTo("2026-09-29T12:00:00Z");
-    assertThat(json.at("/pull_request/head_sha").asText()).isEqualTo("0123456789");
-    assertThat(json.get("session_url").asText()).isEqualTo(SESSION);
-    assertThat(json.at("/review/verdict").asText()).isEqualTo("APPROVE");
+    var json = TestMappers.strict().readTree(request.body());
+    assertThat(json.get("timestamp").asString()).isEqualTo("2026-09-29T12:00:00Z");
+    assertThat(json.at("/pull_request/head_sha").asString()).isEqualTo("0123456789");
+    assertThat(json.get("session_url").asString()).isEqualTo(SESSION);
+    assertThat(json.at("/review/verdict").asString()).isEqualTo("APPROVE");
   }
 
   @Test
@@ -230,8 +230,8 @@ class ReviewNotifierTest {
 
     var request = runQueuedAndCapture();
     assertThat(request.event()).isEqualTo("review.failed");
-    var json = new ObjectMapper().readTree(request.body());
-    assertThat(json.at("/failure/category").asText()).isEqualTo("ai_timeout");
+    var json = TestMappers.strict().readTree(request.body());
+    assertThat(json.at("/failure/category").asString()).isEqualTo("ai_timeout");
   }
 
   @Test
