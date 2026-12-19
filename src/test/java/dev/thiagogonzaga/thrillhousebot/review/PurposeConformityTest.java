@@ -161,6 +161,12 @@ class PurposeConformityTest {
         "It implements the fee, not only as described in the PR body.",
         "It implements the fee, not yet as described in the PR body.",
         "It implements the fee, not even remotely as described in the PR body.",
+        "It implements the fee, not so much as described in the PR body.",
+        "It implements the fee, not very much as described in the PR body.",
+        "It implements the fee, not too much as the issue asks.",
+        "It implements the fee, not that much as the issue asks.",
+        "It implements the fee, not altogether as described in the PR body.",
+        "It implements the fee, not at all as described in the PR body.",
         "It implements the fee, which isn't as described in the PR body.",
         "It implements the fee, which isn’t quite as described in the PR body.",
         "Adds the endpoints the issue requires.",
@@ -250,6 +256,20 @@ class PurposeConformityTest {
     assertEquals(
         "It implements the fee, which is not arbitrary.",
         PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /** "so" is a degree word only in front of "much": here it leads to a predicate of its own. */
+  @Test
+  void anIntensifierBeforeAnotherPredicateDoesNotProtectAnAsLeadClaim() {
+    assertEquals(
+        "It implements the fee, which is not so arbitrary.",
+        PurposeConformity.screen(
+                answer(
+                    "It implements the fee, which is not so arbitrary as described in the PR"
+                        + " body."),
+                true,
+                PATHS)
+            .prPurpose());
   }
 
   @ParameterizedTest
@@ -638,6 +658,10 @@ class PurposeConformityTest {
         "It implements the fee, not much — the features the PR description states.",
         "It implements the fee, but not just — the features the PR description states.",
         "It implements the fee, not even remotely — the features the PR description states.",
+        "It implements the fee, not so much — the features the PR description states.",
+        "It implements the fee, not very much — the features the PR description states.",
+        "It implements the fee, not at all — the features the PR description states.",
+        "It implements the fee, not altogether — the features the PR description states.",
         "It implements the fee, which isn't quite — the features the PR description states."
       })
   void factsEndingOnANegationAndItsDegreeWordAreNotLeftAsAFragment(String purpose) {

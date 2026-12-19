@@ -400,11 +400,19 @@ final class PurposeConformity {
 
   /**
    * A degree word between a negation and what it negates, of which at most two are read: "not
-   * just", "not even remotely". A closed list plus the "-ly" adverbs, because any other word there
-   * is a predicate of its own ("not arbitrary as described" negates "arbitrary", not the claim).
+   * just", "not even remotely", "not so much". A closed list plus the "-ly" adverbs, because any
+   * other word there is a predicate of its own ("not arbitrary as described" negates "arbitrary",
+   * not the claim). "so", "very", "too" and "that" count only in front of "much", since on their
+   * own they lead to such a predicate ("not so arbitrary as described").
    */
   private static final String NEGATION_DEGREE =
-      "(?:" + SPACE + "(?:[\\p{L}]+ly|quite|always|just|even|much|only|yet))";
+      "(?:"
+          + SPACE
+          + "(?:[\\p{L}]+ly|quite|always|just|even|(?:(?:so|very|too|that)"
+          + SPACE
+          + ")?much|only|yet|altogether|at"
+          + SPACE
+          + "all))";
 
   private static final Pattern AS_LEAD_NEGATION =
       Pattern.compile("(?i)" + NEGATION_WORD + NEGATION_DEGREE + "{0,2}+\\b");
