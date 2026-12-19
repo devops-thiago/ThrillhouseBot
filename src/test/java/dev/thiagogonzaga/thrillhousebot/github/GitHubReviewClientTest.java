@@ -65,7 +65,8 @@ class GitHubReviewClientTest {
 
   private static List<PullRequestComment> page(int count) {
     return IntStream.range(0, count)
-        .mapToObj(i -> new PullRequestComment(i, null, "src/Foo.java", "comment " + i, null))
+        .mapToObj(
+            i -> PullRequestComment.builder(i).path("src/Foo.java").body("comment " + i).build())
         .toList();
   }
 

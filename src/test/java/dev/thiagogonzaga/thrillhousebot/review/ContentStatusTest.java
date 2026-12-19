@@ -207,21 +207,21 @@ class ContentStatusTest {
     var older = ReviewResponse.builder().findings(List.of(GUARD, answered, unchanged)).build();
     var effective = ReviewResponse.builder().findings(List.of(ELSEWHERE)).build();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            9L,
-            null,
-            FILE,
-            "**Answered one**\n\n" + SuggestionFormatter.findingMarker(2, FILE, 40, "Answered one"),
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-            null);
+        GitHubReviewClient.PullRequestComment.builder(9L)
+            .path(FILE)
+            .body(
+                "**Answered one**\n\n"
+                    + SuggestionFormatter.findingMarker(2, FILE, 40, "Answered one"))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            10L,
-            9L,
-            FILE,
-            "This is intended.",
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(10L)
+            .inReplyToId(9L)
+            .path(FILE)
+            .body("This is intended.")
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("OWNER")
+            .build();
     var diff =
         new DiffLineResolver(
             Map.of(FILE, ANCHOR_KEPT),

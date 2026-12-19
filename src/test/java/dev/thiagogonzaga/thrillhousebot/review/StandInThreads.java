@@ -368,19 +368,18 @@ final class StandInThreads {
       for (var i = 0; i < findings.length; i++) {
         var finding = findings[i];
         comments.add(
-            new GitHubReviewClient.PullRequestComment(
-                nextId++,
-                null,
-                finding.file(),
-                "**"
-                    + finding.title()
-                    + "**\n\n"
-                    + finding.description()
-                    + "\n\n"
-                    + SuggestionFormatter.findingMarker(
-                        i + 1, finding.file(), finding.line(), finding.title()),
-                BOT_USER,
-                null));
+            GitHubReviewClient.PullRequestComment.builder(nextId++)
+                .path(finding.file())
+                .body(
+                    "**"
+                        + finding.title()
+                        + "**\n\n"
+                        + finding.description()
+                        + "\n\n"
+                        + SuggestionFormatter.findingMarker(
+                            i + 1, finding.file(), finding.line(), finding.title()))
+                .user(BOT_USER)
+                .build());
       }
       return this;
     }
@@ -410,8 +409,13 @@ final class StandInThreads {
         GitHubReviewClient.ReviewResponse.User author,
         String association) {
       comments.add(
-          new GitHubReviewClient.PullRequestComment(
-              nextId++, root(finding), finding.file(), body, author, association));
+          GitHubReviewClient.PullRequestComment.builder(nextId++)
+              .inReplyToId(root(finding))
+              .path(finding.file())
+              .body(body)
+              .user(author)
+              .authorAssociation(association)
+              .build());
       return this;
     }
 

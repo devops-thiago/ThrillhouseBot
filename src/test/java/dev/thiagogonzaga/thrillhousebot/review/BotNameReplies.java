@@ -564,12 +564,11 @@ final class BotNameReplies {
 
   /** A thread's root comment by {@code login}, which names a finding. */
   private static GitHubReviewClient.PullRequestComment threadRoot(long id, String login) {
-    return new GitHubReviewClient.PullRequestComment(
-        id,
-        null,
-        FILE,
-        "**🔴 HIGH — Unchecked cast**\n\nThe cast can fail.",
-        new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .path(FILE)
+        .body("**🔴 HIGH — Unchecked cast**\n\nThe cast can fail.")
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** An open pull request whose head branch is in {@code headRepository}. */

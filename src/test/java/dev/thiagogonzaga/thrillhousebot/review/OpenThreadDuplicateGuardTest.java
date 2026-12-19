@@ -651,12 +651,12 @@ class OpenThreadDuplicateGuardTest {
 
   private static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyTo, String path, String body, String author) {
-    return new GitHubReviewClient.PullRequestComment(
-        id,
-        inReplyTo,
-        path,
-        body,
-        new GitHubReviewClient.ReviewResponse.User(author),
-        "thrillhousebot[bot]".equals(author) ? null : "OWNER");
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyTo)
+        .path(path)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(author))
+        .authorAssociation("thrillhousebot[bot]".equals(author) ? null : "OWNER")
+        .build();
   }
 }
