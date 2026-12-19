@@ -60,6 +60,11 @@ class CheckFailOnTest {
         .build();
   }
 
+  /** Whether {@code result} fails the check under {@code mode}, at the result's own strictness. */
+  private static boolean failsCheck(CheckFailOn mode, ReviewResult result) {
+    return mode.failsCheck(result, result.checkRunSettings().blockingStrictness());
+  }
+
   @ParameterizedTest
   @CsvSource({
     "blocking, BLOCKING",
@@ -93,16 +98,15 @@ class CheckFailOnTest {
   @ParameterizedTest
   @EnumSource(CheckFailOn.class)
   void nullResultNeverFailsAndRequestChangesAlwaysFails(CheckFailOn mode) {
-    assertFalse(mode.failsCheck(null));
     assertFalse(mode.failsCheck(null, BlockingStrictness.BALANCED));
     assertTrue(
-        mode.failsCheck(result(ReviewState.REQUEST_CHANGES, List.of(), List.of(), List.of())));
+        failsCheck(mode, result(ReviewState.REQUEST_CHANGES, List.of(), List.of(), List.of())));
   }
 
   @ParameterizedTest
   @EnumSource(CheckFailOn.class)
   void cleanAndCiHeldReviewsNeverFailUnderAnyMode(CheckFailOn mode) {
-    assertFalse(mode.failsCheck(result(ReviewState.APPROVE, List.of(), List.of(), List.of())));
+    assertFalse(failsCheck(mode, result(ReviewState.APPROVE, List.of(), List.of(), List.of())));
     var ciHeld =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
             .firstReview(true)
@@ -110,7 +114,7 @@ class CheckFailOnTest {
                 List.of(new ReviewResult.CiCheck("build", "check_run", "in_progress", null)))
             .build();
     assertTrue(ciHeld.heldOnCiOnly());
-    assertFalse(mode.failsCheck(ciHeld));
+    assertFalse(failsCheck(mode, ciHeld));
   }
 
   @ParameterizedTest
@@ -131,7 +135,7 @@ class CheckFailOnTest {
   void newFindingOnCommentReviewFollowsThreshold(
       CheckFailOn mode, RiskLevel risk, boolean expectedFailure) {
     var r = result(ReviewState.COMMENT, List.of(finding(risk)), List.of(), List.of());
-    assertEquals(expectedFailure, mode.failsCheck(r));
+    assertEquals(expectedFailure, failsCheck(mode, r));
   }
 
   @ParameterizedTest
@@ -151,7 +155,7 @@ class CheckFailOnTest {
   void earlierOpenFindingCountsTheSameAsANewOne(
       CheckFailOn mode, RiskLevel risk, boolean expectedFailure) {
     var r = result(ReviewState.COMMENT, List.of(), List.of(finding(risk)), List.of());
-    assertEquals(expectedFailure, mode.failsCheck(r));
+    assertEquals(expectedFailure, failsCheck(mode, r));
   }
 
   @Test
@@ -160,18 +164,18 @@ class CheckFailOnTest {
         result(
             ReviewState.COMMENT, List.of(finding(null)), List.of(), List.of(), CheckFailOn.MEDIUM);
     assertEquals("failure", withNullRisk.checkRunConclusion());
-    assertTrue(CheckFailOn.ANY.failsCheck(withNullRisk));
+    assertTrue(failsCheck(CheckFailOn.ANY, withNullRisk));
 
     var withNullPreviousRisk =
         result(
             ReviewState.COMMENT, List.of(), List.of(finding(null)), List.of(), CheckFailOn.MEDIUM);
     assertEquals("failure", withNullPreviousRisk.checkRunConclusion());
-    assertTrue(CheckFailOn.ANY.failsCheck(withNullPreviousRisk));
+    assertTrue(failsCheck(CheckFailOn.ANY, withNullPreviousRisk));
 
     var nullEntry = result(ReviewState.COMMENT, List.of(), List.of(), List.of());
-    assertFalse(CheckFailOn.MEDIUM.failsCheck(nullEntry));
-    assertFalse(CheckFailOn.ANY.failsCheck(nullEntry));
-    assertFalse(CheckFailOn.BLOCKING.failsCheck(nullEntry));
+    assertFalse(failsCheck(CheckFailOn.MEDIUM, nullEntry));
+    assertFalse(failsCheck(CheckFailOn.ANY, nullEntry));
+    assertFalse(failsCheck(CheckFailOn.BLOCKING, nullEntry));
   }
 
   @Test

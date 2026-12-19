@@ -211,7 +211,7 @@ class ReviewContextBuilderTest {
     var original =
         ReviewContext.builder(List.of(file("a.java")), RESOLVER).repoSettings(settings).build();
 
-    var translated = original.withReviewLanguage("pt-BR");
+    var translated = ReviewContexts.inLanguage(original, "pt-BR");
 
     assertEquals("pt-BR", translated.reviewLanguage());
     assertEquals(

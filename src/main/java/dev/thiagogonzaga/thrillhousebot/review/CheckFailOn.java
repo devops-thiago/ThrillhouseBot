@@ -75,14 +75,11 @@ public enum CheckFailOn {
   }
 
   /**
-   * Whether {@code result} should conclude the check run as {@code failure} under this mode. A
-   * clean review with no open findings normally passes; {@link #MEDIUM} and {@link #ANY} can still
-   * fail it when an earlier unresolved status has no matching finding record.
+   * Whether {@code result} should conclude the check run as {@code failure} under this mode, its
+   * open findings graded under {@code strictness}. A clean review with no open findings normally
+   * passes; {@link #MEDIUM} and {@link #ANY} can still fail it when an earlier unresolved status
+   * has no matching finding record.
    */
-  public boolean failsCheck(ReviewResult result) {
-    return result != null && failsCheck(result, result.checkRunSettings().blockingStrictness());
-  }
-
   boolean failsCheck(ReviewResult result, BlockingStrictness strictness) {
     if (result == null) {
       return false;
