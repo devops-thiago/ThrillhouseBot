@@ -352,6 +352,9 @@ public final class ReviewDispatcher {
   }
 
   private boolean enqueue(ReviewOrchestrator.ReviewRequest req, boolean held) {
+    if (reviewExecutor.isShutdown()) {
+      return false;
+    }
     var key = new PrKey(req.owner(), req.repo(), req.prNumber());
     var trigger = Span.current().getSpanContext();
     var coveredHead = req.isManualTrigger() ? headUnderReview(key, req) : null;
@@ -610,9 +613,12 @@ public final class ReviewDispatcher {
 
   private void drainReviews(PrKey key, PerPrState state) {
     while (true) {
-      var next = state.takeNext();
+      var next = reviewExecutor.isShutdown() ? state.takeWithdrawal() : state.takeNext();
+      if (next == null) {
+        break;
+      }
       if (next.withdrawal() != null) {
-        withdrawApproval(key, state, next);
+        withdrawWithoutInterrupt(key, state, next);
       } else if (next.recheck() != null) {
         var task = next.recheck();
         inRunSpan(CI_RECHECK_SPAN, key, task.headSha(), next.served(), () -> recheckCi(task));
@@ -629,6 +635,23 @@ public final class ReviewDispatcher {
       if (state.tryRetireIfIdle()) {
         states.remove(key, state);
         return;
+      }
+    }
+    retire(key, state);
+  }
+
+  /**
+   * Withdraws the approval with the interrupt flag a shutdown drain may have left on this thread
+   * cleared, so the GitHub call does not fail on it and land in the in-memory retries a stopping
+   * process loses. The flag is set again after, for the worker's own end.
+   */
+  private void withdrawWithoutInterrupt(PrKey key, PerPrState state, PerPrState.Next next) {
+    var interrupted = Thread.interrupted();
+    try {
+      withdrawApproval(key, state, next);
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
       }
     }
   }
@@ -876,14 +899,17 @@ public final class ReviewDispatcher {
   }
 
   /**
-   * Runs the review whose slot is held, unless the rate window now covers it or, for a review a
-   * limit held back, the pull request was ruled out since ({@link #heldMayStart}), then frees it.
+   * Runs the review whose slot is held, unless shutdown has begun, the rate window now covers it
+   * or, for a review a limit held back, the pull request was ruled out since ({@link
+   * #heldMayStart}), then frees it.
    */
   private void reviewHoldingSlot(
       PerPrState state, PerPrState.ReviewBatch batch, PerPrState.Served served) {
     var req = batch.request();
     try {
-      if (!skippedAsThrottled(state, req) && heldMayStart(state, req)) {
+      if (!reviewExecutor.isShutdown()
+          && !skippedAsThrottled(state, req)
+          && heldMayStart(state, req)) {
         reviewBatch(state, batch, served);
       }
     } finally {
@@ -1625,13 +1651,28 @@ public final class ReviewDispatcher {
       }
     }
 
+    /**
+     * The queued approval withdrawal, or {@code null} when none waits. A worker that has been told
+     * to stop takes only these: a withdrawal is a short call that keeps the bot's approval off a
+     * head it did not review, and the in-memory retry it would otherwise fall back to is lost on
+     * exit.
+     */
+    Next takeWithdrawal() {
+      synchronized (lock) {
+        if (pendingWithdrawal == null) {
+          return null;
+        }
+        var push = pendingWithdrawal;
+        pendingWithdrawal = null;
+        withdrawalDue = false;
+        return new Next(null, null, push, withdrawalTriggers.drain());
+      }
+    }
+
     Next takeNext() {
       synchronized (lock) {
         if (pendingWithdrawal != null) {
-          var push = pendingWithdrawal;
-          pendingWithdrawal = null;
-          withdrawalDue = false;
-          return new Next(null, null, push, withdrawalTriggers.drain());
+          return takeWithdrawal();
         }
         onlyWithdrawing = false;
         if (latestRequest == null) {

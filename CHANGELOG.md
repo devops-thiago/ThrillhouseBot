@@ -33,6 +33,8 @@ Check these before you upgrade an existing installation:
   ends with a check run that says so and asks for a re-run. Reads made through the GitHub client
   library (`GitHubClientProvider`) are not repeated, and a multi-page listing starts over from its
   first page on a repeat.
+- **`REVIEW_SHUTDOWN_DRAIN_TIMEOUT`** (#26): how long a graceful shutdown waits for running
+  reviews before interrupting them (default `30s`).
 - **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
   choose when the `ThrillhouseBot Review` check run concludes `failure` independently of when the
   pull request review requests changes (`blocking` default = `REQUEST_CHANGES` only, `medium` = any
@@ -123,6 +125,15 @@ Check these before you upgrade an existing installation:
   that names two issues, whose issue is not read or lists no criteria, whose list was cut ("N more
   not shown", or the section's truncation note), worded in its own words, taken from the issue's
   body, or in another language than the issue, stays.
+- **Reviews in flight at shutdown record their failure** (#26): on `SIGTERM` the bot used to force
+  the review executor to stop after 30 seconds, by which time the database and the GitHub clients
+  had closed, so an interrupted review could not mark its check run failed or post its failure
+  notice, and the check run stayed `in_progress`. The executor now drains on shutdown while those
+  beans are still open. The wait is configurable as `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` (default
+  `30s`); a review still running after it is interrupted and records its failure within 10
+  seconds more, so set the termination grace period to the drain timeout plus about 10 seconds
+  (`docker-compose.yml` now sets 45 seconds). The HTTP listener closes first, and no new review
+  starts once shutdown has begun; a queued approval withdrawal still runs.
 - **A bot on a custom App names itself by its own name**: with a custom `GITHUB_BOT_LOGINS` slug,
   0.10.0 still called the bot `ThrillhouseBot`, as 0.9.3 did, in most of what it wrote itself: the
   Slack and Discord headline (`ThrillhouseBot review of …`), the labels comment and a created

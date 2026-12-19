@@ -398,6 +398,7 @@ public class ReviewOrchestrator {
     var req = request;
     var checkRunId = -1L;
     var resultSurfaced = false;
+    var interruptedAfterResult = false;
     var tracked = false;
     var heldOnCi = false;
     try {
@@ -593,6 +594,7 @@ public class ReviewOrchestrator {
       }
 
       resultSurfaced = true;
+      interruptedAfterResult = Thread.interrupted();
       final var doneReq = req;
       standDown.published(doneReq);
       final var concludedCheckRunId = checkRunId;
@@ -704,6 +706,9 @@ public class ReviewOrchestrator {
         endUnpublishedRun(auth, req, session, checkRunId, e);
       }
     } finally {
+      if (interruptedAfterResult) {
+        Thread.currentThread().interrupt();
+      }
       // Every outcome but a CI hold — a verdict with findings, a failure, a superseded run — is
       // final for this head, so a CI completion for it has nothing to revisit. A run that failed
       // before it tracked its head leaves whatever the pull request held alone.
@@ -812,14 +817,24 @@ public class ReviewOrchestrator {
 
   /**
    * Ends a run that stopped before its result reached the pull request: a head that moved while the
-   * context loaded supersedes it quietly (#1412), anything else is a failure.
+   * context loaded supersedes it quietly (#1412), anything else is a failure. Either way the
+   * interrupt flag is cleared while the end is recorded. A review the shutdown drain interrupts
+   * still has the flag set, and the GitHub calls that record its end would fail on it, leaving the
+   * check run in progress. The flag is set again afterwards so the worker sees it.
    */
   private void endUnpublishedRun(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
-    if (e instanceof ReviewContextLoader.StaleReviewException stale && stale.headMoved()) {
-      closeSupersededWhileLoading(auth, req, session, checkRunId, stale.currentHead());
-    } else {
-      handleReviewFailure(auth, req, session, checkRunId, e);
+    var interrupted = Thread.interrupted();
+    try {
+      if (e instanceof ReviewContextLoader.StaleReviewException stale && stale.headMoved()) {
+        closeSupersededWhileLoading(auth, req, session, checkRunId, stale.currentHead());
+      } else {
+        handleReviewFailure(auth, req, session, checkRunId, e);
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 
@@ -925,9 +940,13 @@ public class ReviewOrchestrator {
    * remaining work — check-run conclusion, thread resolution, labels, session completion,
    * completion broadcast — is best-effort: a failure in one step is logged and the others still
    * run, so a hiccup can't leave the session stuck IN_PROGRESS or swallow the completion broadcast.
-   * The review is already surfaced, so none of these failures should flip it to FAILED.
+   * The review is already surfaced, so none of these failures should flip it to FAILED. The
+   * interrupt flag a shutdown drain may have set is cleared while the step runs, so the GitHub
+   * calls that record the review's end do not fail on it, and set again when the step ends. A drain
+   * that interrupts during one step is therefore seen by the next step's clear, not by its calls.
    */
   private void runPostResultStep(ReviewRequest req, String step, Runnable action) {
+    var interrupted = Thread.interrupted();
     try {
       action.run();
     } catch (RuntimeException e) {
@@ -938,6 +957,10 @@ public class ReviewOrchestrator {
           req.repo(),
           req.prNumber(),
           step);
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 
