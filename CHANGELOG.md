@@ -76,6 +76,11 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **The hourly webhook delivery-id purge no longer stops for good after a JVM error** (#1838): when
+  handing a run to its executor failed with an `Error` rather than an exception (for example
+  `OutOfMemoryError` while starting the thread), the purge stayed marked as running and never ran
+  again until a restart. It now clears that mark, as the dashboard session purge already did, so the
+  next hourly tick runs.
 - **"What this PR does" no longer posts "One medium finding holds: …"** (#1705): the screen that
   cuts a sentence stating a finding count read a number before a singular "finding" as a count only
   when a word such as "remains" or "stays" came next. It now also reads one when the next word is
