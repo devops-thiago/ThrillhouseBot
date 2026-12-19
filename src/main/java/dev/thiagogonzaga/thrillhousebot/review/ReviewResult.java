@@ -1499,6 +1499,27 @@ public record ReviewResult(
     return findings.size();
   }
 
+  /** Stable degradation reasons derived from {@link #truncation()} in canonical order (#1372). */
+  public List<DegradationReason> degradedReasons() {
+    return DegradationReason.of(truncation);
+  }
+
+  /** Whether this completed review suffered any disclosed degradation (#1372). */
+  public boolean isDegraded() {
+    return !degradedReasons().isEmpty();
+  }
+
+  /**
+   * Stable terminal outcome for this completed result: {@link
+   * ReviewTerminalOutcome#COMPLETED_DEGRADED} when {@link #isDegraded()}, otherwise {@link
+   * ReviewTerminalOutcome#COMPLETED}.
+   */
+  public ReviewTerminalOutcome terminalOutcome() {
+    return isDegraded()
+        ? ReviewTerminalOutcome.COMPLETED_DEGRADED
+        : ReviewTerminalOutcome.COMPLETED;
+  }
+
   /**
    * One previous finding's status this round.
    *

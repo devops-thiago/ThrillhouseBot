@@ -28,6 +28,8 @@ import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewResult;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewState;
 import dev.thiagogonzaga.thrillhousebot.review.RiskLevel;
+import dev.thiagogonzaga.thrillhousebot.review.SummaryDegradation;
+import dev.thiagogonzaga.thrillhousebot.review.VerificationCoverage;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -167,6 +169,7 @@ class NotificationPayloadsTest {
 
     assertThat(json.get("schema_version").asInt()).isEqualTo(NotificationPayloads.SCHEMA_VERSION);
     assertThat(json.get("event").asString()).isEqualTo("review.completed");
+    assertThat(json.get("outcome").asString()).isEqualTo("completed");
     assertThat(json.get("timestamp").asString()).isEqualTo("2026-09-29T12:00:00Z");
     assertThat(json.at("/bot/name").asString()).isEqualTo("thrillhousebot");
     assertThat(json.at("/bot/version").asString()).isEqualTo("0.7.0");
@@ -192,6 +195,8 @@ class NotificationPayloadsTest {
     assertThat(json.at("/review/highest_risk").asString()).isEqualTo("HIGH");
     assertThat(json.at("/review/held_on_ci").asBoolean()).isFalse();
     assertThat(json.at("/review/partial_coverage").asBoolean()).isTrue();
+    assertThat(json.at("/review/degraded").asBoolean()).isFalse();
+    assertThat(json.at("/review/degraded_reasons")).isEmpty();
     assertThat(json.at("/review/first_review").asBoolean()).isFalse();
     assertThat(json.at("/review/findings/total").asInt()).isEqualTo(2);
     assertThat(json.at("/review/findings/critical").asInt()).isEqualTo(1);
@@ -275,8 +280,62 @@ class NotificationPayloadsTest {
         parse(NotificationPayloads.render(failed(), NotificationFormat.JSON, false, NOW, "v", BOT));
 
     assertThat(json.get("event").asString()).isEqualTo("review.failed");
+    assertThat(json.get("outcome").asString()).isEqualTo("failed");
     assertThat(json.at("/failure/category").asString()).isEqualTo("ai_timeout");
     assertThat(json.has("review")).isFalse();
+  }
+
+  @Test
+  void completedDegradedCarriesDegradedOutcomeAndReasonsAcrossFormats() throws Exception {
+    var degraded =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .verification(new VerificationCoverage(3, 0))
+                    .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+                    .spendCeilingSkippedFileNames(List.of("src/Large.java"))
+                    .build())
+            .build();
+    var outcome = ReviewOutcome.completed("octo", "repo", 42, SHA, "PR title", SESSION, degraded);
+
+    var json =
+        parse(NotificationPayloads.render(outcome, NotificationFormat.JSON, false, NOW, "v", BOT));
+    var slack = NotificationPayloads.slack(outcome, false, BOT).get("text").asString();
+    var discord = NotificationPayloads.discord(outcome, false, BOT).get("content").asString();
+
+    assertThat(json.get("event").asString()).isEqualTo("review.completed");
+    assertThat(json.get("outcome").asString()).isEqualTo("completed_degraded");
+    assertThat(json.at("/review/degraded").asBoolean()).isTrue();
+    assertThat(json.at("/review/degraded_reasons"))
+        .extracting(JsonNode::asString)
+        .containsExactly("verifier_failed_open", "summary_degraded", "token_spend_ceiling");
+    assertThat(slack)
+        .contains(
+            "(degraded: verifier_failed_open, summary_degraded, token_spend_ceiling) at 0123456");
+    assertThat(discord)
+        .contains(
+            "(degraded: verifier_failed_open, summary_degraded, token_spend_ceiling) at 0123456");
+  }
+
+  @Test
+  void newFailureCategoriesRenderOnJsonAndChatPayloads() throws Exception {
+    var keyRejected =
+        ReviewOutcome.failed(
+            "octo", "repo", 42, SHA, null, SESSION, FailureCategory.PROVIDER_KEY_REJECTED);
+    var unavailable =
+        ReviewOutcome.failed(
+            "octo", "repo", 42, SHA, null, SESSION, FailureCategory.PROVIDER_UNAVAILABLE);
+
+    assertThat(
+            parse(
+                    NotificationPayloads.render(
+                        keyRejected, NotificationFormat.JSON, false, NOW, "v", BOT))
+                .at("/failure/category")
+                .asString())
+        .isEqualTo("provider_key_rejected");
+    assertThat(NotificationPayloads.slack(unavailable, false, BOT).get("text").asString())
+        .contains("*failed* (provider_unavailable)");
   }
 
   @Test

@@ -1094,6 +1094,33 @@ public class AiReviewService {
         || Throwables.findCause(failure, AiReviewService::namesAServerFailure).isPresent();
   }
 
+  /**
+   * Whether a failure represents an AI provider outage or rate limit after retries (#1372): a
+   * {@linkplain #isThrottle throttle}, a 5xx server error, or a network {@link java.io.IOException}
+   * inside an {@link AiReviewException}. Does not treat model misconfiguration ({@link
+   * ModelNotFoundException}) or unreadable/malformed model JSON ({@link MalformedAnswer}; Jackson 3
+   * {@code JacksonException} is unchecked) as an outage.
+   */
+  public static boolean isProviderUnavailable(Throwable failure) {
+    if (isThrottle(failure)) {
+      return true;
+    }
+    if (isUnreadableAnswer(failure)) {
+      return false;
+    }
+    if (Throwables.findCause(
+            failure,
+            cause ->
+                cause instanceof InternalServerException
+                    || (cause instanceof HttpException http
+                        && http.statusCode() >= FIRST_SERVER_ERROR))
+        .isPresent()) {
+      return true;
+    }
+    return Throwables.findCause(failure, AiReviewException.class).isPresent()
+        && Throwables.findCause(failure, java.io.IOException.class).isPresent();
+  }
+
   private static boolean namesAServerFailure(Throwable cause) {
     return cause instanceof InternalServerException
         || cause instanceof ModelNotFoundException

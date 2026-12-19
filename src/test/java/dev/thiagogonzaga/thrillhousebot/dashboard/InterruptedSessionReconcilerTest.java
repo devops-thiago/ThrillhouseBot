@@ -24,6 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
@@ -60,6 +61,7 @@ class InterruptedSessionReconcilerTest extends ReviewSessionTestSupport {
     assertEquals(1, reconciled);
     ReviewSession loaded = ReviewSession.findById(id);
     assertEquals(ReviewSession.STATUS_FAILED, loaded.getStatus());
+    assertEquals(FailureCategory.INTERRUPTED_SHUTDOWN.wireName(), loaded.getFailureCategory());
     assertEquals(InterruptedSessionReconciler.INTERRUPTED_ERROR_MESSAGE, loaded.getErrorMessage());
   }
 
@@ -75,6 +77,7 @@ class InterruptedSessionReconcilerTest extends ReviewSessionTestSupport {
 
     ReviewSession loaded = ReviewSession.findById(id);
     assertEquals(ReviewSession.STATUS_FAILED, loaded.getStatus());
+    assertEquals(FailureCategory.INTERRUPTED_SHUTDOWN.wireName(), loaded.getFailureCategory());
     assertEquals(InterruptedSessionReconciler.INTERRUPTED_ERROR_MESSAGE, loaded.getErrorMessage());
     assertEquals(1, loaded.getFailedModelCalls());
   }
@@ -145,6 +148,7 @@ class InterruptedSessionReconcilerTest extends ReviewSessionTestSupport {
         .then()
         .statusCode(200)
         .body("status", equalTo(ReviewSession.STATUS_FAILED))
+        .body("failureCategory", equalTo(FailureCategory.INTERRUPTED_SHUTDOWN.wireName()))
         .body("errorMessage", equalTo(InterruptedSessionReconciler.INTERRUPTED_ERROR_MESSAGE));
   }
 

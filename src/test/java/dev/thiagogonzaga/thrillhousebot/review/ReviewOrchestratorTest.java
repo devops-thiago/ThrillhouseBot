@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import dev.langchain4j.exception.InternalServerException;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
@@ -32,8 +33,11 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
 import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
@@ -5171,6 +5175,32 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void closeStoodDownSessionPreservesAiResponseJsonWhenAlreadyProduced() {
+      var session =
+          ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 42, "T", "abcdefgh");
+      session.id = 7L;
+      session.setAiResponseJson("{\"findings\":[]}");
+      var persisted = new ReviewSession();
+      doAnswer(
+              invocation -> {
+                Consumer<ReviewSession> mutator = invocation.getArgument(1);
+                mutator.accept(persisted);
+                return null;
+              })
+          .when(sessionPersistence)
+          .update(eq(7L), any());
+
+      orchestrator.closeStoodDownSession(
+          session,
+          new PrePublishGuard.StandDown(
+              ReviewSkipReason.HEAD_MOVED, "", "", "", "Superseded", "superseded"));
+
+      assertEquals(ReviewSession.STATUS_SUPERSEDED, persisted.getStatus());
+      assertEquals(FailureCategory.SUPERSEDED.wireName(), persisted.getFailureCategory());
+      assertEquals("{\"findings\":[]}", persisted.getAiResponseJson());
+    }
+
+    @Test
     void closeSupersededWhileLoadingRecordsTheElapsedTime() {
       var session =
           ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 42, "T", "abcdefgh");
@@ -5179,8 +5209,10 @@ class ReviewOrchestratorTest {
 
       orchestrator.closeSupersededWhileLoading("auth", headRequest(), session, -1L, "d4389d2aa");
 
-      assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(ReviewSession.STATUS_SUPERSEDED, session.getStatus());
+      assertEquals(FailureCategory.SUPERSEDED.wireName(), session.getFailureCategory());
       assertTrue(session.getDurationMs() >= 30_000L && session.getDurationMs() < 60_000L);
+      verify(outcomeMetrics).recordSuperseded();
     }
 
     @Test
@@ -5196,7 +5228,8 @@ class ReviewOrchestratorTest {
                   "auth", headRequest(), session, -1L, "d4389d2aa"));
 
       assertEquals(1, lifecycleBroadcasts().size());
-      verify(outcomeMetrics, never()).recordFailed();
+      verify(outcomeMetrics, never()).recordFailed(any());
+      verify(outcomeMetrics).recordSuperseded();
     }
 
     @Test
@@ -5280,7 +5313,10 @@ class ReviewOrchestratorTest {
             .updateCheckRun(
                 anyString(), anyString(), anyString(), anyString(), eq(1L), updateCaptor.capture());
         assertEquals("skipped", updateCaptor.getValue().conclusion());
-        verify(session).setStatus(ReviewSession.STATUS_FAILED);
+        verify(session).setStatus(ReviewSession.STATUS_SUPERSEDED);
+        verify(session).setFailureCategory(FailureCategory.SUPERSEDED);
+        verify(outcomeMetrics).recordSuperseded();
+        verify(outcomeMetrics, never()).recordFailed(any());
         assertEquals(2, lifecycleBroadcasts().size());
         // #73: the result was discarded, so no outcome is announced; the run for the new head
         // sends its own.
@@ -5352,14 +5388,79 @@ class ReviewOrchestratorTest {
             .updateCheckRun(
                 anyString(), anyString(), anyString(), anyString(), eq(1L), updateCaptor.capture());
         assertEquals("skipped", updateCaptor.getValue().conclusion());
-        verify(session).setStatus(ReviewSession.STATUS_FAILED);
+        verify(session).setStatus(ReviewSession.STATUS_SUPERSEDED);
+        verify(session).setFailureCategory(FailureCategory.SUPERSEDED);
         verify(session)
             .setErrorMessage(
                 argThat(
                     message -> message.startsWith("Superseded: the PR head moved to d4389d2aa")));
-        verify(outcomeMetrics, never()).recordFailed();
+        verify(outcomeMetrics).recordSuperseded();
+        verify(outcomeMetrics, never()).recordFailed(any());
         assertEquals(2, lifecycleBroadcasts().size());
         verifyNoInteractions(notifier);
+      }
+    }
+
+    @Test
+    void reopeningAPrWhoseHeadMovedWhileClosedLogsAtInfoRecordsSupersededAndReviewsTheNewHead() {
+      // #1372: PR reopened after commits landed while closed -> first delivery carries old sha,
+      // GitHub answers new sha. Logs at INFO (no ERROR), posts no failure comment, marks
+      // session/metric superseded, then the coalesced run on the new head completes cleanly.
+      try (var mockedStatic = mockStatic(ReviewSession.class);
+          var log = CapturedLog.of(ReviewOrchestrator.class)) {
+        var staleSession =
+            stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref("d4389d2aa"));
+
+        assertFalse(orchestrator.review(headRequest()).isPresent());
+
+        assertTrue(log.at(Level.SEVERE).isEmpty(), "must not log ERROR: " + log.at(Level.SEVERE));
+        assertFalse(log.at(Level.INFO).isEmpty());
+        verify(commentClient, never())
+            .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+        verify(staleSession).setStatus(ReviewSession.STATUS_SUPERSEDED);
+        verify(staleSession).setFailureCategory(FailureCategory.SUPERSEDED);
+        verify(outcomeMetrics).recordSuperseded();
+        verify(outcomeMetrics, never()).recordFailed(any());
+        verifyNoInteractions(notifier);
+
+        var newSession = mock(ReviewSession.class);
+        newSession.id = 2L;
+        when(newSession.getRepository()).thenReturn("owner/repo");
+        when(newSession.getPrNumber()).thenReturn(42);
+        when(newSession.getPrTitle()).thenReturn("Test PR");
+        when(newSession.getCommitSha()).thenReturn("d4389d2aa");
+        when(newSession.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(newSession);
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                ReviewResponse.builder()
+                    .findings(List.of())
+                    .previousFindingsStatus(List.of())
+                    .build());
+
+        var newHeadRequest =
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("d4389d2aa")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build();
+        assertTrue(orchestrator.review(newHeadRequest).isPresent());
+        verify(newSession).setStatus(ReviewSession.STATUS_COMPLETED);
+        verify(outcomeMetrics).recordCompleted();
       }
     }
 
@@ -5382,7 +5483,7 @@ class ReviewOrchestratorTest {
                 argThat(req -> req.body().contains("review could not be completed")));
         assertNull(skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         verify(session).setStatus(ReviewSession.STATUS_FAILED);
-        verify(outcomeMetrics).recordFailed();
+        verify(outcomeMetrics).recordFailed(FailureCategory.INTERNAL);
         verify(notifier).reviewFailed(any(), anyString(), any());
       }
     }
@@ -5704,10 +5805,51 @@ class ReviewOrchestratorTest {
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.INTERNAL.wireName(), managed.getFailureCategory());
       assertEquals("boom", managed.getErrorMessage());
       verify(broadcaster).broadcast(any(SessionEventBroadcaster.SessionEvent.class));
+      verify(outcomeMetrics).recordFailed(FailureCategory.INTERNAL);
       assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
       assertEquals("boom", session.getErrorMessage());
+    }
+
+    @Test
+    void rejectedProviderKeyClassifiesSessionMetricAndNotification() {
+      var session = new ReviewSession();
+      session.id = 2L;
+      session.setRepository("owner/repo");
+      session.setPrNumber(42);
+      session.setPrTitle("Test PR");
+      session.setCommitSha("abcdefgh");
+      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      var rejection = new AiApiKeyRejectedException("The AI provider rejected the API key", null);
+
+      orchestrator.handleReviewFailure("Bearer tok", reviewRequest(), session, 0L, rejection);
+
+      assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(FailureCategory.PROVIDER_KEY_REJECTED.wireName(), session.getFailureCategory());
+      verify(outcomeMetrics).recordFailed(FailureCategory.PROVIDER_KEY_REJECTED);
+      verify(notifier).reviewFailed(eq(reviewRequest()), anyString(), eq(rejection));
+    }
+
+    @Test
+    void providerOutageAfterRetriesClassifiesProviderUnavailable() {
+      var session = new ReviewSession();
+      session.id = 3L;
+      session.setRepository("owner/repo");
+      session.setPrNumber(42);
+      session.setPrTitle("Test PR");
+      session.setCommitSha("abcdefgh");
+      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      var outage =
+          new AiReviewException("failed after 5 attempts", 5, new InternalServerException("503"));
+
+      orchestrator.handleReviewFailure("Bearer tok", reviewRequest(), session, 0L, outage);
+
+      assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(FailureCategory.PROVIDER_UNAVAILABLE.wireName(), session.getFailureCategory());
+      verify(outcomeMetrics).recordFailed(FailureCategory.PROVIDER_UNAVAILABLE);
+      verify(notifier).reviewFailed(eq(reviewRequest()), anyString(), eq(outage));
     }
 
     /** #1767: the notice names the inline comments a failed review post left on the PR. */
@@ -7854,6 +7996,38 @@ class ReviewOrchestratorTest {
       assertNull(managed.getErrorMessage());
       assertEquals(session.getDurationMs(), managed.getDurationMs());
     }
+
+    @Test
+    void aDegradedCompletedReviewRecordsCompletedDegradedAndReasons() {
+      var session = new ReviewSession();
+      session.id = 12L;
+      session.setTimestamp(java.time.Instant.now().minusSeconds(10));
+      var result =
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .truncation(
+                  ReviewResult.TruncationDetail.builder()
+                      .verification(new VerificationCoverage(2, 0))
+                      .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+                      .spendCeilingSkippedFileNames(List.of("Big.java"))
+                      .build())
+              .build();
+
+      orchestrator.applyReviewResult(session, result);
+
+      assertEquals(ReviewSession.STATUS_COMPLETED_DEGRADED, session.getStatus());
+      assertNull(session.getFailureCategory());
+      assertEquals(
+          List.of("verifier_failed_open", "summary_degraded", "token_spend_ceiling"),
+          session.getDegradedReasons());
+      verify(outcomeMetrics)
+          .recordCompletedDegraded(
+              List.of(
+                  DegradationReason.VERIFIER_FAILED_OPEN,
+                  DegradationReason.SUMMARY_DEGRADED,
+                  DegradationReason.TOKEN_SPEND_CEILING));
+      verify(outcomeMetrics, never()).recordCompleted();
+    }
   }
 
   @Nested
@@ -7866,7 +8040,7 @@ class ReviewOrchestratorTest {
       session.id = 12L;
       session.setTimestamp(java.time.Instant.now().minusSeconds(30));
 
-      orchestrator.applyReviewFailure(session, "AI request timed out");
+      orchestrator.applyReviewFailure(session, FailureCategory.AI_TIMEOUT, "AI request timed out");
 
       assertTrue(session.getDurationMs() >= 30_000L && session.getDurationMs() < 60_000L);
       var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
@@ -7874,8 +8048,10 @@ class ReviewOrchestratorTest {
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.AI_TIMEOUT.wireName(), managed.getFailureCategory());
       assertEquals("AI request timed out", managed.getErrorMessage());
       assertEquals(session.getDurationMs(), managed.getDurationMs());
+      verify(outcomeMetrics).recordFailed(FailureCategory.AI_TIMEOUT);
     }
 
     /**
@@ -7889,14 +8065,17 @@ class ReviewOrchestratorTest {
       session.id = 9L;
       session.setAiResponseJson("{\"findings\":[{\"title\":\"paid for\"}]}");
 
-      orchestrator.applyReviewFailure(session, "GitHub review rejected: 401");
+      orchestrator.applyReviewFailure(
+          session, FailureCategory.GITHUB_AUTH, "GitHub review rejected: 401");
 
       assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(FailureCategory.GITHUB_AUTH.wireName(), session.getFailureCategory());
       var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
       verify(sessionPersistence).update(eq(9L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.GITHUB_AUTH.wireName(), managed.getFailureCategory());
       assertEquals("GitHub review rejected: 401", managed.getErrorMessage());
       assertEquals(
           "{\"findings\":[{\"title\":\"paid for\"}]}",
@@ -7909,13 +8088,14 @@ class ReviewOrchestratorTest {
       var session = new ReviewSession();
       session.id = 10L;
 
-      orchestrator.applyReviewFailure(session, "context load failed");
+      orchestrator.applyReviewFailure(session, null, "context load failed");
 
       var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
       verify(sessionPersistence).update(eq(10L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.INTERNAL.wireName(), managed.getFailureCategory());
       assertNull(managed.getAiResponseJson());
     }
   }
@@ -10711,7 +10891,9 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), eq(1L), update.capture());
         assertEquals("skipped", update.getValue().conclusion());
         assertEquals(PullRequestLabelGate.CHECK_TITLE, update.getValue().output().title());
-        verify(session).setStatus(ReviewSession.STATUS_FAILED);
+        verify(session).setStatus(ReviewSession.STATUS_SKIPPED);
+        verify(outcomeMetrics).recordSkipped(null);
+        verify(outcomeMetrics, never()).recordFailed(any());
         assertTrue(ciHoldRegistry.pullRequestsAt("owner", "repo", "abcdefgh").isEmpty());
         verifyNoInteractions(notifier);
       }
@@ -10886,6 +11068,32 @@ class ReviewOrchestratorTest {
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
         verify(session, never()).setStatus(ReviewSession.STATUS_FAILED);
+      }
+    }
+
+    @Test
+    void degradedReviewEndToEndRecordsCompletedDegradedAcrossSessionMetricAndNotifier() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = sessionWithPublicId();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubCommonReviewMocks(buildCheck("completed", "success"));
+        when(aiReviewService.summarize(any(ReviewSession.class), any()))
+            .thenThrow(new AiReviewException("summary model unavailable", 5, null));
+
+        assertTrue(orchestrator.review(request()).isPresent());
+
+        verify(session).setStatus(ReviewSession.STATUS_COMPLETED_DEGRADED);
+        verify(session).setDegradedReasons(List.of(DegradationReason.SUMMARY_DEGRADED));
+        verify(outcomeMetrics).recordCompletedDegraded(List.of(DegradationReason.SUMMARY_DEGRADED));
+        var resultCaptor = ArgumentCaptor.forClass(ReviewResult.class);
+        verify(notifier).reviewCompleted(any(), anyString(), resultCaptor.capture(), any());
+        assertEquals(
+            ReviewTerminalOutcome.COMPLETED_DEGRADED, resultCaptor.getValue().terminalOutcome());
+        assertEquals(
+            List.of(DegradationReason.SUMMARY_DEGRADED), resultCaptor.getValue().degradedReasons());
       }
     }
 

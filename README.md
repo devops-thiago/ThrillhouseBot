@@ -1904,8 +1904,9 @@ again. Commands such as `/describe` or `/improve` send nothing.
 {
   "schema_version": 1,
   "event": "review.completed",
+  "outcome": "completed",
   "timestamp": "2026-09-29T12:00:00Z",
-  "bot": { "name": "thrillhousebot", "version": "0.10.0" },
+  "bot": { "name": "thrillhousebot", "version": "0.11.0" },
   "repository": "octo/repo",
   "pull_request": { "number": 42, "head_sha": "0123abc…", "url": "https://github.com/octo/repo/pull/42" },
   "session_url": "https://bot.example/session/…",
@@ -1915,6 +1916,8 @@ again. Commands such as `/describe` or `/improve` send nothing.
     "highest_risk": "HIGH",
     "held_on_ci": false,
     "partial_coverage": false,
+    "degraded": false,
+    "degraded_reasons": [],
     "first_review": true,
     "findings": { "total": 3, "critical": 0, "high": 1, "medium": 2, "low": 0 },
     "previous_findings": { "resolved": 0, "unresolved": 0 }
@@ -1922,16 +1925,7 @@ again. Commands such as `/describe` or `/improve` send nothing.
 }
 ```
 
-A `review.failed` payload carries `failure.category` instead of `review`: one of
-`ai_response_truncated`, `ai_context_window_exceeded`, `ai_timeout`,
-`token_spend_ceiling`, `ai_error`, `github_auth`, `publish_failed`, `github_api`
-or `internal`. The error message is never sent, since it can quote provider or
-GitHub responses. No code, diff, finding description, suggested fix, summary or
-PR title is sent. `NOTIFICATIONS_WEBHOOK_INCLUDE_CONTENT=true` adds
-`pull_request.title` and `review.finding_list` (up to 25 findings, most severe
-first, each with `severity`, `file`, `line` and `title`); descriptions and code
-are never sent. `session_url` is built from `DASHBOARD_URL`, and left out while
-`DASHBOARD_URL` is unset or names a loopback or unspecified host.
+Every notification carries the top-level `outcome` (`completed`, `completed_degraded` or `failed`), matching `ReviewSession.status` and the `thrillhouse.reviews.total` metric. When a review completes with disclosed quality degradations, `event` stays `review.completed` with `outcome: "completed_degraded"`, `review.degraded: true`, and `review.degraded_reasons` listing any of `verifier_failed_open`, `summary_degraded`, `token_spend_ceiling`, `response_truncated`, or `batch_call_failed` in canonical order (and Slack/Discord chat headlines append `(degraded: …)`). A `review.failed` payload carries `failure.category` instead of `review`: one of `ai_response_truncated`, `ai_context_window_exceeded`, `provider_key_rejected`, `ai_timeout`, `token_spend_ceiling`, `interrupted_shutdown`, `superseded`, `budget_skipped`, `provider_unavailable`, `ai_error`, `github_auth`, `publish_failed`, `github_api` or `internal` (the error message is never sent, since it can quote provider or GitHub responses). No code, diff, finding description, suggested fix, summary or PR title is sent. `NOTIFICATIONS_WEBHOOK_INCLUDE_CONTENT=true` adds `pull_request.title` and `review.finding_list` (up to 25 findings, most severe first, each with `severity`, `file`, `line` and `title`); descriptions and code are never sent. `session_url` is built from `DASHBOARD_URL`, and left out while `DASHBOARD_URL` is unset or names a loopback or unspecified host.
 
 `NOTIFICATIONS_WEBHOOK_INCLUDE_OPEN_FINDINGS=true` adds `review.open_findings`
 to the `json` format, with or without content: every finding still open on the pull request, including ones carried from earlier
@@ -2313,7 +2307,14 @@ Traces and metrics are exported over OTLP (gRPC) to `OTEL_EXPORTER_ENDPOINT`
 | `gen_ai.client.operation.duration` | Histogram: latency in seconds |
 | `thrillhouse.ai.cost.total` | Counter: USD cost by model |
 | `thrillhouse.review.skips` | Counter: automatic reviews skipped, tagged with `reason`. It carried a `repository` label through v0.9.2; that label is gone, so update any dashboard or alert that groups by it |
-| `thrillhouse.reviews.total` | Counter: finished reviews by `outcome` (`completed`/`failed`) |
+| `thrillhouse.reviews.total` | Counter: finished reviews by `outcome` (`completed`, `completed_degraded`, `failed`, `superseded`, `skipped`) and bounded `category` where applicable |
+| `thrillhouse.review.degradations` | Counter: degradation reasons recorded on `completed_degraded` reviews, tagged with `reason` |
+
+Stable attribute values share one taxonomy across `thrillhouse.reviews.total`, the database `reviewsession` row (`status`, `failurecategory`, `degradedreasons`), and outgoing webhook notifications:
+
+- **`outcome` (`reviewsession.status`):** `completed` (clean completion), `completed_degraded` (posted with disclosed degradations), `failed`, `superseded` (abandoned because a newer head took over — not a failure), `skipped` (pre-publish label gate or rate/queue skip — not a failure).
+- **`category` (`failure.category` / `failurecategory`):** `provider_key_rejected` (401/403 API key error), `provider_unavailable` (provider 5xx, 429 throttle, or connection failure after retries), `ai_timeout`, `ai_context_window_exceeded`, `ai_response_truncated`, `token_spend_ceiling`, `ai_error`, `github_auth`, `publish_failed`, `github_api`, `interrupted_shutdown` (reconciled on restart), `superseded`, `budget_skipped` (auto-review rate window or repository queue full), `internal`.
+- **`reason` (`degraded_reasons` / `degradedreasons`):** `verifier_failed_open`, `summary_degraded`, `token_spend_ceiling`, `response_truncated`, `batch_call_failed`.
 
 Spans and metrics carry `gen_ai.provider.name`, derived from `AI_BASE_URL`
 (`deepseek`, `openai`, `groq`, `openrouter`, …). Loopback and unrecognized

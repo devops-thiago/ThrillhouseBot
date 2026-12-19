@@ -317,6 +317,103 @@ describe('SessionsPage', () => {
     expect(sessions).toHaveBeenLastCalledWith(1, undefined, null);
   });
 
+  it('displays failure categories and degraded reasons on session rows and details', async () => {
+    window.history.replaceState(null, '', '/?id=2');
+    const sessions = [
+      {
+        ...mockSessions[0],
+        id: 2,
+        status: 'completed_degraded',
+        failureCategory: null,
+        degradedReasons: ['verifier_failed_open', 'summary_degraded'],
+      },
+      {
+        ...mockSessions[0],
+        id: 3,
+        prNumber: 13,
+        status: 'failed',
+        failureCategory: 'provider_key_rejected',
+      },
+      {
+        ...mockSessions[0],
+        id: 4,
+        prNumber: 14,
+        status: 'superseded',
+        failureCategory: 'superseded',
+      },
+      {
+        ...mockSessions[0],
+        id: 5,
+        prNumber: 15,
+        status: 'skipped',
+        failureCategory: null,
+      },
+    ];
+    vi.mocked(api).mockReturnValue({
+      sessions: vi.fn().mockResolvedValue({ sessions, total: sessions.length, page: 0, size: 20 }),
+      session: vi.fn().mockResolvedValue({
+        ...mockSessionDetail,
+        id: 2,
+        status: 'completed_degraded',
+        highFindings: 2,
+        mediumFindings: 1,
+        lowFindings: 0,
+        failureCategory: null,
+        degradedReasons: ['verifier_failed_open', 'summary_degraded'],
+      }),
+    } as unknown as ReturnType<typeof api>);
+
+    render(<SessionsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Degraded review')).toBeInTheDocument();
+    });
+    expect(screen.getByText('verifier_failed_open')).toBeInTheDocument();
+    expect(screen.getByText('summary_degraded')).toBeInTheDocument();
+    expect(screen.getByText('degraded')).toBeInTheDocument();
+    expect(screen.getByText('provider_key_rejected')).toBeInTheDocument();
+    expect(screen.getByText('superseded')).toBeInTheDocument();
+    expect(screen.queryByText('⏳')).not.toBeInTheDocument();
+  });
+
+  it('shows the Category field inside the detail drawer when a failed session has one', async () => {
+    window.history.replaceState(null, '', '/?id=3');
+    vi.mocked(api).mockReturnValue({
+      sessions: vi.fn().mockResolvedValue(listPage()),
+      session: vi.fn().mockResolvedValue({
+        ...mockSessionDetail,
+        id: 3,
+        status: 'failed',
+        failureCategory: 'provider_unavailable',
+        degradedReasons: [],
+        errorMessage: '503 Service Unavailable',
+      }),
+    } as unknown as ReturnType<typeof api>);
+
+    render(<SessionsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Category')).toBeInTheDocument();
+    });
+    expect(screen.getByText('provider_unavailable')).toBeInTheDocument();
+    expect(screen.getByText('503 Service Unavailable')).toBeInTheDocument();
+  });
+
+  it('shows superseded and skipped stand-down messages as a neutral Outcome note rather than an Error box', async () => {
+    await openDetail({
+      ...mockSessionDetail,
+      id: 4,
+      status: 'superseded',
+      failureCategory: 'superseded',
+      degradedReasons: [],
+      errorMessage: 'Superseded: the PR head moved to d4389d2',
+    });
+
+    expect(screen.getByText('Outcome')).toBeInTheDocument();
+    expect(screen.getByText('Superseded: the PR head moved to d4389d2')).toBeInTheDocument();
+    expect(screen.queryByText('Error')).not.toBeInTheDocument();
+  });
+
   it('disables paging when a single page holds every session', async () => {
     render(<SessionsPage />);
 

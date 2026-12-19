@@ -18,6 +18,9 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -111,5 +114,21 @@ class DashboardResourceSummaryTest {
 
     assertEquals(2, detail.get("failedModelCalls"));
     assertNull(detail.get("errorMessage"));
+  }
+
+  @Test
+  void toSessionDetailShouldExposeFailureCategoryAndDegradedReasons() {
+    var session = new ReviewSession();
+    session.id = 10L;
+    session.setStatus(ReviewSession.STATUS_COMPLETED_DEGRADED);
+    session.setFailureCategory(FailureCategory.PROVIDER_UNAVAILABLE);
+    session.setDegradedReasons(
+        List.of(DegradationReason.VERIFIER_FAILED_OPEN, DegradationReason.SUMMARY_DEGRADED));
+
+    var detail = DashboardResource.toSessionDetail(session);
+
+    assertEquals("provider_unavailable", detail.get("failureCategory"));
+    assertEquals(
+        List.of("verifier_failed_open", "summary_degraded"), detail.get("degradedReasons"));
   }
 }

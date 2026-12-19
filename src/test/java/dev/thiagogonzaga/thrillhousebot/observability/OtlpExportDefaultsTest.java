@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.observability;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.quarkus.test.junit.QuarkusTest;
@@ -53,7 +54,7 @@ class OtlpExportDefaultsTest {
 
   @Test
   void metricsFollowTheGenericEndpointAndTracesTheirOwn() {
-    outcomeMetrics.recordFailed();
+    outcomeMetrics.recordFailed(FailureCategory.AI_ERROR);
     openTelemetry.getTracer("test").spanBuilder("otlp-trace-export").startSpan().end();
 
     sdk().getSdkMeterProvider().forceFlush().join(10, TimeUnit.SECONDS);

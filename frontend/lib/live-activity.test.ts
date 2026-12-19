@@ -199,11 +199,64 @@ describe('applyActivityEvent', () => {
   });
 
   it('records why a review failed', () => {
-    const reviews = fold([event('review.started', 1), event('review.failed', 1, { errorType: 'boom' })]);
+    const reviews = fold([
+      event('review.started', 1),
+      event('review.failed', 1, { errorType: 'boom', failureCategory: 'provider_unavailable' }),
+    ]);
 
     expect(reviews.get(1)!.status).toBe('failed');
+    expect(reviews.get(1)!.failureCategory).toBe('provider_unavailable');
     expect(reviews.get(1)!.reason).toBe('boom');
-    expect(statusLabel(reviews.get(1)!)).toBe('Failed');
+    expect(statusLabel(reviews.get(1)!)).toBe('Failed (provider_unavailable)');
+  });
+
+  it('tracks completed_degraded, superseded, and skipped terminal outcomes', () => {
+    const reviews = fold([
+      event('review.started', 1),
+      event('review.completed', 1, {
+        status: 'completed_degraded',
+        degradedReasons: ['verifier_failed_open', 'summary_degraded'],
+        critical: 0,
+        high: 1,
+        medium: 0,
+        low: 0,
+      }),
+      event('review.started', 2),
+      event('review.superseded', 2, { category: 'superseded', reason: 'head moved' }),
+      event('review.started', 3),
+      event('review.skipped', 3, { category: 'budget_skipped', reason: 'label gated' }),
+    ]);
+
+    expect(reviews.get(1)!.status).toBe('completed_degraded');
+    expect(reviews.get(1)!.degradedReasons).toEqual(['verifier_failed_open', 'summary_degraded']);
+    expect(statusLabel(reviews.get(1)!)).toBe('Completed (degraded)');
+
+    expect(reviews.get(2)!.status).toBe('superseded');
+    expect(statusLabel(reviews.get(2)!)).toBe('Superseded');
+
+    expect(reviews.get(3)!.status).toBe('skipped');
+    expect(reviews.get(3)!.failureCategory).toBe('budget_skipped');
+    expect(statusLabel(reviews.get(3)!)).toBe('Skipped');
+  });
+
+  it('clears a transient retry reason once the review completes', () => {
+    const reviews = fold([
+      event('review.started', 1),
+      event('review.retry', 1, { attempt: 2, maxAttempts: 3, reason: 'HTTP 503' }),
+      event('review.completed', 1, {
+        status: 'completed_degraded',
+        degradedReasons: ['summary_degraded'],
+        critical: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+      }),
+    ]);
+
+    const review = reviews.get(1)!;
+    expect(review.status).toBe('completed_degraded');
+    expect(review.reason).toBeUndefined();
+    expect(statusLabel(review)).toBe('Completed (degraded)');
   });
 
   it('starts tracking a review whose start it missed', () => {
