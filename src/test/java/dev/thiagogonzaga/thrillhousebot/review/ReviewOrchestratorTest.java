@@ -5053,6 +5053,7 @@ class ReviewOrchestratorTest {
               .body("")
               .state("PENDING")
               .commitId("sha")
+              .user(null)
               .build();
       var botPending =
           GitHubReviewClient.ReviewResponse.builder(99L)

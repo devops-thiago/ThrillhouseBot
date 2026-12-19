@@ -1466,6 +1466,7 @@ class BatchedInlineReviewTest {
                     .body("body")
                     .state("COMMENTED")
                     .commitId("sha")
+                    .user(null)
                     .build(),
                 GitHubReviewClient.ReviewResponse.builder(12L)
                     .body("body")
