@@ -239,11 +239,14 @@ String resolveDashboardUrl(String host) {
   } catch (java.net.URISyntaxException e) {
     throw new IllegalArgumentException("--host is not a valid host name or URL");
   }
-  if (uri.getHost() == null) {
+  if (uri.getHost() == null || uri.getHost().endsWith(".")) {
     throw new IllegalArgumentException("--host has no valid host name");
   }
   if (uri.getRawUserInfo() != null) {
     throw new IllegalArgumentException("--host must not contain a user name or password");
+  }
+  if (uri.getRawPath() != null && !uri.getRawPath().isEmpty()) {
+    throw new IllegalArgumentException("--host must not contain a path");
   }
   if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
     throw new IllegalArgumentException("--host must not contain a query or fragment");

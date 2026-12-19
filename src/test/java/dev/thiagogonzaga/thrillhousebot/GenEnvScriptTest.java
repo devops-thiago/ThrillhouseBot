@@ -255,6 +255,9 @@ class GenEnvScriptTest {
         "ftp://bot.example.com",
         "https://user:secret@bot.example.com",
         "bot example.com",
+        "https://bot.example.com/sub",
+        "https://bot.example.com/api/auth/callback",
+        "https://localhost.",
         "bot.example.com?a=1",
         "bot.example.com#frag",
         "https:///onlypath"
