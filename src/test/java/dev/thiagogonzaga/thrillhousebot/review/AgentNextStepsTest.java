@@ -171,11 +171,13 @@ class AgentNextStepsTest {
   void theResolvedCommandCopiedFromTheBlockNamesItsFinding() {
     var command = findingRowsFor("src/B.java").get(1).substring("- ".length());
 
-    assertTrue(FollowUpAnalyzer.CommentNaming.of(command).names("src/B.java", 9, "Check me"));
+    assertTrue(
+        FollowUpAnalyzer.ConversationDirectives.of(command, BOT)
+            .clears("src/B.java", 9, "Check me"));
   }
 
   private static boolean names(String comment, String path, int line, String title) {
-    return FollowUpAnalyzer.CommentNaming.of(comment).names(path, line, title);
+    return FollowUpAnalyzer.ConversationDirectives.of(comment, BOT).clears(path, line, title);
   }
 
   // The resolved command for a path holding a pipe names its finding copied from the block's

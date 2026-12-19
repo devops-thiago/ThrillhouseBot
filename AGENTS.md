@@ -2082,13 +2082,17 @@ bounded block bounded again is returned as it is.
   reads a code element back as the span it stands for, and `FollowUpAnalyzer.Locator` holds a
   finding's `path:line` both as written and as `codeSpan` posts it (no invisible character), so
   a command copied from the comment's source or from the rendered page names its finding. The
-  directive token is looked for in the text before that read-back (`directiveText` over
-  `unquoted`), so a directive quoted inside a code element stays a quote.
-  `FollowUpAnalyzer.ConversationDirectives` partitions one conversation comment across both
-  `resolved` and `declined` directives together so each verb matches only its own lines and a
-  `resolved` directive does not leak into a preceding `declined` reason; when the same finding is
-  named by both verbs in one comment, `declined` wins (so it still reaches re-check rather than
-  closing unconditionally), and `DirectiveFeedback.ack` applies the same rule. Two findings of the
+  directive token is looked for in the text before that read-back (`directiveText`, sharing
+  `quotedTextBlanked(withoutMentionGuard(body))` with `ConversationDirectives.of`), so a
+  directive quoted inside a code element stays a quote and `@` followed by U+200B matches alike in
+  recognizer and parser. `FollowUpAnalyzer.ConversationDirectives` partitions one conversation
+  comment across both `resolved` and `declined` directives together: each `declined` directive
+  owns only its own naming and reason lines, a comment with only `resolved` directives reads the
+  whole body, and in a mixed comment `resolved` reads everything except the `declined` directives'
+  own naming and reason lines (`withoutDeclines`), so findings listed above a `resolved` mention
+  still clear while a `resolved` directive does not leak into a preceding `declined` reason; when
+  the same finding is named by both verbs in one comment, `declined` wins (so it still reaches
+  re-check rather than closing unconditionally), and `DirectiveFeedback.ack` applies the same rule. Two findings of the
   stored rounds with different paths or lines whose locators post as one name
   (`sharedAcrossRounds`; the model path takes them
   through `FollowUpAnalyzer.PreviousRound.over`, the backstop and the two re-raise filters
