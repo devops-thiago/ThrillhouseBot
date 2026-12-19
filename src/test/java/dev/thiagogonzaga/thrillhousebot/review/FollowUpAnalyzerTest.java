@@ -2620,8 +2620,12 @@ class FollowUpAnalyzerTest {
   void buildPreviousFindingsContextShouldReturnEmptyForNullReviewBody() {
     var reviews =
         List.of(
-            new GitHubReviewClient.ReviewResponse(
-                1L, null, "COMMENTED", "abc", new GitHubReviewClient.ReviewResponse.User(BOT)));
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body(null)
+                .state("COMMENTED")
+                .commitId("abc")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                .build());
 
     assertEquals("", analyzer.buildPreviousFindingsContext(reviews, BOT_ID));
   }
@@ -2635,12 +2639,12 @@ class FollowUpAnalyzerTest {
   void buildPreviousFindingsContextShouldReturnEmptyWhenNoBotReview() {
     var reviews =
         List.of(
-            new GitHubReviewClient.ReviewResponse(
-                1L,
-                "some body",
-                "COMMENTED",
-                "abc",
-                new GitHubReviewClient.ReviewResponse.User("other-user")));
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body("some body")
+                .state("COMMENTED")
+                .commitId("abc")
+                .user(new GitHubReviewClient.ReviewResponse.User("other-user"))
+                .build());
 
     assertEquals("", analyzer.buildPreviousFindingsContext(reviews, BOT_ID));
   }
@@ -2649,18 +2653,18 @@ class FollowUpAnalyzerTest {
   void buildPreviousFindingsContextShouldFindLastBotReview() {
     var reviews =
         List.of(
-            new GitHubReviewClient.ReviewResponse(
-                1L,
-                "first review",
-                "COMMENTED",
-                "abc",
-                new GitHubReviewClient.ReviewResponse.User(BOT)),
-            new GitHubReviewClient.ReviewResponse(
-                2L,
-                "second review body",
-                "REQUEST_CHANGES",
-                "def",
-                new GitHubReviewClient.ReviewResponse.User(BOT)));
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body("first review")
+                .state("COMMENTED")
+                .commitId("abc")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                .build(),
+            GitHubReviewClient.ReviewResponse.builder(2L)
+                .body("second review body")
+                .state("REQUEST_CHANGES")
+                .commitId("def")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                .build());
 
     var context = analyzer.buildPreviousFindingsContext(reviews, BOT_ID);
 
@@ -2728,12 +2732,12 @@ class FollowUpAnalyzerTest {
   void structuredContextShouldFallBackToBodyWhenJsonMissing() {
     var reviews =
         List.of(
-            new GitHubReviewClient.ReviewResponse(
-                1L,
-                "body findings",
-                "COMMENTED",
-                "abc",
-                new GitHubReviewClient.ReviewResponse.User(BOT)));
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body("body findings")
+                .state("COMMENTED")
+                .commitId("abc")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                .build());
 
     assertTrue(
         analyzer
@@ -2749,12 +2753,12 @@ class FollowUpAnalyzerTest {
   void structuredContextShouldFallBackToBodyWhenJsonInvalid() {
     var reviews =
         List.of(
-            new GitHubReviewClient.ReviewResponse(
-                1L,
-                "body findings",
-                "COMMENTED",
-                "abc",
-                new GitHubReviewClient.ReviewResponse.User(BOT)));
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body("body findings")
+                .state("COMMENTED")
+                .commitId("abc")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                .build());
 
     var context =
         analyzer.buildPreviousFindingsContext("{not json", reviews, BOT_ID, KnownWriters.ALL);
@@ -2775,8 +2779,12 @@ class FollowUpAnalyzerTest {
 
   private static List<GitHubReviewClient.ReviewResponse> botReviews(String body) {
     return List.of(
-        new GitHubReviewClient.ReviewResponse(
-            1L, body, "COMMENTED", "abc", new GitHubReviewClient.ReviewResponse.User(BOT)));
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body(body)
+            .state("COMMENTED")
+            .commitId("abc")
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .build());
   }
 
   /**
@@ -5338,12 +5346,12 @@ class FollowUpAnalyzerTest {
     var context =
         analyzer.buildPreviousFindingsContext(
             List.of(
-                new GitHubReviewClient.ReviewResponse(
-                    1L,
-                    body,
-                    "CHANGES_REQUESTED",
-                    "sha",
-                    new GitHubReviewClient.ReviewResponse.User(BOT))),
+                GitHubReviewClient.ReviewResponse.builder(1L)
+                    .body(body)
+                    .state("CHANGES_REQUESTED")
+                    .commitId("sha")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build()),
             BOT_ID);
 
     assertFalse(
@@ -8572,12 +8580,12 @@ class FollowUpAnalyzerTest {
     var context =
         analyzer.buildPreviousFindingsContext(
             List.of(
-                new GitHubReviewClient.ReviewResponse(
-                    1L,
-                    body,
-                    "CHANGES_REQUESTED",
-                    "sha",
-                    new GitHubReviewClient.ReviewResponse.User(BOT))),
+                GitHubReviewClient.ReviewResponse.builder(1L)
+                    .body(body)
+                    .state("CHANGES_REQUESTED")
+                    .commitId("sha")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build()),
             BOT_ID);
     assertFalse(context.contains("Closed bug"), context);
     assertFalse(context.contains("findings resolved"), context);

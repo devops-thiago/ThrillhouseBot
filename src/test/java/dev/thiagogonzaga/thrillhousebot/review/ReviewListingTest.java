@@ -63,8 +63,12 @@ class ReviewListingTest {
             LongStream.range(0, ReviewListing.MAX_LISTED_REVIEWS)
                 .mapToObj(
                     i ->
-                        new ReviewResponse(
-                            1_000 + i, "", "COMMENTED", "sha9", new ReviewResponse.User("someone")))
+                        ReviewResponse.builder(1_000 + i)
+                            .body("")
+                            .state("COMMENTED")
+                            .commitId("sha9")
+                            .user(new ReviewResponse.User("someone"))
+                            .build())
                 .toList());
     when(reviewClient.listReviews("auth", ACCEPT, "o", "r", 1)).thenReturn(reviews);
     return reviews;
@@ -86,7 +90,13 @@ class ReviewListingTest {
   @Test
   void listingBelowTheLimitIsReturnedAsReadWithoutASecondCall() {
     var reviews =
-        List.of(new ReviewResponse(1L, "", "APPROVED", "sha1", new ReviewResponse.User(BOT)));
+        List.of(
+            ReviewResponse.builder(1L)
+                .body("")
+                .state("APPROVED")
+                .commitId("sha1")
+                .user(new ReviewResponse.User(BOT))
+                .build());
     when(reviewClient.listReviews("auth", ACCEPT, "o", "r", 1)).thenReturn(reviews);
 
     assertSame(reviews, listing.list("auth", "o", "r", 1));
@@ -542,7 +552,12 @@ class ReviewListingTest {
     var listed = fullListing();
     listed.set(
         listed.size() - 1,
-        new ReviewResponse(5_000L, "", "PENDING", "sha1", new ReviewResponse.User(BOT)));
+        ReviewResponse.builder(5_000L)
+            .body("")
+            .state("PENDING")
+            .commitId("sha1")
+            .user(new ReviewResponse.User(BOT))
+            .build());
     ownReviewsBy(BOT, "", "", nodeWithBothIds(5_000L, "sha1"));
     approvalsBy(OTHER_BOT, "");
 
@@ -614,7 +629,12 @@ class ReviewListingTest {
     var listed = fullListing();
     listed.set(
         listed.size() - 1,
-        new ReviewResponse(5_000L, "", "APPROVED", "sha1", new ReviewResponse.User(BOT)));
+        ReviewResponse.builder(5_000L)
+            .body("")
+            .state("APPROVED")
+            .commitId("sha1")
+            .user(new ReviewResponse.User(BOT))
+            .build());
     approvalsBy(
         BOT, "{\"fullDatabaseId\":\"5000\",\"commit\":{\"oid\":\"sha1\"}},{\"commit\":null}");
     approvalsBy(OTHER_BOT, "");

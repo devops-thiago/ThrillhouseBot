@@ -486,6 +486,14 @@ also posts a finding through the publisher and finds its thread from the stored 
   reads it through the canonical constructor and its `@JsonProperty` names
   (`PullRequestCommentBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
   `PullRequestCommentBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `GitHubReviewClient.ReviewResponse.builder(id)` (#1834) takes the id GitHub gave the review.
+  The text, the state and the commit are adjacent strings, so each is set by name; left unset a
+  review has no text, no state, no commit, no author and no node id. It is not
+  `review.ai.ReviewResponse`, the model's answer, whose `builder()` takes no argument.
+  `ReviewListing` builds one for a review read over GraphQL; every other one is read by Jackson
+  through the canonical constructor and its `@JsonProperty` names
+  (`GitHubReviewResponseBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
+  `GitHubReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
