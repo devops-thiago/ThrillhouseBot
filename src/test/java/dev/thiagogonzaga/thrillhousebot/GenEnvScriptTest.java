@@ -232,6 +232,44 @@ class GenEnvScriptTest {
   }
 
   @ParameterizedTest
+  @CsvSource({
+    "localhost:8080, http://localhost:8080",
+    "localhost, http://localhost",
+    "127.0.0.1:8080/, http://127.0.0.1:8080",
+    "[::1]:8080, http://[::1]:8080",
+    "http://localhost:8080/, http://localhost:8080",
+    "https://localhost:8443/, https://localhost:8443",
+    "https://dash.internal.example.com/, https://dash.internal.example.com",
+    "dash.internal.example.com/, https://dash.internal.example.com"
+  })
+  void resolvesDashboardUrlSchemeForLoopbackAndExplicitSchemes(String host, String expected)
+      throws Exception {
+    var env = generate(HOST, host);
+
+    assertTrue(env.contains("\nDASHBOARD_URL=" + expected + "\n"), env);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "ftp://bot.example.com",
+        "https://user:secret@bot.example.com",
+        "bot example.com",
+        "bot.example.com?a=1",
+        "bot.example.com#frag",
+        "https:///onlypath"
+      })
+  void refusesInvalidDashboardHost(String host) throws Exception {
+    var run = run(HOST, host);
+
+    assertEquals(1, run.exitCode(), run.output());
+    assertTrue(run.output().contains("--host"), run.output());
+    assertTrue(run.output().contains("No .env was written."), run.output());
+    assertFalse(run.output().contains("secret"), run.output());
+    assertFalse(Files.exists(workDir.resolve(".env")), NO_ENV);
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {
         "my-bot\\nEVIL=1",

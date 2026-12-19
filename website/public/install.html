@@ -60,7 +60,7 @@
       <input type="text" id="webhook-host" inputmode="url" placeholder="hooks.example.com or https://smee.io/YOUR_CHANNEL" autocomplete="off" spellcheck="false" aria-describedby="webhook-host-note" /><br />
       <small id="webhook-host-note">
         Public HTTPS host where GitHub delivers <code>/api/webhook</code> (or a Smee channel URL).
-        Leave empty to use the main host.
+        Leave empty to use the host this page would otherwise use.
       </small>
     </p>
     <p>
@@ -69,7 +69,7 @@
       <small id="dashboard-host-note">
         Host for the App URL, setup redirect and OAuth callback (<code>/api/auth/callback</code>).
         Use this when the dashboard stays private behind Cloudflare Access or Tailscale. Leave
-        empty to use the main host.
+        empty to use the host this page would otherwise use.
       </small>
     </p>
     <p id="app-error" class="error" role="alert"></p>
@@ -146,8 +146,10 @@
   | java scripts/GenEnv.java --host &lt;your-host&gt;</pre>
   <p>
     When webhooks and the dashboard use separate hosts, pass the dashboard host
-    to <code>--host</code> (it sets <code>DASHBOARD_URL</code>). If you chose a
-    custom App name, <code>GenEnv.java</code> also writes
+    to <code>--host</code> (it sets <code>DASHBOARD_URL</code>; loopback hosts
+    like <code>localhost:8080</code> default to <code>http://</code>, and an
+    explicit <code>http://</code> or <code>https://</code> scheme is kept). If
+    you chose a custom App name, <code>GenEnv.java</code> also writes
     <code>GITHUB_BOT_LOGINS=&lt;slug&gt;[bot]</code> automatically.
   </p>
   <p>
@@ -343,10 +345,14 @@
           error: "Enter the dashboard host as https://host, with no extra slashes or path.",
         };
       }
-      const withScheme = hasHttpScheme ? trimmed : "https://" + trimmed;
+      let withScheme = hasHttpScheme ? trimmed : "https://" + trimmed;
       let url;
       try {
         url = new URL(withScheme);
+        if (!hasHttpScheme && isLoopbackHost(url.hostname)) {
+          withScheme = "http://" + trimmed;
+          url = new URL(withScheme);
+        }
       } catch {
         return { error: "Enter a valid dashboard host, e.g. dash.internal.example.com." };
       }
@@ -486,7 +492,11 @@
       if (!mainBase && (!options.webhook || !options.dashboard)) {
         setManifestReady(false);
         clearPreview();
-        status.textContent = "";
+        status.textContent = options.webhook
+          ? "Enter a Dashboard / OAuth callback host (or a Public host above) to continue."
+          : options.dashboard
+            ? "Enter a Webhook host (or a Public host above) to continue."
+            : "";
         return;
       }
       const base = mainBase || options.dashboard.origin;

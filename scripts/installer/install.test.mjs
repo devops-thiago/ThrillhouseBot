@@ -320,6 +320,34 @@ for (const name of Object.keys(PAGES)) {
       assert.equal(manifest.redirect_url, "https://bot.tail1234.ts.net:8443");
       assert.deepEqual(manifest.callback_urls, ["https://bot.tail1234.ts.net:8443/api/auth/callback"]);
       assert.equal(page.disabled(), false);
+
+      for (const [typed, origin] of [
+        ["localhost:8080", "http://localhost:8080"],
+        ["localhost", "http://localhost"],
+        ["127.0.0.1:8080/", "http://127.0.0.1:8080"],
+        ["[::1]:8080", "http://[::1]:8080"],
+        ["https://localhost:8443/", "https://localhost:8443"],
+      ]) {
+        page.dashboardHost(typed);
+        manifest = JSON.parse(page.manifest());
+        assert.equal(manifest.url, origin, typed);
+        assert.equal(manifest.redirect_url, origin, typed);
+        assert.deepEqual(manifest.callback_urls, [`${origin}/api/auth/callback`], typed);
+        assert.equal(manifest.public, false, typed);
+        assert.equal(page.disabled(), false, typed);
+      }
+    });
+
+    it("keeps submit disabled when an app field changes while a GitHub field is invalid", async () => {
+      const page = await ready(name);
+      page.address("http://github.example.com");
+      assert.equal(page.disabled(), true);
+      page.appName("Acme Reviewer");
+      page.webhookHost("hooks.example.com");
+      page.dashboardHost("dash.internal.example.com");
+      assert.equal(page.disabled(), true);
+      page.address("https://github.example.com");
+      assert.equal(page.disabled(), false);
     });
 
     it("disables the button for an invalid App name and re-enables once fixed", async () => {
@@ -464,8 +492,14 @@ describe("hosted installer readiness", () => {
     const page = await load("hosted");
     page.webhookHost("hooks.example.com");
     assert.equal(page.disabled(), true);
+    assert.match(page.el("status").textContent, /Dashboard \/ OAuth callback host/);
+    page.webhookHost("");
     page.dashboardHost("dash.internal.example.com");
+    assert.equal(page.disabled(), true);
+    assert.match(page.el("status").textContent, /Webhook host/);
+    page.webhookHost("hooks.example.com");
     assert.equal(page.disabled(), false);
+    assert.equal(page.el("status").textContent, "");
     const manifest = JSON.parse(page.manifest());
     assert.equal(manifest.hook_attributes.url, "https://hooks.example.com/api/webhook");
     assert.equal(manifest.url, "https://dash.internal.example.com");

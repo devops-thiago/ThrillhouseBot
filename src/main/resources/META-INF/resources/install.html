@@ -41,7 +41,7 @@
       <input type="text" id="webhook-host" inputmode="url" placeholder="hooks.example.com or https://smee.io/YOUR_CHANNEL" autocomplete="off" spellcheck="false" aria-describedby="webhook-host-note" /><br />
       <small id="webhook-host-note">
         Public HTTPS host where GitHub delivers <code>/api/webhook</code> (or a Smee channel URL).
-        Leave empty to use the main host.
+        Leave empty to use the host this page would otherwise use.
       </small>
     </p>
     <p>
@@ -50,7 +50,7 @@
       <small id="dashboard-host-note">
         Host for the App URL, setup redirect and OAuth callback (<code>/api/auth/callback</code>).
         Use this when the dashboard stays private behind Cloudflare Access or Tailscale. Leave
-        empty to use the main host.
+        empty to use the host this page would otherwise use.
       </small>
     </p>
     <p id="app-error" class="error" role="alert"></p>
@@ -281,10 +281,14 @@
           error: "Enter the dashboard host as https://host, with no extra slashes or path.",
         };
       }
-      const withScheme = hasHttpScheme ? trimmed : "https://" + trimmed;
+      let withScheme = hasHttpScheme ? trimmed : "https://" + trimmed;
       let url;
       try {
         url = new URL(withScheme);
+        if (!hasHttpScheme && isLoopbackHost(url.hostname)) {
+          withScheme = "http://" + trimmed;
+          url = new URL(withScheme);
+        }
       } catch {
         return { error: "Enter a valid dashboard host, e.g. dash.internal.example.com." };
       }
