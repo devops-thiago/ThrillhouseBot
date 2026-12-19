@@ -36,9 +36,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -77,6 +76,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 /**
  * A withdrawal of the bot's approval is concluded only by something that was established. A run
@@ -274,7 +274,7 @@ class ApprovalWithdrawalRetriesTest {
 
     JsonNode ownReviews() throws Exception {
       var node = "{\"fullDatabaseId\":\"1\",\"commit\":{\"oid\":\"shaA\"}}";
-      return new ObjectMapper()
+      return TestMappers.strict()
           .readTree(
               "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
                   + (stands.get() ? node : "")
@@ -1500,7 +1500,7 @@ class ApprovalWithdrawalRetriesTest {
       moreThanRead.atTheReadLimit = true;
       when(moreThanRead.graphQLClient.execute(eq("auth"), any()))
           .thenReturn(
-              new ObjectMapper()
+              TestMappers.strict()
                   .readTree(
                       "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[]"
                           + pageInfo
@@ -1515,7 +1515,7 @@ class ApprovalWithdrawalRetriesTest {
     approvalWithoutAnId.atTheReadLimit = true;
     when(approvalWithoutAnId.graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[
@@ -1529,7 +1529,7 @@ class ApprovalWithdrawalRetriesTest {
     onlyTheOthersUnread.atTheReadLimit = true;
     when(onlyTheOthersUnread.graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
@@ -1548,7 +1548,7 @@ class ApprovalWithdrawalRetriesTest {
     world.atTheReadLimit = true;
     when(world.graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
@@ -1571,8 +1571,7 @@ class ApprovalWithdrawalRetriesTest {
 
   @Test
   void aStoredRoundKeepsThatItWasHeldThroughEveryCopyOfIt() {
-    var held =
-        new ReviewResponse(List.of(), List.of(), null).asRecorded(List.of(), List.of(), true);
+    var held = ReviewResponse.builder().build().asRecorded(List.of(), List.of(), true);
 
     assertTrue(held.heldForUnreadableRound());
     assertTrue(held.withFindings(List.of()).heldForUnreadableRound());

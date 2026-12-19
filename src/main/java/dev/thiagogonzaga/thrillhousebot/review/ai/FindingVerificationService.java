@@ -17,7 +17,6 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.service.Result;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
@@ -33,7 +32,6 @@ import io.quarkus.logging.Log;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -49,6 +48,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Second-pass audit of review findings: a skeptical verifier call re-evaluates each candidate
@@ -864,7 +864,7 @@ public class FindingVerificationService {
       return applied;
     } catch (AiResponseTruncatedException e) {
       return salvageTruncatedVerdicts(screened, e, evidence.outcomes(), coverageSink);
-    } catch (IOException | RuntimeException e) {
+    } catch (RuntimeException e) {
       Log.warnf(
           e,
           "Finding verification failed — keeping the %d unverified finding(s)",
@@ -889,15 +889,15 @@ public class FindingVerificationService {
    * anything. When nothing at all is recoverable the parse failure is rethrown, so the caller logs
    * and fails open as before.
    */
-  private VerificationResponse parseOrSalvage(String raw, List<ReviewResponse.Finding> findings)
-      throws IOException {
+  private VerificationResponse parseOrSalvage(String raw, List<ReviewResponse.Finding> findings) {
     try {
       return mapper.readValue(ReviewResponseParser.extractJson(raw), VerificationResponse.class);
-    } catch (IOException | RuntimeException e) {
-      var salvaged = salvager.salvageArray(raw, VERDICTS, VerificationResponse.Verdict.class);
-      if (salvaged.isEmpty()) {
-        throw e;
-      }
+    } catch (RuntimeException e) {
+      // Nothing recoverable: the caller gets the parse failure itself.
+      var salvaged =
+          Optional.of(salvager.salvageArray(raw, VERDICTS, VerificationResponse.Verdict.class))
+              .filter(verdicts -> !verdicts.isEmpty())
+              .orElseThrow(() -> e);
       var candidates = findings.size();
       var verified = candidatesCovered(salvaged, findings);
       Log.warnf(
@@ -1129,8 +1129,11 @@ public class FindingVerificationService {
     if (kept.size() == response.findings().size()) {
       return response;
     }
-    return new ReviewResponse(
-        kept, response.previousFindingsStatus(), recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), kept))
+        .build();
   }
 
   /** Whether the text's last non-blank clause is an unretracted no-defect conclusion. */
@@ -1197,7 +1200,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(adjusted, response.previousFindingsStatus(), response.summary());
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -1262,8 +1269,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(
-        adjusted, response.previousFindingsStatus(), recount(response.summary(), adjusted));
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), adjusted))
+        .build();
   }
 
   /**
@@ -1349,7 +1359,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(adjusted, response.previousFindingsStatus(), response.summary());
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -1975,8 +1989,7 @@ public class FindingVerificationService {
     boolean cites(ReviewResponse.Finding finding);
   }
 
-  String renderCandidates(List<ReviewResponse.Finding> findings, FindingEvidence evidence)
-      throws IOException {
+  String renderCandidates(List<ReviewResponse.Finding> findings, FindingEvidence evidence) {
     var candidates = new ArrayList<Candidate>(findings.size());
     for (var i = 0; i < findings.size(); i++) {
       candidates.add(Candidate.of(i + 1, findings.get(i), evidence));
@@ -2038,8 +2051,11 @@ public class FindingVerificationService {
     Log.infof(
         "Finding verification: %d kept, %d downgraded, %d rejected, %d kept unscreened",
         kept.size() - downgraded - unscreened, downgraded, rejected, unscreened);
-    return new ReviewResponse(
-        kept, response.previousFindingsStatus(), recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), kept))
+        .build();
   }
 
   /** What changed between a finding as raised and as the verifier kept it. */
@@ -2091,10 +2107,12 @@ public class FindingVerificationService {
    * so the summary stands as it is.
    */
   public static ReviewResponse markUnscreened(ReviewResponse response) {
-    return new ReviewResponse(
-        response.findings().stream().map(FindingVerificationService::markUnscreened).toList(),
-        response.previousFindingsStatus(),
-        response.summary());
+    return ReviewResponse.builder()
+        .findings(
+            response.findings().stream().map(FindingVerificationService::markUnscreened).toList())
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**

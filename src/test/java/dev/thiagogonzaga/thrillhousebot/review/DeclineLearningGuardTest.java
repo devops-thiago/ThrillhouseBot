@@ -60,19 +60,19 @@ class DeclineLearningGuardTest {
   }
 
   private static ReviewResponse response(String path, String title, String description) {
-    return new ReviewResponse(
-        List.of(
-            ReviewResponse.Finding.builder()
-                .risk("low")
-                .confidence("medium")
-                .file(path)
-                .line(1)
-                .title(title)
-                .description(description)
-                .suggestionOld(LINE)
-                .build()),
-        List.of(),
-        null);
+    return ReviewResponse.builder()
+        .findings(
+            List.of(
+                ReviewResponse.Finding.builder()
+                    .risk("low")
+                    .confidence("medium")
+                    .file(path)
+                    .line(1)
+                    .title(title)
+                    .description(description)
+                    .suggestionOld(LINE)
+                    .build()))
+        .build();
   }
 
   private static ReviewResponse response() {
@@ -238,26 +238,26 @@ class DeclineLearningGuardTest {
   void absentSelectionAndAbsentFindingsChangeNothing() {
     var raw = response();
     assertSame(raw, apply(raw, List.of(), LINE));
-    var empty = new ReviewResponse(List.of(), List.of(), null);
+    var empty = ReviewResponse.builder().build();
     assertSame(empty, apply(empty, selected(), LINE));
     for (var path : new String[] {null, "docs/Dockerfile.md", "src/Main.java"}) {
       var other = response(path, TITLE, DESCRIPTION);
       assertSame(other, apply(other, selected(), LINE));
     }
     var high =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("high")
-                    .confidence("medium")
-                    .file("b/Dockerfile")
-                    .line(1)
-                    .title(TITLE)
-                    .description(DESCRIPTION)
-                    .suggestionOld(LINE)
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("medium")
+                        .file("b/Dockerfile")
+                        .line(1)
+                        .title(TITLE)
+                        .description(DESCRIPTION)
+                        .suggestionOld(LINE)
+                        .build()))
+            .build();
     assertSame(high, apply(high, selected(), LINE));
   }
 
@@ -560,20 +560,20 @@ class DeclineLearningGuardTest {
     assertSame(raw, apply(raw, selected(), LINE), "The extra current criterion is not policy-only");
     var finding = raw.findings().getFirst();
     var low =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk(finding.risk())
-                    .confidence("low")
-                    .file(finding.file())
-                    .line(finding.line())
-                    .title(finding.title())
-                    .description(finding.description())
-                    .suggestionOld(finding.suggestionOld())
-                    .suggestionNew(finding.suggestionNew())
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk(finding.risk())
+                        .confidence("low")
+                        .file(finding.file())
+                        .line(finding.line())
+                        .title(finding.title())
+                        .description(finding.description())
+                        .suggestionOld(finding.suggestionOld())
+                        .suggestionNew(finding.suggestionNew())
+                        .build()))
+            .build();
     var held = apply(low, selected(), LINE);
     assertSame(low, held, "The guard leaves a model's low-confidence criterion claim untouched");
     var issues =

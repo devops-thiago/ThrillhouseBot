@@ -15,7 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A pull request reviewed round after round, each round fed what the round before it left: the
@@ -47,7 +48,7 @@ final class FollowUpRounds {
 
   static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
   private static final GitHubReviewClient.ReviewResponse.User MAINTAINER =
@@ -130,7 +131,7 @@ final class FollowUpRounds {
 
   /** A round already stored, with a thread for each of its findings rated for one. */
   void alreadyStored(List<ReviewResponse.Finding> findings) {
-    alreadyStored(new ReviewResponse(findings, List.of(), null));
+    alreadyStored(ReviewResponse.builder().findings(findings).build());
   }
 
   /** A round stored as given, as an earlier release wrote it. */
@@ -205,7 +206,7 @@ final class FollowUpRounds {
   ReviewResponse guarded(
       ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.Finding> raised) {
     if (stored.isEmpty()) {
-      return new ReviewResponse(raised, List.of(), null);
+      return ReviewResponse.builder().findings(raised).build();
     }
     var lineResolver = ctx.lineResolver();
     var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT, prText);
@@ -217,7 +218,10 @@ final class FollowUpRounds {
     }
     var screened =
         FollowUpAnalyzer.screenModelStatuses(
-            new ReviewResponse(raised, answer.apply(statuses), null),
+            ReviewResponse.builder()
+                .findings(raised)
+                .previousFindingsStatus(answer.apply(statuses))
+                .build(),
             ctx,
             lineResolver,
             BOT,

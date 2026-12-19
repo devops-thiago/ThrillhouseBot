@@ -20,7 +20,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.AllowedAccounts;
 import dev.thiagogonzaga.thrillhousebot.github.InstallationChange;
@@ -64,6 +64,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.databind.ObjectMapper;
 
 class WebhookEventsTest {
 
@@ -109,7 +110,7 @@ class WebhookEventsTest {
 
   @Mock private ThrillhouseConfig.FixConfig fixConfig;
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   /** A non-null delivery id; the mocked deduplicator reports it unseen unless a test overrides. */
   private static final String DELIVERY = "00000000-0000-0000-0000-000000000001";

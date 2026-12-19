@@ -63,15 +63,16 @@ class FindingQuoteValidatorTest {
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .critical(findings.length)
-            .overallAssessment("assessment")
-            .prPurpose("purpose")
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .critical(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .build())
+        .build();
   }
 
   /**
@@ -316,7 +317,8 @@ class FindingQuoteValidatorTest {
 
   @Test
   void survivesNullSummary() {
-    var response = new ReviewResponse(List.of(finding("not in the diff at all")), List.of(), null);
+    var response =
+        ReviewResponse.builder().findings(List.of(finding("not in the diff at all"))).build();
 
     var result = validator.validate(response, DIFF);
 

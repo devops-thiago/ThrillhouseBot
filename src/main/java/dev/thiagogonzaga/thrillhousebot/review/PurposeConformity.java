@@ -371,16 +371,23 @@ final class PurposeConformity {
   private static final Pattern NEGATION =
       Pattern.compile("(?i)\\b(?:not|cannot|never|nor|neither|no" + SPACE + "longer)\\b|n['’]t\\b");
 
-  /** The Portuguese negations and contrast markers that govern a claim in their clause. */
+  /**
+   * The Portuguese negations and contrast markers that govern a claim in their clause, as whole
+   * words. The clause is NFC-normalised before matching, so the accented words are quoted in their
+   * precomposed form. {@link Pattern#CANON_EQ} must stay off: it lets a negation match inside a
+   * longer word ("sem" in "processem", "não" in "anão") because the lookbehind stops holding.
+   */
   private static final Pattern PORTUGUESE_NEGATION =
       Pattern.compile(
-          "(?<![\\p{L}\\p{N}_])(?:não|nunca|jamais|nem|sem|em"
+          "(?<![\\p{L}\\p{N}_])(?:"
+              + Pattern.quote("não")
+              + "|nunca|jamais|nem|sem|em"
               + SPACE
               + "vez"
               + SPACE
               + "d[eao]|ao"
               + SPACE
-              + "contrário"
+              + Pattern.quote("contrário")
               + SPACE
               + "d[eao]|diferente"
               + SPACE
@@ -750,19 +757,15 @@ final class PurposeConformity {
 
   private static String maskCodeSpans(String text, boolean preserveNonEmptyAsNoun) {
     var masked = text.toCharArray();
-    var position = 0;
-    while (position < masked.length) {
-      var open = text.indexOf('`', position);
-      if (open < 0) {
-        break;
-      }
+    var open = text.indexOf('`');
+    while (open >= 0) {
       var close = text.indexOf('`', open + 1);
       if (close < 0) {
         maskUnclosedCodeSpan(masked, open, preserveNonEmptyAsNoun);
         break;
       }
       maskCodeSpan(text, masked, open, close, preserveNonEmptyAsNoun);
-      position = close + 1;
+      open = text.indexOf('`', close + 1);
     }
     return new String(masked);
   }

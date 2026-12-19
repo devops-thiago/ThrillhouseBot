@@ -22,10 +22,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
@@ -73,7 +73,7 @@ class FindingVerificationServiceTest {
   }
 
   private FindingVerificationService serviceWith(ReviewTokenLedger ledger) {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     return new FindingVerificationService(
         KeyEchoingVerifier.around(verifier),
         config,
@@ -114,15 +114,16 @@ class FindingVerificationServiceTest {
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .overallAssessment("assessment")
-            .prPurpose("purpose")
-            .descriptionGaps(List.of("gap"))
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .descriptionGaps(List.of("gap"))
+                .build())
+        .build();
   }
 
   /**
@@ -609,7 +610,7 @@ class FindingVerificationServiceTest {
 
   @Test
   void shouldSkipVerificationWhenNoFindings() {
-    var original = new ReviewResponse(List.of(), List.of(), null);
+    var original = ReviewResponse.builder().build();
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -1897,7 +1898,8 @@ class FindingVerificationServiceTest {
 
   @Test
   void shouldHandleNullSummaryWhenRecounting() {
-    var original = new ReviewResponse(List.of(finding("critical", "high", "Bug")), List.of(), null);
+    var original =
+        ReviewResponse.builder().findings(List.of(finding("critical", "high", "Bug"))).build();
     when(verifier.verify(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(
@@ -3381,7 +3383,7 @@ class FindingVerificationServiceTest {
    * its absence.
    */
   @Test
-  void attachesTheMatchedContextEvidenceToTheCandidateItBelongsTo() throws Exception {
+  void attachesTheMatchedContextEvidenceToTheCandidateItBelongsTo() {
     var only = finding("high", "high", "Unescaped splice");
 
     var rendered =
@@ -3399,7 +3401,7 @@ class FindingVerificationServiceTest {
   }
 
   @Test
-  void leavesTheCandidateUntouchedWhenNothingResolved() throws Exception {
+  void leavesTheCandidateUntouchedWhenNothingResolved() {
     var rendered =
         service.renderCandidates(
             List.of(finding("high", "high", "Unescaped splice")),
@@ -3417,7 +3419,7 @@ class FindingVerificationServiceTest {
 
   /** The service reading the verifier's answer as it is, with no key added to a keyless verdict. */
   private FindingVerificationService serviceReadingVerdictsAsWritten() {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     return new FindingVerificationService(
         verifier,
         config,
@@ -3428,7 +3430,7 @@ class FindingVerificationServiceTest {
   }
 
   @Test
-  void eachCandidateIsShownWithItsKey() throws Exception {
+  void eachCandidateIsShownWithItsKey() {
     var only = finding("high", "high", "Unescaped splice");
 
     var rendered =

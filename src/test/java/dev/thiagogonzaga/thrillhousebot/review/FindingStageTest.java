@@ -84,12 +84,12 @@ class FindingStageTest {
     var verdict = new ReviewResponse.CriterionVerdict("c", "met", "e");
     var closed = finding("closed");
     var response =
-        new ReviewResponse(
-            List.of(copiedQuote, finding("plain")),
-            List.of(status),
-            null,
-            List.of(closed),
-            List.of(verdict));
+        ReviewResponse.builder()
+            .findings(List.of(copiedQuote, finding("plain")))
+            .previousFindingsStatus(List.of(status))
+            .closedEarlierRound(List.of(closed))
+            .linkedIssueCriteria(List.of(verdict))
+            .build();
 
     var next =
         new CopiedNumberStage()
@@ -202,6 +202,6 @@ class FindingStageTest {
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(List.of(findings), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(findings)).build();
   }
 }

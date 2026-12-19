@@ -22,7 +22,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
@@ -56,7 +56,7 @@ class ReviewLearningsTest {
   private final GitHubClientProvider clientProvider = mock(GitHubClientProvider.class);
   private final GitHub gitHub = mock(GitHub.class);
   private final GHRepository repository = mock(GHRepository.class);
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   @BeforeEach
   void stubChain() throws Exception {

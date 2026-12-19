@@ -190,7 +190,7 @@ class PathMentionsTest {
             "The new config parses the key but nothing reads it."
                 + " angular/src/docs/CONFIG-ANGULAR.md documents the setting, and"
                 + " angular/src/docs/CONFIG-ANGULAR.md:9 names its default.");
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
 
     var screened = mentions(ANGULAR, "", Set.of()).screen(response);
 
@@ -466,7 +466,7 @@ class PathMentionsTest {
             .suggestionOld("SRC = c/src/main.c")
             .suggestionNew("SRC = $(wildcard c/src/dock.* c/src/nothing.*)")
             .build();
-    var response = new ReviewResponse(List.of(finding), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(finding)).build();
 
     assertSame(response, mentions(C_302, "", C_302_TREE).screen(response));
   }
@@ -645,7 +645,7 @@ class PathMentionsTest {
     var screened =
         mentions.screen(
             summary("Adds a container.", List.of(gap), List.of()), PurposeCuts.logged());
-    var response = mentions.screen(new ReviewResponse(List.of(copy), List.of(), null));
+    var response = mentions.screen(ReviewResponse.builder().findings(List.of(copy)).build());
 
     assertEquals(List.of(gap), screened.descriptionGaps());
     assertSame(copy, response.findings().getFirst());
@@ -713,7 +713,7 @@ class PathMentionsTest {
             finding("See angular/docs/HOLD.md for the claim."),
             finding("angular/docs/HOLD.md"));
 
-    var screened = mentions.screen(new ReviewResponse(findings, List.of(), null));
+    var screened = mentions.screen(ReviewResponse.builder().findings(findings).build());
 
     assertEquals(4, screened.findings().size());
     assertEquals(
@@ -724,7 +724,8 @@ class PathMentionsTest {
             "angular/docs/HOLD.md"),
         screened.findings().stream().map(ReviewResponse.Finding::description).toList());
     assertEquals(findings.getFirst().title(), screened.findings().getFirst().title());
-    var untouched = new ReviewResponse(List.of(finding("Nothing to check.")), List.of(), null);
+    var untouched =
+        ReviewResponse.builder().findings(List.of(finding("Nothing to check."))).build();
     assertSame(untouched, mentions.screen(untouched));
   }
 
@@ -1071,7 +1072,7 @@ class PathMentionsTest {
                 .changes(1)
                 .patch("+dist/")
                 .build());
-    var response = new ReviewResponse(List.of(finding(description)), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(finding(description))).build();
 
     assertSame(response, mentions(react, "", Set.of("react/Dockerfile")).screen(response));
   }
@@ -1152,9 +1153,9 @@ class PathMentionsTest {
             "node/src/config.ts", "The binding in src/config.ts splits on commas.", null, null);
 
     var screenedC =
-        mentions(C, "", Set.of()).screen(new ReviewResponse(List.of(c), List.of(), null));
+        mentions(C, "", Set.of()).screen(ReviewResponse.builder().findings(List.of(c)).build());
     var screenedNode =
-        mentions(node, "", Set.of()).screen(new ReviewResponse(List.of(n), List.of(), null));
+        mentions(node, "", Set.of()).screen(ReviewResponse.builder().findings(List.of(n)).build());
 
     assertEquals(
         "c/docs/CONFIG-C.md documents the key only as a comma-separated list.",
@@ -1234,7 +1235,7 @@ class PathMentionsTest {
             description,
             "COPY conf/site.conf /etc/app/",
             "COPY web/conf/site.conf /etc/app/");
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
 
     assertSame(response, screenedRootContext(response));
   }
@@ -1266,14 +1267,14 @@ class PathMentionsTest {
 
     assertEquals(
         "web/conf/site.conf sets no server name.",
-        screenedRootContext(new ReviewResponse(List.of(onTheConf), List.of(), null))
+        screenedRootContext(ReviewResponse.builder().findings(List.of(onTheConf)).build())
             .findings()
             .getFirst()
             .description());
     assertEquals(
         "The COPY source web/conf/site.conf is never read.",
         mentions(longer, "", Set.of())
-            .screen(new ReviewResponse(List.of(onTheDockerfile), List.of(), null))
+            .screen(ReviewResponse.builder().findings(List.of(onTheDockerfile)).build())
             .findings()
             .getFirst()
             .description());
@@ -1321,7 +1322,7 @@ class PathMentionsTest {
             "angular.json lists only `\"browser\": \"src/main.ts\"` and no assets.",
             null,
             null);
-    var response = new ReviewResponse(List.of(quoting), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(quoting)).build();
 
     assertSame(response, mentions.screen(response));
     assertEquals(
@@ -1379,7 +1380,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(ZIG_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     var kept = screened.findings().getFirst();
     assertEquals(
@@ -1456,7 +1457,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(1, screened.findings().size());
     var kept = screened.findings().getFirst();
@@ -1485,7 +1486,7 @@ class PathMentionsTest {
             "The jar bundles no dependencies.",
             "ENTRYPOINT [\"java\", \"-jar\", \"/app/invoicer.jar\"]",
             suggestion);
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
 
     assertSame(response, mentions(KOTLIN_IMAGE, "", Set.of()).screen(response));
   }
@@ -1509,7 +1510,8 @@ class PathMentionsTest {
             "COPY ops/site.conf /etc/x/");
 
     var screened =
-        mentions.screen(new ReviewResponse(List.of(invented, existing, replaced), List.of(), null));
+        mentions.screen(
+            ReviewResponse.builder().findings(List.of(invented, existing, replaced)).build());
 
     assertEquals(3, screened.findings().size());
     assertNull(screened.findings().get(0).suggestionNew());
@@ -1550,7 +1552,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(ANGULAR, "", Set.of("angular/nginx.conf"))
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(kept ? suggestion : null, screened.findings().getFirst().suggestionNew());
   }
@@ -1603,7 +1605,7 @@ class PathMentionsTest {
             "No config is copied.",
             null,
             "COPY nginx.conf conf/site.conf\nRUN cat conf/missing.conf\nUSER app");
-    var response = new ReviewResponse(List.of(made, copied), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(made, copied)).build();
 
     var screened = mentions(KOTLIN_IMAGE, "", Set.of("kotlin/nginx.conf")).screen(response);
 
@@ -1624,7 +1626,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(ANGULAR, "", Set.of("angular/nginx.conf"))
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(suggestion, screened.findings().getFirst().suggestionNew());
   }
@@ -1655,7 +1657,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(kept ? suggestion : null, screened.findings().getFirst().suggestionNew());
   }
@@ -1711,7 +1713,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertNull(screened.findings().getFirst().suggestionNew());
   }
@@ -1742,7 +1744,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of("kotlin/nginx.conf"))
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(kept ? suggestion : null, screened.findings().getFirst().suggestionNew());
   }

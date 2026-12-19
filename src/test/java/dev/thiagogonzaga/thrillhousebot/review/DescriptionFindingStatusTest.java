@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Arrays;
@@ -426,17 +426,14 @@ class DescriptionFindingStatusTest {
     assertEquals(ReviewState.APPROVE, second.reviewState());
     assertEquals("resolved", second.previousStatuses().get(0).status());
     assertNotNull(
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .matchFindingThreads(
                 ctx.previousFindingsList(), ctx.inlineComments(), FollowUpRounds.BOT)
             .get(1),
         "the resolved status names a thread the publisher resolves");
     assertEquals(
         List.of("resolved"),
-        second
-            .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
-            .previousFindingsStatus()
-            .stream()
+        second.recordedResponse(ReviewResponse.builder().build()).previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::status)
             .toList());
     assertTrue(
@@ -459,10 +456,7 @@ class DescriptionFindingStatusTest {
     assertEquals(List.of(TITLE), rounds.open().stream().map(Finding::title).toList());
     assertEquals(
         List.of("unresolved"),
-        second
-            .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
-            .previousFindingsStatus()
-            .stream()
+        second.recordedResponse(ReviewResponse.builder().build()).previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::status)
             .toList());
   }

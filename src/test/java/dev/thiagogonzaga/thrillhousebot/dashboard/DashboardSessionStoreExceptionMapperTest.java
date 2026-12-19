@@ -94,10 +94,10 @@ class DashboardSessionStoreExceptionMapperTest {
     return records.stream().filter(r -> r.getLevel().getName().equals(level)).toList();
   }
 
-  private static String format(LogRecord record) {
-    return record.getParameters() != null && record.getParameters().length > 0
-        ? String.format(record.getMessage(), record.getParameters())
-        : record.getMessage();
+  private static String format(LogRecord logRecord) {
+    return logRecord.getParameters() != null && logRecord.getParameters().length > 0
+        ? String.format(logRecord.getMessage(), logRecord.getParameters())
+        : logRecord.getMessage();
   }
 
   /** Every LogRecord a class logged while {@code body} ran. */
@@ -106,8 +106,8 @@ class DashboardSessionStoreExceptionMapperTest {
     var handler =
         new java.util.logging.Handler() {
           @Override
-          public void publish(LogRecord record) {
-            records.add(record);
+          public void publish(LogRecord logRecord) {
+            records.add(logRecord);
           }
 
           @Override

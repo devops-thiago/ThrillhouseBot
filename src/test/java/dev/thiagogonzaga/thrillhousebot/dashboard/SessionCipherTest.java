@@ -139,14 +139,16 @@ class SessionCipherTest {
     assertEquals(
         Optional.empty(),
         cipher.decrypt(AAD, "v1:" + Base64.getEncoder().encodeToString(new byte[64])));
-    assertThrows(IllegalStateException.class, () -> cipher.encrypt(AAD, token()));
+    var token = token();
+    assertThrows(IllegalStateException.class, () -> cipher.encrypt(AAD, token));
   }
 
   @Test
   void aConfiguredKeyThatIsNotThirtyTwoBytesOfBase64IsNotUsable() {
     var cipher = new SessionCipher(Optional.of("not-base64!!"));
     assertFalse(cipher.hasKey());
-    assertThrows(IllegalStateException.class, () -> cipher.encrypt(AAD, token()));
+    var token = token();
+    assertThrows(IllegalStateException.class, () -> cipher.encrypt(AAD, token));
 
     var shortKey = new SessionCipher(Optional.of(Base64.getEncoder().encodeToString(new byte[16])));
     assertFalse(shortKey.hasKey());

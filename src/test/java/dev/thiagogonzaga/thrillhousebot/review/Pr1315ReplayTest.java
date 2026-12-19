@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -37,6 +36,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Replays the four review rounds of devops-thiago/ThrillhouseBot#1315 (#1319): every round runs the
@@ -69,7 +70,7 @@ import org.junit.jupiter.api.Test;
 class Pr1315ReplayTest {
 
   private static final Path PR1315 = Path.of("src/test/resources/followup/pr1315");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -295,7 +296,11 @@ class Pr1315ReplayTest {
     // The pipeline scopes statuses over the same list the prompt numbered.
     assertEquals(
         listing.findings(), FollowUpAnalyzer.listedPreviousFindings(ctx, lineResolver, BOT));
-    var raw = new ReviewResponse(raised, answer(listing, effectiveStatuses, resolves), null);
+    var raw =
+        ReviewResponse.builder()
+            .findings(raised)
+            .previousFindingsStatus(answer(listing, effectiveStatuses, resolves))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(

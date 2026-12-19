@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Older rounds' open findings are put back to the model each round (#1316), and its answer can
@@ -46,7 +47,7 @@ import org.junit.jupiter.api.Test;
  */
 class OlderRoundRecheckTest {
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -205,7 +206,7 @@ class OlderRoundRecheckTest {
           new ReviewResponse.PreviousFindingStatus(
               i + 1, resolves.test(finding) ? "resolved" : "unresolved", "note", keyOf(finding)));
     }
-    var raw = new ReviewResponse(raised, statuses, null);
+    var raw = ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -231,7 +232,7 @@ class OlderRoundRecheckTest {
    */
   @Test
   void aDocsFindingFixedInTheDocumentIsAskedAgainAndClosed() {
-    var round1 = new ReviewResponse(List.of(DOCS_MISMATCH), List.of(), null);
+    var round1 = ReviewResponse.builder().findings(List.of(DOCS_MISMATCH)).build();
     var nothingChanged = changedOnly(Set.of());
     var r2 =
         replay(
@@ -261,7 +262,7 @@ class OlderRoundRecheckTest {
   /** With its file and the document unchanged, nothing could bear out a resolved: it is held. */
   @Test
   void aDocsFindingWithNothingItNamesChangedIsHeldWithoutAsking() {
-    var round1 = new ReviewResponse(List.of(DOCS_MISMATCH), List.of(), null);
+    var round1 = ReviewResponse.builder().findings(List.of(DOCS_MISMATCH)).build();
     var r2 =
         replay(
             List.of(round1),
@@ -292,7 +293,7 @@ class OlderRoundRecheckTest {
    */
   @Test
   void aRoundOneDoubleCheckItemGetsAStatusEveryRoundAndADirectiveClosesIt() {
-    var round1 = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+    var round1 = ReviewResponse.builder().findings(List.of(DOUBLE_CHECK)).build();
     var unknown = DiffLineResolver.RoundChanges.NONE;
     var priors = new ArrayList<ReviewResponse>(List.of(round1));
     for (var line = 142; line <= 144; line++) {

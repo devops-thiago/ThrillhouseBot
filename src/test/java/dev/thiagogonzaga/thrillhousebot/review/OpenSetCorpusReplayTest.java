@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -43,6 +42,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Replays the newest review round of four ThrillhouseBot-test pull requests (#292, #298, #303,
@@ -78,7 +79,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class OpenSetCorpusReplayTest {
 
   private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -122,12 +123,12 @@ class OpenSetCorpusReplayTest {
     var rounds = new ArrayList<ReviewResponse>();
     var heads = new TreeSet<String>();
     for (var round : root.get("rounds")) {
-      heads.add(round.get("head").asText());
+      heads.add(round.get("head").asString());
       var findings = new ArrayList<ReviewResponse.Finding>();
       for (var finding : round.get("findings")) {
         findings.add(MAPPER.treeToValue(finding, ReviewResponse.Finding.class));
       }
-      rounds.add(new ReviewResponse(findings, List.of(), null));
+      rounds.add(ReviewResponse.builder().findings(findings).build());
     }
     assertEquals(1, heads.size(), "every round reviewed one head");
     var threads = new ArrayList<PostedThread>();
@@ -142,9 +143,9 @@ class OpenSetCorpusReplayTest {
     var thread =
         new PostedThread(
             node.get("id").asLong(),
-            node.get("path").asText(),
-            node.get("title").asText(),
-            node.get("marker").asText(),
+            node.get("path").asString(),
+            node.get("title").asString(),
+            node.get("marker").asString(),
             node.get("round").asInt());
     var position = SuggestionFormatter.parseFindingMarker(thread.marker()).orElseThrow();
     var finding = rounds.get(thread.round()).findings().get(position - 1);
@@ -212,12 +213,12 @@ class OpenSetCorpusReplayTest {
    * Runs the newest round of {@code pullRequest} over the rounds before it: the status screen, the
    * open-thread guard and the verdict, as the pipeline runs them, then each surface's text.
    */
-  private Replayed replayNewestRound(PullRequest pullRequest) throws IOException {
+  private Replayed replayNewestRound(PullRequest pullRequest) {
     return replayRound(pullRequest, pullRequest.rounds().size() - 1);
   }
 
   /** As {@link #replayNewestRound}, for the round at {@code newest} over the rounds before it. */
-  private Replayed replayRound(PullRequest pullRequest, int newest) throws IOException {
+  private Replayed replayRound(PullRequest pullRequest, int newest) {
     return replayRound(pullRequest, newest, BlockingStrictness.BALANCED, true);
   }
 
@@ -226,8 +227,7 @@ class OpenSetCorpusReplayTest {
    * the prompt lists as unresolved ({@code reports}) or saying nothing about any of them.
    */
   private Replayed replayRound(
-      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports)
-      throws IOException {
+      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports) {
     var verdict = verdict(pullRequest, keptRounds(pullRequest, newest), mode, reports);
     var result = verdict.result();
     return new Replayed(
@@ -264,7 +264,7 @@ class OpenSetCorpusReplayTest {
               "still there",
               SuggestionFormatter.findingKey(listed.file(), listed.line(), listed.title())));
     }
-    var raw = new ReviewResponse(raised, statuses, null);
+    var raw = ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -281,8 +281,7 @@ class OpenSetCorpusReplayTest {
   }
 
   /** The entries of the summary's manifest line for {@code result}, as the publisher writes it. */
-  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode)
-      throws IOException {
+  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode) {
     var line =
         FindingsManifest.render(
             PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result), mode));
@@ -291,8 +290,8 @@ class OpenSetCorpusReplayTest {
     for (var node : MAPPER.readTree(array)) {
       entries.add(
           new Entry(
-              node.get("key").asText(),
-              node.get("file").asText(),
+              node.get("key").asString(),
+              node.get("file").asString(),
               node.get("line").asInt(),
               node.get("thread").asBoolean(),
               node.get("carried").asBoolean()));
@@ -628,7 +627,7 @@ class OpenSetCorpusReplayTest {
 
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
-            new ReviewResponse(List.of(raised), List.of(), null),
+            ReviewResponse.builder().findings(List.of(raised)).build(),
             priorRounds,
             ctx.inlineComments(),
             ctx.lineResolver(),
@@ -729,7 +728,7 @@ class OpenSetCorpusReplayTest {
   void pr296sReplayListsTheCooldownFindingAsNewBesideTheOpenWebhookThread() throws IOException {
     var pullRequest = load(296);
     var rounds = new ArrayList<>(pullRequest.rounds());
-    rounds.add(new ReviewResponse(List.of(cooldown("medium", null)), List.of(), null));
+    rounds.add(ReviewResponse.builder().findings(List.of(cooldown("medium", null))).build());
 
     var replayed = replayRound(new PullRequest(rounds, pullRequest.threads()), rounds.size() - 1);
 
@@ -1010,8 +1009,8 @@ class OpenSetCorpusReplayTest {
             maintainer,
             "OWNER",
             "2026-11-20T00:00:00Z");
-    var priorRounds = List.of(new ReviewResponse(List.of(prior), List.of(), null));
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var priorRounds = List.of(ReviewResponse.builder().findings(List.of(prior)).build());
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
     var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
     var afterReply =
         new FollowUpAnalyzer(MAPPER)
@@ -1063,10 +1062,10 @@ class OpenSetCorpusReplayTest {
             "**" + thread.title() + "**\n\n" + thread.marker(),
             BOT_USER,
             null);
-    var priorRounds = List.of(new ReviewResponse(List.of(prior), List.of(), null));
+    var priorRounds = List.of(ReviewResponse.builder().findings(List.of(prior)).build());
     var ctx = context(priorRounds, List.of(raised), List.of(root));
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
-        new ReviewResponse(List.of(raised), List.of(), null),
+        ReviewResponse.builder().findings(List.of(raised)).build(),
         priorRounds,
         List.of(root),
         ctx.lineResolver(),
@@ -1128,13 +1127,13 @@ class OpenSetCorpusReplayTest {
       var ctx = context(priorRounds, raised, threadsOf(pullRequest, kept));
       var guarded =
           FollowUpAnalyzer.withoutOpenThreadDuplicates(
-              new ReviewResponse(raised, List.of(), null),
+              ReviewResponse.builder().findings(raised).build(),
               priorRounds,
               ctx.inlineComments(),
               ctx.lineResolver(),
               Map.of(),
               BOT);
-      kept.add(new ReviewResponse(guarded.findings(), List.of(), null));
+      kept.add(ReviewResponse.builder().findings(guarded.findings()).build());
     }
     return kept;
   }
@@ -1189,7 +1188,7 @@ class OpenSetCorpusReplayTest {
     var kept =
         new FollowUpAnalyzer(MAPPER)
             .dropRepliedDuplicates(
-                new ReviewResponse(List.of(pagination), List.of(), null),
+                ReviewResponse.builder().findings(List.of(pagination)).build(),
                 ctx.priorAiResponseJsons(),
                 ctx.inlineComments(),
                 BOT,
@@ -1279,9 +1278,10 @@ class OpenSetCorpusReplayTest {
     for (var risk : List.of("high", "critical")) {
       // Both at the same blocking grade: a copy rated above the open thread is posted anyway.
       var priorRounds =
-          List.of(new ReviewResponse(List.of(regraded(earlier, risk, "high")), List.of(), null));
+          List.of(
+              ReviewResponse.builder().findings(List.of(regraded(earlier, risk, "high"))).build());
       var raised = regraded(later, risk, "high");
-      var response = new ReviewResponse(List.of(raised), List.of(), null);
+      var response = ReviewResponse.builder().findings(List.of(raised)).build();
       var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
 
       var guarded =

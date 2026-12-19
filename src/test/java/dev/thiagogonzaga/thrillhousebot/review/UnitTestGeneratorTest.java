@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -127,10 +127,10 @@ class UnitTestGeneratorTest {
         config,
         projectStackResolver,
         testAssistant,
-        new UnitTestGenerationParser(new ObjectMapper()),
+        new UnitTestGenerationParser(TestMappers.strict()),
         new SuggestionFormatter(),
         sessionPersistence,
-        new FollowUpAnalyzer(new ObjectMapper()),
+        new FollowUpAnalyzer(TestMappers.strict()),
         mock(ReviewTokenLedger.class),
         botIdentity);
   }
@@ -812,7 +812,7 @@ class UnitTestGeneratorTest {
     // runs on inputs written by earlier versions of the bot. A command that worked before this
     // enrichment existed must not start failing because reading its context threw.
     var brokenAnalyzer =
-        new FollowUpAnalyzer(new ObjectMapper()) {
+        new FollowUpAnalyzer(TestMappers.strict()) {
           @Override
           public List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse>
               parsePreviousResponses(List<String> priorAiResponseJsons) {
@@ -830,7 +830,7 @@ class UnitTestGeneratorTest {
             config,
             projectStackResolver,
             testAssistant,
-            new UnitTestGenerationParser(new ObjectMapper()),
+            new UnitTestGenerationParser(TestMappers.strict()),
             new SuggestionFormatter(),
             sessionPersistence,
             brokenAnalyzer,

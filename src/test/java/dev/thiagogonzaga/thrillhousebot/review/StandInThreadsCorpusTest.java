@@ -18,8 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -40,6 +39,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #1631 on the corpus: the open threads of round 20 that report a {@code ${VAR}} or {@code
@@ -59,7 +60,7 @@ class StandInThreadsCorpusTest {
 
   private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
   private static final Path THREADS = Path.of("src/test/resources/followup/stand-in-threads.json");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -230,25 +231,25 @@ class StandInThreadsCorpusTest {
       for (var finding : round.get("findings")) {
         findings.add(MAPPER.treeToValue(finding, ReviewResponse.Finding.class));
       }
-      rounds.add(new ReviewResponse(findings, List.of(), null));
+      rounds.add(ReviewResponse.builder().findings(findings).build());
     }
     var threads = new ArrayList<PostedThread>();
     for (var thread : corpus.get("threads")) {
       threads.add(
           new PostedThread(
               thread.get("id").asLong(),
-              thread.get("path").asText(),
-              thread.get("title").asText(),
-              thread.get("marker").asText(),
+              thread.get("path").asString(),
+              thread.get("title").asString(),
+              thread.get("marker").asString(),
               thread.get("round").asInt()));
     }
     var entry = fixtureEntry(number);
     var files = new TreeMap<String, List<String>>();
     for (var file : entry.get("files")) {
-      assertEquals("added", file.get("status").asText());
+      assertEquals("added", file.get("status").asString());
       var lines = new ArrayList<String>();
-      file.get("lines").forEach(line -> lines.add(line.asText()));
-      files.put(file.get("path").asText(), lines);
+      file.get("lines").forEach(line -> lines.add(line.asString()));
+      files.put(file.get("path").asString(), lines);
     }
     var ranges = new HashMap<Long, int[]>();
     for (var range : entry.get("threads")) {
@@ -314,13 +315,13 @@ class StandInThreadsCorpusTest {
       var ctx = context(priorRounds, raised, threadsOf(pullRequest, kept), Map.of());
       var guarded =
           FollowUpAnalyzer.withoutOpenThreadDuplicates(
-              new ReviewResponse(raised, List.of(), null),
+              ReviewResponse.builder().findings(raised).build(),
               priorRounds,
               ctx.inlineComments(),
               ctx.lineResolver(),
               Map.of(),
               BOT);
-      kept.add(new ReviewResponse(guarded.findings(), List.of(), null));
+      kept.add(ReviewResponse.builder().findings(guarded.findings()).build());
     }
     return kept;
   }
@@ -370,7 +371,11 @@ class StandInThreadsCorpusTest {
     }
     var result =
         new VerdictBuilder(new PrSummaryGenerator(false), new FollowUpAnalyzer(MAPPER), BOT, mode)
-            .build(ctx, new ReviewResponse(raised, statuses, null), CI_CLEAR, PLAN);
+            .build(
+                ctx,
+                ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build(),
+                CI_CLEAR,
+                PLAN);
     return new Replayed(result, previous, comments);
   }
 
@@ -403,25 +408,27 @@ class StandInThreadsCorpusTest {
     return kept.stream()
         .map(
             round ->
-                new ReviewResponse(
-                    round.findings().stream()
-                        .map(
-                            f ->
-                                quotes.containsKey(FollowUpRounds.key(f))
-                                    ? ReviewResponse.Finding.builder()
-                                        .risk(f.risk())
-                                        .confidence(f.confidence())
-                                        .file(f.file())
-                                        .line(f.line())
-                                        .title(f.title())
-                                        .description(f.description())
-                                        .suggestionOld(quotes.get(FollowUpRounds.key(f)))
-                                        .suggestionNew(f.suggestionNew())
-                                        .build()
-                                    : f)
-                        .toList(),
-                    round.previousFindingsStatus(),
-                    round.summary()))
+                ReviewResponse.builder()
+                    .findings(
+                        round.findings().stream()
+                            .map(
+                                f ->
+                                    quotes.containsKey(FollowUpRounds.key(f))
+                                        ? ReviewResponse.Finding.builder()
+                                            .risk(f.risk())
+                                            .confidence(f.confidence())
+                                            .file(f.file())
+                                            .line(f.line())
+                                            .title(f.title())
+                                            .description(f.description())
+                                            .suggestionOld(quotes.get(FollowUpRounds.key(f)))
+                                            .suggestionNew(f.suggestionNew())
+                                            .build()
+                                        : f)
+                            .toList())
+                    .previousFindingsStatus(round.previousFindingsStatus())
+                    .summary(round.summary())
+                    .build())
         .toList();
   }
 

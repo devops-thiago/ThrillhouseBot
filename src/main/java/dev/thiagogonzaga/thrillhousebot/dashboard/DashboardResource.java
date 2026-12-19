@@ -80,25 +80,36 @@ public class DashboardResource {
         + "'";
   }
 
-  private static String costsByModel(String scopeWhere) {
-    return "SELECT s.model as model, COUNT(s) as "
-        + KEY_COUNT
-        + ", SUM(s.cost) as "
-        + KEY_COST
-        + ", SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens "
-        + fromCompletedSince(scopeWhere)
-        + " GROUP BY s.model ORDER BY SUM(s.cost) DESC";
-  }
+  /** The by-model columns of {@code /costs}, and the sum its rows are ordered by. */
+  private static final String COST_COLUMNS =
+      "SUM(s.cost) as "
+          + KEY_COST
+          + ", SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens";
 
-  private static String tokensByModel(String scopeWhere) {
+  private static final String COST_ORDER = "SUM(s.cost)";
+
+  /** The by-model columns of {@code /tokens}, and the sum its rows are ordered by. */
+  private static final String TOKEN_COLUMNS =
+      "SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens, "
+          + "SUM(s.inputTokens + s.outputTokens) as "
+          + KEY_TOTAL_TOKENS;
+
+  private static final String TOKEN_ORDER = "SUM(s.inputTokens + s.outputTokens)";
+
+  /**
+   * The completed sessions since {@code :since} in the caller's scope, one row per model: its
+   * count, then {@code columns}, the rows ordered by {@code order} descending.
+   */
+  private static String byModel(String columns, String order, String scopeWhere) {
     return "SELECT s.model as model, COUNT(s) as "
         + KEY_COUNT
-        + ", SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens, "
-        + "SUM(s.inputTokens + s.outputTokens) as "
-        + KEY_TOTAL_TOKENS
+        + ", "
+        + columns
         + " "
         + fromCompletedSince(scopeWhere)
-        + " GROUP BY s.model ORDER BY SUM(s.inputTokens + s.outputTokens) DESC";
+        + " GROUP BY s.model ORDER BY "
+        + order
+        + " DESC";
   }
 
   private static String summaryTotalCost(String scopeWhere) {
@@ -297,28 +308,14 @@ public class DashboardResource {
           default -> Instant.now().minus(30, ChronoUnit.DAYS);
         });
 
-    var params = new HashMap<String, Object>();
-    params.put(PARAM_SINCE, since);
-    var where = scope(sessionToken, installation).where("s", params);
-    List<Map<String, Object>> rows =
-        reviewSessionRepository.find(costsByModel(where), params).project(Map.class).list();
+    var rows = rowsByModel(sessionToken, installation, since, COST_COLUMNS, COST_ORDER);
 
     var totalCost =
         rows.stream()
             .mapToDouble(r -> ((Number) r.getOrDefault(KEY_COST, 0.0)).doubleValue())
             .sum();
 
-    return Response.ok(
-            Map.of(
-                PARAM_PERIOD,
-                period,
-                KEY_SINCE,
-                since.toString(),
-                KEY_TOTAL_COST,
-                totalCost,
-                "byModel",
-                rows))
-        .build();
+    return byModelResponse(period, since, KEY_TOTAL_COST, totalCost, rows);
   }
 
   @GET
@@ -338,25 +335,39 @@ public class DashboardResource {
           default -> Instant.now().minus(30, ChronoUnit.DAYS);
         });
 
-    var params = new HashMap<String, Object>();
-    params.put(PARAM_SINCE, since);
-    var where = scope(sessionToken, installation).where("s", params);
-    List<Map<String, Object>> rows =
-        reviewSessionRepository.find(tokensByModel(where), params).project(Map.class).list();
+    var rows = rowsByModel(sessionToken, installation, since, TOKEN_COLUMNS, TOKEN_ORDER);
 
     var totalTokens =
         rows.stream()
             .mapToLong(r -> ((Number) r.getOrDefault(KEY_TOTAL_TOKENS, 0L)).longValue())
             .sum();
 
+    return byModelResponse(period, since, KEY_TOTAL_TOKENS, totalTokens, rows);
+  }
+
+  /** The {@link #byModel} rows of the caller's sessions since {@code since}. */
+  private List<Map<String, Object>> rowsByModel(
+      String sessionToken, Long installation, Instant since, String columns, String order) {
+    var params = new HashMap<String, Object>();
+    params.put(PARAM_SINCE, since);
+    var where = scope(sessionToken, installation).where("s", params);
+    return reviewSessionRepository
+        .find(byModel(columns, order, where), params)
+        .project(Map.class)
+        .list();
+  }
+
+  /** The answer of {@code /costs} and {@code /tokens}: the period, its start, a total, the rows. */
+  private static Response byModelResponse(
+      String period, Instant since, String totalKey, Object total, List<Map<String, Object>> rows) {
     return Response.ok(
             Map.of(
                 PARAM_PERIOD,
                 period,
                 KEY_SINCE,
                 since.toString(),
-                KEY_TOTAL_TOKENS,
-                totalTokens,
+                totalKey,
+                total,
                 "byModel",
                 rows))
         .build();

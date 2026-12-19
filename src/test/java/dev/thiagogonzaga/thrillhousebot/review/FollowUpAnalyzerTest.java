@@ -20,7 +20,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -56,7 +56,7 @@ class FollowUpAnalyzerTest {
   private static final FollowUpAnalyzer.Threads RATED =
       new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   private static final String BOT = "thrillhousebot";
 
@@ -280,18 +280,18 @@ class FollowUpAnalyzerTest {
   void dropRepliedDuplicatesShouldTolerateNullPriorList() {
     var comments = List.of(comment(100L, null, "src/B.java", "**MEDIUM — X**", BOT));
     var withFinding =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(5)
-                    .title("X")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(5)
+                        .title("X")
+                        .description("d")
+                        .build()))
+            .build();
 
     assertSame(
         withFinding,
@@ -328,18 +328,18 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Declining.", "maintainer"));
     var reRaised =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("app/src/B.java")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("app/src/B.java")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build()))
+            .build();
 
     var result =
         analyzer.dropRepliedDuplicates(
@@ -374,23 +374,23 @@ class FollowUpAnalyzerTest {
                 BOT),
             comment(101L, 100L, "src/Dedup.java", "fromString never returns null.", "maintainer"));
     var paraphrased =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/Dedup.java")
-                    .line(115)
-                    .title(
-                        "Potential NullPointerException if risk string is not a recognized enum value")
-                    .description(
-                        "The merge method calls RiskLevel.fromString for each finding, then sorts the"
-                            + " resulting list. If risk contains an unexpected value, fromString may"
-                            + " return null. Sorting a list containing null throws"
-                            + " NullPointerException")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/Dedup.java")
+                        .line(115)
+                        .title(
+                            "Potential NullPointerException if risk string is not a recognized enum value")
+                        .description(
+                            "The merge method calls RiskLevel.fromString for each finding, then sorts the"
+                                + " resulting list. If risk contains an unexpected value, fromString may"
+                                + " return null. Sorting a list containing null throws"
+                                + " NullPointerException")
+                        .build()))
+            .build();
 
     var result =
         analyzer.dropRepliedDuplicates(
@@ -425,21 +425,21 @@ class FollowUpAnalyzerTest {
                 BOT),
             comment(101L, 100L, "src/Dedup.java", "fromString never returns null.", "maintainer"));
     var distinct =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/Dedup.java")
-                    .line(60)
-                    .title("Cluster anchor comparison misses chained duplicates")
-                    .description(
-                        "Deduplication only compares each finding to the first cluster member, so"
-                            + " chain duplicates beyond the tolerance from the anchor split into"
-                            + " several clusters and get posted more than once")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/Dedup.java")
+                        .line(60)
+                        .title("Cluster anchor comparison misses chained duplicates")
+                        .description(
+                            "Deduplication only compares each finding to the first cluster member, so"
+                                + " chain duplicates beyond the tolerance from the anchor split into"
+                                + " several clusters and get posted more than once")
+                        .build()))
+            .build();
 
     assertSame(
         distinct,
@@ -467,18 +467,19 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — SQL injection in query builder**", BOT),
             comment(101L, 100L, "src/B.java", "Declining for now.", "maintainer"));
     var distinct =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(42)
-                    .title("Missing null check on the response")
-                    .description("The response object may be null when the upstream call times out")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(42)
+                        .title("Missing null check on the response")
+                        .description(
+                            "The response object may be null when the upstream call times out")
+                        .build()))
+            .build();
 
     assertSame(
         distinct,
@@ -541,18 +542,18 @@ class FollowUpAnalyzerTest {
             comment(101L, 100L, "src/B.java", "Declining, by design.", "maintainer"),
             comment(200L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT));
     var reRaised =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build()))
+            .build();
 
     var result =
         analyzer.dropRepliedDuplicates(
@@ -583,32 +584,34 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Declining — guarded upstream.", "maintainer"));
     var reRaised =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(7)
-                    .title("Missing null check")
-                    .description("d")
-                    .build(),
-                ReviewResponse.Finding.builder()
-                    .risk("high")
-                    .confidence("high")
-                    .file("src/C.java")
-                    .line(30)
-                    .title("Genuinely new bug")
-                    .description("d")
-                    .build()),
-            List.of(),
-            ReviewResponse.Summary.builder()
-                .totalFindings(2)
-                .high(1)
-                .medium(1)
-                .overallAssessment("assessment")
-                .prPurpose("purpose")
-                .build());
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(7)
+                        .title("Missing null check")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("src/C.java")
+                        .line(30)
+                        .title("Genuinely new bug")
+                        .description("d")
+                        .build()))
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .totalFindings(2)
+                    .high(1)
+                    .medium(1)
+                    .overallAssessment("assessment")
+                    .prPurpose("purpose")
+                    .build())
+            .build();
 
     var result =
         analyzer.dropRepliedDuplicates(
@@ -634,18 +637,18 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "bot self-reply", BOT));
     var reRaised =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build()))
+            .build();
 
     assertSame(
         reRaised,
@@ -667,18 +670,18 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Not a real bug.", "fork-author", "CONTRIBUTOR"));
     var reRaised =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build()))
+            .build();
 
     assertSame(
         reRaised,
@@ -724,7 +727,7 @@ class FollowUpAnalyzerTest {
 
     var result =
         analyzer.dropRepliedDuplicates(
-            new ReviewResponse(List.of(sameTitle, reworded), List.of(), null),
+            ReviewResponse.builder().findings(List.of(sameTitle, reworded)).build(),
             List.of(PREVIOUS_JSON),
             comments,
             BOT_ID,
@@ -745,18 +748,18 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Declining, by design.", "maintainer"));
     var reRaised =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build()))
+            .build();
 
     var result =
         analyzer.dropRepliedDuplicates(
@@ -873,17 +876,17 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Declining.", "maintainer"));
     var fileless =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build()))
+            .build();
 
     assertSame(
         fileless,
@@ -903,34 +906,34 @@ class FollowUpAnalyzerTest {
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
             comment(101L, 100L, "src/B.java", "Declining.", "maintainer"));
     var different =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("critical")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(5)
-                    .title("Injection here")
-                    .description("d")
-                    .build(),
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(50)
-                    .title("Missing null check")
-                    .description("d")
-                    .build(),
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/Z.java")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("critical")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(5)
+                        .title("Injection here")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(50)
+                        .title("Missing null check")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/Z.java")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build()))
+            .build();
 
     assertSame(
         different,
@@ -951,33 +954,33 @@ class FollowUpAnalyzerTest {
             new GitHubReviewClient.PullRequestComment(
                 102L, 100L, "src/B.java", "anonymous reply", null));
     var response =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(5)
-                    .title("Missing null check")
-                    .description("d")
-                    .build(),
-                ReviewResponse.Finding.builder()
-                    .risk("critical")
-                    .confidence("high")
-                    .file("src/A.java")
-                    .line(11)
-                    .title("SQL injection again")
-                    .description("d")
-                    .build(),
-                ReviewResponse.Finding.builder()
-                    .risk("low")
-                    .confidence("high")
-                    .line(1)
-                    .title("No file")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(5)
+                        .title("Missing null check")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("critical")
+                        .confidence("high")
+                        .file("src/A.java")
+                        .line(11)
+                        .title("SQL injection again")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .confidence("high")
+                        .line(1)
+                        .title("No file")
+                        .description("d")
+                        .build()))
+            .build();
 
     assertSame(
         response,
@@ -1001,8 +1004,8 @@ class FollowUpAnalyzerTest {
             .title("t")
             .description("d")
             .build();
-    var withFinding = new ReviewResponse(List.of(finding), List.of(), null);
-    var noFindings = new ReviewResponse(List.of(), List.of(), null);
+    var withFinding = ReviewResponse.builder().findings(List.of(finding)).build();
+    var noFindings = ReviewResponse.builder().build();
     var comments = List.of(comment(1L, null, "f", "x", BOT));
 
     assertSame(
@@ -1260,8 +1263,8 @@ class FollowUpAnalyzerTest {
             .description("Desc")
             .build();
     var previousJson =
-        new ObjectMapper()
-            .writeValueAsString(new ReviewResponse(List.of(misPathed), List.of(), null));
+        TestMappers.strict()
+            .writeValueAsString(ReviewResponse.builder().findings(List.of(misPathed)).build());
     var reported = List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still"));
 
     var reportedRound = analyzer.supersedeVanished(previousJson, reported, resolver);
@@ -1525,29 +1528,31 @@ class FollowUpAnalyzerTest {
             .description("d")
             .build();
     var roundA =
-        new ReviewResponse(
-            List.of(a, b),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "no prior round")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(a, b))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "no prior round")))
+            .build();
     var roundB =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "Justified", "a fixture"),
-                new ReviewResponse.PreviousFindingStatus(2, "resolved", "fixed"),
-                new ReviewResponse.PreviousFindingStatus(0, "justified", "earlier round"),
-                new ReviewResponse.PreviousFindingStatus(3, "justified", "out of range")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "Justified", "a fixture"),
+                    new ReviewResponse.PreviousFindingStatus(2, "resolved", "fixed"),
+                    new ReviewResponse.PreviousFindingStatus(0, "justified", "earlier round"),
+                    new ReviewResponse.PreviousFindingStatus(3, "justified", "out of range")))
+            .build();
     var roundC =
-        new ReviewResponse(
-            List.of(c),
-            List.of(new ReviewResponse.PreviousFindingStatus(2, "justified", "intended")),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(c))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(2, "justified", "intended")))
+            .build();
     var roundD =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "by design")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "by design")))
+            .build();
 
     assertEquals(
         List.of(a, b, c),
@@ -1572,44 +1577,44 @@ class FollowUpAnalyzerTest {
     // newest-first: two zero-finding rounds close #1 (resolved) and #2 (justified); the effective
     // previous round raised #1..#3. #3 stays open.
     var roundC =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
     var roundB =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(2, "justified", "declined")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(2, "justified", "declined")))
+            .build();
     var roundA =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/A.java")
-                    .line(1)
-                    .title("1")
-                    .description("d")
-                    .build(),
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/B.java")
-                    .line(2)
-                    .title("2")
-                    .description("d")
-                    .build(),
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .confidence("high")
-                    .file("src/C.java")
-                    .line(3)
-                    .title("3")
-                    .description("d")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/A.java")
+                        .line(1)
+                        .title("1")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/B.java")
+                        .line(2)
+                        .title("2")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("high")
+                        .file("src/C.java")
+                        .line(3)
+                        .title("3")
+                        .description("d")
+                        .build()))
+            .build();
 
     assertEquals(
         Set.of(1, 2), FollowUpAnalyzer.settledPreviousIds(List.of(roundC, roundB, roundA)));
@@ -2116,18 +2121,18 @@ class FollowUpAnalyzerTest {
     // target, not the pre-rename path. The backstop must resolve through renameTargets — as
     // supersedeVanished/addUnreportedVanished already do — or the finding escapes the hold (F5).
     var round =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .file("old/Moved.java")
-                    .line(5)
-                    .title("Still open")
-                    .description("d")
-                    .suggestionOld("movedFlagged()")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .file("old/Moved.java")
+                        .line(5)
+                        .title("Still open")
+                        .description("d")
+                        .suggestionOld("movedFlagged()")
+                        .build()))
+            .build();
     var resolver =
         new DiffLineResolver(Map.of("new/Moved.java", "@@ -5,1 +5,1 @@\n-old\n+movedFlagged()"));
     var renameTargets = Map.of("old/Moved.java", "new/Moved.java");
@@ -2151,18 +2156,18 @@ class FollowUpAnalyzerTest {
     // resolves at neither path — but the finding is unchanged and must still be held (F5), matching
     // addUnreportedVanished's pure-rename handling.
     var round =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("medium")
-                    .file("old/Pure.java")
-                    .line(5)
-                    .title("Still open")
-                    .description("d")
-                    .suggestionOld("unchanged()")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .file("old/Pure.java")
+                        .line(5)
+                        .title("Still open")
+                        .description("d")
+                        .suggestionOld("unchanged()")
+                        .build()))
+            .build();
     var resolver = new DiffLineResolver(Map.of());
     var renameTargets = Map.of("old/Pure.java", "");
 
@@ -3195,7 +3200,7 @@ class FollowUpAnalyzerTest {
 
   @Test
   void recheckShouldBeDisabledByConfig() {
-    var disabled = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var disabled = new FollowUpAnalyzer(TestMappers.strict(), false);
     var comments =
         raceThread(
             "Not changed — pause() is only ever called from the /pause command path, which runs"
@@ -3384,7 +3389,7 @@ class FollowUpAnalyzerTest {
         List.of(
             comment(700L, null, PAUSE_FILE, "**MEDIUM — " + RACE_TITLE + "**", BOT),
             comment(701L, 700L, PAUSE_FILE, "Won't fix, by design.", "fork-author", "CONTRIBUTOR"));
-    var recheckOff = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var recheckOff = new FollowUpAnalyzer(TestMappers.strict(), false);
 
     for (Supplier<String> code : List.<Supplier<String>>of(() -> DISPATCHING_DIFF, () -> "")) {
       assertEquals(
@@ -3612,7 +3617,7 @@ class FollowUpAnalyzerTest {
             "Not changed — pause() is only ever called from the /pause command path, which runs"
                 + " asynchronously on the review executor after the webhook has returned 200.");
 
-    var configured = new FollowUpAnalyzer(new ObjectMapper(), config);
+    var configured = new FollowUpAnalyzer(TestMappers.strict(), config);
 
     assertEquals(
         "justified",
@@ -3774,7 +3779,7 @@ class FollowUpAnalyzerTest {
 
   @Test
   void conversationDeclineShouldBeRecordedJustifiedWhenTheRecheckIsDisabled() {
-    var disabled = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var disabled = new FollowUpAnalyzer(TestMappers.strict(), false);
 
     var rechecked =
         disabled.recheckDeclines(
@@ -5843,7 +5848,7 @@ class FollowUpAnalyzerTest {
   }
 
   private static ReviewResponse roundOf(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(List.of(findings), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(findings)).build();
   }
 
   private static GitHubCommentClient.IssueComment clears(ReviewResponse.Finding finding, long id) {
@@ -5875,15 +5880,18 @@ class FollowUpAnalyzerTest {
   }
 
   private static ReviewResponse withCurrent(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .medium(findings.length)
-            .overallAssessment("a")
-            .prPurpose("p")
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .previousFindingsStatus(
+            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .medium(findings.length)
+                .overallAssessment("a")
+                .prPurpose("p")
+                .build())
+        .build();
   }
 
   private static List<String> titlesOf(ReviewResponse response) {
@@ -6058,7 +6066,7 @@ class FollowUpAnalyzerTest {
 
   @Test
   void keepsEverythingWithNothingToCompareAgainst() {
-    var empty = new ReviewResponse(List.of(), List.of(), null);
+    var empty = ReviewResponse.builder().build();
     assertSame(
         empty,
         FollowUpAnalyzer.withoutPreviouslyLitigated(
@@ -6708,7 +6716,7 @@ class FollowUpAnalyzerTest {
     assertEquals(
         MODEL_REASON,
         modelUnresolved(
-                new FollowUpAnalyzer(new ObjectMapper(), false), MODEL_REASON, RACE_WRONG_DECLINE)
+                new FollowUpAnalyzer(TestMappers.strict(), false), MODEL_REASON, RACE_WRONG_DECLINE)
             .get(0)
             .note());
   }
@@ -6859,7 +6867,7 @@ class FollowUpAnalyzerTest {
     assertStands(
         race(
             raceBackstop(
-                new FollowUpAnalyzer(new ObjectMapper(), false),
+                new FollowUpAnalyzer(TestMappers.strict(), false),
                 threads,
                 () -> "+counter.bump();")));
   }
@@ -7086,8 +7094,8 @@ class FollowUpAnalyzerTest {
             .title("Missing null check")
             .description("d")
             .build();
-    var roundOne = new ReviewResponse(List.of(raised), List.of(), null);
-    var roundTwo = new ReviewResponse(List.of(other), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(raised)).build();
+    var roundTwo = ReviewResponse.builder().findings(List.of(other)).build();
     var threads = new ArrayList<GitHubReviewClient.PullRequestComment>();
     threads.add(keyedRoot(100L, raised, raised, 1));
     threads.add(keyedRoot(200L, other, other, 1));
@@ -7095,7 +7103,7 @@ class FollowUpAnalyzerTest {
 
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
-            new ReviewResponse(List.of(moved), List.of(), null),
+            ReviewResponse.builder().findings(List.of(moved)).build(),
             List.of(roundTwo, roundOne),
             threads,
             resolver,
@@ -7162,8 +7170,8 @@ class FollowUpAnalyzerTest {
             .title("Missing null check")
             .description("d")
             .build();
-    var roundOne = new ReviewResponse(List.of(raised), List.of(), null);
-    var roundTwo = new ReviewResponse(List.of(unrelated), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(raised)).build();
+    var roundTwo = ReviewResponse.builder().findings(List.of(unrelated)).build();
     var threads =
         List.of(
             keyedRoot(100L, raised, other, 1),
@@ -7347,18 +7355,18 @@ class FollowUpAnalyzerTest {
   void anEarlierRoundFindingARoundRecordedClosedIsNotCarriedAgain() {
     var roundOne = analyzer.parsePreviousResponses(List.of(PREVIOUS_JSON)).get(0);
     var roundTwo =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("low")
-                    .file("src/C.java")
-                    .line(1)
-                    .title("New")
-                    .description("n")
-                    .build()),
-            List.of(),
-            null,
-            List.of(roundOne.findings().get(0)));
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .file("src/C.java")
+                        .line(1)
+                        .title("New")
+                        .description("n")
+                        .build()))
+            .closedEarlierRound(List.of(roundOne.findings().get(0)))
+            .build();
 
     var entries =
         analyzer.heldPreviousFindings(
@@ -7386,10 +7394,9 @@ class FollowUpAnalyzerTest {
             .description("d")
             .build();
     var stored =
-        new ObjectMapper()
+        TestMappers.strict()
             .writeValueAsString(
-                new ReviewResponse(List.of(), List.of(), null)
-                    .withClosedEarlierRound(List.of(finding)));
+                ReviewResponse.builder().build().withClosedEarlierRound(List.of(finding)));
 
     var read = analyzer.parsePreviousResponses(List.of(stored)).get(0);
 
@@ -7688,6 +7695,120 @@ class FollowUpAnalyzerTest {
     assertEquals("unresolved", rewritten.get(1).status());
   }
 
+  /** The model reported finding 1 twice, then finding 2. */
+  private static List<ReviewResponse.PreviousFindingStatus> findingOneReportedTwice(
+      String firstStatus) {
+    return List.of(
+        new ReviewResponse.PreviousFindingStatus(1, firstStatus, "first"),
+        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "again"),
+        new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present"));
+  }
+
+  /** A finding the model reported unresolved twice and a maintainer cleared is resolved once. */
+  @Test
+  void aConversationClearResolvesAFindingTheModelReportedTwiceOnce() {
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("unresolved"),
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.conversationClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
+  /** The same through a clear replied on the finding's own thread (#1066). */
+  @Test
+  void aThreadClearResolvesAFindingTheModelReportedTwiceOnce() {
+    var threads =
+        List.of(
+            SQL_THREAD,
+            comment(400L, 300L, "src/A.java", "@thrillhousebot resolved", "maintainer"));
+
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("unresolved"),
+            List.of(),
+            threads,
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.threadClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
+  /**
+   * The model reported finding 1 resolved and unresolved, and a maintainer cleared it: it is
+   * resolved once, under the clear's note, so its thread still gets the reply recording the clear.
+   */
+  @Test
+  void aClearedFindingTheModelAlsoReportedResolvedIsResolvedOnceUnderTheClearsNote() {
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("resolved"),
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.conversationClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
+  /** A clear resolves the unresolved entry and leaves a decline beside it as it is. */
+  @Test
+  void aClearLeavesADeclineOnTheSameFindingAsItIs() {
+    var rewritten =
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            findingOneReportedTwice("justified"),
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertEquals(
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "justified", "first"),
+            new ReviewResponse.PreviousFindingStatus(
+                1, "resolved", FollowUpAnalyzer.conversationClearedNote(BOT_ID)),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present")),
+        rewritten);
+  }
+
+  /** A clear changes nothing about a finding the model reported only resolved. */
+  @Test
+  void aClearLeavesAFindingTheModelReportedResolvedOnlyAsItIs() {
+    var statuses =
+        List.of(
+            new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"),
+            new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed again"),
+            new ReviewResponse.PreviousFindingStatus(2, "unresolved", "still present"));
+
+    assertSame(
+        statuses,
+        analyzer.clearNamedInConversation(
+            previousFindings(),
+            statuses,
+            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            BOT_ID,
+            KnownWriters.ALL));
+  }
+
   @Test
   void anEarlierRoundFindingDeclinedFromTheConversationIsJustified() {
     var entries =
@@ -7721,7 +7842,7 @@ class FollowUpAnalyzerTest {
   void anEarlierRoundConversationDeclineTheCodeContradictsIsHeld() {
     var held =
         analyzer.heldPreviousFindings(
-            List.of(new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
+            List.of(ReviewResponse.builder().findings(RACE_PREVIOUS).build()),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             declinesRace(ASYNC_AFTER_ACK),
@@ -7741,9 +7862,9 @@ class FollowUpAnalyzerTest {
   @Test
   void anEarlierRoundConversationDeclineStandsWhenTheRecheckIsOff() {
     var held =
-        new FollowUpAnalyzer(new ObjectMapper(), false)
+        new FollowUpAnalyzer(TestMappers.strict(), false)
             .heldPreviousFindings(
-                List.of(new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
+                List.of(ReviewResponse.builder().findings(RACE_PREVIOUS).build()),
                 null,
                 new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
                 declinesRace(ASYNC_AFTER_ACK),
@@ -7793,8 +7914,8 @@ class FollowUpAnalyzerTest {
     var held =
         analyzer.heldPreviousFindings(
             List.of(
-                new ReviewResponse(RACE_PREVIOUS, List.of(), null),
-                new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
+                ReviewResponse.builder().findings(RACE_PREVIOUS).build(),
+                ReviewResponse.builder().findings(RACE_PREVIOUS).build()),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
             declinesRace(ASYNC_AFTER_ACK),
@@ -7813,7 +7934,7 @@ class FollowUpAnalyzerTest {
   void aStandingDeclineFoundOnlyByTitleCarriesNoThreadToResolve() {
     var held =
         analyzer.heldPreviousFindings(
-            List.of(new ReviewResponse(RACE_PREVIOUS, List.of(), null)),
+            List.of(ReviewResponse.builder().findings(RACE_PREVIOUS).build()),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(
                 raceThread(
@@ -7866,7 +7987,7 @@ class FollowUpAnalyzerTest {
     var statuses = raceStatuses(RACE_STANDING_DECLINE);
 
     assertTrue(
-        new FollowUpAnalyzer(new ObjectMapper(), false)
+        new FollowUpAnalyzer(TestMappers.strict(), false)
             .survivingEarlierRoundDeclines(
                 statuses, threads, BOT_ID, KnownWriters.ALL, () -> "+counter.bump();")
             .isEmpty(),
@@ -7954,13 +8075,13 @@ class FollowUpAnalyzerTest {
             .title("Possible null user before logging")
             .description("d")
             .build();
-    var roundOne = new ReviewResponse(List.of(item), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(item)).build();
 
     assertTrue(FollowUpAnalyzer.replacedThisRound(null, List.of(inline), RATED).isEmpty());
     var now =
         FollowUpAnalyzer.replacedThisRound(Arrays.asList(null, roundOne), List.of(inline), RATED);
     assertSame(inline, now.get(item));
-    var roundTwo = new ReviewResponse(List.of(inline), List.of(), null);
+    var roundTwo = ReviewResponse.builder().findings(List.of(inline)).build();
     assertTrue(
         FollowUpAnalyzer.replacedThisRound(List.of(roundTwo, roundOne), List.of(inline), RATED)
             .isEmpty(),
@@ -7989,9 +8110,9 @@ class FollowUpAnalyzerTest {
             .build();
     // One finding object stored in two rounds: round two replaced the first copy, and nothing after
     // round three replaced the second, so this round's finding replaces that one.
-    var roundOne = new ReviewResponse(List.of(item), List.of(), null);
-    var roundTwo = new ReviewResponse(List.of(inline), List.of(), null);
-    var roundThree = new ReviewResponse(List.of(item), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(item)).build();
+    var roundTwo = ReviewResponse.builder().findings(List.of(inline)).build();
+    var roundThree = ReviewResponse.builder().findings(List.of(item)).build();
     var threads =
         new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
@@ -8109,7 +8230,7 @@ class FollowUpAnalyzerTest {
     assertFalse(
         replacesWhenRatedForAThread(anotherKey, item),
         "a thread about another key is another defect at any rating");
-    var roundOne = new ReviewResponse(List.of(LISTED), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(LISTED)).build();
     assertEquals(
         Map.of(LISTED, lowerThread),
         FollowUpAnalyzer.replacedThisRound(List.of(roundOne), List.of(lowerThread), RATED));
@@ -8126,7 +8247,7 @@ class FollowUpAnalyzerTest {
             .title("Missing null check")
             .description("may NPE")
             .build();
-    var roundOne = new ReviewResponse(List.of(LISTED, inline), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(LISTED, inline)).build();
     var lessSevere =
         ReviewResponse.Finding.builder()
             .risk("low")
@@ -8173,31 +8294,31 @@ class FollowUpAnalyzerTest {
   private List<FollowUpAnalyzer.HeldPrevious> fixCheckOver(
       String suggestionNew, String aPatch, Map<String, String> renames) {
     var roundOne =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("critical")
-                    .file("src/A.java")
-                    .line(10)
-                    .title("SQL injection")
-                    .description("raw query")
-                    .suggestionOld("String q = base + id;")
-                    .suggestionNew(suggestionNew)
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("critical")
+                        .file("src/A.java")
+                        .line(10)
+                        .title("SQL injection")
+                        .description("raw query")
+                        .suggestionOld("String q = base + id;")
+                        .suggestionNew(suggestionNew)
+                        .build()))
+            .build();
     var roundTwo =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("low")
-                    .file("src/C.java")
-                    .line(1)
-                    .title("New")
-                    .description("n")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .file("src/C.java")
+                        .line(1)
+                        .title("New")
+                        .description("n")
+                        .build()))
+            .build();
     return analyzer.heldPreviousFindings(
         List.of(roundTwo, roundOne),
         List.of(),
@@ -8293,45 +8414,45 @@ class FollowUpAnalyzerTest {
   @Test
   void aCopyStaysHeldUntilItsOwnSuggestedFixLands() {
     var roundOne =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("high")
-                    .file("src/A.java")
-                    .line(10)
-                    .title("SQL injection")
-                    .description("raw query")
-                    .suggestionOld("String q = base + id;")
-                    .suggestionNew("requireNumeric(id);\nString q = base + id;")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .file("src/A.java")
+                        .line(10)
+                        .title("SQL injection")
+                        .description("raw query")
+                        .suggestionOld("String q = base + id;")
+                        .suggestionNew("requireNumeric(id);\nString q = base + id;")
+                        .build()))
+            .build();
     var roundTwo =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("critical")
-                    .file("src/A.java")
-                    .line(11)
-                    .title("SQL injection")
-                    .description("raw query")
-                    .suggestionOld("String q = base + id;")
-                    .suggestionNew("validateWithAllowList(id);\nString q = base + id;")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("critical")
+                        .file("src/A.java")
+                        .line(11)
+                        .title("SQL injection")
+                        .description("raw query")
+                        .suggestionOld("String q = base + id;")
+                        .suggestionNew("validateWithAllowList(id);\nString q = base + id;")
+                        .build()))
+            .build();
     var roundThree =
-        new ReviewResponse(
-            List.of(
-                ReviewResponse.Finding.builder()
-                    .risk("low")
-                    .file("src/C.java")
-                    .line(1)
-                    .title("New")
-                    .description("n")
-                    .build()),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .file("src/C.java")
+                        .line(1)
+                        .title("New")
+                        .description("n")
+                        .build()))
+            .build();
 
     var entries =
         analyzer.heldPreviousFindings(

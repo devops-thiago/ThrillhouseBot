@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -1491,7 +1491,7 @@ class ReviewContextLoaderTest {
           projectStackResolver,
           diffFormatter,
           labeler,
-          new FollowUpAnalyzer(new ObjectMapper()),
+          new FollowUpAnalyzer(TestMappers.strict()),
           new BugFixContextResolver(commentClient),
           configKeyContextResolver,
           patchCoverageResolver,
@@ -1784,9 +1784,9 @@ class ReviewContextLoaderTest {
     void anOlderDescriptionFindingWhoseQuoteTheDescriptionDroppedIsNumbered(boolean replied)
         throws Exception {
       var olderRound =
-          new ObjectMapper()
+          TestMappers.strict()
               .writeValueAsString(
-                  new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null));
+                  ReviewResponse.builder().findings(List.of(Pr1647Fixture.FINDING)).build());
       stubLoad(List.of(POSTED_ROUND_JSON, olderRound));
       when(sessionPersistence.findAllPriorCommitShas(any(), eq(1), anyLong()))
           .thenReturn(List.of("midsha1", "oldsha1"));
@@ -2543,34 +2543,34 @@ class ReviewContextLoaderTest {
           """;
       var parsed =
           List.of(
-              new ReviewResponse(
-                  List.of(
-                      ReviewResponse.Finding.builder()
-                          .risk("medium")
-                          .confidence("high")
-                          .file("a.java")
-                          .line(1)
-                          .title("T")
-                          .description("d")
-                          .suggestionOld("o")
-                          .suggestionNew("n")
-                          .build()),
-                  List.of(),
-                  null),
-              new ReviewResponse(
-                  List.of(
-                      ReviewResponse.Finding.builder()
-                          .risk("low")
-                          .confidence("high")
-                          .file("b.java")
-                          .line(2)
-                          .title("U")
-                          .description("d")
-                          .suggestionOld("o")
-                          .suggestionNew("n")
-                          .build()),
-                  List.of(),
-                  null));
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("medium")
+                              .confidence("high")
+                              .file("a.java")
+                              .line(1)
+                              .title("T")
+                              .description("d")
+                              .suggestionOld("o")
+                              .suggestionNew("n")
+                              .build()))
+                  .build(),
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("low")
+                              .confidence("high")
+                              .file("b.java")
+                              .line(2)
+                              .title("U")
+                              .description("d")
+                              .suggestionOld("o")
+                              .suggestionNew("n")
+                              .build()))
+                  .build());
       when(followUpAnalyzer.parsePreviousResponses(List.of(priorJson, olderJson)))
           .thenReturn(parsed);
       when(followUpAnalyzer.buildPreviousFindingsContext(
@@ -2694,7 +2694,7 @@ class ReviewContextLoaderTest {
           projectStackResolver,
           diffFormatter,
           labeler,
-          new FollowUpAnalyzer(new ObjectMapper()),
+          new FollowUpAnalyzer(TestMappers.strict()),
           new BugFixContextResolver(commentClient),
           configKeyContextResolver,
           patchCoverageResolver,
@@ -2886,7 +2886,7 @@ class ReviewContextLoaderTest {
      */
     @Test
     void carriedFindingsKeepTheIdsTheirOwnRoundGaveThem() {
-      var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+      var analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
       var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_TWO_FINDINGS_JSON));
       var previous = ctx.previousFindingsList();

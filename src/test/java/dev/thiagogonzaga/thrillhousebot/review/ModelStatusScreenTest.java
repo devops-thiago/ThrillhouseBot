@@ -20,8 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,6 +28,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #1322: a model status must echo the key of the finding listed under its id, and a "resolved" is
@@ -39,7 +40,7 @@ import org.junit.jupiter.api.Test;
 class ModelStatusScreenTest {
 
   private static final Path PR1315 = Path.of("src/test/resources/followup/pr1315");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
 
   private static List<ReviewResponse.Finding> round3() throws IOException {
     return MAPPER
@@ -283,19 +284,17 @@ class ModelStatusScreenTest {
             Map.of());
     var criteria = List.of(new ReviewResponse.CriterionVerdict("c", "met", "e"));
     var kept =
-        new ReviewResponse(
-            List.of(finding),
-            List.of(status(1, "resolved", keyOf(finding))),
-            null,
-            List.of(),
-            criteria);
+        ReviewResponse.builder()
+            .findings(List.of(finding))
+            .previousFindingsStatus(List.of(status(1, "resolved", keyOf(finding))))
+            .linkedIssueCriteria(criteria)
+            .build();
     var dropped =
-        new ReviewResponse(
-            List.of(finding),
-            List.of(status(1, "resolved", "deadbeef")),
-            null,
-            List.of(),
-            criteria);
+        ReviewResponse.builder()
+            .findings(List.of(finding))
+            .previousFindingsStatus(List.of(status(1, "resolved", "deadbeef")))
+            .linkedIssueCriteria(criteria)
+            .build();
 
     assertSame(kept, screen.screen(kept));
     var screened = screen.screen(dropped);

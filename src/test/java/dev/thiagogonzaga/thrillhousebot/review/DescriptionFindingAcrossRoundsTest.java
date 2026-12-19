@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -432,7 +432,7 @@ class DescriptionFindingAcrossRoundsTest {
     var third =
         new VerdictBuilder(
                 new PrSummaryGenerator(false),
-                new FollowUpAnalyzer(new ObjectMapper()),
+                new FollowUpAnalyzer(TestMappers.strict()),
                 FollowUpRounds.BOT,
                 BlockingStrictness.BALANCED)
             .build(
@@ -478,8 +478,8 @@ class DescriptionFindingAcrossRoundsTest {
             .build();
     var older =
         List.of(
-            new ReviewResponse(List.of(copy), List.of(), null),
-            new ReviewResponse(List.of(FINDING), List.of(), null));
+            ReviewResponse.builder().findings(List.of(copy)).build(),
+            ReviewResponse.builder().findings(List.of(FINDING)).build());
     var listing = new PriorListing(List.of(CODE, FINDING), List.of(0, 2), 1);
     var root =
         new GitHubReviewClient.PullRequestComment(
@@ -503,7 +503,7 @@ class DescriptionFindingAcrossRoundsTest {
             "OWNER");
 
     var text =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(
                 List.of(CODE),
                 true,

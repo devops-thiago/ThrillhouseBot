@@ -37,8 +37,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -93,6 +92,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Unit tests for {@link FindingPipeline}'s multi-call (map-reduce) path. */
 class FindingPipelineTest {
@@ -128,13 +129,13 @@ class FindingPipelineTest {
                 new TokenCounter()),
             deduplicator,
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -159,7 +160,7 @@ class FindingPipelineTest {
     // summary response unless it stubs its own.
     lenient()
         .when(aiReviewService.summarize(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
   }
 
   private static ReviewResponse.Finding finding(String file, String title) {
@@ -255,7 +256,7 @@ class FindingPipelineTest {
                 .patch("")
                 .build()),
         null,
-        List.of(new ReviewResponse(PRIOR, List.of(), null)));
+        List.of(ReviewResponse.builder().findings(PRIOR).build()));
   }
 
   /** A status for {@link #PRIOR}'s finding {@code id}, echoing its key as the prompt asks. */
@@ -316,7 +317,7 @@ class FindingPipelineTest {
         .thenAnswer(
             invocation -> {
               seen.add(Span.current().getSpanContext());
-              return new ReviewResponse(List.of(), List.of(), null);
+              return ReviewResponse.builder().build();
             });
 
     try (var _ = Span.wrap(review).makeCurrent()) {
@@ -350,11 +351,9 @@ class FindingPipelineTest {
     var unmet = new ReviewResponse.CriterionVerdict("c", "unmet", "batch 1");
     var met = new ReviewResponse.CriterionVerdict("c", "met", "batch 2");
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(
-            new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(List.of(unmet)));
+        .thenReturn(ReviewResponse.builder().build().withLinkedIssueCriteria(List.of(unmet)));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(
-            new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(List.of(met)));
+        .thenReturn(ReviewResponse.builder().build().withLinkedIssueCriteria(List.of(met)));
     var evidence =
         new ReviewEvidence(CitedLocationResolver.disabled(), ContextEvidenceResolver.disabled());
 
@@ -374,8 +373,7 @@ class FindingPipelineTest {
     var session = persistedSession();
     var verdicts = List.of(new ReviewResponse.CriterionVerdict("c", "unmet", "no size check"));
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(
-            new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(verdicts));
+        .thenReturn(ReviewResponse.builder().build().withLinkedIssueCriteria(verdicts));
     var evidence =
         new ReviewEvidence(CitedLocationResolver.disabled(), ContextEvidenceResolver.disabled());
 
@@ -419,10 +417,16 @@ class FindingPipelineTest {
         .thenReturn(Map.of(1, "b.java"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
-            new ReviewResponse(List.of(finding("a.java", "A")), List.of(batchOneStatus), null));
+            ReviewResponse.builder()
+                .findings(List.of(finding("a.java", "A")))
+                .previousFindingsStatus(List.of(batchOneStatus))
+                .build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(
-            new ReviewResponse(List.of(finding("b.java", "B")), List.of(batchTwoStatus), null));
+            ReviewResponse.builder()
+                .findings(List.of(finding("b.java", "B")))
+                .previousFindingsStatus(List.of(batchTwoStatus))
+                .build());
 
     var summary =
         ReviewResponse.Summary.builder()
@@ -433,7 +437,11 @@ class FindingPipelineTest {
             .build();
     var summaryStatuses = List.of(new ReviewResponse.PreviousFindingStatus(9, "resolved", "no"));
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), summaryStatuses, summary));
+        .thenReturn(
+            ReviewResponse.builder()
+                .previousFindingsStatus(summaryStatuses)
+                .summary(summary)
+                .build());
 
     var result =
         pipeline.run(
@@ -485,7 +493,7 @@ class FindingPipelineTest {
     // The shipped per-call budget: 48000 * 0.9 - 8192.
     when(budgetPlanner.perCallInputBudget()).thenReturn(35_008);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -494,7 +502,7 @@ class FindingPipelineTest {
             .prPurpose("does things")
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     pipeline.run(
         session,
@@ -548,7 +556,7 @@ class FindingPipelineTest {
             .build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(35_008);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -557,7 +565,7 @@ class FindingPipelineTest {
             .prPurpose("does things")
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     pipeline.run(
         session,
@@ -593,7 +601,7 @@ class FindingPipelineTest {
 
   /** A prior round that raised exactly {@code finding}. */
   private static ReviewResponse round(ReviewResponse.Finding finding) {
-    return new ReviewResponse(List.of(finding), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(finding)).build();
   }
 
   /** A write-capable maintainer's "@thrillhousebot resolved" comment on the PR conversation. */
@@ -659,17 +667,20 @@ class FindingPipelineTest {
     var plan = singleBatchPlan(batch("a.java"), List.of());
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(
-                    doubleCheckFinding("src/A.java", 12, "Reworded message drops the 30s floor"),
-                    finding("src/B.java", "Unrelated defect elsewhere")),
-                List.of(),
-                ReviewResponse.Summary.builder()
-                    .totalFindings(2)
-                    .medium(2)
-                    .overallAssessment("ok")
-                    .prPurpose("does things")
-                    .build()));
+            ReviewResponse.builder()
+                .findings(
+                    List.of(
+                        doubleCheckFinding(
+                            "src/A.java", 12, "Reworded message drops the 30s floor"),
+                        finding("src/B.java", "Unrelated defect elsewhere")))
+                .summary(
+                    ReviewResponse.Summary.builder()
+                        .totalFindings(2)
+                        .medium(2)
+                        .overallAssessment("ok")
+                        .prPurpose("does things")
+                        .build())
+                .build());
 
     var result =
         pipeline.run(
@@ -698,13 +709,13 @@ class FindingPipelineTest {
             .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(),
-                List.of(),
-                ReviewResponse.Summary.builder()
-                    .overallAssessment("ok")
-                    .prPurpose("does things")
-                    .build()));
+            ReviewResponse.builder()
+                .summary(
+                    ReviewResponse.Summary.builder()
+                        .overallAssessment("ok")
+                        .prPurpose("does things")
+                        .build())
+                .build());
     when(modelRouter.route(ctx.reviewableFiles())).thenReturn(Optional.of("cheap"));
 
     pipeline.run(
@@ -749,13 +760,13 @@ class FindingPipelineTest {
     var plan = singleBatchPlan(batch("a.java"), List.of());
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(),
-                List.of(),
-                ReviewResponse.Summary.builder()
-                    .overallAssessment("ok")
-                    .prPurpose("does things")
-                    .build()));
+            ReviewResponse.builder()
+                .summary(
+                    ReviewResponse.Summary.builder()
+                        .overallAssessment("ok")
+                        .prPurpose("does things")
+                        .build())
+                .build());
     var stepDown = new ReasoningStepDown(true, true);
     when(tokenLedger.reasoningStepDown(42L)).thenReturn(stepDown);
 
@@ -778,17 +789,19 @@ class FindingPipelineTest {
     var plan = singleBatchPlan(batch("a.java"), List.of());
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(
-                    doubleCheckFinding(
-                        "src/A.java",
-                        12,
-                        "Acceptance criterion 'at most 8 open listings per seller' is not enforced"
-                            + " by the linked issue's store"),
-                    doubleCheckFinding(
-                        "src/B.java", 3, "Acceptance criterion 'refunds are instant' is missing")),
-                List.of(),
-                null));
+            ReviewResponse.builder()
+                .findings(
+                    List.of(
+                        doubleCheckFinding(
+                            "src/A.java",
+                            12,
+                            "Acceptance criterion 'at most 8 open listings per seller' is not enforced"
+                                + " by the linked issue's store"),
+                        doubleCheckFinding(
+                            "src/B.java",
+                            3,
+                            "Acceptance criterion 'refunds are instant' is missing")))
+                .build());
 
     var result =
         pipeline.run(
@@ -816,18 +829,18 @@ class FindingPipelineTest {
       var session = persistedSession();
       when(aiReviewService.review(eq(session), any()))
           .thenReturn(
-              new ReviewResponse(
-                  List.of(
-                      ReviewResponse.Finding.builder()
-                          .risk("medium")
-                          .confidence("high")
-                          .file("src/A.java")
-                          .line(12)
-                          .title("Teto ignorado")
-                          .description(description)
-                          .build()),
-                  List.of(),
-                  null));
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("medium")
+                              .confidence("high")
+                              .file("src/A.java")
+                              .line(12)
+                              .title("Teto ignorado")
+                              .description(description)
+                              .build()))
+                  .build());
 
       var result =
           pipeline.run(
@@ -881,15 +894,16 @@ class FindingPipelineTest {
             .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(confident),
-                List.of(),
-                ReviewResponse.Summary.builder()
-                    .totalFindings(1)
-                    .critical(1)
-                    .overallAssessment("ok")
-                    .prPurpose("does things")
-                    .build()));
+            ReviewResponse.builder()
+                .findings(List.of(confident))
+                .summary(
+                    ReviewResponse.Summary.builder()
+                        .totalFindings(1)
+                        .critical(1)
+                        .overallAssessment("ok")
+                        .prPurpose("does things")
+                        .build())
+                .build());
 
     var result =
         pipeline.run(
@@ -941,7 +955,7 @@ class FindingPipelineTest {
 
     var single = ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.review(eq(single), any()))
-        .thenReturn(new ReviewResponse(List.of(hedged, unpinned), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(hedged, unpinned)).build());
     var singleResult =
         pipeline.run(
             single,
@@ -954,9 +968,9 @@ class FindingPipelineTest {
     var multi =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 2, "Big PR", "sha");
     when(aiReviewService.reviewBatch(eq(multi), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(hedged, unpinned), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(hedged, unpinned)).build());
     when(aiReviewService.reviewBatch(eq(multi), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var multiResult =
         pipeline.run(
             multi,
@@ -997,7 +1011,7 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -1007,7 +1021,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1047,7 +1061,7 @@ class FindingPipelineTest {
             new dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException(
                 "Provider rejected the request for exceeding the model's context window", null));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -1057,7 +1071,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1094,7 +1108,7 @@ class FindingPipelineTest {
             .orElseThrow();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenThrow(rejection);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var ctx = reviewContext();
     var plan = multiBatchPlan();
     var resolver = new DiffLineResolver(Map.of());
@@ -1125,7 +1139,7 @@ class FindingPipelineTest {
         .thenThrow(new AiReviewException("connection reset", 3, null))
         .thenThrow(new dev.langchain4j.exception.AuthenticationException("revoked"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var ctx = reviewContext();
     var plan = multiBatchPlan();
     var resolver = new DiffLineResolver(Map.of());
@@ -1165,7 +1179,7 @@ class FindingPipelineTest {
                 Duration.ofMinutes(30),
                 null));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -1175,7 +1189,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1231,7 +1245,7 @@ class FindingPipelineTest {
         .thenThrow(
             new AiResponseTruncatedException("finish_reason=length", partialBatchBody(), false));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(4)
@@ -1241,7 +1255,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1299,7 +1313,7 @@ class FindingPipelineTest {
             new AiResponseTruncatedException(
                 "finish_reason=length", "{\"findings\":[{\"risk\":\"hi", false));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -1309,7 +1323,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1345,7 +1359,7 @@ class FindingPipelineTest {
         .thenThrow(
             new AiResponseTruncatedException("finish_reason=length", partialBatchBody(), false));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(4)
@@ -1354,7 +1368,7 @@ class FindingPipelineTest {
             .prPurpose("does things")
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1383,9 +1397,9 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length", "{\"summ", true));
 
@@ -1419,7 +1433,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var partial =
         "{\"findings\":[],\"summary\":{\"total_findings\":2,\"critical\":0,\"high\":1,"
             + "\"medium\":1,\"low\":0,\"overall_assessment\":\"solid\",\"pr_purpose\":\"adds\","
@@ -1456,7 +1470,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var partial =
         "{\"findings\":[],\"summary\":{\"total_findings\":9,\"critical\":4,\"high\":5,"
             + "\"medium\":0,\"low\":0,\"overall_assessment\":\"Solid. One medium finding"
@@ -1496,7 +1510,7 @@ class FindingPipelineTest {
     for (var language : List.of("pt-BR", "")) {
       var session = persistedSession();
       when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-          .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+          .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
       when(aiReviewService.summarize(eq(session), any()))
           .thenThrow(new AiResponseTruncatedException("finish_reason=length", partial, true));
 
@@ -1539,7 +1553,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(17)
@@ -1549,7 +1563,7 @@ class FindingPipelineTest {
             .prPurpose("Adds a cache layer. One medium finding remains.")
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var result =
         pipeline.run(
@@ -1663,9 +1677,9 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(
             new AiReviewException(
@@ -1739,7 +1753,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var interrupted = new AiReviewException("Retry delay interrupted", 1, null);
     when(aiReviewService.summarize(eq(session), any()))
         .thenAnswer(
@@ -1778,7 +1792,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var failure =
         new AiReviewException(
             "AI review failed after 1 attempts",
@@ -1813,7 +1827,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var stale = new ReviewContextLoader.StaleReviewException("sha", "newer");
     when(aiReviewService.summarize(eq(session), any())).thenThrow(stale);
     var plan = multiBatchPlan();
@@ -1848,7 +1862,7 @@ class FindingPipelineTest {
     var cyclic = cyclicFailure();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenThrow(cyclic);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -1857,7 +1871,7 @@ class FindingPipelineTest {
             .prPurpose("does things")
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1926,7 +1940,7 @@ class FindingPipelineTest {
     var failure = new AiReviewException("batch blew up", 1, null);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenThrow(failure);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -1936,7 +1950,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -1975,9 +1989,9 @@ class FindingPipelineTest {
     var transientFailure = new AiReviewException("transient", 1, null);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenThrow(transientFailure)
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
 
     var summary =
         ReviewResponse.Summary.builder()
@@ -1987,7 +2001,7 @@ class FindingPipelineTest {
             .prPurpose("does things")
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var result =
         pipeline.run(
@@ -2031,10 +2045,10 @@ class FindingPipelineTest {
                     .patch("")
                     .build()));
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -2063,10 +2077,10 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -2300,10 +2314,10 @@ class FindingPipelineTest {
             .build();
     var reviewCaptor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), reviewCaptor.capture(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var summaryCaptor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), summaryCaptor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -2341,7 +2355,7 @@ class FindingPipelineTest {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("clipped.java")), true).build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -2366,7 +2380,7 @@ class FindingPipelineTest {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -2389,7 +2403,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -2568,11 +2582,10 @@ class FindingPipelineTest {
             .projectStack("stack")
             .relatedTests("tests")
             .build();
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.review(eq(session), any())).thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -2650,10 +2663,10 @@ class FindingPipelineTest {
             .patchlessFiles(List.of("assets/logo.png"))
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -2776,8 +2789,7 @@ class FindingPipelineTest {
 
   private ReviewResponse aReviewWhoseOnlyCallReadsAJava(ReviewContextLoader.ReviewContext ctx) {
     var session = persistedSession();
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.review(eq(session), any())).thenReturn(ReviewResponse.builder().build());
     return pipeline.run(
         session,
         PromptInputs.builder()
@@ -2869,11 +2881,11 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenThrow(new AiReviewException("batch blew up", 1, null));
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var plan = multiBatchPlan();
     var result =
         pipeline.run(
@@ -2966,7 +2978,7 @@ class FindingPipelineTest {
   }
 
   /** What the one review call of {@link #theOnlyCallReadsAJava} answers; nothing by default. */
-  private ReviewResponse theCallAnswers = new ReviewResponse(List.of(), List.of(), null);
+  private ReviewResponse theCallAnswers = ReviewResponse.builder().build();
 
   /** Runs the review of {@link #lastContext} for {@code session}: one call, which reads a.java. */
   private ReviewResponse theOnlyCallReadsAJava(ReviewSession session, String linkedIssues) {
@@ -3088,10 +3100,10 @@ class FindingPipelineTest {
   void aRejectionOfThisSameReviewCastsTheDoubtToo() {
     var own = CARRIED_REFUND_WITHOUT_AUTHORIZATION;
     theCallAnswers =
-        new ReviewResponse(
-            List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(onB("high", 30, own.title(), "Reworded: the owner is never compared.")))
+            .build();
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(
             invocation -> {
@@ -3474,8 +3486,7 @@ class FindingPipelineTest {
   @Test
   void theChecksOfWhatThePullRequestAnsweredRunOnceWhenNoCarriedFindingWentUnread() {
     var session = persistedSession();
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.review(eq(session), any())).thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -3844,7 +3855,7 @@ class FindingPipelineTest {
             lane == CarryLane.WHOLE_DIFF_CALL ? plan.batches().getFirst().text() : "raw",
             store.take(scope, "owner", "repo", 1, "sha"));
     var session = persistedSession();
-    var nothing = new ReviewResponse(List.of(), List.of(), null);
+    var nothing = ReviewResponse.builder().build();
     when(aiReviewService.review(eq(session), any())).thenReturn(nothing);
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt())).thenReturn(nothing);
     if (lane == CarryLane.FAILED_CALL) {
@@ -3974,7 +3985,7 @@ class FindingPipelineTest {
             .patchlessFiles(List.of("assets/logo.png"))
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var result =
         pipeline.run(
@@ -4077,9 +4088,9 @@ class FindingPipelineTest {
             null);
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -4127,22 +4138,22 @@ class FindingPipelineTest {
                 "The Dockerfile never adds a USER directive, so the published service runs as root.")
             .build();
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(raised)).build());
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(
             inv ->
-                new ReviewResponse(
-                    List.of(
-                        ReviewResponse.Finding.builder()
-                            .risk("low")
-                            .confidence("low")
-                            .file(raised.file())
-                            .line(raised.line())
-                            .title(raised.title())
-                            .description(raised.description())
-                            .build()),
-                    List.of(),
-                    null));
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("low")
+                                .confidence("low")
+                                .file(raised.file())
+                                .line(raised.line())
+                                .title(raised.title())
+                                .description(raised.description())
+                                .build()))
+                    .build());
 
     var refined =
         pipeline.run(
@@ -4182,7 +4193,7 @@ class FindingPipelineTest {
             .description("COPY --from=busybox:1.36 names an image with no digest, a mutable tag.")
             .build();
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(raised)).build());
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     var resolver =
@@ -4316,7 +4327,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var result =
         pipeline.run(
@@ -4362,9 +4373,14 @@ class FindingPipelineTest {
             .prPurpose("review call")
             .build();
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(kept, dropped), List.of(), reviewSummary));
+        .thenReturn(
+            ReviewResponse.builder()
+                .findings(List.of(kept, dropped))
+                .summary(reviewSummary)
+                .build());
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
-        .thenReturn(new ReviewResponse(List.of(kept), List.of(), reviewSummary));
+        .thenReturn(
+            ReviewResponse.builder().findings(List.of(kept)).summary(reviewSummary).build());
     var summary =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -4374,7 +4390,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     // The finding's suggestion_old is line 1 of a.java, so its suggestion is kept (#924).
     var lineResolver = new DiffLineResolver(Map.of("a.java", "@@ -0,0 +1,1 @@\n+old line"));
@@ -4411,7 +4427,7 @@ class FindingPipelineTest {
             .build();
     var plan = singleBatchPlan(batch("a.java"), List.of());
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiReviewException("AI review failed after 5 attempts", 5, null));
 
@@ -4441,7 +4457,7 @@ class FindingPipelineTest {
             .build();
     var plan = singleBatchPlan(batch("a.java"), List.of());
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(
             AiApiKeyRejectedException.classify(
@@ -4476,7 +4492,7 @@ class FindingPipelineTest {
     var plan = singleBatchPlan(batch("a.java"), List.of());
     when(budgetPlanner.callCapLeavesNoSummaryCall()).thenReturn(true);
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
 
     var result =
         pipeline.run(
@@ -4511,7 +4527,7 @@ class FindingPipelineTest {
     var summary =
         ReviewResponse.Summary.builder().overallAssessment("n/a").prPurpose("big change").build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var result =
         pipeline.run(
@@ -4642,18 +4658,20 @@ class FindingPipelineTest {
 
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(),
-                List.of(
-                    keyed(1, "resolved", "looks done"),
-                    keyed(2, "resolved", "fixed here"),
-                    keyed(3, "resolved", "no map entry")),
-                null));
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        keyed(1, "resolved", "looks done"),
+                        keyed(2, "resolved", "fixed here"),
+                        keyed(3, "resolved", "no map entry")))
+                .build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenReturn(
-            new ReviewResponse(List.of(), List.of(keyed(1, "unresolved", "still broken")), null));
+            ReviewResponse.builder()
+                .previousFindingsStatus(List.of(keyed(1, "unresolved", "still broken")))
+                .build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var result =
         pipeline.run(
@@ -4689,17 +4707,17 @@ class FindingPipelineTest {
         .thenReturn(Map.of(1, "b.java", 2, "a.java"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(),
-                List.of(
-                    keyed(1, "Resolved", "looks done"),
-                    keyed(2, "RESOLVED", "fixed here"),
-                    keyed(3, "Justified", "no map entry")),
-                null));
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        keyed(1, "Resolved", "looks done"),
+                        keyed(2, "RESOLVED", "fixed here"),
+                        keyed(3, "Justified", "no map entry")))
+                .build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var result =
         pipeline.run(
@@ -4777,10 +4795,11 @@ class FindingPipelineTest {
             .build();
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(),
-                List.of(keyed(1, "resolved", "looks fixed"), keyed(2, "resolved", "fixed here")),
-                null));
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        keyed(1, "resolved", "looks fixed"), keyed(2, "resolved", "fixed here")))
+                .build());
 
     var result =
         pipeline.run(
@@ -4814,11 +4833,13 @@ class FindingPipelineTest {
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenReturn(
-            new ReviewResponse(List.of(), List.of(keyed(1, "resolved", "looks fixed")), null));
+            ReviewResponse.builder()
+                .previousFindingsStatus(List.of(keyed(1, "resolved", "looks fixed")))
+                .build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var result =
         pipeline.run(
@@ -4853,10 +4874,11 @@ class FindingPipelineTest {
     var mismatched = new ReviewResponse.PreviousFindingStatus(2, "resolved", "fixed", "deadbeef");
     when(aiReviewService.review(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(), List.of(keyed(1, "resolved", "looks fixed"), mismatched), null));
+            ReviewResponse.builder()
+                .previousFindingsStatus(List.of(keyed(1, "resolved", "looks fixed"), mismatched))
+                .build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     // PRIOR's first finding flags "p1();", still on the right side of b.java's patch.
     var diff = new DiffLineResolver(Map.of("b.java", "@@ -1 +1,2 @@\n p1();\n+other();"));
 
@@ -4874,14 +4896,16 @@ class FindingPipelineTest {
             new ReviewResponse.PreviousFindingStatus(
                 1, "unresolved", ModelStatusScreen.CONTRADICTED_NOTE, keyed(1, "", "").key())),
         result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(result.previousFindingsStatus(), stored.previousFindingsStatus());
     assertEquals(
         java.util.Set.of(),
         FollowUpAnalyzer.settledPreviousIds(
             List.of(
-                new ReviewResponse(List.of(), stored.previousFindingsStatus(), null),
-                new ReviewResponse(PRIOR, List.of(), null))),
+                ReviewResponse.builder()
+                    .previousFindingsStatus(stored.previousFindingsStatus())
+                    .build(),
+                ReviewResponse.builder().findings(PRIOR).build())),
         "the next round's replay finds nothing this round closed");
   }
 
@@ -4907,7 +4931,7 @@ class FindingPipelineTest {
         files,
         files,
         null,
-        List.of(new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null)));
+        List.of(ReviewResponse.builder().findings(List.of(Pr1647Fixture.FINDING)).build()));
   }
 
   /** The prompt of a call given #1647's text with its description fixed, fenced as assembled. */
@@ -4944,7 +4968,8 @@ class FindingPipelineTest {
                     any()))
         .thenReturn(Map.of(1, "pom.xml"));
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
+        .thenReturn(
+            ReviewResponse.builder().previousFindingsStatus(List.of(pr1647Resolved())).build());
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("pom.xml")), true)
             .clippedFiles(clipped ? List.of("pom.xml") : List.of())
@@ -4965,7 +4990,7 @@ class FindingPipelineTest {
                 1, "unresolved", "finding's file not fully in this batch's diff slice")
             : pr1647Resolved();
     assertEquals(List.of(expected), result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(List.of(expected), stored.previousFindingsStatus());
   }
 
@@ -4983,9 +5008,10 @@ class FindingPipelineTest {
                     any()))
         .thenReturn(Map.of(1, "pom.xml"));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
+        .thenReturn(
+            ReviewResponse.builder().previousFindingsStatus(List.of(pr1647Resolved())).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("pom.xml"), batch("CHANGELOG.md")), true)
             .build();
@@ -5000,7 +5026,7 @@ class FindingPipelineTest {
             ReviewEvidence.NONE);
 
     assertEquals(List.of(pr1647Resolved()), result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(List.of(pr1647Resolved()), stored.previousFindingsStatus());
   }
 
@@ -5019,7 +5045,8 @@ class FindingPipelineTest {
                     any()))
         .thenReturn(Map.of(1, "pom.xml"));
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(pr1647Resolved()), null));
+        .thenReturn(
+            ReviewResponse.builder().previousFindingsStatus(List.of(pr1647Resolved())).build());
     var stalePrompt =
         PromptInputs.builder()
             .diff("d")
@@ -5094,9 +5121,9 @@ class FindingPipelineTest {
             files,
             null,
             List.of(
-                new ReviewResponse(List.of(code), List.of(), null),
-                new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null)));
-    var realAnalyzer = new FollowUpAnalyzer(new ObjectMapper());
+                ReviewResponse.builder().findings(List.of(code)).build(),
+                ReviewResponse.builder().findings(List.of(Pr1647Fixture.FINDING)).build()));
+    var realAnalyzer = new FollowUpAnalyzer(TestMappers.strict());
     when(followUpAnalyzer.previousFindingFilesById(
             org.mockito.ArgumentMatchers
                 .<java.util.List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding>>
@@ -5109,11 +5136,11 @@ class FindingPipelineTest {
         new ReviewResponse.PreviousFindingStatus(
             2, "resolved", "The description now dates the release 2026-12-08.", Pr1647Fixture.KEY);
     when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(resolved), null));
+        .thenReturn(ReviewResponse.builder().previousFindingsStatus(List.of(resolved)).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(resolved), null));
+        .thenReturn(ReviewResponse.builder().previousFindingsStatus(List.of(resolved)).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(
                 batched
@@ -5142,7 +5169,7 @@ class FindingPipelineTest {
                 2, "unresolved", "finding's file not fully in this batch's diff slice")
             : resolved;
     assertEquals(List.of(expected), result.previousFindingsStatus());
-    var stored = new ObjectMapper().readValue(session.getAiResponseJson(), ReviewResponse.class);
+    var stored = TestMappers.strict().readValue(session.getAiResponseJson(), ReviewResponse.class);
     assertEquals(List.of(expected), stored.previousFindingsStatus());
   }
 
@@ -5189,10 +5216,10 @@ class FindingPipelineTest {
     // The shipped defaults: max-input-tokens 48000 * token-safety-margin 0.9 - output buffer 8192.
     when(budgetPlanner.perCallInputBudget()).thenReturn((int) (48_000 * 0.9) - 8_192);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -5240,10 +5267,10 @@ class FindingPipelineTest {
     var ctx = reviewContext(List.of(), files, null);
     when(budgetPlanner.perCallInputBudget()).thenReturn(budget);
     when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(raised, List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(raised).build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(any(), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     for (var run = 0; run < 30; run++) {
       var session =
@@ -5284,10 +5311,10 @@ class FindingPipelineTest {
     var template = PromptInputs.builder().diff("d").prContext("d").build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(10);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -5313,10 +5340,10 @@ class FindingPipelineTest {
     var template = PromptInputs.builder().diff("d").prContext("d").build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(10);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -5351,10 +5378,10 @@ class FindingPipelineTest {
             .build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(1_000_000);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -5400,10 +5427,10 @@ class FindingPipelineTest {
             .build();
     when(budgetPlanner.perCallInputBudget()).thenReturn(1_000_000);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -5482,7 +5509,7 @@ class FindingPipelineTest {
         """;
     var fixedSections =
         PrReviewPrompts.SUMMARY_SYSTEM + PrReviewPrompts.SUMMARY_USER + "d" + overview;
-    var criticalJson = new ObjectMapper().writeValueAsString(List.of(critical));
+    var criticalJson = TestMappers.strict().writeValueAsString(List.of(critical));
     var allFindings = List.of(high, medium, nullRisk, critical);
     var noteReserve =
         tokenCounter.estimateTokens(
@@ -5495,12 +5522,12 @@ class FindingPipelineTest {
                 + 1);
 
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(high, medium, nullRisk), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(high, medium, nullRisk)).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(critical), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(critical)).build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var result =
         pipeline.run(
@@ -5545,7 +5572,7 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
     when(tokenLedger.ceilingReached(42L)).thenReturn(true);
@@ -5553,7 +5580,7 @@ class FindingPipelineTest {
     when(tokenLedger.tokensSpent(42L)).thenReturn(106_000L);
     lenient()
         .when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var plan = multiBatchPlan();
     var result =
@@ -5587,13 +5614,13 @@ class FindingPipelineTest {
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
         .thenThrow(new AiReviewException("transient", 1, null));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(tokenLedger.ceilingReached(42L)).thenReturn(true);
     // ceilingReached=true implies spent >= a positive ceiling — stub the state consistently.
     when(tokenLedger.tokensSpent(42L)).thenReturn(106_000L);
     lenient()
         .when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var plan = multiBatchPlan();
     var result =
@@ -5627,11 +5654,11 @@ class FindingPipelineTest {
         .thenThrow(new AiReviewException("transient", 1, null))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(tokenLedger.ceilingReached(42L)).thenReturn(false).thenReturn(true);
     lenient()
         .when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var plan = multiBatchPlan();
     var result =
@@ -5660,9 +5687,9 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(tokenLedger.ceilingReached(42L)).thenReturn(false);
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
@@ -5697,13 +5724,13 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(tokenLedger.ceilingReached(42L)).thenReturn(true);
     lenient()
         .when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var plan = multiBatchPlan();
     var result =
@@ -5736,9 +5763,9 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(tokenLedger.ceilingReached(42L)).thenReturn(true);
 
     var plan = multiBatchPlan();
@@ -5770,9 +5797,9 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(tokenLedger.ceilingReached(42L)).thenReturn(false);
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new TokenSpendCeilingExceededException(120_000, 100_000));
@@ -5857,10 +5884,10 @@ class FindingPipelineTest {
         new FindingVerificationService(
             dev.thiagogonzaga.thrillhousebot.review.ai.KeyEchoingVerifier.around(findingVerifier),
             thrillhouseConfig,
-            new ObjectMapper(),
+            TestMappers.strict(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             dev.thiagogonzaga.thrillhousebot.review.ai.TestResponseCaps.defaults());
     var p =
         FindingPipelines.of(
@@ -5875,13 +5902,13 @@ class FindingPipelineTest {
                 new TokenCounter()),
             deduplicator,
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -5897,9 +5924,9 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), eq(1), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.reviewBatch(eq(session), any(), eq(2), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("b.java", "B")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("b.java", "B"))).build());
     when(tokenLedger.ceilingReached(42L)).thenReturn(true);
     // ceilingReached=true implies spent >= a positive ceiling — stub the state consistently.
     when(tokenLedger.tokensSpent(42L)).thenReturn(106_000L);
@@ -5948,13 +5975,13 @@ class FindingPipelineTest {
                 new TokenCounter()),
             deduplicator,
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             realLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -5969,11 +5996,11 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var summary =
         ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose("does things").build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var plan = multiBatchPlan();
     var result =
@@ -6034,7 +6061,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summary));
+        .thenReturn(ReviewResponse.builder().summary(summary).build());
 
     var result =
         pipeline.run(
@@ -6068,7 +6095,7 @@ class FindingPipelineTest {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6095,10 +6122,10 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6117,8 +6144,7 @@ class FindingPipelineTest {
   @Test
   void findingsSerializationFailureFallsBackToEmptyArray() throws Exception {
     var throwingMapper = mock(ObjectMapper.class);
-    when(throwingMapper.writeValueAsString(any()))
-        .thenThrow(new JsonProcessingException("boom") {});
+    when(throwingMapper.writeValueAsString(any())).thenThrow(new JacksonException("boom") {});
     var p =
         FindingPipelines.of(
             aiReviewService,
@@ -6138,7 +6164,7 @@ class FindingPipelineTest {
             new TokenCounter(),
             tokenLedger,
             new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-                new ObjectMapper()),
+                TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             SecurityScan.disabled(),
             SummaryVerificationService.disabled(),
@@ -6154,10 +6180,10 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     p.run(
         session,
@@ -6219,7 +6245,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6248,13 +6274,13 @@ class FindingPipelineTest {
             new TokenCounter()),
         deduplicator,
         followUpAnalyzer,
-        new ObjectMapper(),
+        TestMappers.strict(),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
         new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-            new ObjectMapper()),
+            TestMappers.strict()),
         new ReviewDimensionRouter(true),
         SecurityScan.disabled(),
         SummaryVerificationService.disabled(),
@@ -6279,9 +6305,9 @@ class FindingPipelineTest {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(docs, code), true).build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     routedPipeline()
         .run(
@@ -6318,9 +6344,9 @@ class FindingPipelineTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Big PR", "sha");
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6343,7 +6369,7 @@ class FindingPipelineTest {
     var docs = batchAdding("docs/config.md", "| `X_KEY` | the key | `1` |");
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     routedPipeline()
         .run(
@@ -6374,7 +6400,7 @@ class FindingPipelineTest {
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch("a.java")), false).build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     routedPipeline()
         .run(
@@ -6405,9 +6431,9 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.reviewBatch(eq(session), captor.capture(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -6441,7 +6467,7 @@ class FindingPipelineTest {
         PromptInputs.builder().prContext("ctx").projectStack("stack").relatedTests("tests").build();
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6484,7 +6510,7 @@ class FindingPipelineTest {
             10);
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6521,7 +6547,7 @@ class FindingPipelineTest {
             0);
     var captor = ArgumentCaptor.forClass(PromptInputs.class);
     when(aiReviewService.review(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var logged = new ArrayList<String>();
     var logger = java.util.logging.Logger.getLogger(FindingPipeline.class.getName());
@@ -6577,10 +6603,10 @@ class FindingPipelineTest {
     when(budgetPlanner.perCallInputBudget())
         .thenReturn(new TokenCounter().estimateTokens(inherited) + 20);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6608,10 +6634,10 @@ class FindingPipelineTest {
     when(budgetPlanner.perCallInputBudget())
         .thenReturn(new TokenCounter().estimateTokens(inherited) + 400);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6643,10 +6669,10 @@ class FindingPipelineTest {
     plan.recordSpendCeilingSkippedFiles(List.of("b.java"));
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(session, template, ctx, plan, new DiffLineResolver(Map.of()), ReviewEvidence.NONE);
 
@@ -6682,10 +6708,10 @@ class FindingPipelineTest {
     when(budgetPlanner.perCallInputBudget())
         .thenReturn(new TokenCounter().estimateTokens(inherited) + 400);
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     pipeline.run(
         session,
@@ -6741,18 +6767,18 @@ class FindingPipelineTest {
             .suggestionNew("render(escape(purpose));")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(raised), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(raised)).build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenReturn(
-            new ReviewResponse(
-                List.of(),
-                List.of(),
-                ReviewResponse.Summary.builder()
-                    .totalFindings(1)
-                    .high(1)
-                    .overallAssessment("a")
-                    .prPurpose("p")
-                    .build()));
+            ReviewResponse.builder()
+                .summary(
+                    ReviewResponse.Summary.builder()
+                        .totalFindings(1)
+                        .high(1)
+                        .overallAssessment("a")
+                        .prPurpose("p")
+                        .build())
+                .build());
     // The real validator's response to a quote that is not in the window under review.
     when(quoteValidator.validate(any(), any()))
         .thenAnswer(inv -> withoutSuggestions(inv.getArgument(0)));
@@ -6814,7 +6840,11 @@ class FindingPipelineTest {
               .description(f.description())
               .build());
     }
-    return new ReviewResponse(stripped, response.previousFindingsStatus(), response.summary());
+    return ReviewResponse.builder()
+        .findings(stripped)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -6838,14 +6868,13 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     var raised =
-        new ReviewResponse(
-            List.of(finding("Repositories/ReservationRepository.cs", "Concatenated SQL")),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(List.of(finding("Repositories/ReservationRepository.cs", "Concatenated SQL")))
+            .build();
     when(aiReviewService.review(any(), any())).thenReturn(raised);
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
         // Round one rejects the candidate.
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null))
+        .thenReturn(ReviewResponse.builder().build())
         // Round two keeps it, the shape both a "confirmed" verdict and every fail-open path take.
         .thenAnswer(inv -> inv.getArgument(1));
 
@@ -6893,10 +6922,10 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     var raised =
-        new ReviewResponse(List.of(finding("a.java", "Concatenated SQL")), List.of(), null);
+        ReviewResponse.builder().findings(List.of(finding("a.java", "Concatenated SQL"))).build();
     when(aiReviewService.review(any(), any())).thenReturn(raised);
     when(findingVerificationService.verify(anyLong(), any(), any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null))
+        .thenReturn(ReviewResponse.builder().build())
         .thenAnswer(inv -> inv.getArgument(1));
 
     pipeline.run(
@@ -6977,7 +7006,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var silent =
         ReviewResponse.Summary.builder()
             .overallAssessment("ok")
@@ -6985,7 +7014,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), silent));
+        .thenReturn(ReviewResponse.builder().summary(silent).build());
 
     var result =
         pipeline.run(
@@ -7027,14 +7056,14 @@ class FindingPipelineTest {
       var session =
           ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
       when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-          .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+          .thenReturn(ReviewResponse.builder().build());
       var silent =
           ReviewResponse.Summary.builder()
               .overallAssessment("ok")
               .prPurpose("Adds a marketplace.")
               .build();
       when(aiReviewService.summarize(eq(session), any()))
-          .thenReturn(new ReviewResponse(List.of(), List.of(), silent));
+          .thenReturn(ReviewResponse.builder().summary(silent).build());
 
       var result =
           pipeline.run(
@@ -7057,19 +7086,21 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var stored =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            null,
-            List.of(),
-            List.of(
-                new ReviewResponse.CriterionVerdict(
-                    "at most 8 open listings per seller", "unmet", "no check", "#113", "7a88113")));
+        ReviewResponse.builder()
+            .linkedIssueCriteria(
+                List.of(
+                    new ReviewResponse.CriterionVerdict(
+                        "at most 8 open listings per seller",
+                        "unmet",
+                        "no check",
+                        "#113",
+                        "7a88113")))
+            .build();
     var capDropped =
         """
         Issues this pull request is linked to: #113
@@ -7095,7 +7126,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var resolves =
         ReviewResponse.Summary.builder()
             .overallAssessment("ok")
@@ -7106,7 +7137,7 @@ class FindingPipelineTest {
             .build();
     var captor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(session), captor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), resolves));
+        .thenReturn(ReviewResponse.builder().summary(resolves).build());
 
     var result =
         pipeline.run(
@@ -7126,10 +7157,10 @@ class FindingPipelineTest {
     // A pull request that now links a different issue no longer carries #113's gap at all.
     var other = ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(other), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var otherCaptor = ArgumentCaptor.forClass(AiReviewService.SummaryInputs.class);
     when(aiReviewService.summarize(eq(other), otherCaptor.capture()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var unlinked =
         pipeline.run(
             other,
@@ -7148,7 +7179,7 @@ class FindingPipelineTest {
     // reads what this one lists.
     var session = persistedSession();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiReviewException("summary failed", 3, new IllegalStateException("x")));
     var plan = multiBatchPlan();
@@ -7175,7 +7206,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var misquote = "The PR description claims 'the README moves to docs/RUST-VEV10.md unchanged'.";
     var answer =
         ReviewResponse.Summary.builder()
@@ -7185,7 +7216,7 @@ class FindingPipelineTest {
             .addressedGaps(List.of("G1: the test file covers it"))
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
     var listed = contextAfterASummaryListing(CARRIED_GAP);
     var sameHead =
         ReviewContextLoader.ReviewContext.builder(listed.files(), listed.lineResolverSupplier())
@@ -7246,15 +7277,17 @@ class FindingPipelineTest {
   /** #944: a prior round on the same head whose summary had an overview and a file summary. */
   private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead() {
     var prior =
-        new ReviewResponse(
-            List.of(finding("a.java", "A")),
-            List.of(),
-            ReviewResponse.Summary.builder()
-                .totalFindings(1)
-                .medium(1)
-                .prPurpose("Adds a cache layer.")
-                .fileSummaries(List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")))
-                .build());
+        ReviewResponse.builder()
+            .findings(List.of(finding("a.java", "A")))
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .medium(1)
+                    .prPurpose("Adds a cache layer.")
+                    .fileSummaries(
+                        List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")))
+                    .build())
+            .build();
     return ReviewContextLoader.ReviewContext.builder(
             List.of(), () -> new DiffLineResolver(Map.of()))
         .diff("raw legacy diff")
@@ -7282,7 +7315,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var answer =
         ReviewResponse.Summary.builder()
             .overallAssessment("ok")
@@ -7293,7 +7326,7 @@ class FindingPipelineTest {
                     new ReviewResponse.FileSummary("react/src/main.tsx", "placeholder")))
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
     var files =
         List.of(
             FileDiff.builder("react/src/Dashboard.tsx")
@@ -7365,7 +7398,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var answer =
         ReviewResponse.Summary.builder()
             .overallAssessment("ok")
@@ -7375,7 +7408,7 @@ class FindingPipelineTest {
                     + " docs/REACT-VIV.md. It adds a settings page.")
             .build();
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
     var files =
         List.of(
             FileDiff.builder("react/src/Dashboard.tsx")
@@ -7456,9 +7489,9 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     var result =
         pipeline.run(
@@ -7487,7 +7520,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiReviewException("transient", 1, null));
 
@@ -7519,7 +7552,7 @@ class FindingPipelineTest {
     var skipped =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(tokenLedger.ceilingReached(anyLong())).thenReturn(true);
     var atCeiling = runOnTheSameHead(skipped);
     assertEquals(SummaryDegradation.SKIPPED_AT_CEILING, atCeiling.plan().summaryDegradation());
@@ -7566,7 +7599,7 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "PR", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiReviewException("transient", 1, null));
     var sameHead = contextAfterAnOverviewOnTheSameHead();
@@ -7611,7 +7644,8 @@ class FindingPipelineTest {
   /** {@link #sameHeadContext(ReviewResponse.Summary)} over the changed {@code files}. */
   private static ReviewContextLoader.ReviewContext sameHeadContext(
       ReviewResponse.Summary prior, List<FileDiff> files) {
-    var priorRound = new ReviewResponse(List.of(finding("a.java", "Old")), List.of(), prior);
+    var priorRound =
+        ReviewResponse.builder().findings(List.of(finding("a.java", "Old"))).summary(prior).build();
     return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
         .priorAiResponses(List.of(priorRound))
         .firstVisibleReview(false)
@@ -7646,9 +7680,9 @@ class FindingPipelineTest {
             .relatedTests("tests")
             .build();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
 
     return pipeline
         .run(
@@ -7715,13 +7749,13 @@ class FindingPipelineTest {
             new TokenCounter()),
         deduplicator,
         followUpAnalyzer,
-        new ObjectMapper(),
+        TestMappers.strict(),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
         new dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager(
-            new ObjectMapper()),
+            TestMappers.strict()),
         ReviewDimensionRouter.disabled(),
         SecurityScan.disabled(),
         summaryVerification,
@@ -7750,10 +7784,10 @@ class FindingPipelineTest {
         .thenReturn(new SummaryVerificationService.Verified(verified, List.of(), List.of()));
     var session = persistedSession();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(finding("a.java", "A")), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(finding("a.java", "A"))).build());
     var written = summaryWithPurpose("Totals usage. Writes a billing_runs row.");
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), written));
+        .thenReturn(ReviewResponse.builder().summary(written).build());
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
 
     var result =
@@ -7805,10 +7839,9 @@ class FindingPipelineTest {
             inv ->
                 new SummaryVerificationService.Verified(inv.getArgument(1), List.of(), List.of()));
     var session = persistedSession();
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.review(eq(session), any())).thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summaryWithPurpose("p")));
+        .thenReturn(ReviewResponse.builder().summary(summaryWithPurpose("p")).build());
 
     pipelineWith(summaryVerification)
         .run(
@@ -7844,10 +7877,9 @@ class FindingPipelineTest {
             inv ->
                 new SummaryVerificationService.Verified(inv.getArgument(1), List.of(), List.of()));
     var session = persistedSession();
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.review(eq(session), any())).thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summaryWithPurpose("p")));
+        .thenReturn(ReviewResponse.builder().summary(summaryWithPurpose("p")).build());
     var app =
         FileDiff.builder("src/App.java")
             .status("modified")
@@ -7897,9 +7929,9 @@ class FindingPipelineTest {
     var summaryVerification = mock(SummaryVerificationService.class);
     var session = persistedSession();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), summaryWithPurpose("as written")));
+        .thenReturn(ReviewResponse.builder().summary(summaryWithPurpose("as written")).build());
 
     var result =
         pipelineWith(summaryVerification)
@@ -7928,7 +7960,7 @@ class FindingPipelineTest {
     when(summaryVerification.enabled()).thenReturn(true);
     var session = persistedSession();
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
         .thenThrow(new AiReviewException("summary failed", 3, null));
 
@@ -7987,9 +8019,9 @@ class FindingPipelineTest {
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Same head", "sha");
     when(aiReviewService.reviewBatch(eq(session), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
     var prior =
         ReviewResponse.Summary.builder()
             .totalFindings(1)
@@ -8039,7 +8071,7 @@ class FindingPipelineTest {
         new SummaryVerificationService(
             verifier,
             config,
-            new ObjectMapper(),
+            TestMappers.strict(),
             tokenLedger,
             TestResponseCaps.defaults(),
             new TokenCounter()));
@@ -8109,8 +8141,8 @@ class FindingPipelineTest {
             .toList();
     String answerJson;
     try {
-      answerJson = new ObjectMapper().writeValueAsString(Map.of("contradicted", contradicted));
-    } catch (JsonProcessingException e) {
+      answerJson = TestMappers.strict().writeValueAsString(Map.of("contradicted", contradicted));
+    } catch (JacksonException e) {
       throw new IllegalStateException(e);
     }
     when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
@@ -8137,10 +8169,9 @@ class FindingPipelineTest {
             .build();
     var session =
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Same head", "sha");
-    when(aiReviewService.review(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+    when(aiReviewService.review(eq(session), any())).thenReturn(ReviewResponse.builder().build());
     when(aiReviewService.summarize(eq(session), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
     when(budgetPlanner.perCallInputBudget()).thenReturn(90_000);
     var file =
         FileDiff.builder(row.path())

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.stream.Stream;
@@ -53,7 +53,7 @@ class OverviewCiNamesTest {
   private final VerdictBuilder builder =
       new VerdictBuilder(
           new PrSummaryGenerator(false),
-          new FollowUpAnalyzer(new ObjectMapper()),
+          new FollowUpAnalyzer(TestMappers.strict()),
           FollowUpRounds.BOT,
           BlockingStrictness.BALANCED);
 
@@ -193,13 +193,14 @@ class OverviewCiNamesTest {
 
   private String summary(String purpose, String section, List<ReviewResponse.Finding> raised) {
     var response =
-        new ReviewResponse(
-            raised,
-            List.of(),
-            ReviewResponse.Summary.builder()
-                .overallAssessment("Looks fine.")
-                .prPurpose(purpose)
-                .build());
+        ReviewResponse.builder()
+            .findings(raised)
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("Looks fine.")
+                    .prPurpose(purpose)
+                    .build())
+            .build();
     var ctx = new FollowUpRounds(BlockingStrictness.BALANCED).context(raised);
     return builder
         .build(ctx, response, CI_CLEAR, PLAN, "", CiFailureCitations.parse(section))

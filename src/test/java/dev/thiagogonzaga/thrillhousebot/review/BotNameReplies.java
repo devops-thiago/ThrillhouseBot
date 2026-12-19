@@ -27,7 +27,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -197,7 +197,7 @@ final class BotNameReplies {
                 1L, new ReviewThreadService.ThreadRef("T1", false),
                 2L, new ReviewThreadService.ThreadRef("T2", false)));
     when(commands.threads().resolve(any(), eq("T1"))).thenReturn(true);
-    var refusal = new ObjectMapper().createArrayNode();
+    var refusal = TestMappers.strict().createArrayNode();
     refusal.addObject().put("message", "Resource not accessible by integration");
     when(commands.threads().resolve(any(), eq("T2")))
         .thenReturn(false)

@@ -185,7 +185,7 @@ class GitHubWriteBudgetTest {
   }
 
   @Test
-  void aTaskHandedToAnotherThreadSpendsTheSameLedger() throws Exception {
+  void aTaskHandedToAnotherThreadSpendsTheSameLedger() {
     var onOtherThread = new ArrayList<Boolean>();
     GitHubWriteBudget.within(
         REVIEW,

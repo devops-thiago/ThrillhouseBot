@@ -18,7 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #982, the sequence ThrillhouseBot#980 went through: the scan raises two secret findings, a
@@ -54,7 +55,7 @@ class DeclinedScanFindingAcrossRoundsTest {
 
   private final String clientSecret = fake.genericSecret(40);
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   private final SecurityScan scan = new SecurityScan(true, false, 3.5, List.of());
 
@@ -92,12 +93,12 @@ class DeclinedScanFindingAcrossRoundsTest {
     // Round two: the model reads the two replies and reports both justified; the scan, still
     // matching both lines, keeps the maintainer's verdict.
     var reported =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex, not a key"),
-                new ReviewResponse.PreviousFindingStatus(2, "justified", "a test fixture")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex, not a key"),
+                    new ReviewResponse.PreviousFindingStatus(2, "justified", "a test fixture")))
+            .build();
     var roundTwoCtx = context(files, List.of(roundOne), threads);
     var roundTwo = persisted(scan.merge(reported, roundTwoCtx, BOT));
     assertTrue(roundTwo.findings().isEmpty());
@@ -111,8 +112,7 @@ class DeclinedScanFindingAcrossRoundsTest {
 
     // Round three, `/review` on the same head: the model has nothing to add.
     var roundThreeCtx = context(files, List.of(roundTwo, roundOne), threads);
-    var roundThree =
-        persisted(scan.merge(new ReviewResponse(List.of(), List.of(), null), roundThreeCtx, BOT));
+    var roundThree = persisted(scan.merge(ReviewResponse.builder().build(), roundThreeCtx, BOT));
     assertTrue(roundThree.findings().isEmpty(), "raised again: " + roundThree.findings());
     var result = builder.build(roundThreeCtx, roundThree, CI_CLEAR, plan);
     assertEquals(ReviewState.APPROVE, result.reviewState());
@@ -121,9 +121,7 @@ class DeclinedScanFindingAcrossRoundsTest {
     // And a fourth round still raises nothing: the decline is remembered, not spent.
     var roundFourCtx = context(files, List.of(roundThree, roundTwo, roundOne), threads);
     assertTrue(
-        scan.merge(new ReviewResponse(List.of(), List.of(), null), roundFourCtx, BOT)
-            .findings()
-            .isEmpty());
+        scan.merge(ReviewResponse.builder().build(), roundFourCtx, BOT).findings().isEmpty());
   }
 
   @Test
@@ -134,12 +132,12 @@ class DeclinedScanFindingAcrossRoundsTest {
     var roundTwo =
         persisted(
             scan.merge(
-                new ReviewResponse(
-                    List.of(),
-                    List.of(
-                        new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex"),
-                        new ReviewResponse.PreviousFindingStatus(2, "justified", "a fixture")),
-                    null),
+                ReviewResponse.builder()
+                    .previousFindingsStatus(
+                        List.of(
+                            new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex"),
+                            new ReviewResponse.PreviousFindingStatus(2, "justified", "a fixture")))
+                    .build(),
                 context(files, List.of(roundOne), threads),
                 BOT));
 
@@ -155,7 +153,7 @@ class DeclinedScanFindingAcrossRoundsTest {
             .suggestionOld("final class SecretScanner {")
             .build();
     var ctx = context(files, List.of(roundTwo, roundOne), threads);
-    var roundThree = scan.merge(new ReviewResponse(List.of(own), List.of(), null), ctx, BOT);
+    var roundThree = scan.merge(ReviewResponse.builder().findings(List.of(own)).build(), ctx, BOT);
 
     assertEquals(List.of(own), roundThree.findings());
     var result = builder.build(ctx, roundThree, CI_CLEAR, plan);
@@ -171,12 +169,12 @@ class DeclinedScanFindingAcrossRoundsTest {
     var roundTwo =
         persisted(
             scan.merge(
-                new ReviewResponse(
-                    List.of(),
-                    List.of(
-                        new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex"),
-                        new ReviewResponse.PreviousFindingStatus(2, "justified", "a fixture")),
-                    null),
+                ReviewResponse.builder()
+                    .previousFindingsStatus(
+                        List.of(
+                            new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex"),
+                            new ReviewResponse.PreviousFindingStatus(2, "justified", "a fixture")))
+                    .build(),
                 context(head(clientSecret), List.of(roundOne), threads),
                 BOT));
 
@@ -185,7 +183,7 @@ class DeclinedScanFindingAcrossRoundsTest {
     var swapped = clientSecret.substring(0, 4) + fake.genericSecret(36);
     var files = head(swapped);
     var ctx = context(files, List.of(roundTwo, roundOne), threads);
-    var roundThree = scan.merge(new ReviewResponse(List.of(), List.of(), null), ctx, BOT);
+    var roundThree = scan.merge(ReviewResponse.builder().build(), ctx, BOT);
 
     assertEquals(1, roundThree.findings().size(), roundThree.findings().toString());
     var raised = roundThree.findings().get(0);
@@ -204,21 +202,22 @@ class DeclinedScanFindingAcrossRoundsTest {
     var threads = declinedThreads(roundOne);
     var roundTwo =
         persisted(
-            new ReviewResponse(
-                List.of(),
-                List.of(
-                    new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex"),
-                    new ReviewResponse.PreviousFindingStatus(2, "justified", "a fixture")),
-                null));
-    var roundThree = persisted(new ReviewResponse(roundOne.findings(), List.of(), null));
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "justified", "a regex"),
+                        new ReviewResponse.PreviousFindingStatus(2, "justified", "a fixture")))
+                .build());
+    var roundThree = persisted(ReviewResponse.builder().findings(roundOne.findings()).build());
 
     var ctx = context(files, List.of(roundThree, roundTwo, roundOne), threads);
     var roundFour =
         scan.merge(
-            new ReviewResponse(
-                List.of(),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             ctx,
             BOT);
 
@@ -238,11 +237,7 @@ class DeclinedScanFindingAcrossRoundsTest {
   private ReviewResponse roundOne(List<FileDiff> files) throws Exception {
     var raised =
         persisted(
-            scan.merge(
-                new ReviewResponse(List.of(), List.of(), null),
-                scan.scan(files),
-                List.of(),
-                Set.of()));
+            scan.merge(ReviewResponse.builder().build(), scan.scan(files), List.of(), Set.of()));
     assertEquals(
         List.of(SCANNER, FIXTURE),
         raised.findings().stream().map(ReviewResponse.Finding::file).toList());

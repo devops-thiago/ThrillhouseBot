@@ -21,7 +21,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
@@ -69,7 +69,7 @@ class DashboardWebSocketTest {
 
   @BeforeEach
   void setUp() {
-    broadcaster = new SessionEventBroadcaster(new ObjectMapper());
+    broadcaster = new SessionEventBroadcaster(TestMappers.strict());
     sessionValidator = mock(DashboardSessionValidator.class);
     when(sessionValidator.isValidSession(anyString()))
         .thenAnswer(
@@ -855,8 +855,8 @@ class DashboardWebSocketTest {
     var handler =
         new java.util.logging.Handler() {
           @Override
-          public void publish(LogRecord record) {
-            records.add(record);
+          public void publish(LogRecord logRecord) {
+            records.add(logRecord);
           }
 
           @Override

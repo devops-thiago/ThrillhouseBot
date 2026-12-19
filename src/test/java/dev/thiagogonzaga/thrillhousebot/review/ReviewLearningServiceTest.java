@@ -79,7 +79,8 @@ class ReviewLearningServiceTest {
     var columns =
         em.createNativeQuery(
                 "select lower(column_name) from information_schema.columns"
-                    + " where lower(table_name) = 'review_learning'")
+                    + " where lower(table_name) = 'review_learning'",
+                String.class)
             .getResultList();
     tx.commit();
     for (var column :
@@ -290,12 +291,12 @@ class ReviewLearningServiceTest {
     service.save(decline(1L, "o/r", "u1", FLAT), 10);
     // A learning from before #1220 that the backfill could not match keeps a null repository id.
     tx.begin();
-    em.createNativeQuery(
+    em.createNativeStatement(
             "insert into review_learning (id, active, author, createdat, dedupkey, installationid,"
                 + " kind, repository, sourceprnumber, sourceurl, text)"
                 + " values (nextval('review_learning_seq'), true, 'm', current_timestamp, 'legacy',"
                 + " 1, 'convention', 'o/r', 1, 'u', 'legacy')")
-        .executeUpdate();
+        .execute();
     tx.commit();
 
     assertEquals(1, service.listActive(scope, 10).size());

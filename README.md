@@ -2794,8 +2794,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Layer | Choice |
 |---|---|
-| Framework | Quarkus 3.40 (REST) |
-| LLM | Quarkus LangChain4j 1.15 (OpenAI-compatible API) |
+| Framework | Quarkus 4.0 (REST) |
+| LLM | Quarkus LangChain4j 2.0 (OpenAI-compatible API) |
 | Frontend | Next.js 16 + React 19 (static export) |
 | Database | H2 (dev) / PostgreSQL (prod) + Panache |
 | Observability | OpenTelemetry |

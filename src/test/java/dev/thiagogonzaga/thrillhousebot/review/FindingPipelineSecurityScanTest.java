@@ -26,7 +26,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -81,7 +81,7 @@ class FindingPipelineSecurityScanTest {
     lenient().when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
     lenient()
         .when(aiReviewService.summarize(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     // A real verification service whose every call is skipped at the spend ceiling: the fail-open
     // path that marks each candidate unverified (#885).
@@ -96,9 +96,9 @@ class FindingPipelineSecurityScanTest {
         new FindingVerificationService(
             mock(FindingVerifier.class),
             config,
-            new ObjectMapper(),
+            TestMappers.strict(),
             tokenLedger,
-            new TruncatedResponseSalvager(new ObjectMapper()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             TestResponseCaps.defaults());
 
     pipeline =
@@ -114,12 +114,12 @@ class FindingPipelineSecurityScanTest {
                 new TokenCounter()),
             new FindingDeduplicator(),
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
-            new TruncatedResponseSalvager(new ObjectMapper()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             new SecurityScan(true, true, 3.5, List.of()),
             SummaryVerificationService.disabled(),
@@ -203,7 +203,7 @@ class FindingPipelineSecurityScanTest {
             .description("The token " + token + " is read without a null check.")
             .build();
     when(aiReviewService.review(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(modelFinding)).build());
     var session = session();
     var ctx = context(List.of(secretFile));
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(secretFile)), true).build();
@@ -252,7 +252,7 @@ class FindingPipelineSecurityScanTest {
             .description("d")
             .build();
     when(aiReviewService.review(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(modelFinding)).build());
     var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(dockerfile)), true).build();
 
     var result =
@@ -273,7 +273,7 @@ class FindingPipelineSecurityScanTest {
     var secretFile = added("billing/config.env", "STRIPE_KEY=" + key);
     var podFile = added("k8s/pod.yaml", "  hostNetwork: true");
     when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var session = session();
     var plan =
         DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(secretFile), batch(podFile)), true)

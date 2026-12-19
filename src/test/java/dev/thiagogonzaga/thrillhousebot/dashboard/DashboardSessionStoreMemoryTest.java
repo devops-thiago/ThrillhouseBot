@@ -44,7 +44,6 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
-import org.mockito.Mockito;
 
 /**
  * The memory side of the dashboard session store (#23): only a live handshake records an entry, the
@@ -68,14 +67,14 @@ class DashboardSessionStoreMemoryTest {
   private SessionCipher cipher;
 
   private void setUpStore() {
-    sessions = Mockito.mock(DashboardSessionRepository.class);
-    tickets = Mockito.mock(DashboardSocketTicketRepository.class);
+    sessions = mock(DashboardSessionRepository.class);
+    tickets = mock(DashboardSocketTicketRepository.class);
     cipher = SessionCipher.forKey(key());
   }
 
   private DashboardSessionStore store(java.util.concurrent.Executor executor) {
     return new DashboardSessionStore(
-        cipher, sessions, tickets, Mockito.mock(Vertx.class), now::get, nanos::get, executor);
+        cipher, sessions, tickets, mock(Vertx.class), now::get, nanos::get, executor);
   }
 
   private DashboardSessionStore store() {
@@ -828,7 +827,7 @@ class DashboardSessionStoreMemoryTest {
   @Test
   void theTimerTickSchedulesARoundAndStopCancelsTheTimer() {
     setUpStore();
-    var vertx = Mockito.mock(Vertx.class);
+    var vertx = mock(Vertx.class);
     var timer = new AtomicReference<Handler<Long>>();
     when(vertx.setPeriodic(
             eq(DashboardSessionStore.RECONFIRM_INTERVAL.toMillis()),
@@ -985,10 +984,12 @@ class DashboardSessionStoreMemoryTest {
       var calls = new AtomicLong();
       var roundStarted = new CountDownLatch(1);
       var roundEnded = new CountDownLatch(1);
+      var freshRound = new CountDownLatch(1);
       when(sessions.liveExpiries(anyCollection(), any()))
           .thenAnswer(
               inv -> {
                 if (calls.incrementAndGet() > 1) {
+                  freshRound.countDown();
                   return Map.of();
                 }
                 roundStarted.countDown();
@@ -1014,10 +1015,10 @@ class DashboardSessionStoreMemoryTest {
 
       // The flag was released, so the next tick starts a fresh round, which answers at once.
       var deadline = System.currentTimeMillis() + 10_000;
-      while (calls.get() < 2 && System.currentTimeMillis() < deadline) {
+      do {
         store.scheduleReconfirm();
-        Thread.sleep(10);
-      }
+      } while (!freshRound.await(10, TimeUnit.MILLISECONDS)
+          && System.currentTimeMillis() < deadline);
       assertEquals(2, calls.get(), "the next scheduleReconfirm started a new round");
     } finally {
       executor.shutdownNow();
@@ -1040,24 +1041,26 @@ class DashboardSessionStoreMemoryTest {
       var roundStarted = new CountDownLatch(1);
       var roundEnded = new CountDownLatch(1);
       var reArmed = new CountDownLatch(1);
+      var freshRound = new CountDownLatch(1);
       var calls = new AtomicLong();
       var interrupts = new AtomicLong();
       when(sessions.liveExpiries(anyCollection(), any()))
           .thenAnswer(
               inv -> {
                 if (calls.incrementAndGet() > 1) {
+                  freshRound.countDown();
                   return Map.of();
                 }
                 roundStarted.countDown();
                 try {
                   roundEnded.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException first) {
+                } catch (InterruptedException _) {
                   interrupts.incrementAndGet();
                   try {
                     // The round survives the first interrupt, so the next tick is watched too.
                     reArmed.countDown();
                     roundEnded.await(10, TimeUnit.SECONDS);
-                  } catch (InterruptedException second) {
+                  } catch (InterruptedException _) {
                     interrupts.incrementAndGet();
                   }
                 } finally {
@@ -1079,10 +1082,10 @@ class DashboardSessionStoreMemoryTest {
 
       // The next tick starts a fresh round, which answers at once.
       var deadline = System.currentTimeMillis() + 10_000;
-      while (calls.get() < 2 && System.currentTimeMillis() < deadline) {
+      do {
         store.scheduleReconfirm();
-        Thread.sleep(10);
-      }
+      } while (!freshRound.await(10, TimeUnit.MILLISECONDS)
+          && System.currentTimeMillis() < deadline);
       assertEquals(2, calls.get(), "the next scheduleReconfirm started a new round");
       assertEquals(
           1,
@@ -1153,10 +1156,10 @@ class DashboardSessionStoreMemoryTest {
   @Test
   void onStopShutsItsExecutorServiceDownWithShutdownNow() {
     setUpStore();
-    var executor = Mockito.mock(java.util.concurrent.ExecutorService.class);
+    var executor = mock(java.util.concurrent.ExecutorService.class);
     var store =
         new DashboardSessionStore(
-            cipher, sessions, tickets, Mockito.mock(Vertx.class), now::get, nanos::get, executor);
+            cipher, sessions, tickets, mock(Vertx.class), now::get, nanos::get, executor);
 
     store.onStop(new ShutdownEvent());
 
@@ -1167,7 +1170,7 @@ class DashboardSessionStoreMemoryTest {
   @Test
   void onStopWithoutAStartCancelsNothing() {
     setUpStore();
-    var vertx = Mockito.mock(Vertx.class);
+    var vertx = mock(Vertx.class);
     var store =
         new DashboardSessionStore(
             cipher, sessions, tickets, vertx, now::get, nanos::get, Runnable::run);
@@ -1261,8 +1264,8 @@ class DashboardSessionStoreMemoryTest {
     var handler =
         new java.util.logging.Handler() {
           @Override
-          public void publish(LogRecord record) {
-            records.add(record);
+          public void publish(LogRecord logRecord) {
+            records.add(logRecord);
           }
 
           @Override
