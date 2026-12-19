@@ -1355,6 +1355,7 @@ class ReviewContextLoaderTest {
               GitHubPullRequestClient.PullRequestDetails.builder()
                   .title("Title")
                   .body("")
+                  .head(null)
                   .base(new GitHubPullRequestClient.Ref("base-sha"))
                   .build())
           .thenReturn(
@@ -1414,6 +1415,7 @@ class ReviewContextLoaderTest {
               GitHubPullRequestClient.PullRequestDetails.builder()
                   .title("Title")
                   .body("")
+                  .head(null)
                   .base(new GitHubPullRequestClient.Ref("base-sha"))
                   .build(),
               GitHubPullRequestClient.PullRequestDetails.builder()
@@ -2086,7 +2088,12 @@ class ReviewContextLoaderTest {
     void shouldTolerateMissingRefsInPrDetails() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              GitHubPullRequestClient.PullRequestDetails.builder().title(null).body(null).build());
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title(null)
+                  .body(null)
+                  .head(null)
+                  .base(null)
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", manualRequest(null));
 

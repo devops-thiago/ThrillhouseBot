@@ -789,7 +789,12 @@ class DocGenerationServiceTest {
   void reportsWhenHeadIsMissing() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            PullRequestDetails.builder().title("T").body("B").base(new Ref("base")).build());
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(null)
+                .base(new Ref("base"))
+                .build());
 
     service.handle(task());
 

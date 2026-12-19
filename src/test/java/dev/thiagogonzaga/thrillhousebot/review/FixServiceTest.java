@@ -961,6 +961,7 @@ class FixServiceTest {
         PullRequestDetails.builder()
             .title("Title")
             .body("Body")
+            .head(null)
             .base(new Ref("basesha", "main"))
             .build());
   }

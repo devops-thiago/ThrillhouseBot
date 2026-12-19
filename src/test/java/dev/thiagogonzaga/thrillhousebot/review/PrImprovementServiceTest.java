@@ -530,6 +530,7 @@ class PrImprovementServiceTest {
             PullRequestDetails.builder()
                 .title("Title")
                 .body("Body")
+                .head(null)
                 .base(new Ref("basesha"))
                 .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
