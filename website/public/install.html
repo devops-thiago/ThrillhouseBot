@@ -45,8 +45,40 @@
     <input type="text" id="host" placeholder="bot.example.com or https://smee.io/YOUR_CHANNEL" autocomplete="off" />
   </p>
 
+  <div id="app-fields">
+    <p>
+      <label for="app-name">App name (optional)</label><br />
+      <input type="text" id="app-name" maxlength="34" placeholder="ThrillhouseBot" autocomplete="off" spellcheck="false" aria-describedby="app-name-note" /><br />
+      <small id="app-name-note">
+        Leave empty to keep <code>ThrillhouseBot</code>. GitHub derives the App slug from this
+        name; if you change it, set <code>GITHUB_BOT_LOGINS=&lt;slug&gt;[bot]</code> in
+        <code>.env</code> (<code>scripts/GenEnv.java</code> writes it automatically).
+      </small>
+    </p>
+    <p>
+      <label for="webhook-host">Webhook host (optional)</label><br />
+      <input type="text" id="webhook-host" inputmode="url" placeholder="hooks.example.com or https://smee.io/YOUR_CHANNEL" autocomplete="off" spellcheck="false" aria-describedby="webhook-host-note" /><br />
+      <small id="webhook-host-note">
+        Public HTTPS host where GitHub delivers <code>/api/webhook</code> (or a Smee channel URL).
+        Leave empty to use the host this page would otherwise use.
+      </small>
+    </p>
+    <p>
+      <label for="dashboard-host">Dashboard / OAuth callback host (optional)</label><br />
+      <input type="text" id="dashboard-host" inputmode="url" placeholder="dash.internal.example.com" autocomplete="off" spellcheck="false" aria-describedby="dashboard-host-note" /><br />
+      <small id="dashboard-host-note">
+        Host for the App URL, setup redirect and OAuth callback (<code>/api/auth/callback</code>).
+        Use this when the dashboard stays private behind Cloudflare Access or Tailscale. Leave
+        empty to use the host this page would otherwise use.
+      </small>
+    </p>
+    <p id="app-error" class="error" role="alert"></p>
+  </div>
+
   <div class="preview">
     <dl>
+      <dt>App name</dt>
+      <dd><code id="preview-name">—</code></dd>
       <dt>App URL</dt>
       <dd><code id="preview-url">—</code></dd>
       <dt>Webhook URL</dt>
@@ -112,6 +144,14 @@
   </p>
   <pre>gh api --method POST /app-manifests/&lt;code&gt;/conversions \
   | java scripts/GenEnv.java --host &lt;your-host&gt;</pre>
+  <p>
+    When webhooks and the dashboard use separate hosts, pass the dashboard host
+    to <code>--host</code> (it sets <code>DASHBOARD_URL</code>; loopback hosts
+    like <code>localhost:8080</code> default to <code>http://</code>, and an
+    explicit <code>http://</code> or <code>https://</code> scheme is kept). If
+    you chose a custom App name, <code>GenEnv.java</code> also writes
+    <code>GITHUB_BOT_LOGINS=&lt;slug&gt;[bot]</code> automatically.
+  </p>
   <p>
     If you registered the app on another GitHub address, ask that GitHub for
     the conversion and pass its web address, so the <code>.env</code> gets
@@ -192,10 +232,215 @@
     refreshSubmit();
   </script>
 
+  <script id="manifest-options">
+    const appNameInput = document.getElementById("app-name");
+    const webhookHostInput = document.getElementById("webhook-host");
+    const dashboardHostInput = document.getElementById("dashboard-host");
+    const appErrorEl = document.getElementById("app-error");
+
+    function isValidHostName(hostname) {
+      if (!hostname || hostname.length > 253) return false;
+      if (hostname.startsWith(".") || hostname.endsWith(".") || hostname.includes("..")) return false;
+      const labels = hostname.split(".");
+      if (labels.length < 2) return false;
+      return labels.every((label) => /^(?=.{1,63}$)[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(label));
+    }
+
+    function isLoopbackHost(hostname) {
+      return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+    }
+
+    function parseAppName(raw) {
+      const value = raw.trim();
+      if (!value) return { value: "" };
+      if (!/^(?=.{1,34}$)[a-z\d](?:[a-z\d _-]*[a-z\d])?$/i.test(value)) {
+        return {
+          error:
+            "Enter a valid App name: up to 34 letters, digits, spaces, hyphens or underscores, starting and ending with a letter or digit.",
+        };
+      }
+      return { value };
+    }
+
+    function parseWebhookHost(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return { empty: true };
+      if (/[\s\\?#@]/.test(trimmed) || trimmed.startsWith("//")) {
+        return {
+          error:
+            "Enter the webhook host as host or https://host (or a Smee channel URL), with no user name, password, query or fragment.",
+        };
+      }
+      const hasHttpScheme = /^https?:\/\//i.test(trimmed);
+      if (!hasHttpScheme && /^[a-z][a-z\d+.-]*:(?!\d+(?:\/|$))/i.test(trimmed)) {
+        return {
+          error: "Enter the webhook host using https:// (no plain http:// or other schemes).",
+        };
+      }
+      if (hasHttpScheme && !/^https:\/\/[^\/]/i.test(trimmed)) {
+        return {
+          error: "Enter the webhook host using https:// (no plain http:// or extra slashes).",
+        };
+      }
+      const withScheme = hasHttpScheme ? trimmed : "https://" + trimmed;
+      let url;
+      try {
+        url = new URL(withScheme);
+      } catch {
+        return {
+          error: "Enter a valid webhook host, e.g. hooks.example.com or https://smee.io/AbCd1234.",
+        };
+      }
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+        return {
+          error:
+            "Enter the webhook host as https://host, with no user name, password, query or fragment.",
+        };
+      }
+      const isSmee = /(^|\.)smee\.io$/i.test(url.hostname);
+      if (isSmee) {
+        const afterHost = withScheme.slice(withScheme.indexOf("://") + 3);
+        const slashIdx = afterHost.indexOf("/");
+        const rawPath = slashIdx < 0 ? "" : afterHost.slice(slashIdx);
+        if (/\/\/|\/\.(?:\/|$)|\/\.\.(?:\/|$)/.test(rawPath)) {
+          return { error: "Enter your full Smee channel URL, e.g. https://smee.io/AbCd1234" };
+        }
+        const channel = url.pathname.replace(/\/+$/, "");
+        if (!/^\/[A-Za-z0-9_-]+$/.test(channel)) {
+          return { error: "Enter your full Smee channel URL, e.g. https://smee.io/AbCd1234" };
+        }
+        const origin = url.origin + channel;
+        return { origin, webhookUrl: origin, isSmee: true };
+      }
+      if (!isValidHostName(url.hostname)) {
+        return { error: "Enter a valid webhook host, e.g. hooks.example.com." };
+      }
+      if (!/^https:\/\/[^\s\/\\?#@]+\/?$/i.test(withScheme)) {
+        return {
+          error:
+            "Enter only the webhook host (no path, such as /api/webhook — it is added automatically).",
+        };
+      }
+      return { origin: url.origin, webhookUrl: url.origin + "/api/webhook", isSmee: false };
+    }
+
+    function parseDashboardHost(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return { empty: true };
+      if (/[\s\\?#@]/.test(trimmed) || trimmed.startsWith("//")) {
+        return {
+          error:
+            "Enter the dashboard host as host or https://host, with no user name, password, path, query or fragment.",
+        };
+      }
+      const hasHttpScheme = /^https?:\/\//i.test(trimmed);
+      if (!hasHttpScheme && /^[a-z][a-z\d+.-]*:(?!\d+(?:\/|$))/i.test(trimmed)) {
+        return {
+          error:
+            "Enter the dashboard host using https:// (or http://localhost for local development).",
+        };
+      }
+      if (hasHttpScheme && !/^https?:\/\/[^\/]/i.test(trimmed)) {
+        return {
+          error: "Enter the dashboard host as https://host, with no extra slashes or path.",
+        };
+      }
+      let withScheme = hasHttpScheme ? trimmed : "https://" + trimmed;
+      let url;
+      try {
+        url = new URL(withScheme);
+        if (!hasHttpScheme && isLoopbackHost(url.hostname)) {
+          withScheme = "http://" + trimmed;
+          url = new URL(withScheme);
+        }
+      } catch {
+        return { error: "Enter a valid dashboard host, e.g. dash.internal.example.com." };
+      }
+      if (
+        (url.protocol !== "https:" && url.protocol !== "http:") ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      ) {
+        return {
+          error:
+            "Enter the dashboard host as https://host, with no user name, password, path, query or fragment.",
+        };
+      }
+      if (/(^|\.)smee\.io$/i.test(url.hostname)) {
+        return {
+          error:
+            "Do not use a Smee URL as the dashboard or OAuth callback host — GitHub sends the one-time setup code there.",
+        };
+      }
+      const loopback = isLoopbackHost(url.hostname);
+      if (url.protocol === "http:" && !loopback) {
+        return {
+          error:
+            "Use https:// for the dashboard host (plain http:// is only allowed for localhost / 127.0.0.1 / [::1]).",
+        };
+      }
+      if (!loopback && !isValidHostName(url.hostname)) {
+        return { error: "Enter a valid dashboard host, e.g. dash.internal.example.com." };
+      }
+      if (!/^https?:\/\/[^\s\/\\?#@]+\/?$/i.test(withScheme)) {
+        return {
+          error:
+            "Enter only the dashboard host (no path, such as /api/auth/callback — it is added automatically).",
+        };
+      }
+      return { origin: url.origin, callbackUrl: url.origin + "/api/auth/callback" };
+    }
+
+    function readManifestOptions() {
+      const name = parseAppName(appNameInput.value);
+      const webhook = parseWebhookHost(webhookHostInput.value);
+      const dashboard = parseDashboardHost(dashboardHostInput.value);
+      const error = name.error || webhook.error || dashboard.error || "";
+      appErrorEl.textContent = error;
+      if (error) return { error };
+      return {
+        appName: name.value,
+        webhook: webhook.empty ? null : webhook,
+        dashboard: dashboard.empty ? null : dashboard,
+        error: "",
+      };
+    }
+
+    function applyManifestOptions(baseManifest, options) {
+      const hookAttributes = Object.assign({}, baseManifest.hook_attributes);
+      if (options.webhook) {
+        hookAttributes.url = options.webhook.webhookUrl;
+      }
+      const manifest = Object.assign({}, baseManifest, {
+        name: options.appName || baseManifest.name,
+        hook_attributes: hookAttributes,
+        callback_urls: Array.isArray(baseManifest.callback_urls)
+          ? baseManifest.callback_urls.slice()
+          : [],
+        public: false,
+      });
+      if (options.dashboard) {
+        manifest.url = options.dashboard.origin;
+        manifest.redirect_url = options.dashboard.origin;
+        manifest.callback_urls = [options.dashboard.callbackUrl];
+      }
+      return manifest;
+    }
+
+    function onManifestOptionsChange(listener) {
+      appNameInput.addEventListener("input", listener);
+      webhookHostInput.addEventListener("input", listener);
+      dashboardHostInput.addEventListener("input", listener);
+    }
+  </script>
+
   <script>
     const status = document.getElementById("status");
     const manifestInput = document.getElementById("manifest");
     const hostInput = document.getElementById("host");
+    const previewName = document.getElementById("preview-name");
     const previewUrl = document.getElementById("preview-url");
     const previewWebhook = document.getElementById("preview-webhook");
     const previewCallback = document.getElementById("preview-callback");
@@ -221,30 +466,54 @@
       return { base: base.replace(/\/+$/, ""), isSmee };
     }
 
+    function clearPreview() {
+      previewName.textContent = previewUrl.textContent = previewWebhook.textContent = previewCallback.textContent = "—";
+    }
+
     function update() {
-      const normalized = normalizeOrigin(hostInput.value);
-      const base = normalized && normalized.base;
-      if (!base) {
+      const options = readManifestOptions();
+      const rawHost = hostInput.value.trim();
+      const normalized = rawHost ? normalizeOrigin(rawHost) : null;
+      const mainBase = normalized && normalized.base;
+      if (rawHost && !mainBase) {
         setManifestReady(false);
-        previewUrl.textContent = previewWebhook.textContent = previewCallback.textContent = "—";
+        clearPreview();
         status.textContent = normalized && normalized.smeeMissingChannel
           ? "Enter your full Smee channel URL, e.g. https://smee.io/AbCd1234"
-          : hostInput.value.trim()
-            ? "Enter a valid hostname, e.g. bot.example.com"
+          : "Enter a valid hostname, e.g. bot.example.com";
+        return;
+      }
+      if (options.error) {
+        setManifestReady(false);
+        clearPreview();
+        status.textContent = "";
+        return;
+      }
+      if (!mainBase && (!options.webhook || !options.dashboard)) {
+        setManifestReady(false);
+        clearPreview();
+        status.textContent = options.webhook
+          ? "Enter a Dashboard / OAuth callback host (or a Public host above) to continue."
+          : options.dashboard
+            ? "Enter a Webhook host (or a Public host above) to continue."
             : "";
         return;
       }
-      const webhookUrl = normalized.isSmee ? base : base + "/api/webhook";
+      const base = mainBase || options.dashboard.origin;
+      const isSmeeMain = Boolean(mainBase && normalized.isSmee);
+      const webhookUrl = mainBase
+        ? (isSmeeMain ? mainBase : mainBase + "/api/webhook")
+        : options.webhook.webhookUrl;
       // Smee only relays webhook POSTs; OAuth redirects happen in the
       // operator's browser, which reaches the local bot directly.
-      const callbackUrl = normalized.isSmee
+      const callbackUrl = isSmeeMain
         ? "http://localhost:8080/api/auth/callback"
         : base + "/api/auth/callback";
       // GitHub sends the browser here with the one-time ?code= that converts
       // into the App's private key and secrets. A Smee channel is a public
       // third-party page, so the code goes to the local bot's address instead.
-      const redirectUrl = normalized.isSmee ? "http://localhost:8080" : base;
-      const manifest = {
+      const redirectUrl = isSmeeMain ? "http://localhost:8080" : base;
+      const baseManifest = {
         name: "ThrillhouseBot",
         url: base,
         description: "AI-powered GitHub PR reviewer",
@@ -276,15 +545,18 @@
         },
         request_oauth_on_install: false
       };
-      previewUrl.textContent = base;
-      previewWebhook.textContent = webhookUrl;
-      previewCallback.textContent = callbackUrl;
+      const manifest = applyManifestOptions(baseManifest, options);
+      previewName.textContent = manifest.name;
+      previewUrl.textContent = manifest.url;
+      previewWebhook.textContent = manifest.hook_attributes.url;
+      previewCallback.textContent = manifest.callback_urls[0];
       manifestInput.value = JSON.stringify(manifest);
       setManifestReady(true);
       status.textContent = "";
     }
 
     hostInput.addEventListener("input", update);
+    onManifestOptionsChange(update);
     update();
   </script>
 </body>

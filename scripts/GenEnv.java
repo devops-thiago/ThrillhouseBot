@@ -4,7 +4,17 @@
 ///     | java scripts/GenEnv.java --host thrillhousebot.example.com
 ///
 /// Requires Java 25 (compact source file, JEP 512). Without --host, a
-/// `<your-host>` placeholder is written for you to fill in.
+/// `<your-host>` placeholder is written for you to fill in. When webhooks and
+/// the dashboard live on different hosts, pass the dashboard host to --host
+/// (it sets DASHBOARD_URL). --host accepts a bare host name or an explicit
+/// http:// or https:// address; bare loopback hosts (localhost, 127.0.0.1,
+/// [::1]) default to http:// and other bare hosts default to https://.
+///
+/// When the App slug in the conversion JSON differs from the defaults covered
+/// by application.properties (`thrillhousebot`, `thrillhouse-bot`), the script
+/// also writes `GITHUB_BOT_LOGINS=<slug>[bot]` (the setting accepts a
+/// comma-separated list when combining multiple logins) so loop protection,
+/// `/resolve` and summary deduplication recognize the bot's own activity.
 ///
 /// For an app registered on GitHub Enterprise Server or GHE.com, ask that GitHub
 /// for the conversion and pass its web address, so the bot calls the same one:
@@ -31,6 +41,10 @@ static final String GITHUB_URL = "--github-url";
 static final java.util.Map<String, String> EXAMPLES =
     java.util.Map.of(
         HOST, "thrillhousebot.example.com", GITHUB_URL, "https://github.example.com");
+static final java.util.Set<String> DEFAULT_SLUGS =
+    java.util.Set.of("thrillhousebot", "thrillhouse-bot");
+static final java.util.regex.Pattern VALID_SLUG =
+    java.util.regex.Pattern.compile("[A-Za-z0-9_-]+");
 
 void main(String[] args) throws Exception {
   java.util.Map<String, String> options;
@@ -53,7 +67,14 @@ void main(String[] args) throws Exception {
     System.exit(1);
   }
   var githubUrlLine = githubUrl == null ? "" : "GITHUB_URL=" + githubUrl + "\n";
-  var dashboardUrl = "https://" + (host != null ? host : "<your-host>");
+  String dashboardUrl;
+  try {
+    dashboardUrl = resolveDashboardUrl(host);
+  } catch (IllegalArgumentException e) {
+    System.err.println("❌ " + e.getMessage() + ". No .env was written.");
+    System.exit(1);
+    return;
+  }
 
   var json = new String(System.in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
 
@@ -67,6 +88,21 @@ void main(String[] args) throws Exception {
   String clientId = stringField(json, "client_id");
   String clientSecret = stringField(json, "client_secret");
   String slug = stringField(json, "slug");
+  String botLogins = null;
+  if (slug != null && !slug.isBlank()) {
+    if (!VALID_SLUG.matcher(slug).matches()) {
+      System.err.println(
+          "❌ Invalid \"slug\" in manifest conversion JSON: must contain only ASCII letters,"
+              + " digits, hyphens and underscores. No .env was written.");
+      System.exit(1);
+      return;
+    }
+    if (!DEFAULT_SLUGS.contains(slug.toLowerCase(java.util.Locale.ROOT))) {
+      botLogins = slug + "[bot]";
+    }
+  }
+  var extraGitHubLines =
+      githubUrlLine + (botLogins == null ? "" : "GITHUB_BOT_LOGINS=" + botLogins + "\n");
 
   // A fresh key on every run; like every other secret here, it is never printed.
   var sessionKeyBytes = new byte[32];
@@ -121,7 +157,7 @@ void main(String[] args) throws Exception {
       # WEBSOCKET_KEEPALIVE_MS=25000
       """
           .formatted(
-              appId, pemOneLine, nullToEmpty(webhookSecret), githubUrlLine,
+              appId, pemOneLine, nullToEmpty(webhookSecret), extraGitHubLines,
               nullToEmpty(clientId), nullToEmpty(clientSecret), sessionKey, dashboardUrl);
 
   java.nio.file.Files.writeString(java.nio.file.Path.of(".env"), env);
@@ -139,6 +175,9 @@ void main(String[] args) throws Exception {
   }
   if (!githubUrlLine.isEmpty()) {
     IO.println("   GitHub      : " + githubUrl);
+  }
+  if (botLogins != null) {
+    IO.println("   Bot logins  : " + botLogins);
   }
   IO.println("");
   IO.println("👉 Still needed: AI_API_KEY, DB_PASSWORD");
@@ -172,6 +211,56 @@ java.util.Map<String, String> options(String[] args) {
     options.put(name, value.strip());
   }
   return options;
+}
+
+/// Builds DASHBOARD_URL from --host: accepts an explicit http:// or https:// scheme,
+/// defaults bare loopback hosts (localhost, 127.0.0.1, [::1]) to http:// and other bare
+/// hosts to https://, and strips trailing slashes.
+/// Throws IllegalArgumentException without repeating the value when --host is unusable.
+String resolveDashboardUrl(String host) {
+  if (host == null) {
+    return "https://<your-host>";
+  }
+  var trimmed = host.strip();
+  if (trimmed.isEmpty()
+      || trimmed.startsWith("//")
+      || trimmed.chars().anyMatch(Character::isWhitespace)) {
+    throw new IllegalArgumentException("--host must be a host name or http(s) address");
+  }
+  var hasHttpScheme = trimmed.matches("(?i)^https?://.*");
+  if (!hasHttpScheme && trimmed.matches("(?i)^[a-z][a-z0-9+.-]*:(?!\\d+(?:/|$)).*")) {
+    throw new IllegalArgumentException(
+        "--host must use http:// or https://, or be a bare host name");
+  }
+  var candidate = (hasHttpScheme ? trimmed : "https://" + trimmed).replaceAll("/+$", "");
+  java.net.URI uri;
+  try {
+    uri = new java.net.URI(candidate);
+  } catch (java.net.URISyntaxException e) {
+    throw new IllegalArgumentException("--host is not a valid host name or URL");
+  }
+  if (uri.getHost() == null || uri.getHost().endsWith(".")) {
+    throw new IllegalArgumentException("--host has no valid host name");
+  }
+  if (uri.getRawUserInfo() != null) {
+    throw new IllegalArgumentException("--host must not contain a user name or password");
+  }
+  if (uri.getRawPath() != null && !uri.getRawPath().isEmpty()) {
+    throw new IllegalArgumentException("--host must not contain a path");
+  }
+  if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
+    throw new IllegalArgumentException("--host must not contain a query or fragment");
+  }
+  var scheme = uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+  if (!hasHttpScheme && isLoopbackHost(uri.getHost())) {
+    scheme = "http";
+  }
+  return scheme + candidate.substring(candidate.indexOf("://"));
+}
+
+boolean isLoopbackHost(String hostname) {
+  var lower = hostname.toLowerCase(java.util.Locale.ROOT);
+  return lower.equals("localhost") || lower.equals("127.0.0.1") || lower.equals("[::1]");
 }
 
 /// What keeps the bot from starting on this GITHUB_URL, or null when it would accept it

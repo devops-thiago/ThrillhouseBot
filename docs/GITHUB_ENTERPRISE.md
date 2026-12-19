@@ -81,8 +81,13 @@ an `https` address with no user name or password, the rule the bot applies to
 without a value, so a mistyped `--github-url` is not dropped silently.
 
 The script also writes a new random `DASHBOARD_SESSION_KEY`, which dashboard
-sign-in needs. It overwrites an existing `.env`, so running it again on a bot in
-use rotates the key and signs every dashboard user out.
+sign-in needs, and writes `GITHUB_BOT_LOGINS=<slug>[bot]` whenever the converted
+app's `slug` differs from the defaults (`thrillhousebot`, `thrillhouse-bot`),
+refusing a malformed `slug` without writing `.env`. `--host` sets
+`DASHBOARD_URL` and accepts a bare host name or an explicit `http://` /
+`https://` address (bare loopback hosts such as `localhost:8080` default to
+`http://`). The script overwrites an existing `.env`, so running it again on a
+bot in use rotates the key and signs every dashboard user out.
 
 ## What each credential is for
 
@@ -114,8 +119,11 @@ with your enterprise administrator.
 ## Tell the bot its login
 
 App names are unique across a GitHub, so on `github.com` your app will probably
-not get the slug the bot expects by default. The slug is the last part of the
-app's public page address, shown in its settings.
+not get the slug the bot expects by default. If you generated `.env` with
+`scripts/GenEnv.java`, it already wrote `GITHUB_BOT_LOGINS=<slug>[bot]` for a
+non-default slug — edit that existing line rather than adding a second one. If
+you created `.env` by hand, add it using the slug from the app's public page
+address in its settings:
 
 ```bash
 GITHUB_BOT_LOGINS=<slug>[bot]
