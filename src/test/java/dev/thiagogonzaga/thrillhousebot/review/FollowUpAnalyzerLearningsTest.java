@@ -103,8 +103,13 @@ class FollowUpAnalyzerLearningsTest {
 
   static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyTo, String path, String body, String author, String association) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, inReplyTo, path, body, new GitHubReviewClient.ReviewResponse.User(author), association);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyTo)
+        .path(path)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(author))
+        .authorAssociation(association)
+        .build();
   }
 
   /** A bot thread on {@code finding} with the given maintainer replies. */
@@ -234,7 +239,12 @@ class FollowUpAnalyzerLearningsTest {
     comments.add(comment(503L, 500L, NESTED_FILE, "  ", "maintainer", "MEMBER"));
     comments.add(comment(505L, 500L, NESTED_FILE, null, "maintainer", "MEMBER"));
     comments.add(
-        new GitHubReviewClient.PullRequestComment(504L, 500L, NESTED_FILE, FLAT_THREADS, null));
+        GitHubReviewClient.PullRequestComment.builder(504L)
+            .inReplyToId(500L)
+            .path(NESTED_FILE)
+            .body(FLAT_THREADS)
+            .user(null)
+            .build());
 
     var surviving =
         analyzer.survivingDeclines(

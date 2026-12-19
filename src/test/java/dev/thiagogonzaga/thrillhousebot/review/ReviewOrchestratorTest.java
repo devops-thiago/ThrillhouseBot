@@ -8883,12 +8883,11 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.PullRequestComment(
-                        1L,
-                        null,
-                        "src/Main.java",
-                        "body",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.PullRequestComment.builder(1L)
+                        .path("src/Main.java")
+                        .body("body")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(sessionPersistence.findAllPriorAiResponseJsons(
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
@@ -9070,13 +9069,13 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.PullRequestComment(
-                        1L,
-                        null,
-                        "src/Main.java",
-                        "**🟡 MEDIUM — Dropped finding**\n\nd\n\n"
-                            + SuggestionFormatter.findingMarker(1),
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.PullRequestComment.builder(1L)
+                        .path("src/Main.java")
+                        .body(
+                            "**🟡 MEDIUM — Dropped finding**\n\nd\n\n"
+                                + SuggestionFormatter.findingMarker(1))
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(sessionPersistence.findAllPriorAiResponseJsons(
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
@@ -9151,12 +9150,12 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.PullRequestComment(
-                        100L,
-                        null,
-                        "src/Main.java",
-                        "**MEDIUM — Dropped finding**\n" + SuggestionFormatter.findingMarker(1),
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.PullRequestComment.builder(100L)
+                        .path("src/Main.java")
+                        .body(
+                            "**MEDIUM — Dropped finding**\n" + SuggestionFormatter.findingMarker(1))
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(reviewThreadService.threadsByRootComment(
                 anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(Map.of(100L, new ReviewThreadService.ThreadRef("T1", false)));
@@ -9236,12 +9235,11 @@ class ReviewOrchestratorTest {
     }
 
     private static GitHubReviewClient.PullRequestComment inlineComment(long id, String body) {
-      return new GitHubReviewClient.PullRequestComment(
-          id,
-          null,
-          "src/Main.java",
-          body,
-          new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
+      return GitHubReviewClient.PullRequestComment.builder(id)
+          .path("src/Main.java")
+          .body(body)
+          .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+          .build();
     }
 
     /** As many comments as one read of a pull request's inline comments returns at most. */
@@ -9407,12 +9405,11 @@ class ReviewOrchestratorTest {
     }
 
     private GitHubReviewClient.PullRequestComment rootComment() {
-      return new GitHubReviewClient.PullRequestComment(
-          100L,
-          null,
-          "f",
-          "**CRITICAL — t**",
-          new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
+      return GitHubReviewClient.PullRequestComment.builder(100L)
+          .path("f")
+          .body("**CRITICAL — t**")
+          .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+          .build();
     }
 
     @Test

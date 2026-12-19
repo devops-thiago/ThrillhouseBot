@@ -408,12 +408,11 @@ class RetriedFollowUpRoundTest {
     for (int i = 0; i < round.findings().size(); i++) {
       var posted = round.findings().get(i);
       threads.add(
-          new GitHubReviewClient.PullRequestComment(
-              firstId + i,
-              null,
-              posted.file(),
-              formatter.formatReviewComment(Finding.fromAiResponse(posted), true, i + 1),
-              new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+          GitHubReviewClient.PullRequestComment.builder(firstId + i)
+              .path(posted.file())
+              .body(formatter.formatReviewComment(Finding.fromAiResponse(posted), true, i + 1))
+              .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+              .build());
     }
   }
 

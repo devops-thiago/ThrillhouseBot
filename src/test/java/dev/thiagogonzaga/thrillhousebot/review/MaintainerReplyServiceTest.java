@@ -134,14 +134,23 @@ class MaintainerReplyServiceTest {
 
   private static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyToId, String login, String body) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, inReplyToId, "src/Foo.java", body, new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyToId)
+        .path("src/Foo.java")
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** A comment with no {@code user} object at all (e.g. a deleted account). */
   private static GitHubReviewClient.PullRequestComment commentNoUser(
       long id, Long inReplyToId, String body) {
-    return new GitHubReviewClient.PullRequestComment(id, inReplyToId, "src/Foo.java", body, null);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyToId)
+        .path("src/Foo.java")
+        .body(body)
+        .user(null)
+        .build();
   }
 
   private MaintainerReplyService.ReplyTask reviewThreadTask(boolean mentioned) {
@@ -189,15 +198,13 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    "src/Foo.java",
-                    "**HIGH — possible NPE** on user lookup",
-                    new GitHubReviewClient.ReviewResponse.User(BOT),
-                    null,
-                    10,
-                    10),
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("src/Foo.java")
+                    .body("**HIGH — possible NPE** on user lookup")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .line(10)
+                    .originalLine(10)
+                    .build(),
                 comment(1000L, 99L, "octocat", "@thrillhousebot resolved")));
   }
 
@@ -397,15 +404,13 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    "src/Foo.java",
-                    "**HIGH — possible NPE**",
-                    new GitHubReviewClient.ReviewResponse.User(BOT),
-                    null,
-                    null,
-                    10)));
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("src/Foo.java")
+                    .body("**HIGH — possible NPE**")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .line(null)
+                    .originalLine(10)
+                    .build()));
     when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
         .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
     when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
@@ -428,17 +433,17 @@ class MaintainerReplyServiceTest {
               eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
               List.of(
-                  new GitHubReviewClient.PullRequestComment(
-                      99L,
-                      null,
-                      "src/Foo.java",
-                      "**HIGH — possible NPE**\n\n"
-                          + SuggestionFormatter.withMarkedLine(
-                              SuggestionFormatter.findingMarker(1, "src/Foo.java", 10, "NPE"), 10),
-                      new GitHubReviewClient.ReviewResponse.User(BOT),
-                      null,
-                      50,
-                      50)));
+                  GitHubReviewClient.PullRequestComment.builder(99L)
+                      .path("src/Foo.java")
+                      .body(
+                          "**HIGH — possible NPE**\n\n"
+                              + SuggestionFormatter.withMarkedLine(
+                                  SuggestionFormatter.findingMarker(1, "src/Foo.java", 10, "NPE"),
+                                  10))
+                      .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                      .line(50)
+                      .originalLine(50)
+                      .build()));
       when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
           .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
       when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
@@ -773,12 +778,11 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    "path/to/File.java",
-                    "**LOW — x**",
-                    new GitHubReviewClient.ReviewResponse.User(BOT)),
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("path/to/File.java")
+                    .body("**LOW — x**")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build(),
                 comment(1000L, 99L, "octocat", "Why?")));
     service.handle(reviewThreadTask(false));
 
@@ -786,12 +790,11 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    null,
-                    "**LOW — x**",
-                    new GitHubReviewClient.ReviewResponse.User(BOT)),
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path(null)
+                    .body("**LOW — x**")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build(),
                 comment(1000L, 99L, "octocat", "Why?")));
     service.handle(reviewThreadTask(false));
 

@@ -1724,13 +1724,11 @@ class ReviewContextLoaderTest {
     /** The bot's thread for the older round's finding at {@code id}. */
     private static GitHubReviewClient.PullRequestComment olderThread(
         long commentId, int id, String file, int line, String title) {
-      return new GitHubReviewClient.PullRequestComment(
-          commentId,
-          null,
-          file,
-          "**" + title + "**\n\n" + SuggestionFormatter.findingMarker(id, file, line, title),
-          new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN),
-          null);
+      return GitHubReviewClient.PullRequestComment.builder(commentId)
+          .path(file)
+          .body("**" + title + "**\n\n" + SuggestionFormatter.findingMarker(id, file, line, title))
+          .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+          .build();
     }
 
     @Test
@@ -1807,13 +1805,13 @@ class ReviewContextLoaderTest {
       thread.add(olderThread(1L, 1, "pom.xml", 20, Pr1647Fixture.TITLE));
       if (replied) {
         thread.add(
-            new GitHubReviewClient.PullRequestComment(
-                2L,
-                1L,
-                "pom.xml",
-                Pr1647Fixture.REPLY,
-                new GitHubReviewClient.ReviewResponse.User("maintainer"),
-                "OWNER"));
+            GitHubReviewClient.PullRequestComment.builder(2L)
+                .inReplyToId(1L)
+                .path("pom.xml")
+                .body(Pr1647Fixture.REPLY)
+                .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+                .authorAssociation("OWNER")
+                .build());
       }
       when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(thread);
@@ -2134,8 +2132,11 @@ class ReviewContextLoaderTest {
     @Test
     void shouldReturnCommentsFromClient() {
       var comment =
-          new GitHubReviewClient.PullRequestComment(
-              1L, null, "f", "body", new GitHubReviewClient.ReviewResponse.User("u"));
+          GitHubReviewClient.PullRequestComment.builder(1L)
+              .path("f")
+              .body("body")
+              .user(new GitHubReviewClient.ReviewResponse.User("u"))
+              .build();
       when(reviewClient.listPullRequestComments(
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(List.of(comment));
@@ -2149,8 +2150,11 @@ class ReviewContextLoaderTest {
     @Test
     void aReadThatReachedTheClientsLimitIsNotComplete() {
       var comment =
-          new GitHubReviewClient.PullRequestComment(
-              1L, null, "f", "body", new GitHubReviewClient.ReviewResponse.User("u"));
+          GitHubReviewClient.PullRequestComment.builder(1L)
+              .path("f")
+              .body("body")
+              .user(new GitHubReviewClient.ReviewResponse.User("u"))
+              .build();
       var atTheLimit = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS, comment);
       var below = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS - 1, comment);
       when(reviewClient.listPullRequestComments(
@@ -2770,13 +2774,13 @@ class ReviewContextLoaderTest {
 
     private static GitHubReviewClient.PullRequestComment threadComment(
         long id, Long inReplyTo, String body, String login, String association) {
-      return new GitHubReviewClient.PullRequestComment(
-          id,
-          inReplyTo,
-          CARRIED_FILE,
-          body,
-          new GitHubReviewClient.ReviewResponse.User(login),
-          association);
+      return GitHubReviewClient.PullRequestComment.builder(id)
+          .inReplyToId(inReplyTo)
+          .path(CARRIED_FILE)
+          .body(body)
+          .user(new GitHubReviewClient.ReviewResponse.User(login))
+          .authorAssociation(association)
+          .build();
     }
 
     @Test

@@ -125,8 +125,15 @@ class ReviewContextBuilderTest {
             true,
             "{}",
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    2, null, "a.java", "reply", user, "MEMBER", 1, 1, "sha")),
+                GitHubReviewClient.PullRequestComment.builder(2)
+                    .path("a.java")
+                    .body("reply")
+                    .user(user)
+                    .authorAssociation("MEMBER")
+                    .line(1)
+                    .originalLine(1)
+                    .originalCommitId("sha")
+                    .build()),
             "1. A finding",
             new InstructionsResolver.ResolvedInstructions("Follow style.", ".github/bot.md"),
             new PathScopedInstructions(

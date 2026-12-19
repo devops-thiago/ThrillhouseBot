@@ -479,6 +479,13 @@ also posts a finding through the publisher and finds its thread from the stored 
   `withLinkedIssueCriteria` and `asRecorded` copy every component, and
   `ReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` checks the copy through
   them. Do not make it public or add a copy that a lane's rebuild could take for a rebuild.
+  `GitHubReviewClient.PullRequestComment.builder(id)` (#1833) takes the id GitHub gave the
+  comment. The path and the text are adjacent strings, and the two lines adjacent `Integer`s, so
+  each is set by name; left unset a comment is a thread's root with no path, no text, no author,
+  no author association, no line and no original commit. Production never builds one: Jackson
+  reads it through the canonical constructor and its `@JsonProperty` names
+  (`PullRequestCommentBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
+  `PullRequestCommentBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
