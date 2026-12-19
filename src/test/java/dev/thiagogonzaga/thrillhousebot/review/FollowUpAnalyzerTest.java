@@ -4532,10 +4532,10 @@ class FollowUpAnalyzerTest {
   void aTitleNamesItsFindingAsWrittenOrAsTheSummarySourceEscapesIt(String named) {
     var title = "Unchecked `get` on List<String> | null";
     var comment = "@thrillhousebot resolved src/A.java:10 — " + named;
+    var directives = FollowUpAnalyzer.ConversationDirectives.of(comment, BOT_ID);
 
-    assertTrue(FollowUpAnalyzer.CommentNaming.of(comment).names("src/A.java", 10, title));
-    assertTrue(
-        FollowUpAnalyzer.CommentNaming.of(comment).namesPathAndLine("src/A.java", 10, title));
+    assertTrue(directives.clears("src/A.java", 10, title));
+    assertTrue(directives.namesPathAndLine("src/A.java", 10, title));
   }
 
   @ParameterizedTest
@@ -4551,24 +4551,24 @@ class FollowUpAnalyzerTest {
     var comment = "@thrillhousebot resolved src/A.java:10 — " + named;
 
     assertTrue(
-        FollowUpAnalyzer.CommentNaming.of(comment)
-            .names("src/A.java", 10, "Missing @Override on run"));
+        FollowUpAnalyzer.ConversationDirectives.of(comment, BOT_ID)
+            .clears("src/A.java", 10, "Missing @Override on run"));
   }
 
   @Test
   void anEscapedTitleThatLeadsWithADigitStillReadsAsThePrintedRow() {
     assertTrue(
-        FollowUpAnalyzer.CommentNaming.of(
-                "@thrillhousebot resolved src/A.java:1 — 2 calls to &#96;get&#96;")
-            .names("src/A.java", 1, "2 calls to `get`"));
+        FollowUpAnalyzer.ConversationDirectives.of(
+                "@thrillhousebot resolved src/A.java:1 — 2 calls to &#96;get&#96;", BOT_ID)
+            .clears("src/A.java", 1, "2 calls to `get`"));
   }
 
   @Test
   void theEscapedFormOfAnotherTitleNamesNothing() {
     assertFalse(
-        FollowUpAnalyzer.CommentNaming.of(
-                "@thrillhousebot resolved src/A.java:10 — Unchecked &#96;put&#96;")
-            .names("src/A.java", 10, "Unchecked `get`"));
+        FollowUpAnalyzer.ConversationDirectives.of(
+                "@thrillhousebot resolved src/A.java:10 — Unchecked &#96;put&#96;", BOT_ID)
+            .clears("src/A.java", 10, "Unchecked `get`"));
   }
 
   static Stream<Arguments> conversationCommentsThatClearNothing() {
@@ -9162,5 +9162,125 @@ class FollowUpAnalyzerTest {
     assertFalse(dWrapped.clears("src/D.java", 20, "Declined one"));
     assertTrue(dWrapped.declines("src/D.java", 20, "Declined one"));
     assertEquals(List.of("Because."), dWrapped.declines().stream().map(c -> c.reason()).toList());
+  }
+
+  @Test
+  void resolvedListAboveMentionClearsInSingleVerbAndMixedComments() {
+    var singleVerb =
+        """
+        Fixed both:
+        - `src/A.java:10` — SQL injection
+        - `src/B.java:5` — Race
+
+        @thrillhousebot resolved
+        """;
+    var dSingle = FollowUpAnalyzer.ConversationDirectives.of(singleVerb, BOT_ID);
+    assertTrue(dSingle.clears("src/A.java", 10, "SQL injection"));
+    assertTrue(dSingle.clears("src/B.java", 5, "Race"));
+    assertTrue(dSingle.declines().isEmpty());
+
+    var sql =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("src/A.java")
+            .line(10)
+            .title("SQL injection")
+            .description("d1")
+            .build();
+    var race =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/B.java")
+            .line(5)
+            .title("Race")
+            .description("d2")
+            .build();
+    var singleConv = List.of(declines(910L, singleVerb));
+    assertTrue(FollowUpAnalyzer.namedByClearDirective(sql, singleConv, BOT_ID, KnownWriters.ALL));
+    assertTrue(FollowUpAnalyzer.namedByClearDirective(race, singleConv, BOT_ID, KnownWriters.ALL));
+
+    var mixedListAbove =
+        """
+        Fixed both:
+        - `src/R1.java:10` — Resolved one
+        - `src/R2.java:11` — Resolved two
+
+        @thrillhousebot resolved
+
+        @thrillhousebot declined `src/D1.java:20` — Declined one
+        Intentional design. Not touching `src/D2.java:30` — Declined two either.
+        """;
+    var dMixed = FollowUpAnalyzer.ConversationDirectives.of(mixedListAbove, BOT_ID);
+    assertTrue(dMixed.clears("src/R1.java", 10, "Resolved one"));
+    assertTrue(dMixed.clears("src/R2.java", 11, "Resolved two"));
+    assertFalse(dMixed.clears("src/D1.java", 20, "Declined one"));
+    assertFalse(dMixed.clears("src/D2.java", 30, "Declined two"));
+    assertTrue(dMixed.declines("src/D1.java", 20, "Declined one"));
+    assertFalse(dMixed.declines("src/D2.java", 30, "Declined two"));
+    assertFalse(dMixed.declines("src/R1.java", 10, "Resolved one"));
+    assertEquals(
+        List.of("Intentional design. Not touching `src/D2.java:30` — Declined two either."),
+        dMixed.declines().stream().map(FollowUpAnalyzer.ConversationDecline::reason).toList());
+
+    var wrappedDeclinedBeforeResolved =
+        "@thrillhousebot declined\n" + "@thrillhousebot resolved `src/R.java:10` — Resolved one";
+    var dWrappedDeclined =
+        FollowUpAnalyzer.ConversationDirectives.of(wrappedDeclinedBeforeResolved, BOT_ID);
+    assertTrue(dWrappedDeclined.clears("src/R.java", 10, "Resolved one"));
+    assertFalse(dWrappedDeclined.declines("src/R.java", 10, "Resolved one"));
+  }
+
+  @Test
+  void zeroWidthSpaceAfterAtMatchesInRecognizerAndParserAlike() {
+    var clearBody = "@\u200Bthrillhousebot resolved `src/A.java:10` — SQL injection";
+    assertTrue(FollowUpAnalyzer.isClearDirective(clearBody, BOT_ID));
+    assertTrue(
+        FollowUpAnalyzer.ConversationDirectives.of(clearBody, BOT_ID)
+            .clears("src/A.java", 10, "SQL injection"));
+    var sql =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("src/A.java")
+            .line(10)
+            .title("SQL injection")
+            .description("d")
+            .build();
+    assertTrue(
+        FollowUpAnalyzer.namedByClearDirective(
+            sql, List.of(declines(911L, clearBody)), BOT_ID, KnownWriters.ALL));
+
+    var declineBody = "@\u200Bthrillhousebot declined `src/D.java:20` — Declined one\nIntentional.";
+    assertTrue(FollowUpAnalyzer.isDeclineDirective(declineBody, BOT_ID));
+    var dDecline = FollowUpAnalyzer.ConversationDirectives.of(declineBody, BOT_ID);
+    assertTrue(dDecline.declines("src/D.java", 20, "Declined one"));
+    assertEquals(
+        List.of("Intentional."),
+        dDecline.declines().stream().map(FollowUpAnalyzer.ConversationDecline::reason).toList());
+
+    var mixedBody =
+        "@\u200Bthrillhousebot resolved `src/R.java:10` — Resolved one\n"
+            + "@\u200Bthrillhousebot declined `src/D.java:20` — Declined one\n"
+            + "Because.";
+    var dMixed = FollowUpAnalyzer.ConversationDirectives.of(mixedBody, BOT_ID);
+    assertTrue(dMixed.clears("src/R.java", 10, "Resolved one"));
+    assertTrue(dMixed.declines("src/D.java", 20, "Declined one"));
+    assertFalse(dMixed.clears("src/D.java", 20, "Declined one"));
+    assertEquals(
+        List.of("Because."),
+        dMixed.declines().stream().map(FollowUpAnalyzer.ConversationDecline::reason).toList());
+
+    for (var quoted :
+        List.of(
+            "`@\u200Bthrillhousebot resolved src/A.java:10 — SQL injection`",
+            "> @\u200Bthrillhousebot resolved src/A.java:10 — SQL injection")) {
+      assertFalse(FollowUpAnalyzer.isClearDirective(quoted, BOT_ID), quoted);
+      assertFalse(
+          FollowUpAnalyzer.ConversationDirectives.of(quoted, BOT_ID)
+              .clears("src/A.java", 10, "SQL injection"),
+          quoted);
+    }
   }
 }

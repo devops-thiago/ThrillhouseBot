@@ -229,4 +229,81 @@ class DirectiveFeedbackTest {
         ack.split("Cache leak", -1).length - 1,
         "conflicted finding must appear only once (under declined): " + ack);
   }
+
+  @Test
+  void listAboveResolvedAndZeroWidthSpaceAtMatchExpectedGroups() {
+    var singleRows =
+        List.of(openRow("src/A.java", 10, "SQL injection"), openRow("src/B.java", 5, "Race"));
+    var singleAck =
+        DirectiveFeedback.ack(
+                """
+                Fixed both:
+                - `src/A.java:10` — SQL injection
+                - `src/B.java:5` — Race
+
+                @thrillhousebot resolved
+                """,
+                BOT,
+                singleRows)
+            .orElseThrow();
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:10` — SQL injection
+        - `src/B.java:5` — Race
+
+        Anything not matched stays open.""",
+        singleAck);
+
+    var mixedRows =
+        List.of(
+            openRow("src/R1.java", 10, "Resolved one"),
+            openRow("src/R2.java", 11, "Resolved two"),
+            openRow("src/D1.java", 20, "Declined one"),
+            openRow("src/D2.java", 30, "Declined two"));
+    var mixedAck =
+        DirectiveFeedback.ack(
+                """
+                Fixed both:
+                - `src/R1.java:10` — Resolved one
+                - `src/R2.java:11` — Resolved two
+
+                @thrillhousebot resolved
+
+                @thrillhousebot declined `src/D1.java:20` — Declined one
+                Intentional design. Not touching `src/D2.java:30` — Declined two either.
+                """,
+                BOT,
+                mixedRows)
+            .orElseThrow();
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/R1.java:10` — Resolved one
+        - `src/R2.java:11` — Resolved two
+
+        The next review will record these as declined, checking each reason against the reviewed code:
+
+        - `src/D1.java:20` — Declined one
+
+        Anything not matched stays open.""",
+        mixedAck);
+
+    var zeroWidthAck =
+        DirectiveFeedback.ack(
+                "@\u200Bthrillhousebot resolved `src/A.java:10` — SQL injection",
+                BOT,
+                List.of(openRow("src/A.java", 10, "SQL injection")))
+            .orElseThrow();
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:10` — SQL injection
+
+        Anything not matched stays open.""",
+        zeroWidthAck);
+  }
 }
