@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -731,13 +732,17 @@ class DashboardSessionStoreTest {
     var sessionId = createSession(store);
     expireRow(hash(sessionId), START.minusSeconds(60));
 
-    var selected = sessions.expiredHashes(START, 10);
+    var purge = DashboardSessionRepository.EXPIRED;
+    var selected = new ArrayList<String>();
+    inTransaction(() -> selected.addAll(purge.expired(sessions.getEntityManager(), START, 10)));
+    assertEquals(List.of(hash(sessionId)), selected);
     // The row became live again between the select and the delete.
     expireRow(hash(sessionId), START.plusSeconds(600));
 
-    assertEquals(0, sessions.deleteExpired(selected, START));
+    var deleted = new AtomicInteger(-1);
+    inTransaction(() -> deleted.set(purge.delete(sessions.getEntityManager(), selected, START)));
+    assertEquals(0, deleted.get());
     assertNotNull(sessionRow(hash(sessionId)));
-    assertEquals(0, sessions.deleteExpired(List.of(), START));
   }
 
   @Test

@@ -76,6 +76,10 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **The hourly webhook delivery-id purge no longer stops for good after a JVM error** (#1838): when
+  handing a run to its executor failed with an `Error` rather than an exception (for example
+  `OutOfMemoryError` while starting the thread), the purge stayed marked as running and never ran
+  again until a restart. It now clears that mark whatever the failure, so the next hourly tick runs.
 - **A re-raised double-check item no longer hides the review's delta** (#1831): when a round
   posted no thread and its one finding replaced an item listed earlier under "Things to
   double-check", the review body dropped the "changes since the last review" section and the

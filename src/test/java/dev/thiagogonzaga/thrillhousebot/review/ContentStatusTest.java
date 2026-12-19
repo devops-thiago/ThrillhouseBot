@@ -313,7 +313,7 @@ class ContentStatusTest {
 
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(MAPPER);
 
-  private String round(ReviewResponse.Finding... findings) throws IOException {
+  private String round(ReviewResponse.Finding... findings) {
     return MAPPER.writeValueAsString(ReviewResponse.builder().findings(List.of(findings)).build());
   }
 
@@ -322,7 +322,7 @@ class ContentStatusTest {
   }
 
   @Test
-  void aFindingOnAnUnchangedFileIsNeverSupersededWhateverItsAnchorReads() throws IOException {
+  void aFindingOnAnUnchangedFileIsNeverSupersededWhateverItsAnchorReads() {
     // #1318's shape: the anchor does not match the patch, the file is byte-identical, another file
     // changed.
     var statuses = List.of(unresolved(1));
@@ -339,7 +339,7 @@ class ContentStatusTest {
   }
 
   @Test
-  void aFindingWhoseCodeLeftWhileItsReplacementLandedIsResolvedNotSuperseded() throws IOException {
+  void aFindingWhoseCodeLeftWhileItsReplacementLandedIsResolvedNotSuperseded() {
     var replaced = diff(REPLACED, FileChange.CHANGED);
     var removed = diff(REMOVED, FileChange.CHANGED);
 

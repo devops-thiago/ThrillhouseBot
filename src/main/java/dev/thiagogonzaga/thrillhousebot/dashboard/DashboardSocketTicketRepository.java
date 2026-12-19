@@ -17,11 +17,10 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.persistence.Query;
+import jakarta.persistence.Statement;
 import jakarta.persistence.TypedQuery;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
-import java.util.List;
 import org.hibernate.jpa.SpecHints;
 
 /**
@@ -44,6 +43,13 @@ public class DashboardSocketTicketRepository
    */
   static final int QUERY_TIMEOUT_MS = DashboardSessionRepository.QUERY_TIMEOUT_MS;
 
+  /** The expired-row purge of this table, oldest first, re-checking the expiry in the delete. */
+  static final ExpiredRowPurge EXPIRED =
+      new ExpiredRowPurge(
+          "select t.ticketHash from DashboardSocketTicketRow t where t.expiresAt <= ?1"
+              + " order by t.expiresAt",
+          "delete from DashboardSocketTicketRow t where t.ticketHash in ?1 and t.expiresAt <= ?2");
+
   /**
    * Writes one ticket row. The insert runs as one HQL statement with the store's timeout, so a
    * locked table cannot hang the socket-ticket POST: a {@code persist} runs the INSERT only at
@@ -51,7 +57,7 @@ public class DashboardSocketTicketRepository
    */
   @Transactional
   public void store(String ticketHash, String encryptedSessionId, Instant expiresAt) {
-    insertQuery(ticketHash, encryptedSessionId, expiresAt).executeUpdate();
+    insertQuery(ticketHash, encryptedSessionId, expiresAt).execute();
   }
 
   /**
@@ -59,9 +65,9 @@ public class DashboardSocketTicketRepository
    * the entity's Java names; no lifecycle callback is skipped, because {@link
    * DashboardSocketTicketRow} has none.
    */
-  Query insertQuery(String ticketHash, String encryptedSessionId, Instant expiresAt) {
+  Statement insertQuery(String ticketHash, String encryptedSessionId, Instant expiresAt) {
     return getEntityManager()
-        .createQuery(
+        .createStatement(
             "insert into DashboardSocketTicketRow (ticketHash, sessionId, expiresAt)"
                 + " values (:hash, :session, :expiresAt)")
         .setParameter("hash", ticketHash)
@@ -109,58 +115,18 @@ public class DashboardSocketTicketRepository
    */
   @Transactional
   public int purgeExpired(Instant now, int limit) {
-    return deleteExpired(expiredHashes(now, limit), now);
-  }
-
-  /** Up to {@code limit} hashes expired at {@code now}, oldest first. */
-  List<String> expiredHashes(Instant now, int limit) {
-    return expiredHashesQuery(now, limit).getResultList();
-  }
-
-  /** The read behind {@link #expiredHashes}, with the store's timeout. Visible for tests. */
-  TypedQuery<String> expiredHashesQuery(Instant now, int limit) {
-    return getEntityManager()
-        .createQuery(
-            "select t.ticketHash from DashboardSocketTicketRow t where t.expiresAt <= ?1"
-                + " order by t.expiresAt",
-            String.class)
-        .setParameter(1, now)
-        .setMaxResults(limit)
-        .setHint(SpecHints.HINT_SPEC_QUERY_TIMEOUT, QUERY_TIMEOUT_MS);
-  }
-
-  /**
-   * Deletes the rows of {@code hashes} that are still expired at {@code now}. The expiry is checked
-   * again in the delete itself, so a row that became live between the select and the delete stays.
-   */
-  @Transactional
-  int deleteExpired(List<String> hashes, Instant now) {
-    if (hashes.isEmpty()) {
-      return 0;
-    }
-    return deleteExpiredQuery(hashes, now).executeUpdate();
-  }
-
-  /** The delete behind {@link #deleteExpired}, its only caller, with the store's timeout. */
-  Query deleteExpiredQuery(List<String> hashes, Instant now) {
-    return getEntityManager()
-        .createQuery(
-            "delete from DashboardSocketTicketRow t where t.ticketHash in ?1"
-                + " and t.expiresAt <= ?2")
-        .setParameter(1, hashes)
-        .setParameter(2, now)
-        .setHint(SpecHints.HINT_SPEC_QUERY_TIMEOUT, QUERY_TIMEOUT_MS);
+    return EXPIRED.purge(getEntityManager(), now, limit);
   }
 
   /** Deletes one ticket row by statement, never by stale entity, with the store's timeout. */
   private boolean deleteRow(String ticketHash) {
-    return deleteRowQuery(ticketHash).executeUpdate() > 0;
+    return deleteRowQuery(ticketHash).execute() > 0;
   }
 
   /** The delete behind {@link #redeem}, its only caller, with the store's timeout. */
-  Query deleteRowQuery(String ticketHash) {
+  Statement deleteRowQuery(String ticketHash) {
     return getEntityManager()
-        .createQuery("delete from DashboardSocketTicketRow t where t.ticketHash = ?1")
+        .createStatement("delete from DashboardSocketTicketRow t where t.ticketHash = ?1")
         .setParameter(1, ticketHash)
         .setHint(SpecHints.HINT_SPEC_QUERY_TIMEOUT, QUERY_TIMEOUT_MS);
   }

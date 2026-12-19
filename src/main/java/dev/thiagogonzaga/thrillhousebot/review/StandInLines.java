@@ -34,6 +34,7 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -979,27 +980,7 @@ final class StandInLines {
      * hold on the way makes the reading incomplete.
      */
     private int scopeEnd(int from, int column) {
-      int last = from;
-      int expected = from + 1;
-      for (var entry : view.lines().tailMap(from, false).entrySet()) {
-        YAML_LINES_VISITED.incrementAndGet();
-        int line = entry.getKey();
-        var text = entry.getValue();
-        if (line != expected) {
-          incomplete = true;
-          return last;
-        }
-        expected++;
-        if (blankOrComment(text)) {
-          continue;
-        }
-        if (indent(text) < column) {
-          return last;
-        }
-        last = line;
-      }
-      incomplete |= !view.reachesEnd();
-      return last;
+      return walkDeeper(from, column - 1, line -> {});
     }
 
     /**
@@ -1008,6 +989,23 @@ final class StandInLines {
      * does not hold before the block ends makes the reading incomplete.
      */
     private int block(int from, int column, boolean runValue) {
+      var kind = runValue ? runValues : envEntries;
+      return walkDeeper(
+          from,
+          column,
+          line -> {
+            read.add(line);
+            kind.add(line);
+          });
+    }
+
+    /**
+     * Hands {@code take} each line below {@code from} indented deeper than {@code column}, blank
+     * and comment lines skipped but not ending the walk, and returns the last line handed over
+     * ({@code from} when none). A line the view does not hold on the way, or a view that stops
+     * before the file's end, makes the reading incomplete.
+     */
+    private int walkDeeper(int from, int column, IntConsumer take) {
       int last = from;
       int expected = from + 1;
       for (var entry : view.lines().tailMap(from, false).entrySet()) {
@@ -1025,12 +1023,7 @@ final class StandInLines {
         if (indent(text) <= column) {
           return last;
         }
-        read.add(line);
-        if (runValue) {
-          runValues.add(line);
-        } else {
-          envEntries.add(line);
-        }
+        take.accept(line);
         last = line;
       }
       incomplete |= !view.reachesEnd();

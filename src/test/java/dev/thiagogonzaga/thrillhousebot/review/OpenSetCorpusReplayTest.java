@@ -213,12 +213,12 @@ class OpenSetCorpusReplayTest {
    * Runs the newest round of {@code pullRequest} over the rounds before it: the status screen, the
    * open-thread guard and the verdict, as the pipeline runs them, then each surface's text.
    */
-  private Replayed replayNewestRound(PullRequest pullRequest) throws IOException {
+  private Replayed replayNewestRound(PullRequest pullRequest) {
     return replayRound(pullRequest, pullRequest.rounds().size() - 1);
   }
 
   /** As {@link #replayNewestRound}, for the round at {@code newest} over the rounds before it. */
-  private Replayed replayRound(PullRequest pullRequest, int newest) throws IOException {
+  private Replayed replayRound(PullRequest pullRequest, int newest) {
     return replayRound(pullRequest, newest, BlockingStrictness.BALANCED, true);
   }
 
@@ -227,8 +227,7 @@ class OpenSetCorpusReplayTest {
    * the prompt lists as unresolved ({@code reports}) or saying nothing about any of them.
    */
   private Replayed replayRound(
-      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports)
-      throws IOException {
+      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports) {
     var verdict = verdict(pullRequest, keptRounds(pullRequest, newest), mode, reports);
     var result = verdict.result();
     return new Replayed(
@@ -282,8 +281,7 @@ class OpenSetCorpusReplayTest {
   }
 
   /** The entries of the summary's manifest line for {@code result}, as the publisher writes it. */
-  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode)
-      throws IOException {
+  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode) {
     var line =
         FindingsManifest.render(
             PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result), mode));

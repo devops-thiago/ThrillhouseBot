@@ -123,7 +123,7 @@ class CarriedFindingIdentityTest {
   }
 
   @Test
-  void theIdentityIsKeptByAChangeAndIsNoPartOfTheFinding() throws IOException {
+  void theIdentityIsKeptByAChangeAndIsNoPartOfTheFinding() {
     var carried = OWN.carriedAs("record-1");
     var changed = carried.with("low", "low", "src/B.java", 9, "Other", "e", null, "new();");
     var mapper = TestMappers.strict();

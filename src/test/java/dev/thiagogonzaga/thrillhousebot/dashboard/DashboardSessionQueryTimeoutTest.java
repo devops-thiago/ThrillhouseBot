@@ -46,11 +46,17 @@ class DashboardSessionQueryTimeoutTest {
       assertEquals(
           5000, hint(sessions.deleteByHashQuery("any-hash")), "deleteByHashQuery (sessions)");
       assertEquals(
-          5000, hint(sessions.expiredHashesQuery(START, 10)), "expiredHashesQuery (sessions)");
+          5000,
+          hint(
+              DashboardSessionRepository.EXPIRED.selectQuery(
+                  sessions.getEntityManager(), START, 10)),
+          "expired select (sessions)");
       assertEquals(
           5000,
-          hint(sessions.deleteExpiredQuery(List.of("any-hash"), START)),
-          "deleteExpiredQuery (sessions)");
+          hint(
+              DashboardSessionRepository.EXPIRED.deleteStatement(
+                  sessions.getEntityManager(), List.of("any-hash"), START)),
+          "expired delete (sessions)");
       assertEquals(
           5000,
           hint(sessions.liveExpiriesQuery(List.of("any-hash"), START)),
@@ -79,11 +85,17 @@ class DashboardSessionQueryTimeoutTest {
       assertEquals(5000, hint(tickets.findQuery("any-hash")), "findQuery (tickets)");
       assertEquals(5000, hint(tickets.deleteRowQuery("any-hash")), "deleteRowQuery (tickets)");
       assertEquals(
-          5000, hint(tickets.expiredHashesQuery(START, 10)), "expiredHashesQuery (tickets)");
+          5000,
+          hint(
+              DashboardSocketTicketRepository.EXPIRED.selectQuery(
+                  tickets.getEntityManager(), START, 10)),
+          "expired select (tickets)");
       assertEquals(
           5000,
-          hint(tickets.deleteExpiredQuery(List.of("any-hash"), START)),
-          "deleteExpiredQuery (tickets)");
+          hint(
+              DashboardSocketTicketRepository.EXPIRED.deleteStatement(
+                  tickets.getEntityManager(), List.of("any-hash"), START)),
+          "expired delete (tickets)");
       assertEquals(
           5000,
           hint(tickets.insertQuery("any-hash", "v1:any-session-id", START.plusSeconds(60))),
