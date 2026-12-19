@@ -154,6 +154,15 @@ class PurposeConformityTest {
         "It implements the fee, not really as described in the PR body.",
         "It implements the fee, not entirely as described in the PR body.",
         "It implements the fee, not strictly as described in the PR body.",
+        "It implements the fee, not just as described in the PR body.",
+        "It implements the fee, not even as described in the PR body.",
+        "It implements the fee, not much as the issue asks.",
+        "It implements the fee, but not just as the PR description states.",
+        "It implements the fee, not only as described in the PR body.",
+        "It implements the fee, not yet as described in the PR body.",
+        "It implements the fee, not even remotely as described in the PR body.",
+        "It implements the fee, which isn't as described in the PR body.",
+        "It implements the fee, which isn’t quite as described in the PR body.",
         "Adds the endpoints the issue requires.",
         "Adds the endpoint that the issue requires.",
         "Implements the retry the issue asks for.",
@@ -615,6 +624,33 @@ class PurposeConformityTest {
     var purpose = "It implements the fee, not — the features the PR description states.";
 
     assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /**
+   * #1842: the degree word after a negation belongs to the claim that was cut, so the facts do not
+   * end on it.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements the fee, not just — the features the PR description states.",
+        "It implements the fee, not even — the features the PR description states.",
+        "It implements the fee, not much — the features the PR description states.",
+        "It implements the fee, but not just — the features the PR description states.",
+        "It implements the fee, not even remotely — the features the PR description states.",
+        "It implements the fee, which isn't quite — the features the PR description states."
+      })
+  void factsEndingOnANegationAndItsDegreeWordAreNotLeftAsAFragment(String purpose) {
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  @Test
+  void aCodeSpanAfterANegationAndItsDegreeWordCompletesTheFacts() {
+    var purpose = "It implements the fee, not just `x` — the features the PR description states.";
+
+    assertEquals(
+        "It implements the fee, not just `x`.",
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
   @ParameterizedTest
