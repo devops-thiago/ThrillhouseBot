@@ -2816,14 +2816,16 @@ class SummaryAcrossRoundsTest {
             .description(DOUBLE_CHECK.description())
             .suggestionOld(DOUBLE_CHECK.suggestionOld())
             .build();
-    var roundOne = new ReviewResponse(List.of(CRITICAL, HIGH, lowBullet), List.of(), null);
+    var roundOne = ReviewResponse.builder().findings(List.of(CRITICAL, HIGH, lowBullet)).build();
     var priors = List.of(allUnresolved(List.of(NEW_IN_ROUND_TWO), 3), roundOne);
     var roundThree =
         guarded(
-            new ReviewResponse(
-                List.of(RESTATED_BULLET),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .findings(List.of(RESTATED_BULLET))
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             priors);
     var result = builder.build(followUp(priors, List.of()), roundThree, CI_CLEAR, plan);
     assertEquals(1, result.findings().size());
