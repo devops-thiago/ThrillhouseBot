@@ -253,21 +253,21 @@ class DeclinedScanFindingAcrossRoundsTest {
       var posted = roundOne.findings().get(i);
       long root = 100L + i;
       threads.add(
-          new GitHubReviewClient.PullRequestComment(
-              root,
-              null,
-              posted.file(),
-              new SuggestionFormatter()
-                  .formatReviewComment(Finding.fromAiResponse(posted), true, i + 1),
-              new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+          GitHubReviewClient.PullRequestComment.builder(root)
+              .path(posted.file())
+              .body(
+                  new SuggestionFormatter()
+                      .formatReviewComment(Finding.fromAiResponse(posted), true, i + 1))
+              .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+              .build());
       threads.add(
-          new GitHubReviewClient.PullRequestComment(
-              200L + i,
-              root,
-              posted.file(),
-              "Not a credential: it is a fixed test value. Declining.",
-              new GitHubReviewClient.ReviewResponse.User("maintainer"),
-              "OWNER"));
+          GitHubReviewClient.PullRequestComment.builder(200L + i)
+              .inReplyToId(root)
+              .path(posted.file())
+              .body("Not a credential: it is a fixed test value. Declining.")
+              .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+              .authorAssociation("OWNER")
+              .build());
     }
     return threads;
   }

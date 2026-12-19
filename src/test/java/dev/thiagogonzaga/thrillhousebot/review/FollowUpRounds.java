@@ -146,13 +146,13 @@ final class FollowUpRounds {
     for (var i = 0; comments.size() < total; i++) {
       var root = roots.get(i % roots.size());
       comments.add(
-          new GitHubReviewClient.PullRequestComment(
-              nextId++,
-              root.id(),
-              root.path(),
-              body,
-              new GitHubReviewClient.ReviewResponse.User("contributor"),
-              "NONE"));
+          GitHubReviewClient.PullRequestComment.builder(nextId++)
+              .inReplyToId(root.id())
+              .path(root.path())
+              .body(body)
+              .user(new GitHubReviewClient.ReviewResponse.User("contributor"))
+              .authorAssociation("NONE")
+              .build());
     }
   }
 
@@ -307,19 +307,18 @@ final class FollowUpRounds {
       var finding = kept.get(i);
       if (Finding.fromAiResponse(finding).postsInline() && gitHubAccepts.test(finding)) {
         comments.add(
-            new GitHubReviewClient.PullRequestComment(
-                nextId++,
-                null,
-                finding.file(),
-                "**"
-                    + finding.title()
-                    + "**\n\n"
-                    + finding.description()
-                    + "\n\n"
-                    + SuggestionFormatter.findingMarker(
-                        i + 1, finding.file(), finding.line(), finding.title()),
-                BOT_USER,
-                null));
+            GitHubReviewClient.PullRequestComment.builder(nextId++)
+                .path(finding.file())
+                .body(
+                    "**"
+                        + finding.title()
+                        + "**\n\n"
+                        + finding.description()
+                        + "\n\n"
+                        + SuggestionFormatter.findingMarker(
+                            i + 1, finding.file(), finding.line(), finding.title()))
+                .user(BOT_USER)
+                .build());
       }
     }
   }
@@ -343,8 +342,13 @@ final class FollowUpRounds {
             .findFirst()
             .orElseThrow();
     comments.add(
-        new GitHubReviewClient.PullRequestComment(
-            nextId++, root.id(), finding.file(), body, MAINTAINER, "OWNER"));
+        GitHubReviewClient.PullRequestComment.builder(nextId++)
+            .inReplyToId(root.id())
+            .path(finding.file())
+            .body(body)
+            .user(MAINTAINER)
+            .authorAssociation("OWNER")
+            .build());
   }
 
   /** A maintainer's comment on the pull request conversation. */

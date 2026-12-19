@@ -1485,16 +1485,23 @@ class VerdictBuilderTest {
   void aFindingClearedOnItsOwnThreadIsCountedResolvedOnceWhenTheModelReportedItTwice() {
     var threads =
         List.of(
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
-                300L,
-                null,
-                "src/Gone.java",
-                "**🟠 HIGH — Unsafe regex**\n\nd\n\n" + SuggestionFormatter.findingMarker(1),
-                new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
-                    "thrillhousebot[bot]"),
-                "NONE"),
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
-                400L, 300L, "src/Gone.java", "@thrillhousebot resolved", MAINTAINER, "MEMBER"));
+            dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                    300L)
+                .path("src/Gone.java")
+                .body("**🟠 HIGH — Unsafe regex**\n\nd\n\n" + SuggestionFormatter.findingMarker(1))
+                .user(
+                    new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+                        .User("thrillhousebot[bot]"))
+                .authorAssociation("NONE")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                    400L)
+                .inReplyToId(300L)
+                .path("src/Gone.java")
+                .body("@thrillhousebot resolved")
+                .user(MAINTAINER)
+                .authorAssociation("MEMBER")
+                .build());
 
     var result = buildOverUnresolvedTwice(unsafeRegexStillPresent(threads, List.of()));
 
@@ -1540,23 +1547,27 @@ class VerdictBuilderTest {
           dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
       DECLINE_THREAD =
           List.of(
-              new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
-                  700L,
-                  null,
-                  RACE_FILE,
-                  "**MEDIUM — " + RACE_TITLE + "**",
-                  new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-                      .User("thrillhousebot[bot]")),
-              new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
-                  701L,
-                  700L,
-                  RACE_FILE,
-                  "Not changed — pause() is only ever called from the /pause command path, which"
-                      + " runs asynchronously on the review executor after the webhook has"
-                      + " returned 200.",
-                  new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-                      .User("maintainer"),
-                  "MEMBER"));
+              dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                      700L)
+                  .path(RACE_FILE)
+                  .body("**MEDIUM — " + RACE_TITLE + "**")
+                  .user(
+                      new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+                          .User("thrillhousebot[bot]"))
+                  .build(),
+              dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                      701L)
+                  .inReplyToId(700L)
+                  .path(RACE_FILE)
+                  .body(
+                      "Not changed — pause() is only ever called from the /pause command path, which"
+                          + " runs asynchronously on the review executor after the webhook has"
+                          + " returned 200.")
+                  .user(
+                      new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+                          .User("maintainer"))
+                  .authorAssociation("MEMBER")
+                  .build());
 
   private static final ReviewResponse DECLINED_PRIOR_RESPONSE =
       ReviewResponse.builder()
@@ -3325,13 +3336,11 @@ class VerdictBuilderTest {
 
   /** The thread the bot opened for {@code finding}, as the pull request carries it. */
   private static GitHubReviewClient.PullRequestComment threadOf(long id, Finding finding) {
-    return new GitHubReviewClient.PullRequestComment(
-        id,
-        null,
-        finding.file(),
-        "**" + finding.risk() + " — " + finding.title() + "**\n\n" + finding.description(),
-        new GitHubReviewClient.ReviewResponse.User("acme-reviewer[bot]"),
-        null);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .path(finding.file())
+        .body("**" + finding.risk() + " — " + finding.title() + "**\n\n" + finding.description())
+        .user(new GitHubReviewClient.ReviewResponse.User("acme-reviewer[bot]"))
+        .build();
   }
 
   /** The check-run summary of {@code result} on a pull request that carries {@code threads}. */

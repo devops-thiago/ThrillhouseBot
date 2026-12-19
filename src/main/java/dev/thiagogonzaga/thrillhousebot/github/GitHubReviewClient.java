@@ -958,38 +958,110 @@ public interface GitHubReviewClient {
       body = CombiningMarks.bounded(body);
     }
 
-    /** A comment whose original commit is not known. */
-    public PullRequestComment(
-        long id,
-        Long inReplyToId,
-        String path,
-        String body,
-        ReviewResponse.User user,
-        String authorAssociation,
-        Integer line,
-        Integer originalLine) {
-      this(id, inReplyToId, path, body, user, authorAssociation, line, originalLine, null);
-    }
-
-    /** A comment with no line information, as most callers and tests build one. */
-    public PullRequestComment(
-        long id,
-        Long inReplyToId,
-        String path,
-        String body,
-        ReviewResponse.User user,
-        String authorAssociation) {
-      this(id, inReplyToId, path, body, user, authorAssociation, null, null);
+    /**
+     * Starts a comment with the id GitHub gave it and nothing else known: a thread's root comment
+     * ({@code inReplyToId} unset), with no path, no text, no author, no author association, no line
+     * on either diff and no original commit. The path and the text are adjacent strings, and the
+     * two lines adjacent {@code Integer}s, so each is set by name. A comment with no author
+     * association is read as not write-capable, the safe direction: it must not clear a hold or
+     * overrule a finding. The component names are GitHub's field names.
+     */
+    public static Builder builder(long id) {
+      return new Builder(id);
     }
 
     /**
-     * Back-compat convenience for callers/tests that carry no author association. Defaults it to
-     * {@code null}, which the analyzer treats as not write-capable — the safe direction, since a
-     * comment with an unknown association must not clear a hold or overrule a finding.
+     * A builder holding every component of this comment, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
      */
-    public PullRequestComment(
-        long id, Long inReplyToId, String path, String body, ReviewResponse.User user) {
-      this(id, inReplyToId, path, body, user, null);
+    public Builder toBuilder() {
+      return new Builder(id)
+          .inReplyToId(inReplyToId)
+          .path(path)
+          .body(body)
+          .user(user)
+          .authorAssociation(authorAssociation)
+          .line(line)
+          .originalLine(originalLine)
+          .originalCommitId(originalCommitId);
+    }
+
+    /**
+     * Builds a {@link PullRequestComment} by component name; see {@link
+     * PullRequestComment#builder}.
+     */
+    public static final class Builder {
+      private final long id;
+      private Long inReplyToId;
+      private String path;
+      private String body;
+      private ReviewResponse.User user;
+      private String authorAssociation;
+      private Integer line;
+      private Integer originalLine;
+      private String originalCommitId;
+
+      private Builder(long id) {
+        this.id = id;
+      }
+
+      /** The id of the thread's root comment, for a reply; unset for the root itself. */
+      public Builder inReplyToId(Long inReplyToId) {
+        this.inReplyToId = inReplyToId;
+        return this;
+      }
+
+      public Builder path(String path) {
+        this.path = path;
+        return this;
+      }
+
+      public Builder body(String body) {
+        this.body = body;
+        return this;
+      }
+
+      public Builder user(ReviewResponse.User user) {
+        this.user = user;
+        return this;
+      }
+
+      /** GitHub's word for the author's relationship to the repository, such as {@code MEMBER}. */
+      public Builder authorAssociation(String authorAssociation) {
+        this.authorAssociation = authorAssociation;
+        return this;
+      }
+
+      /** The comment's line on the current diff. */
+      public Builder line(Integer line) {
+        this.line = line;
+        return this;
+      }
+
+      /** The comment's line on the original diff. */
+      public Builder originalLine(Integer originalLine) {
+        this.originalLine = originalLine;
+        return this;
+      }
+
+      /** The commit the comment was posted on (#1319). */
+      public Builder originalCommitId(String originalCommitId) {
+        this.originalCommitId = originalCommitId;
+        return this;
+      }
+
+      public PullRequestComment build() {
+        return new PullRequestComment(
+            id,
+            inReplyToId,
+            path,
+            body,
+            user,
+            authorAssociation,
+            line,
+            originalLine,
+            originalCommitId);
+      }
     }
   }
 

@@ -482,25 +482,24 @@ class DescriptionFindingAcrossRoundsTest {
             ReviewResponse.builder().findings(List.of(FINDING)).build());
     var listing = new PriorListing(List.of(CODE, FINDING), List.of(0, 2), 1);
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            1L,
-            null,
-            FINDING.file(),
-            "**"
-                + FINDING.title()
-                + "**\n\n"
-                + SuggestionFormatter.findingMarker(
-                    1, FINDING.file(), FINDING.line(), FINDING.title()),
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-            null);
+        GitHubReviewClient.PullRequestComment.builder(1L)
+            .path(FINDING.file())
+            .body(
+                "**"
+                    + FINDING.title()
+                    + "**\n\n"
+                    + SuggestionFormatter.findingMarker(
+                        1, FINDING.file(), FINDING.line(), FINDING.title()))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            2L,
-            1L,
-            FINDING.file(),
-            REPLY,
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(2L)
+            .inReplyToId(1L)
+            .path(FINDING.file())
+            .body(REPLY)
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("OWNER")
+            .build();
 
     var text =
         new FollowUpAnalyzer(TestMappers.strict())

@@ -158,12 +158,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                "src/Foo.java",
-                "**🔴 HIGH — x should be 2**\n\nThe field is off by one.",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("**🔴 HIGH — x should be 2**\n\nThe field is off by one.")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
   }
 
   /** A head branch of the repository the bot is installed on. */
@@ -780,12 +779,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                "src/Foo.java",
-                "/fix",
-                new GitHubReviewClient.ReviewResponse.User("alice")));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("/fix")
+                .user(new GitHubReviewClient.ReviewResponse.User("alice"))
+                .build());
 
     service.execute(task());
 
@@ -799,8 +797,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID, null, "src/Foo.java", "orphaned", null));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("orphaned")
+                .user(null)
+                .build());
 
     service.execute(task());
 
@@ -861,12 +862,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                path,
-                body,
-                new GitHubReviewClient.ReviewResponse.User(login)));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path(path)
+                .body(body)
+                .user(new GitHubReviewClient.ReviewResponse.User(login))
+                .build());
   }
 
   private void prWithFiles(FileDiff... files) {
@@ -1403,12 +1403,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                "src/Foo.java",
-                "/fix",
-                new GitHubReviewClient.ReviewResponse.User("alice")));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("/fix")
+                .user(new GitHubReviewClient.ReviewResponse.User("alice"))
+                .build());
 
     service.execute(task());
 
