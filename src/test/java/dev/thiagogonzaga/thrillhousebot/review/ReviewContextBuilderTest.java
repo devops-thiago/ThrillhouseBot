@@ -118,7 +118,13 @@ class ReviewContextBuilderTest {
             "base",
             2,
             List.of(
-                new GitHubReviewClient.ReviewResponse(1, "body", "COMMENTED", "sha", user, "n")),
+                GitHubReviewClient.ReviewResponse.builder(1)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(user)
+                    .nodeId("n")
+                    .build()),
             List.of("{}"),
             List.of(ReviewResponse.builder().build()),
             false,

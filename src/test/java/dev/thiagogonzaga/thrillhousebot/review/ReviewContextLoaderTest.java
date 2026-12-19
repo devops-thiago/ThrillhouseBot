@@ -1954,12 +1954,12 @@ class ReviewContextLoaderTest {
     void shouldReturnReviewsOnSuccess() {
       var expected =
           List.of(
-              new GitHubReviewClient.ReviewResponse(
-                  1L,
-                  "Looks good",
-                  "APPROVED",
-                  "abc123",
-                  new GitHubReviewClient.ReviewResponse.User("some-user")));
+              GitHubReviewClient.ReviewResponse.builder(1L)
+                  .body("Looks good")
+                  .state("APPROVED")
+                  .commitId("abc123")
+                  .user(new GitHubReviewClient.ReviewResponse.User("some-user"))
+                  .build());
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(10)))
           .thenReturn(expected);
 
@@ -2734,12 +2734,12 @@ class ReviewContextLoaderTest {
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
               List.of(
-                  new GitHubReviewClient.ReviewResponse(
-                      1L,
-                      ReviewResult.unresolvedPreviousMessage(1),
-                      "COMMENTED",
-                      "abc",
-                      new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
+                  GitHubReviewClient.ReviewResponse.builder(1L)
+                      .body(ReviewResult.unresolvedPreviousMessage(1))
+                      .state("COMMENTED")
+                      .commitId("abc")
+                      .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                      .build()));
       when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(List.of());
       when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
