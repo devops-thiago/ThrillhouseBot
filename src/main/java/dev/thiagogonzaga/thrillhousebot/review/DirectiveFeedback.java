@@ -19,12 +19,14 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 /**
- * What a {@code resolved} or {@code declined} comment names among the open findings on record
- * (#1463), so its acknowledgement says which ones matched instead of leaving a mistyped title to be
- * found out from a review that changes nothing. It reads the stored rows and applies the review's
- * own naming rule; the review still decides.
+ * What a {@code resolved} or {@code declined} comment names among the findings on record (#1463,
+ * #1760), so its acknowledgement says which open ones matched, which open ones were named by
+ * locator alone, and which named findings are no longer open on record, instead of leaving a
+ * mistyped title or a closed finding to be discovered from a review that changes nothing. It reads
+ * the stored rows and applies the review's own naming rule; the review still decides.
  */
 final class DirectiveFeedback {
 
@@ -34,8 +36,8 @@ final class DirectiveFeedback {
   private DirectiveFeedback() {}
 
   /**
-   * The acknowledgement for {@code body}, or empty when no open finding is on record, so nothing
-   * can be said about what the comment names.
+   * The acknowledgement for {@code body}, or empty when no open finding is on record and the
+   * comment names no stored non-open finding either, so nothing can be said about what it names.
    *
    * @param clear {@code true} for {@code resolved}, {@code false} for {@code declined}
    */
@@ -44,9 +46,14 @@ final class DirectiveFeedback {
         rows.stream()
             .filter(row -> FindingLedger.OPEN.equals(row.status().value()))
             .map(FindingLedger.Row::subject)
-            .filter(s -> s.file() != null && s.title() != null && !s.title().isBlank())
+            .filter(DirectiveFeedback::isNameable)
             .toList();
-    if (open.isEmpty()) {
+    List<FindingLedger.Row> closed =
+        rows.stream()
+            .filter(row -> !FindingLedger.OPEN.equals(row.status().value()))
+            .filter(row -> isNameable(row.subject()))
+            .toList();
+    if (open.isEmpty() && closed.isEmpty()) {
       return Optional.empty();
     }
     // Two findings on record posted as one name, open or not, are named by neither, as the review
@@ -57,11 +64,27 @@ final class DirectiveFeedback {
                 .map(FindingLedger.Row::subject)
                 .filter(s -> s.file() != null)
                 .map(DirectiveFeedback::locatorOf));
-    open = open.stream().filter(s -> !shared.contains(locatorOf(s).posted())).toList();
     var naming = FollowUpAnalyzer.CommentNaming.of(body);
+    var notOpen =
+        closed.stream()
+            .filter(row -> !shared.contains(locatorOf(row.subject()).posted()))
+            .filter(
+                row ->
+                    naming.names(row.subject().file(), row.subject().line(), row.subject().title()))
+            .toList();
+    if (open.isEmpty()) {
+      if (notOpen.isEmpty()) {
+        return Optional.empty();
+      }
+      var ack = new StringBuilder(OutdatedOutputHider.NOT_OPEN_FINDING_OPENING);
+      listNotOpen(ack, notOpen);
+      return Optional.of(ack.toString());
+    }
+    open = open.stream().filter(s -> !shared.contains(locatorOf(s).posted())).toList();
     var matched = open.stream().filter(s -> naming.names(s.file(), s.line(), s.title())).toList();
     var matchedLocators = new HashSet<String>();
     matched.forEach(s -> matchedLocators.add(locator(s)));
+    notOpen.forEach(row -> matchedLocators.add(locator(row.subject())));
     var locatorOnly =
         open.stream()
             .filter(s -> !matchedLocators.contains(locator(s)))
@@ -84,10 +107,18 @@ final class DirectiveFeedback {
     if (!locatorOnly.isEmpty()) {
       ack.append("\n\nNamed by `path:line` but not by title, so not matched. The title on record:");
       list(ack, locatorOnly);
-    } else if (matched.isEmpty()) {
+    } else if (matched.isEmpty() && notOpen.isEmpty()) {
       ack.append(" Copy both from the summary comment.");
     }
+    if (!notOpen.isEmpty()) {
+      ack.append("\n\n").append(OutdatedOutputHider.NOT_OPEN_FINDING_OPENING);
+      listNotOpen(ack, notOpen);
+    }
     return Optional.of(ack.append("\n\nAnything not matched stays open.").toString());
+  }
+
+  private static boolean isNameable(FindingLedger.Subject subject) {
+    return subject.file() != null && subject.title() != null && !subject.title().isBlank();
   }
 
   private static FollowUpAnalyzer.Locator locatorOf(FindingLedger.Subject subject) {
@@ -99,17 +130,32 @@ final class DirectiveFeedback {
   }
 
   private static void list(StringBuilder ack, List<FindingLedger.Subject> subjects) {
+    listItems(ack, subjects, DirectiveFeedback::appendSubject);
+  }
+
+  private static void listNotOpen(StringBuilder ack, List<FindingLedger.Row> rows) {
+    listItems(
+        ack,
+        rows,
+        (sb, row) -> {
+          appendSubject(sb, row.subject());
+          sb.append(" (").append(MarkdownSafe.codeSpan(row.status().value())).append(')');
+        });
+  }
+
+  private static <T> void listItems(
+      StringBuilder ack, List<T> items, BiConsumer<StringBuilder, T> appendItem) {
     ack.append('\n');
-    subjects.stream()
-        .limit(MAX_LISTED)
-        .forEach(
-            s ->
-                ack.append("\n- ")
-                    .append(MarkdownSafe.codeSpan(s.file() + ":" + s.line()))
-                    .append(" — ")
-                    .append(MarkdownSafe.inline(s.title())));
-    if (subjects.size() > MAX_LISTED) {
-      ack.append("\n- and ").append(subjects.size() - MAX_LISTED).append(" more");
+    items.stream().limit(MAX_LISTED).forEach(item -> appendItem.accept(ack, item));
+    if (items.size() > MAX_LISTED) {
+      ack.append("\n- and ").append(items.size() - MAX_LISTED).append(" more");
     }
+  }
+
+  private static void appendSubject(StringBuilder ack, FindingLedger.Subject subject) {
+    ack.append("\n- ")
+        .append(MarkdownSafe.codeSpan(subject.file() + ":" + subject.line()))
+        .append(" — ")
+        .append(MarkdownSafe.inline(subject.title()));
   }
 }

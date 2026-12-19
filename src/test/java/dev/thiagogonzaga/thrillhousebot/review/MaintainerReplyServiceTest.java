@@ -1463,13 +1463,25 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void withoutAnOpenFindingOnRecordTheGeneralAcknowledgementStands() {
+  void withoutAnOpenOrNamedClosedFindingOnRecordTheGeneralAcknowledgementStands() {
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved src/Other.java:99 — Unrelated",
+            storedFinding("src/A.java", 10, "SQL injection", "resolved"));
+
+    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+  }
+
+  @Test
+  void aDirectiveNamingOnlyANonOpenFindingListsItWithItsStatusInsteadOfTheGeneralAck() {
     var ack =
         ackFor(
             "@thrillhousebot resolved src/A.java:10 — SQL injection",
             storedFinding("src/A.java", 10, "SQL injection", "resolved"));
 
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+    assertTrue(
+        ack.startsWith("Named by `path:line` and title, but no longer open on record:"), ack);
+    assertTrue(ack.contains("- `src/A.java:10` — SQL injection (`resolved`)"), ack);
   }
 
   @Test

@@ -305,6 +305,55 @@ class OutdatedOutputHiderTest {
     }
   }
 
+  @Test
+  void recognizesAndMinimizesDirectiveFeedbackAcknowledgementsWithNonOpenFindings() {
+    var open =
+        new FindingLedger.Row(
+            "open",
+            new FindingLedger.Subject("src/Open.java", 10, "medium", "high", "Open issue", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.OPEN, null, null),
+            null);
+    var closed =
+        new FindingLedger.Row(
+            "closed",
+            new FindingLedger.Subject(
+                "src/Closed.java", 20, "medium", "high", "Closed issue", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.RESOLVED, null, null),
+            null);
+    var mixedMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Open.java:10` — Open issue\n"
+                    + "`src/Closed.java:20` — Closed issue",
+                true,
+                List.of(open, closed))
+            .orElseThrow();
+    var mixedOnlyClosedMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue",
+                true,
+                List.of(open, closed))
+            .orElseThrow();
+    var closedOnly =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue",
+                true,
+                List.of(closed))
+            .orElseThrow();
+
+    comments.add(comment("MIXED_MATCH", mixedMatched, BOT, 1));
+    comments.add(comment("MIXED_CLOSED", mixedOnlyClosedMatched, BOT, 1));
+    comments.add(comment("CLOSED_ONLY", closedOnly, BOT, 1));
+
+    for (var entry : comments) {
+      assertTrue(OutdatedOutputHider.isNotice(entry.body(), IDENTITY), entry.id());
+    }
+    assertEquals(List.of("MIXED_MATCH", "MIXED_CLOSED", "CLOSED_ONLY"), hidden());
+  }
+
   private void hide() {
     hider.hide("auth", request(), START, List.of(), stillOpen);
   }
