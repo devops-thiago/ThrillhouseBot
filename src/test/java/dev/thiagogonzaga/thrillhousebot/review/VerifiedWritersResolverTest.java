@@ -69,8 +69,13 @@ class VerifiedWritersResolverTest {
   }
 
   private static GitHubReviewClient.PullRequestComment reply(String login, String association) {
-    return new GitHubReviewClient.PullRequestComment(
-        2L, 1L, "src/A.java", "won't fix", user(login), association);
+    return GitHubReviewClient.PullRequestComment.builder(2L)
+        .inReplyToId(1L)
+        .path("src/A.java")
+        .body("won't fix")
+        .user(user(login))
+        .authorAssociation(association)
+        .build();
   }
 
   private static GitHubCommentClient.IssueComment conversation(String login, String association) {
@@ -131,13 +136,13 @@ class VerifiedWritersResolverTest {
                 reply("stranger", "NONE"),
                 reply("unknown", null),
                 reply(null, "MEMBER"),
-                new GitHubReviewClient.PullRequestComment(
-                    4L,
-                    1L,
-                    "src/A.java",
-                    "a reply whose author has no login",
-                    new GitHubReviewClient.ReviewResponse.User(null),
-                    "MEMBER"),
+                GitHubReviewClient.PullRequestComment.builder(4L)
+                    .inReplyToId(1L)
+                    .path("src/A.java")
+                    .body("a reply whose author has no login")
+                    .user(new GitHubReviewClient.ReviewResponse.User(null))
+                    .authorAssociation("MEMBER")
+                    .build(),
                 reply("  ", "MEMBER"),
                 reply(BOT, "MEMBER")),
             List.of(

@@ -296,16 +296,13 @@ class FindingLedgerTest {
 
   private static PullRequestComment comment(
       long id, Long replyTo, String login, String body, String commit) {
-    return new PullRequestComment(
-        id,
-        replyTo,
-        FILE,
-        body,
-        login == null ? null : new GitHubReviewClient.ReviewResponse.User(login),
-        null,
-        null,
-        null,
-        commit);
+    return PullRequestComment.builder(id)
+        .inReplyToId(replyTo)
+        .path(FILE)
+        .body(body)
+        .user(login == null ? null : new GitHubReviewClient.ReviewResponse.User(login))
+        .originalCommitId(commit)
+        .build();
   }
 
   @Test

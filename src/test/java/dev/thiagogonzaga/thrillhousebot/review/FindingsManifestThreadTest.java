@@ -171,13 +171,11 @@ class FindingsManifestThreadTest {
                     finding(RiskLevel.HIGH, Confidence.HIGH, "src/Gone.java", 10))),
             changed,
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    900L,
-                    null,
-                    "src/Gone.java",
-                    "**HIGH — T9**\n\nd",
-                    new GitHubReviewClient.ReviewResponse.User("thrillhousebot"),
-                    null)));
+                GitHubReviewClient.PullRequestComment.builder(900L)
+                    .path("src/Gone.java")
+                    .body("**HIGH — T9**\n\nd")
+                    .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+                    .build()));
 
     assertEquals(
         Map.of(1, false, 2, true, 3, false, 4, true, 5, false, 9, true, 10, false),

@@ -81,8 +81,13 @@ class FollowUpAnalyzerTest {
 
   private static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyTo, String path, String body, String author, String association) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, inReplyTo, path, body, new GitHubReviewClient.ReviewResponse.User(author), association);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyTo)
+        .path(path)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(author))
+        .authorAssociation(association)
+        .build();
   }
 
   @Test
@@ -143,11 +148,18 @@ class FollowUpAnalyzerTest {
     var comments =
         List.of(
             comment(50L, null, "src/A.java", null, BOT),
-            new GitHubReviewClient.PullRequestComment(
-                60L, null, "src/A.java", "**CRITICAL — SQL injection**", null),
+            GitHubReviewClient.PullRequestComment.builder(60L)
+                .path("src/A.java")
+                .body("**CRITICAL — SQL injection**")
+                .user(null)
+                .build(),
             comment(100L, null, "src/A.java", "**CRITICAL — SQL injection**", BOT),
-            new GitHubReviewClient.PullRequestComment(
-                101L, 100L, "src/A.java", "anonymous reply", null));
+            GitHubReviewClient.PullRequestComment.builder(101L)
+                .inReplyToId(100L)
+                .path("src/A.java")
+                .body("anonymous reply")
+                .user(null)
+                .build());
 
     var context =
         analyzer.buildPreviousFindingsContext(json, List.of(), comments, BOT_ID, KnownWriters.ALL);
@@ -951,8 +963,12 @@ class FollowUpAnalyzerTest {
     var comments =
         List.of(
             comment(100L, null, "src/B.java", "**MEDIUM — Missing null check**", BOT),
-            new GitHubReviewClient.PullRequestComment(
-                102L, 100L, "src/B.java", "anonymous reply", null));
+            GitHubReviewClient.PullRequestComment.builder(102L)
+                .inReplyToId(100L)
+                .path("src/B.java")
+                .body("anonymous reply")
+                .user(null)
+                .build());
     var response =
         ReviewResponse.builder()
             .findings(
@@ -3583,8 +3599,12 @@ class FollowUpAnalyzerTest {
                     + " 200.",
                 "maintainer"),
             comment(702L, 700L, PAUSE_FILE, "Thanks, noted.", BOT),
-            new GitHubReviewClient.PullRequestComment(
-                703L, 700L, PAUSE_FILE, "anonymous reply", null),
+            GitHubReviewClient.PullRequestComment.builder(703L)
+                .inReplyToId(700L)
+                .path(PAUSE_FILE)
+                .body("anonymous reply")
+                .user(null)
+                .build(),
             comment(704L, 700L, PAUSE_FILE, "   ", "maintainer"),
             comment(705L, 700L, PAUSE_FILE, null, "maintainer"),
             comment(706L, 800L, PAUSE_FILE, "reply on a different thread", "maintainer"));
@@ -7611,16 +7631,15 @@ class FollowUpAnalyzerTest {
   @Test
   void aClearOnAThreadOnRemovedLinesNamesEitherItsShownLineOrItsFindingsLine() {
     var removedLineRoot =
-        new GitHubReviewClient.PullRequestComment(
-            300L,
-            null,
-            "src/A.java",
-            "**🔴 CRITICAL — SQL injection**\n\nraw query\n\n"
-                + SuggestionFormatter.withMarkedLine(SuggestionFormatter.findingMarker(1), 10),
-            new GitHubReviewClient.ReviewResponse.User(BOT),
-            null,
-            50,
-            50);
+        GitHubReviewClient.PullRequestComment.builder(300L)
+            .path("src/A.java")
+            .body(
+                "**🔴 CRITICAL — SQL injection**\n\nraw query\n\n"
+                    + SuggestionFormatter.withMarkedLine(SuggestionFormatter.findingMarker(1), 10))
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .line(50)
+            .originalLine(50)
+            .build();
     for (var naming : List.of("src/A.java:50", "src/A.java:10")) {
       var rewritten =
           analyzer.clearNamedInConversation(
@@ -7652,15 +7671,13 @@ class FollowUpAnalyzerTest {
   @Test
   void aClearOnAThreadOnTheNewFileStillNamesOnlyItsFindingsLine() {
     var newFileRoot =
-        new GitHubReviewClient.PullRequestComment(
-            300L,
-            null,
-            "src/A.java",
-            SQL_THREAD.body(),
-            new GitHubReviewClient.ReviewResponse.User(BOT),
-            null,
-            12,
-            12);
+        GitHubReviewClient.PullRequestComment.builder(300L)
+            .path("src/A.java")
+            .body(SQL_THREAD.body())
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .line(12)
+            .originalLine(12)
+            .build();
 
     var rewritten =
         analyzer.clearNamedInConversation(
@@ -8475,8 +8492,13 @@ class FollowUpAnalyzerTest {
   @Test
   void aThreadDirectiveWithNoAuthorClearsNothing() {
     var orphan =
-        new GitHubReviewClient.PullRequestComment(
-            400L, 300L, "src/A.java", "@thrillhousebot resolved", null, "MEMBER");
+        GitHubReviewClient.PullRequestComment.builder(400L)
+            .inReplyToId(300L)
+            .path("src/A.java")
+            .body("@thrillhousebot resolved")
+            .user(null)
+            .authorAssociation("MEMBER")
+            .build();
 
     var entries =
         entriesOver(
@@ -8776,8 +8798,11 @@ class FollowUpAnalyzerTest {
     var body =
         "`🟠 HIGH` · **Race on shared counter**\n\nd\n\n" + SuggestionFormatter.findingMarker(1);
     var thread =
-        new GitHubReviewClient.PullRequestComment(
-            42L, null, "src/A.java", body, new GitHubReviewClient.ReviewResponse.User(BOT));
+        GitHubReviewClient.PullRequestComment.builder(42L)
+            .path("src/A.java")
+            .body(body)
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .build();
 
     assertEquals(
         java.util.Optional.of(42L),
@@ -8793,8 +8818,11 @@ class FollowUpAnalyzerTest {
         "`🟠 HIGH` · **Ask @&#8203;octocat before merging**\n\nd\n\n"
             + SuggestionFormatter.findingMarker(1);
     var thread =
-        new GitHubReviewClient.PullRequestComment(
-            43L, null, "src/A.java", body, new GitHubReviewClient.ReviewResponse.User(BOT));
+        GitHubReviewClient.PullRequestComment.builder(43L)
+            .path("src/A.java")
+            .body(body)
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .build();
 
     assertEquals(
         java.util.Optional.of(43L),
