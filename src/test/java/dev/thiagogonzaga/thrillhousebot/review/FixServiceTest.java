@@ -176,7 +176,13 @@ class FixServiceTest {
 
   private void prWithHead(Ref head) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", head, new Ref("basesha", "main")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head)
+                .base(new Ref("basesha", "main"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
             List.of(
@@ -872,8 +878,12 @@ class FixServiceTest {
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Title", "Body", head("feature-branch"), new Ref("basesha", "main")));
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head("feature-branch"))
+                .base(new Ref("basesha", "main"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
     when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
@@ -947,20 +957,34 @@ class FixServiceTest {
 
   @Test
   void repliesNoPrDetailsWhenThePullRequestHasNoHead() {
-    assertNoPrDetails(new PullRequestDetails("Title", "Body", null, new Ref("basesha", "main")));
+    assertNoPrDetails(
+        PullRequestDetails.builder()
+            .title("Title")
+            .body("Body")
+            .base(new Ref("basesha", "main"))
+            .build());
   }
 
   @Test
   void repliesNoPrDetailsWhenTheHeadHasNoSha() {
     assertNoPrDetails(
-        new PullRequestDetails(
-            "Title", "Body", new Ref(" ", "feature-branch"), new Ref("basesha", "main")));
+        PullRequestDetails.builder()
+            .title("Title")
+            .body("Body")
+            .head(new Ref(" ", "feature-branch"))
+            .base(new Ref("basesha", "main"))
+            .build());
   }
 
   @Test
   void repliesNoPrDetailsWhenTheHeadHasNoBranchName() {
     assertNoPrDetails(
-        new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha", "main")));
+        PullRequestDetails.builder()
+            .title("Title")
+            .body("Body")
+            .head(new Ref(HEAD_SHA))
+            .base(new Ref("basesha", "main"))
+            .build());
   }
 
   @Test
@@ -1876,15 +1900,16 @@ class FixServiceTest {
     prWithFooFile();
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Title",
-                "Body",
-                head("feature-branch"),
-                new Ref("basesha", "main"),
-                1,
-                1,
-                1,
-                state));
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head("feature-branch"))
+                .base(new Ref("basesha", "main"))
+                .changedFiles(1)
+                .additions(1)
+                .deletions(1)
+                .state(state)
+                .build());
     gitDataSucceeds();
     modelEditsFoo();
 
@@ -1901,15 +1926,16 @@ class FixServiceTest {
     prWithFooFile();
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Title",
-                "Body",
-                head("feature-branch"),
-                new Ref("basesha", "main"),
-                1,
-                1,
-                1,
-                "open"));
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head("feature-branch"))
+                .base(new Ref("basesha", "main"))
+                .changedFiles(1)
+                .additions(1)
+                .deletions(1)
+                .state("open")
+                .build());
     gitDataSucceeds();
     modelEditsFoo();
 

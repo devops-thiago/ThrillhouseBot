@@ -171,7 +171,13 @@ class DocGenerationServiceTest {
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
@@ -587,7 +593,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsNoFilesWhenDiffIsEmpty() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of());
 
@@ -688,8 +700,12 @@ class DocGenerationServiceTest {
   void feedsRepositoryInstructionsAndProjectStackIntoThePrompt() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Add cache", "Speeds up reads", new Ref(HEAD_SHA), new Ref("b")));
+            PullRequestDetails.builder()
+                .title("Add cache")
+                .body("Speeds up reads")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("b"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(fooWithPatch()));
     when(instructionsResolver.resolve(any(), any(), any(), anyLong()))
@@ -745,7 +761,13 @@ class DocGenerationServiceTest {
   @Test
   void handlesPullRequestWithNoTitleOrBody() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails(null, null, new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title(null)
+                .body(null)
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(fooWithPatch()));
     when(docGenerator.generate(any(), any(), any(), any()))
@@ -766,7 +788,8 @@ class DocGenerationServiceTest {
   @Test
   void reportsWhenHeadIsMissing() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", null, new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder().title("T").body("B").base(new Ref("base")).build());
 
     service.handle(task());
 
@@ -777,7 +800,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsWhenHeadShaIsBlank() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref(" "), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref(" "))
+                .base(new Ref("base"))
+                .build());
 
     service.handle(task());
 
@@ -788,7 +817,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsNoFilesWhenFileFetchFails() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenThrow(new RuntimeException("files down"));
 
@@ -801,7 +836,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsNoFilesWhenFileListIsNull() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(null);
 
@@ -832,7 +873,13 @@ class DocGenerationServiceTest {
   @Test
   void handlesBlankTitleAndBody() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("  ", "  ", new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("  ")
+                .body("  ")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(fooWithPatch()));
     when(docGenerator.generate(any(), any(), any(), any())).thenReturn(aiOk("{\"docs\":[]}"));
@@ -845,7 +892,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsWhenHeadShaIsNull() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref((String) null), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref((String) null))
+                .base(new Ref("base"))
+                .build());
 
     service.handle(task());
 

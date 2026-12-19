@@ -146,7 +146,13 @@ class PrImprovementServiceTest {
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
@@ -490,7 +496,13 @@ class PrImprovementServiceTest {
     // An inline comment needs a commit to anchor to; without one the improvements must still be
     // delivered rather than silently dropped.
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref("  "), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref("  "))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(foo()));
     assistantReturns(
@@ -514,7 +526,12 @@ class PrImprovementServiceTest {
   void fallsBackToCopyPasteWhenThePrDetailsCarryNoHeadRef() {
     // A PR payload can arrive with a null head ref; that must degrade, not NPE.
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", null, new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(foo()));
     assistantReturns(

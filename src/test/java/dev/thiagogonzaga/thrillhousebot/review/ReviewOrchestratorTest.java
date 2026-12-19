@@ -286,14 +286,15 @@ class ReviewOrchestratorTest {
     lenient()
         .when(prClient.getPullRequest(any(), any(), any(), any(), anyInt()))
         .thenReturn(
-            new GitHubPullRequestClient.PullRequestDetails(
-                "Test PR",
-                "",
-                new GitHubPullRequestClient.Ref("abcdefgh"),
-                new GitHubPullRequestClient.Ref("base-sha"),
-                1,
-                1,
-                1));
+            GitHubPullRequestClient.PullRequestDetails.builder()
+                .title("Test PR")
+                .body("")
+                .head(new GitHubPullRequestClient.Ref("abcdefgh"))
+                .base(new GitHubPullRequestClient.Ref("base-sha"))
+                .changedFiles(1)
+                .additions(1)
+                .deletions(1)
+                .build());
     diagramConfig = mock(ThrillhouseConfig.DiagramConfig.class);
     when(reviewConfig.diagram()).thenReturn(diagramConfig);
     // Follow-up delta section: off, as it ships — these tests assert the default posting behaviour.
@@ -2155,14 +2156,15 @@ class ReviewOrchestratorTest {
         when(session.getCommitSha()).thenReturn(head);
         when(prClient.getPullRequest(any(), any(), any(), any(), anyInt()))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "Test PR",
-                    "",
-                    new GitHubPullRequestClient.Ref(head),
-                    new GitHubPullRequestClient.Ref("base-sha"),
-                    1,
-                    1,
-                    1));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("Test PR")
+                    .body("")
+                    .head(new GitHubPullRequestClient.Ref(head))
+                    .base(new GitHubPullRequestClient.Ref("base-sha"))
+                    .changedFiles(1)
+                    .additions(1)
+                    .deletions(1)
+                    .build());
         when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
@@ -5234,23 +5236,25 @@ class ReviewOrchestratorTest {
         // #701 shape: a push landing during the minutes-long model call.
         when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "Test PR",
-                    "",
-                    new GitHubPullRequestClient.Ref("abcdefgh"),
-                    new GitHubPullRequestClient.Ref("base-sha"),
-                    1,
-                    1,
-                    1))
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("Test PR")
+                    .body("")
+                    .head(new GitHubPullRequestClient.Ref("abcdefgh"))
+                    .base(new GitHubPullRequestClient.Ref("base-sha"))
+                    .changedFiles(1)
+                    .additions(1)
+                    .deletions(1)
+                    .build())
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "Test PR",
-                    "",
-                    new GitHubPullRequestClient.Ref("d4389d2aa"),
-                    new GitHubPullRequestClient.Ref("base-sha"),
-                    1,
-                    1,
-                    1));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("Test PR")
+                    .body("")
+                    .head(new GitHubPullRequestClient.Ref("d4389d2aa"))
+                    .base(new GitHubPullRequestClient.Ref("base-sha"))
+                    .changedFiles(1)
+                    .additions(1)
+                    .deletions(1)
+                    .build());
 
         var surfaced =
             orchestrator
@@ -5312,8 +5316,15 @@ class ReviewOrchestratorTest {
           .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
       when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Test PR", "", head, new GitHubPullRequestClient.Ref("base-sha"), 1, 1, 1));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Test PR")
+                  .body("")
+                  .head(head)
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .deletions(1)
+                  .build());
       return session;
     }
 
@@ -9698,11 +9709,12 @@ class ReviewOrchestratorTest {
       when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "add new API",
-                  "Adds a new API endpoint",
-                  headWithoutSha ? new GitHubPullRequestClient.Ref(null, "feature") : null,
-                  new GitHubPullRequestClient.Ref("basesha5678", "main")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("add new API")
+                  .body("Adds a new API endpoint")
+                  .head(headWithoutSha ? new GitHubPullRequestClient.Ref(null, "feature") : null)
+                  .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                  .build());
       // The review ends here: what it logs up to its check run is all this test reads.
       when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
           .thenThrow(new RuntimeException("no check run without a head"));
@@ -9739,11 +9751,12 @@ class ReviewOrchestratorTest {
         when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
         when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "add new API",
-                    "Adds a new API endpoint",
-                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
-                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("add new API")
+                    .body("Adds a new API endpoint")
+                    .head(new GitHubPullRequestClient.Ref("headsha1234", "feature"))
+                    .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                    .build());
         doThrow(new IllegalStateException("session store down")).when(session).setPrTitle(any());
 
         assertEquals(Optional.empty(), orchestrator.review(manualRequest("")));
@@ -9773,11 +9786,12 @@ class ReviewOrchestratorTest {
         when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
         when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "add new API",
-                    "Adds a new API endpoint",
-                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
-                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("add new API")
+                    .body("Adds a new API endpoint")
+                    .head(new GitHubPullRequestClient.Ref("headsha1234", "feature"))
+                    .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                    .build());
         when(checkRunClient.createCheckRun(
                 anyString(), anyString(), anyString(), anyString(), any()))
             .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
@@ -9843,11 +9857,12 @@ class ReviewOrchestratorTest {
         when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
         when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "add new API",
-                    "Adds a new API endpoint",
-                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
-                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("add new API")
+                    .body("Adds a new API endpoint")
+                    .head(new GitHubPullRequestClient.Ref("headsha1234", "feature"))
+                    .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                    .build());
         when(prClient.getPullRequestFiles(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(List.of());
@@ -9892,11 +9907,12 @@ class ReviewOrchestratorTest {
       when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Test PR",
-                  "",
-                  new GitHubPullRequestClient.Ref("abcdefgh", "feature"),
-                  new GitHubPullRequestClient.Ref("base1234567", "main")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Test PR")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("abcdefgh", "feature"))
+                  .base(new GitHubPullRequestClient.Ref("base1234567", "main"))
+                  .build());
       when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
           .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
       doNothing()
@@ -11389,14 +11405,15 @@ class ReviewOrchestratorTest {
             .build();
 
     private static GitHubPullRequestClient.PullRequestDetails headAt(String sha) {
-      return new GitHubPullRequestClient.PullRequestDetails(
-          "Test PR",
-          "",
-          new GitHubPullRequestClient.Ref(sha),
-          new GitHubPullRequestClient.Ref("base-sha"),
-          1,
-          1,
-          1);
+      return GitHubPullRequestClient.PullRequestDetails.builder()
+          .title("Test PR")
+          .body("")
+          .head(new GitHubPullRequestClient.Ref(sha))
+          .base(new GitHubPullRequestClient.Ref("base-sha"))
+          .changedFiles(1)
+          .additions(1)
+          .deletions(1)
+          .build();
     }
 
     private static ReviewOrchestrator.ReviewRequest requestFor(String sha) {

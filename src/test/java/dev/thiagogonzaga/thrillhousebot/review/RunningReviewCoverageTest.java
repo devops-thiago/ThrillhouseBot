@@ -199,7 +199,11 @@ class RunningReviewCoverageTest {
 
   private static GitHubPullRequestClient.PullRequestDetails details(
       GitHubPullRequestClient.Ref head) {
-    return new GitHubPullRequestClient.PullRequestDetails("title", "", head, null);
+    return GitHubPullRequestClient.PullRequestDetails.builder()
+        .title("title")
+        .body("")
+        .head(head)
+        .build();
   }
 
   private static void assertWarned(List<LogRecord> logged, String message) {

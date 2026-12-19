@@ -573,12 +573,14 @@ final class BotNameReplies {
 
   /** An open pull request whose head branch is in {@code headRepository}. */
   private static GitHubPullRequestClient.PullRequestDetails pullRequest(String headRepository) {
-    return new GitHubPullRequestClient.PullRequestDetails(
-        "Title",
-        "Body",
-        new GitHubPullRequestClient.Ref(
-            "sha2", "feature", new GitHubPullRequestClient.RefRepo(headRepository)),
-        new GitHubPullRequestClient.Ref("sha1", "main"));
+    return GitHubPullRequestClient.PullRequestDetails.builder()
+        .title("Title")
+        .body("Body")
+        .head(
+            new GitHubPullRequestClient.Ref(
+                "sha2", "feature", new GitHubPullRequestClient.RefRepo(headRepository)))
+        .base(new GitHubPullRequestClient.Ref("sha1", "main"))
+        .build();
   }
 
   private static ReviewPublisher.PostReviewRequest request(
