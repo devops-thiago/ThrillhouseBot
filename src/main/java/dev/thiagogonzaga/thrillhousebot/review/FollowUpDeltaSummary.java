@@ -202,23 +202,22 @@ final class FollowUpDeltaSummary {
     if (at >= lines.size() || !hasCount(lines.get(at), RESOLVED_COUNT)) {
       return start;
     }
-    at = afterNames(lines, at + 1);
-    if (at < lines.size() && hasCount(lines.get(at), SUPERSEDED_COUNT)) {
-      at = afterNames(lines, at + 1);
-    }
-    if (at < lines.size() && hasCount(lines.get(at), JUSTIFIED_COUNT)) {
-      at = afterNames(lines, at + 1);
-    }
+    at = afterOptionalCount(lines, afterNames(lines, at + 1), SUPERSEDED_COUNT);
+    at = afterOptionalCount(lines, at, JUSTIFIED_COUNT);
     if (at >= lines.size() || !hasCount(lines.get(at), OPEN_COUNT)) {
       return start;
     }
-    at++;
-    if (at < lines.size() && hasCount(lines.get(at), PROMOTED_COUNT)) {
-      at = afterNames(lines, at + 1);
-    }
-    return at < lines.size() && hasCount(lines.get(at), LISTED_AGAIN_COUNT)
-        ? afterNames(lines, at + 1)
-        : at;
+    return afterOptionalCount(
+        lines, afterOptionalCount(lines, at + 1, PROMOTED_COUNT), LISTED_AGAIN_COUNT);
+  }
+
+  /**
+   * The line after the count under {@code prefix} at {@code at} and the findings named under it, or
+   * {@code at} when that line is not such a count: the section prints a count of this kind only
+   * when it is not zero.
+   */
+  private static int afterOptionalCount(List<String> lines, int at, String prefix) {
+    return at < lines.size() && hasCount(lines.get(at), prefix) ? afterNames(lines, at + 1) : at;
   }
 
   /** The first line from {@code at} that is not a finding named under a count. */
