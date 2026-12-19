@@ -479,6 +479,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   `withLinkedIssueCriteria` and `asRecorded` copy every component, and
   `ReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` checks the copy through
   them. Do not make it public or add a copy that a lane's rebuild could take for a rebuild.
+  `GitHubReviewClient.PullRequestComment.builder(id)` (#1833) names the comment by GitHub's id.
+  `path` and `body` are adjacent strings and `line` and `originalLine` adjacent numbers, so each
+  is set by name; left unset a comment is a root comment with no path, body, author, author
+  association, line or original commit. A test whose point is a comment with no author says
+  `.user(null)`. The component names stay GitHub's field names.
+  `PullRequestCommentBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

@@ -71,25 +71,24 @@ class WriteAccessGatesTest {
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   private static GitHubReviewClient.PullRequestComment root() {
-    return new GitHubReviewClient.PullRequestComment(
-        100L,
-        null,
-        "src/A.java",
-        "**CRITICAL — SQL injection**\n\n" + SuggestionFormatter.findingMarker(1),
-        new GitHubReviewClient.ReviewResponse.User(BOT),
-        "NONE");
+    return GitHubReviewClient.PullRequestComment.builder(100L)
+        .path("src/A.java")
+        .body("**CRITICAL — SQL injection**\n\n" + SuggestionFormatter.findingMarker(1))
+        .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+        .authorAssociation("NONE")
+        .build();
   }
 
   private static List<GitHubReviewClient.PullRequestComment> threadWithMemberReply(String body) {
     return List.of(
         root(),
-        new GitHubReviewClient.PullRequestComment(
-            101L,
-            100L,
-            "src/A.java",
-            body,
-            new GitHubReviewClient.ReviewResponse.User(MEMBER),
-            "MEMBER"));
+        GitHubReviewClient.PullRequestComment.builder(101L)
+            .inReplyToId(100L)
+            .path("src/A.java")
+            .body(body)
+            .user(new GitHubReviewClient.ReviewResponse.User(MEMBER))
+            .authorAssociation("MEMBER")
+            .build());
   }
 
   private static List<GitHubCommentClient.IssueComment> memberSays(String body) {
@@ -258,27 +257,27 @@ class WriteAccessGatesTest {
     var comments =
         List.of(
             root(),
-            new GitHubReviewClient.PullRequestComment(
-                101L,
-                100L,
-                "src/A.java",
-                "Won't fix, this is by design.",
-                new GitHubReviewClient.ReviewResponse.User("pr-author"),
-                "CONTRIBUTOR"),
-            new GitHubReviewClient.PullRequestComment(
-                102L,
-                100L,
-                "src/A.java",
-                "Agreed.",
-                new GitHubReviewClient.ReviewResponse.User(MEMBER),
-                "MEMBER"),
-            new GitHubReviewClient.PullRequestComment(
-                103L,
-                100L,
-                "src/A.java",
-                "Noted.",
-                new GitHubReviewClient.ReviewResponse.User(BOT),
-                "NONE"));
+            GitHubReviewClient.PullRequestComment.builder(101L)
+                .inReplyToId(100L)
+                .path("src/A.java")
+                .body("Won't fix, this is by design.")
+                .user(new GitHubReviewClient.ReviewResponse.User("pr-author"))
+                .authorAssociation("CONTRIBUTOR")
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(102L)
+                .inReplyToId(100L)
+                .path("src/A.java")
+                .body("Agreed.")
+                .user(new GitHubReviewClient.ReviewResponse.User(MEMBER))
+                .authorAssociation("MEMBER")
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(103L)
+                .inReplyToId(100L)
+                .path("src/A.java")
+                .body("Noted.")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                .authorAssociation("NONE")
+                .build());
 
     var confirmed =
         analyzer.buildPreviousFindingsContext(

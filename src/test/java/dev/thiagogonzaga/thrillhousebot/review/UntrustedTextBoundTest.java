@@ -237,7 +237,8 @@ class UntrustedTextBoundTest {
     assertEquals(CUT, details.body());
     assertNull(new GitHubPullRequestClient.PullRequestDetails(null, null, null, null).body());
     assertNull(IssueComments.of(null, null).body());
-    assertNull(new GitHubReviewClient.PullRequestComment(1, null, "a", null, null).body());
+    assertNull(
+        GitHubReviewClient.PullRequestComment.builder(1).path("a").user(null).build().body());
     assertNull(new GitHubReviewClient.ReviewResponse(1, null, "COMMENTED", null, null).body());
   }
 

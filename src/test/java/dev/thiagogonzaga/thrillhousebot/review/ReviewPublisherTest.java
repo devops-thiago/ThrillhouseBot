@@ -1409,12 +1409,11 @@ class ReviewPublisherTest {
     // being unmatched, not for the PR having no inline comments at all.
     var otherThread =
         List.of(
-            new GitHubReviewClient.PullRequestComment(
-                5L,
-                null,
-                "src/main/java/B.java",
-                "unrelated",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot")));
+            GitHubReviewClient.PullRequestComment.builder(5L)
+                .path("src/main/java/B.java")
+                .body("unrelated")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+                .build());
 
     var delta =
         publisher.followUpDeltaSection(

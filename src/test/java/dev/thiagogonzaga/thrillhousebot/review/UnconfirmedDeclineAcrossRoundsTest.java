@@ -84,22 +84,26 @@ class UnconfirmedDeclineAcrossRoundsTest {
   private record Round(ReviewResult result, ReviewResponse stored) {}
 
   private static GitHubReviewClient.PullRequestComment root() {
-    return new GitHubReviewClient.PullRequestComment(
-        1000L,
-        null,
-        FILE,
-        "**"
-            + OPEN.title()
-            + "**\n\n"
-            + SuggestionFormatter.findingMarker(1, OPEN.file(), OPEN.line(), OPEN.title()),
-        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-        null);
+    return GitHubReviewClient.PullRequestComment.builder(1000L)
+        .path(FILE)
+        .body(
+            "**"
+                + OPEN.title()
+                + "**\n\n"
+                + SuggestionFormatter.findingMarker(1, OPEN.file(), OPEN.line(), OPEN.title()))
+        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment reply(
       long id, String login, String association, String body) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, 1000L, FILE, body, new GitHubReviewClient.ReviewResponse.User(login), association);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(1000L)
+        .path(FILE)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .authorAssociation(association)
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(

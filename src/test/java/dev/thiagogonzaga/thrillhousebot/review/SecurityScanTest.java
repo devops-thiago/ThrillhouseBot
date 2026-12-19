@@ -1889,13 +1889,13 @@ class SecurityScanTest {
     for (int i = 0; i < roundOne.findings().size(); i++) {
       var posted = roundOne.findings().get(i);
       threads.add(
-          new GitHubReviewClient.PullRequestComment(
-              100L + i,
-              null,
-              posted.file(),
-              new SuggestionFormatter()
-                  .formatReviewComment(Finding.fromAiResponse(posted), true, i + 1),
-              new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+          GitHubReviewClient.PullRequestComment.builder(100L + i)
+              .path(posted.file())
+              .body(
+                  new SuggestionFormatter()
+                      .formatReviewComment(Finding.fromAiResponse(posted), true, i + 1))
+              .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+              .build());
     }
     var rounds = List.of(roundTwo, roundOne);
     assertTrue(s.merge(response(), context(files, rounds, threads), BOT).findings().isEmpty());

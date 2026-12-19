@@ -145,17 +145,16 @@ class RoundFinalStatusReplayTest {
       for (var i = 0; i < round.findings().size(); i++) {
         var finding = round.findings().get(i);
         comments.add(
-            new GitHubReviewClient.PullRequestComment(
-                1000L + comments.size(),
-                null,
-                finding.file(),
-                "**"
-                    + finding.title()
-                    + "**\n\n"
-                    + SuggestionFormatter.findingMarker(
-                        i + 1, finding.file(), finding.line(), finding.title()),
-                BOT_USER,
-                null));
+            GitHubReviewClient.PullRequestComment.builder(1000L + comments.size())
+                .path(finding.file())
+                .body(
+                    "**"
+                        + finding.title()
+                        + "**\n\n"
+                        + SuggestionFormatter.findingMarker(
+                            i + 1, finding.file(), finding.line(), finding.title()))
+                .user(BOT_USER)
+                .build());
       }
     }
     return comments;

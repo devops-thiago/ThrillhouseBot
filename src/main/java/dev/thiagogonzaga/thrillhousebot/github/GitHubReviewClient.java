@@ -958,38 +958,102 @@ public interface GitHubReviewClient {
       body = CombiningMarks.bounded(body);
     }
 
-    /** A comment whose original commit is not known. */
-    public PullRequestComment(
-        long id,
-        Long inReplyToId,
-        String path,
-        String body,
-        ReviewResponse.User user,
-        String authorAssociation,
-        Integer line,
-        Integer originalLine) {
-      this(id, inReplyToId, path, body, user, authorAssociation, line, originalLine, null);
-    }
-
-    /** A comment with no line information, as most callers and tests build one. */
-    public PullRequestComment(
-        long id,
-        Long inReplyToId,
-        String path,
-        String body,
-        ReviewResponse.User user,
-        String authorAssociation) {
-      this(id, inReplyToId, path, body, user, authorAssociation, null, null);
+    /**
+     * Starts the comment GitHub gave {@code id}, with nothing else known: a root comment (no {@code
+     * inReplyToId}) with no path, body, author, author association, line or original commit. {@code
+     * path} and {@code body} are adjacent strings and {@code line} and {@code originalLine}
+     * adjacent numbers, so each is set by name. An author association left unset is {@code null},
+     * which the analyzer treats as not write-capable: the safe direction, since a comment with an
+     * unknown association must not clear a hold or overrule a finding.
+     */
+    public static Builder builder(long id) {
+      return new Builder(id);
     }
 
     /**
-     * Back-compat convenience for callers/tests that carry no author association. Defaults it to
-     * {@code null}, which the analyzer treats as not write-capable — the safe direction, since a
-     * comment with an unknown association must not clear a hold or overrule a finding.
+     * A builder holding every component of this comment, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
      */
-    public PullRequestComment(
-        long id, Long inReplyToId, String path, String body, ReviewResponse.User user) {
-      this(id, inReplyToId, path, body, user, null);
+    public Builder toBuilder() {
+      return new Builder(id)
+          .inReplyToId(inReplyToId)
+          .path(path)
+          .body(body)
+          .user(user)
+          .authorAssociation(authorAssociation)
+          .line(line)
+          .originalLine(originalLine)
+          .originalCommitId(originalCommitId);
+    }
+
+    /** Builds a {@link PullRequestComment} by component name; see {@link #builder}. */
+    public static final class Builder {
+      private final long id;
+      private Long inReplyToId;
+      private String path;
+      private String body;
+      private ReviewResponse.User user;
+      private String authorAssociation;
+      private Integer line;
+      private Integer originalLine;
+      private String originalCommitId;
+
+      private Builder(long id) {
+        this.id = id;
+      }
+
+      public Builder inReplyToId(Long inReplyToId) {
+        this.inReplyToId = inReplyToId;
+        return this;
+      }
+
+      public Builder path(String path) {
+        this.path = path;
+        return this;
+      }
+
+      public Builder body(String body) {
+        this.body = body;
+        return this;
+      }
+
+      public Builder user(ReviewResponse.User user) {
+        this.user = user;
+        return this;
+      }
+
+      public Builder authorAssociation(String authorAssociation) {
+        this.authorAssociation = authorAssociation;
+        return this;
+      }
+
+      public Builder line(Integer line) {
+        this.line = line;
+        return this;
+      }
+
+      public Builder originalLine(Integer originalLine) {
+        this.originalLine = originalLine;
+        return this;
+      }
+
+      public Builder originalCommitId(String originalCommitId) {
+        this.originalCommitId = originalCommitId;
+        return this;
+      }
+
+      public PullRequestComment build() {
+        return new PullRequestComment(
+            id,
+            inReplyToId,
+            path,
+            body,
+            user,
+            authorAssociation,
+            line,
+            originalLine,
+            originalCommitId);
+      }
     }
   }
 
