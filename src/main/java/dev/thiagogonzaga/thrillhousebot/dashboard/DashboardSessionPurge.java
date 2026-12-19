@@ -74,7 +74,12 @@ public class DashboardSessionPurge {
     this.tickets = tickets;
     this.clock = clock;
     this.timer =
-        new PurgeTimer(vertx, INTERVAL, purger, this::purge, DashboardSessionPurge::refused);
+        new PurgeTimer(
+            vertx,
+            INTERVAL,
+            purger,
+            () -> purgeTables(sessions, tickets, clock.get()),
+            DashboardSessionPurge::refused);
   }
 
   void onStart(@Observes StartupEvent event) {
@@ -113,7 +118,12 @@ public class DashboardSessionPurge {
    * @return how many rows it deleted
    */
   int purge() {
-    var now = clock.get();
+    return purgeTables(sessions, tickets, clock.get());
+  }
+
+  /** The run behind {@link #purge}, static so the constructor can hand it to the timer. */
+  private static int purgeTables(
+      DashboardSessionRepository sessions, DashboardSocketTicketRepository tickets, Instant now) {
     var total = 0;
     // One table's failure does not skip the other's purge.
     total += purgeTable("session", sessions::purgeExpired, now);

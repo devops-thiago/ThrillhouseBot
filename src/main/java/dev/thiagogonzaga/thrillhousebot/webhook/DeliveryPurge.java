@@ -60,7 +60,13 @@ public class DeliveryPurge {
   DeliveryPurge(SeenDeliveries deliveries, Vertx vertx, Supplier<Instant> clock, Executor purger) {
     this.deliveries = deliveries;
     this.clock = clock;
-    this.timer = new PurgeTimer(vertx, INTERVAL, purger, this::purge, DeliveryPurge::refused);
+    this.timer =
+        new PurgeTimer(
+            vertx,
+            INTERVAL,
+            purger,
+            () -> purgeExpired(deliveries, clock.get()),
+            DeliveryPurge::refused);
   }
 
   void onStart(@Observes StartupEvent event) {
@@ -92,7 +98,11 @@ public class DeliveryPurge {
    * @return how many rows it deleted
    */
   int purge() {
-    var now = clock.get();
+    return purgeExpired(deliveries, clock.get());
+  }
+
+  /** The run behind {@link #purge}, static so the constructor can hand it to the timer. */
+  private static int purgeExpired(SeenDeliveries deliveries, Instant now) {
     var total = 0;
     try {
       for (var batch = 0; batch < MAX_BATCHES; batch++) {
