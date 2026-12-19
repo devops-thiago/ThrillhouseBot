@@ -282,7 +282,11 @@ class RemovedLineCommentTest {
         String repo,
         int pullNumber,
         CreateReviewRequest request) {
-      return new ReviewResponse(1L, request.body(), request.event(), request.commitId(), null);
+      return ReviewResponse.builder(1L)
+          .body(request.body())
+          .state(request.event())
+          .commitId(request.commitId())
+          .build();
     }
 
     @Override

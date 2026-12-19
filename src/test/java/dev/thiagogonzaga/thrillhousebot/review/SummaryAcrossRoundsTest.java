@@ -1655,7 +1655,13 @@ class SummaryAcrossRoundsTest {
   private static String priorContextFrom(String body) {
     return new FollowUpAnalyzer(TestMappers.strict())
         .buildPreviousFindingsContext(
-            List.of(new GitHubReviewClient.ReviewResponse(1L, body, "COMMENTED", "sha", BOT_USER)),
+            List.of(
+                GitHubReviewClient.ReviewResponse.builder(1L)
+                    .body(body)
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT_USER)
+                    .build()),
             BOT);
   }
 

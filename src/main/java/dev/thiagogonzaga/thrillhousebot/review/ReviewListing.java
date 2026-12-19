@@ -389,13 +389,13 @@ public class ReviewListing {
         unreadable++;
       } else if (seen.add(Long.parseLong(id))) {
         older.add(
-            new GitHubReviewClient.ReviewResponse(
-                Long.parseLong(id),
-                "",
-                state,
-                node.path("commit").path("oid").asString(null),
+            GitHubReviewClient.ReviewResponse.builder(Long.parseLong(id))
+                .body("")
+                .state(state)
+                .commitId(node.path("commit").path("oid").asString(null))
                 // The answer names an App without the "[bot]" its REST login ends in.
-                new GitHubReviewClient.ReviewResponse.User(login)));
+                .user(new GitHubReviewClient.ReviewResponse.User(login))
+                .build());
       }
     }
     if (unreadable > 0) {

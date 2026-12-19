@@ -806,7 +806,12 @@ class FindingsManifestThreadTest {
     when(reviewConfig.batchedInlineReviewEnabled()).thenReturn(true);
     when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(
-            new GitHubReviewClient.ReviewResponse(99L, "", "PENDING", "sha", null, "PRR_node"));
+            GitHubReviewClient.ReviewResponse.builder(99L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .nodeId("PRR_node")
+                .build());
     when(threadService.addPendingReviewThread(any(), any(), any(), anyInt(), any(), any()))
         .thenReturn("PRRT_1");
     when(reviewClient.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
