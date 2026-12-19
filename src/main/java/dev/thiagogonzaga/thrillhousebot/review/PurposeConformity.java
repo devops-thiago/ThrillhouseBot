@@ -394,13 +394,35 @@ final class PurposeConformity {
               + "d[eao])(?![\\p{L}\\p{N}_])",
           Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
+  /** A negation as it stands directly before the words it negates, "n't" inside its verb. */
+  private static final String NEGATION_WORD =
+      "(?:\\b(?:not|cannot|never|nor|neither|no" + SPACE + "longer)|n['’]t)";
+
+  /**
+   * A degree word between a negation and what it negates, of which at most two are read: "not
+   * just", "not even remotely", "not so much". A closed list plus the "-ly" adverbs, because any
+   * other word there is a predicate of its own ("not arbitrary as described" negates "arbitrary",
+   * not the claim). "so", "very", "too" and "that" count only in front of "much", since on their
+   * own they lead to such a predicate ("not so arbitrary as described").
+   */
+  private static final String NEGATION_DEGREE =
+      "(?:"
+          + SPACE
+          + "(?:[\\p{L}]+ly|quite|always|just|even|(?:(?:so|very|too|that)"
+          + SPACE
+          + ")?much|only|yet|altogether|at"
+          + SPACE
+          + "all))";
+
   private static final Pattern AS_LEAD_NEGATION =
-      Pattern.compile(
-          "(?i)\\b(?:(?:not|cannot|never|nor|neither|no"
-              + SPACE
-              + "longer)(?:"
-              + SPACE
-              + "(?:[\\p{L}]+ly|quite|always))?|n['’]t)\\b");
+      Pattern.compile("(?i)" + NEGATION_WORD + NEGATION_DEGREE + "{0,2}+\\b");
+
+  /**
+   * Facts that end on a negation and its degree words, which negated the claim that was cut: "It
+   * implements the fee, not just". A negation alone is left to {@link #DANGLING_WORDS}.
+   */
+  private static final Pattern TRAILING_NEGATION =
+      Pattern.compile("(?i)" + NEGATION_WORD + NEGATION_DEGREE + "{1,2}+[^\\p{L}\\p{N}]*+\\z");
 
   /** Prepositional and contrast markers only govern the claim in the clause where they appear. */
   private static final Pattern PREPOSITIONAL_NEGATION =
@@ -851,7 +873,10 @@ final class PurposeConformity {
     var dangling = FINAL_WORD.matcher(masked);
     var hasDangling =
         dangling.find() && DANGLING_WORDS.contains(dangling.group(1).toLowerCase(Locale.ROOT));
+    var negation = TRAILING_NEGATION.matcher(masked);
+    var endsNegated = negation.find() && !codeSpanCompletesDanglingPhrase(facts, negation.start());
     return LETTER.matcher(masked).find()
+        && !endsNegated
         && (!hasDangling
             || isUppercaseSingleLetterLabel(dangling.group(1))
             || codeSpanCompletesDanglingPhrase(facts, dangling.start()))
