@@ -76,6 +76,12 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A re-raised double-check item no longer hides the review's delta** (#1831): when a round
+  posted no thread and its one finding replaced an item listed earlier under "Things to
+  double-check", the review body dropped the "changes since the last review" section and the
+  list of findings still open, while the check run counted the item as not new. The section now
+  renders for any round that raises a finding, counts the item as still open as the check run
+  does, and names it on its own line.
 - **"What this PR does" no longer posts "One medium finding holds: …"** (#1705): the screen that
   cuts a sentence stating a finding count read a number before a singular "finding" as a count only
   when a word such as "remains" or "stays" came next. It now also reads one when the next word is

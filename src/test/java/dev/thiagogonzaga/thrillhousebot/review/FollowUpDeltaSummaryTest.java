@@ -418,6 +418,63 @@ class FollowUpDeltaSummaryTest {
   }
 
   @Test
+  void aRoundWhoseOnlyFindingRaisesAnOpenOneAgainStillRendersTheSection() {
+    // #1831: the finding is an earlier open one raised again, so it is not new and closes
+    // nothing. The body lists it, so the section renders, and the open list under it with it.
+    var earlier = inline("src/C.java", 5, "Lock never released");
+    var again = Finding.fromAiResponse(inline("src/C.java", 5, "Lock never released"));
+    var result =
+        withOpen(
+            List.of(again),
+            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")),
+            List.of(Finding.fromAiResponse(earlier)));
+    assertEquals(0, FollowUpDeltaSummary.newFindingCount(result));
+
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(earlier), Finding::postsInline).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **New findings this round:** 0
+            - **Previous findings resolved:** 0
+            - **Previous findings still open:** 1
+            """),
+        body);
+    assertFalse(body.contains("Earlier double-check items"), body);
+    assertEquals("- **Previous findings still open:** 1", lastLineOfSection(body));
+  }
+
+  @Test
+  void aReplacementWithNoThreadIsNamedOnItsOwnLineAfterThePromotedOnes() {
+    // #1831: one item carried by a thread, another by a copy that gets no thread. Each is named
+    // under its own line, and the section is read back to the last of them.
+    var first = listed("src/A.java", 10, "Retry loop never backs off");
+    var second = listed("src/B.java", 20, "Cache key ignores the locale");
+    var thread = Finding.fromAiResponse(inline("src/A.java", 10, "Retry loop never backs off"));
+    var copy = Finding.fromAiResponse(listed("src/B.java", 20, "Cache key ignores the locale"));
+    var result =
+        withOpen(
+            List.of(thread, copy),
+            List.of(replaced(1), replaced(2)),
+            List.of(Finding.fromAiResponse(first), Finding.fromAiResponse(second)));
+
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(first, second), thread::equals).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **Earlier double-check items now posted as threads:** 1
+              - `src/A.java:10` — Retry loop never backs off
+            - **Earlier double-check items raised again with no thread:** 1
+              - `src/B.java:20` — Cache key ignores the locale
+            """),
+        body);
+    assertEquals("  - `src/B.java:20` — Cache key ignores the locale", lastLineOfSection(body));
+  }
+
+  @Test
   void noNewFindingsAndNothingResolvedRendersNothing() {
     // The anti-noise case: a follow-up pass where nothing moved. Previous findings that merely
     // stayed open are not a delta and must never produce a comment on their own.
