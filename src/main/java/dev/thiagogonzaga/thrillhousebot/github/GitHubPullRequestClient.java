@@ -154,33 +154,101 @@ public interface GitHubPullRequestClient {
       body = CombiningMarks.bounded(body);
     }
 
-    public PullRequestDetails(String title, String body, Ref head, Ref base) {
-      this(title, body, head, base, 0, 0, 0);
+    /**
+     * Starts the details of a pull request with nothing known: no title, no description, no head
+     * and no base, zero changed files, additions and deletions, no state, and not a draft. It takes
+     * no argument: the title and the description are adjacent strings, the head and the base
+     * adjacent refs, and the three counts adjacent {@code int}s, so each is set by name. The
+     * component names are GitHub's field names.
+     */
+    public static Builder builder() {
+      return new Builder();
     }
 
-    /** Details of a pull request that is not a draft. */
-    public PullRequestDetails(
-        String title,
-        String body,
-        Ref head,
-        Ref base,
-        int changedFiles,
-        int additions,
-        int deletions,
-        String state) {
-      this(title, body, head, base, changedFiles, additions, deletions, state, false);
+    /**
+     * A builder holding every component of these details, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder()
+          .title(title)
+          .body(body)
+          .head(head)
+          .base(base)
+          .changedFiles(changedFiles)
+          .additions(additions)
+          .deletions(deletions)
+          .state(state)
+          .draft(draft);
     }
 
-    /** Details whose state is not known. */
-    public PullRequestDetails(
-        String title,
-        String body,
-        Ref head,
-        Ref base,
-        int changedFiles,
-        int additions,
-        int deletions) {
-      this(title, body, head, base, changedFiles, additions, deletions, null);
+    /**
+     * Builds a {@link PullRequestDetails} by component name; see {@link
+     * PullRequestDetails#builder}.
+     */
+    public static final class Builder {
+      private String title;
+      private String body;
+      private Ref head;
+      private Ref base;
+      private int changedFiles;
+      private int additions;
+      private int deletions;
+      private String state;
+      private boolean draft;
+
+      private Builder() {}
+
+      public Builder title(String title) {
+        this.title = title;
+        return this;
+      }
+
+      public Builder body(String body) {
+        this.body = body;
+        return this;
+      }
+
+      public Builder head(Ref head) {
+        this.head = head;
+        return this;
+      }
+
+      public Builder base(Ref base) {
+        this.base = base;
+        return this;
+      }
+
+      public Builder changedFiles(int changedFiles) {
+        this.changedFiles = changedFiles;
+        return this;
+      }
+
+      public Builder additions(int additions) {
+        this.additions = additions;
+        return this;
+      }
+
+      public Builder deletions(int deletions) {
+        this.deletions = deletions;
+        return this;
+      }
+
+      /** GitHub's word for the state: open or closed (a merged pull request is closed). */
+      public Builder state(String state) {
+        this.state = state;
+        return this;
+      }
+
+      public Builder draft(boolean draft) {
+        this.draft = draft;
+        return this;
+      }
+
+      public PullRequestDetails build() {
+        return new PullRequestDetails(
+            title, body, head, base, changedFiles, additions, deletions, state, draft);
+      }
     }
   }
 
