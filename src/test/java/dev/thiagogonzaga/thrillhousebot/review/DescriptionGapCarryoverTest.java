@@ -545,32 +545,65 @@ class DescriptionGapCarryoverTest {
           List.of(DESCRIPTION_GAP), carry.apply(summary(List.of(), List.of())).descriptionGaps());
     }
 
+    /**
+     * With the linked set not known no gap leaves as unlinked, but no issue is known to be linked
+     * and unread either, so the gap is held to the issue text the round read.
+     */
     @Test
-    void everyGapStaysWhenTheLinkedSetIsNotKnown() {
+    void withTheLinkedSetNotKnownTheGapIsCarriedAndHeldToTheIssuesRead() {
       var carry = carry((IssueTrackerProvider.LinkedSet) null, GAP_122, DESCRIPTION_GAP);
 
       assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.gaps());
       assertEquals(
-          List.of(GAP_122, DESCRIPTION_GAP),
-          carry.apply(summary(List.of(), List.of())).descriptionGaps());
-      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.apply(null).descriptionGaps());
+          List.of(DESCRIPTION_GAP), carry.apply(summary(List.of(), List.of())).descriptionGaps());
+    }
+
+    /** L1-V1-1846-01: an unread issue's gap still answers for what it says of the PR text. */
+    @Test
+    void anUnreadIssuesGapThatMisquotesThePrTextIsDropped() {
+      var misquote =
+          "Linked issue #122: refuse archives larger than 64 MiB when unpacking — the PR"
+              + " description claims 'every archive over 64 MiB is refused', but nothing checks"
+              + " the size.";
+      var carry = carry(List.of("#120", "#122"), GAP_122, misquote);
+
+      assertEquals(List.of(GAP_122, misquote), carry.gaps());
+      assertEquals(List.of(GAP_122), carry.apply(summary(List.of(), List.of())).descriptionGaps());
     }
 
     /**
-     * A set that is not complete still keeps a gap whether its issue is among the links found or
-     * not, and holds neither to text the round lacks.
+     * L1-V1-1846-01: with the ticket context off no issue is linked as far as the round knows, so a
+     * bullet misquoting the PR text is dropped as it was before #1846.
      */
     @Test
-    void aSetThatIsNotCompleteKeepsTheGapThroughTheScreen() {
-      for (var found : List.of(List.of("#120", "#122"), List.of("#120"))) {
-        var carry = carry(new IssueTrackerProvider.LinkedSet(found, false), GAP_122, QUOTED_122);
+    void withTicketContextOffAMisquotingLinkedIssueBulletIsDropped() {
+      var prText =
+          "Title: feat(rust): add the bookings service\nDescription:\nAdds the bookings"
+              + " service.\n\nThe README moves to `docs/RUST-V10.md` unchanged.\n";
+      var probe =
+          "Linked issue #12: keep the README path stable — PR description claims '[t]he README"
+              + " moves to docs/RUST-VEV10.md unchanged' but the rename is to docs/RUST-V10.md";
+      var carry =
+          DescriptionGapCarryover.of(
+              List.of(), BOT, TicketContextResolver.LinkedIssues.NONE, prText, false, List.of());
 
-        assertEquals(List.of(GAP_122, QUOTED_122), carry.gaps(), found.toString());
-        assertEquals(
-            List.of(GAP_122, QUOTED_122),
-            carry.apply(summary(List.of(), List.of())).descriptionGaps(),
-            found.toString());
-      }
+      assertEquals(List.of(), carry.apply(summary(List.of(probe), List.of())).descriptionGaps());
+    }
+
+    /**
+     * A set that is not complete keeps every gap in the carry; only an issue among the links found
+     * is known to be linked and unread, so only its gap skips the issue text.
+     */
+    @Test
+    void aSetThatIsNotCompleteKeepsTheGapAndSkipsTheIssueTextOnlyForALinkFound() {
+      var found =
+          carry(new IssueTrackerProvider.LinkedSet(List.of("#120", "#122"), false), GAP_122);
+      var notFound = carry(new IssueTrackerProvider.LinkedSet(List.of("#120"), false), GAP_122);
+
+      assertEquals(List.of(GAP_122), found.gaps());
+      assertEquals(List.of(GAP_122), found.apply(summary(List.of(), List.of())).descriptionGaps());
+      assertEquals(List.of(GAP_122), notFound.gaps());
+      assertEquals(List.of(), notFound.apply(summary(List.of(), List.of())).descriptionGaps());
     }
 
     /** The next round reads the gap back from the rendered summary, with #122 still unread. */

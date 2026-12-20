@@ -188,12 +188,12 @@ public class TicketContextResolver {
     }
 
     /**
-     * Whether {@code issue} was not read this round though the pull request links it, or may link
-     * it when the linked set is not complete: its text is not there to check a gap against.
+     * Whether the provider reported {@code issue} linked but it was not read this round: its text
+     * is not there to check a gap against. An issue the provider did not report is never unread, so
+     * with no linked set known (the ticket context off, a provider that cannot tell) none is.
      */
     boolean unread(String issue) {
-      return !linkedKeys(section).contains(issue)
-          && (linked.keys().contains(issue) || !linked.complete());
+      return linked.keys().contains(issue) && !linkedKeys(section).contains(issue);
     }
   }
 

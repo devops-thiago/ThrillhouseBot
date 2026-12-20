@@ -303,9 +303,9 @@ final class DescriptionGapCarryover {
      * ({@link DescriptionGapScreen#assertsNothing}, #1146) or only guess ({@link
      * DescriptionGapScreen#speculative}, #1127), then through the {@link DescriptionGapScreen},
      * less the omission gaps an edited PR text now covers; only held to the issue and rid of
-     * concessions and guesses with no PR text known. A {@code Linked issue} gap naming an issue
-     * that is linked but was not read this round is not held to the issue, whose text is not there
-     * to hold it to (#1846).
+     * concessions and guesses with no PR text known. A {@code Linked issue} gap naming an issue the
+     * provider reported linked but that was not read this round is not held to the issue, whose
+     * text is not there to hold it to; it still goes through every check of the PR text (#1846).
      */
     private List<String> screened(List<String> list) {
       var section = linkedIssues.section();
@@ -320,10 +320,7 @@ final class DescriptionGapCarryover {
       if (prText == null) {
         return held;
       }
-      var cited =
-          DescriptionGapScreen.screen(
-              held.stream().filter(gap -> !namesUnreadIssue(gap)).toList(), prText, section);
-      var kept = held.stream().filter(gap -> namesUnreadIssue(gap) || cited.contains(gap)).toList();
+      var kept = DescriptionGapScreen.screen(held, prText, section);
       if (!prTextChanged()) {
         return kept;
       }
@@ -341,8 +338,8 @@ final class DescriptionGapCarryover {
     }
 
     /**
-     * Whether {@code gap} is a {@code Linked issue} gap naming an issue the pull request links but
-     * that was not read this round, whose text cannot be checked.
+     * Whether {@code gap} is a {@code Linked issue} gap naming an issue the provider reported
+     * linked but that was not read this round, whose text cannot be checked.
      */
     private boolean namesUnreadIssue(String gap) {
       return linkedIssueGap(gap) != null

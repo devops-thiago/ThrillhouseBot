@@ -152,8 +152,8 @@ class TicketContextResolverTest {
       assertEquals(
           IssueTrackerProvider.LinkedSet.NOT_KNOWN,
           new IssueTrackerProvider.LinkedSet(null, false));
-      // An issue not read may still be linked, and none is shown unlinked.
-      assertTrue(resolved.unread("#2"));
+      // No issue is known to be linked and unread, and none is shown unlinked.
+      assertFalse(resolved.unread("#2"));
       assertFalse(resolved.unread("#1"));
       assertFalse(resolved.linksNoneOf(List.of("#2")));
     }
