@@ -300,7 +300,7 @@ class DescriptionGapCarryoverTest {
       var gaps = DescriptionGapCarryover.listedGaps(body.toString());
 
       assertEquals(listed, gaps.size());
-      var section = new DescriptionGapCarryover.Carry(gaps, "").promptSection();
+      var section = Carries.carry(gaps, "").promptSection();
       assertTrue(section.contains("G10: gap number 10"), section);
       assertFalse(section.contains("gap number 11"), section);
       // A label the call was never shown resolves nothing: gap 11 stays listed.
@@ -449,7 +449,7 @@ class DescriptionGapCarryoverTest {
 
     /** A round that read exactly the issues {@code keys}, every one the pull request links. */
     private static TicketContextResolver.LinkedIssues read(String... keys) {
-      return TicketContextResolver.LinkedIssues.allRead(
+      return Carries.allRead(
           keys.length == 0
               ? ""
               : "Issues this pull request is linked to: " + String.join(", ", keys) + "\n");
@@ -698,8 +698,7 @@ class DescriptionGapCarryoverTest {
               + "The PR description or its linked issue does not fully match the change:\n"
               + Stream.of(gaps).map(gap -> "- " + gap).collect(Collectors.joining("\n"))
               + "\n";
-      return DescriptionGapCarryover.of(
-              List.of(summaryComment(body)), BOT, linkedIssues, null, true, earlier)
+      return Carries.of(List.of(summaryComment(body)), BOT, linkedIssues, null, true, earlier)
           .gaps();
     }
 
@@ -1040,14 +1039,13 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void nothingCarriedAsksNothing() {
-      assertEquals("", DescriptionGapCarryover.Carry.NONE.promptSection());
+      assertEquals("", Carries.NONE.promptSection());
     }
 
     @Test
     void eachCarriedGapIsLabelledFencedAndClipped() {
       var longGap = "x".repeat(DescriptionGapCarryover.MAX_PROMPT_GAP_CHARS + 50);
-      var section =
-          new DescriptionGapCarryover.Carry(List.of(CAP_GAP, longGap), LINKED_113).promptSection();
+      var section = Carries.carry(List.of(CAP_GAP, longGap), LINKED_113).promptSection();
 
       assertTrue(section.startsWith(PrReviewPrompts.CARRIED_GAPS_REQUEST), section);
       assertTrue(section.contains(PromptTemplateEscaper.fencePrefix()), section);
@@ -1062,7 +1060,7 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aMissingSectionReadsAsNone() {
-      assertEquals("", new DescriptionGapCarryover.Carry(List.of(), null).linkedIssues().section());
+      assertEquals("", Carries.carry(List.of(), null).linkedIssues().section());
       assertEquals(
           TicketContextResolver.LinkedIssues.NONE,
           new DescriptionGapCarryover.Carry(
@@ -1072,16 +1070,16 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aDegradedRoundKeepsTheCarriedGapsInASummaryOfTheirOwn() {
-      var kept = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113).apply(null);
+      var kept = Carries.carry(List.of(CAP_GAP), LINKED_113).apply(null);
 
       assertEquals(List.of(CAP_GAP), kept.descriptionGaps());
       assertNull(kept.prPurpose());
-      assertNull(DescriptionGapCarryover.Carry.NONE.apply(null));
+      assertNull(Carries.NONE.apply(null));
     }
 
     @Test
     void theAddressedLabelsAreSpentOnTheMerge() {
-      var carry = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113);
+      var carry = Carries.carry(List.of(CAP_GAP), LINKED_113);
 
       var applied = carry.apply(summary(List.of("Linked issue #1: TTL — missing"), List.of("G1")));
 
@@ -1143,13 +1141,11 @@ class DescriptionGapCarryoverTest {
     @Test
     void theRoundOneLinkedIssueGapSurvivesRoundTwo() {
       var round1 =
-          render(
-              new DescriptionGapCarryover.Carry(List.of(), LINKED_113)
-                  .apply(summary(List.of(CAP_GAP), List.of())));
+          render(Carries.carry(List.of(), LINKED_113).apply(summary(List.of(CAP_GAP), List.of())));
       assertTrue(round1.contains("- " + CAP_GAP + "\n"), round1);
 
       var conversation = List.of(comment("thrillhousebot[bot]", posted(round1)));
-      var carry = DescriptionGapCarryover.of(conversation, BOT, LINKED_113);
+      var carry = Carries.of(conversation, BOT, LINKED_113);
       assertEquals(List.of(CAP_GAP), carry.gaps());
       var round2 = render(carry.apply(summary(List.of(RESTATING_GAP), List.of())));
 
@@ -1161,8 +1157,7 @@ class DescriptionGapCarryoverTest {
 
       // Round 3 finds it still carried, and the call names it resolved: only then does it go.
       var round3Carry =
-          DescriptionGapCarryover.of(
-              List.of(comment("thrillhousebot[bot]", posted(round2))), BOT, LINKED_113);
+          Carries.of(List.of(comment("thrillhousebot[bot]", posted(round2))), BOT, LINKED_113);
       assertEquals(List.of(CAP_GAP), round3Carry.gaps());
       var round3 =
           render(
@@ -1177,18 +1172,16 @@ class DescriptionGapCarryoverTest {
       var round1 =
           reworded(
               render(
-                  new DescriptionGapCarryover.Carry(List.of(), LINKED_113)
+                  Carries.carry(List.of(), LINKED_113)
                       .apply(summary(List.of(CAP_GAP), List.of()))));
       var carry =
-          DescriptionGapCarryover.of(
-              List.of(comment("thrillhousebot[bot]", posted(round1))), BOT, LINKED_113);
+          Carries.of(List.of(comment("thrillhousebot[bot]", posted(round1))), BOT, LINKED_113);
       assertEquals(List.of(CAP_GAP), carry.gaps());
 
       var round2 = reworded(render(carry.apply(summary(List.of(RESTATING_GAP), List.of()))));
       var conversation = List.of(comment("thrillhousebot[bot]", posted(round2)));
 
-      assertEquals(
-          List.of(CAP_GAP), DescriptionGapCarryover.of(conversation, BOT, LINKED_113).gaps());
+      assertEquals(List.of(CAP_GAP), Carries.of(conversation, BOT, LINKED_113).gaps());
       assertEquals(
           java.util.Set.of(
               "PAYMENT_API_KEY is hardcoded instead of read from the environment"
@@ -1209,7 +1202,7 @@ class DescriptionGapCarryoverTest {
     void theBoilerplateNeverStandsInForAnUnreportedGap() {
       // Every gap the round itself returned collapses onto the finding; the carried gap does not,
       // so the section lists it rather than claiming every mismatch is a finding below.
-      var carry = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113);
+      var carry = Carries.carry(List.of(CAP_GAP), LINKED_113);
 
       var rendered = render(carry.apply(summary(List.of(RESTATING_GAP), List.of())));
 
@@ -1218,9 +1211,7 @@ class DescriptionGapCarryoverTest {
 
       // With nothing carried and the round's gap restating the finding, the section names that
       // finding rather than claiming, unnamed, that some finding below covers it (#964).
-      var collapsed =
-          render(
-              DescriptionGapCarryover.Carry.NONE.apply(summary(List.of(RESTATING_GAP), List.of())));
+      var collapsed = render(Carries.NONE.apply(summary(List.of(RESTATING_GAP), List.of())));
       assertTrue(collapsed.contains(FINDING_BULLET), collapsed);
       assertFalse(collapsed.contains("is reported as a finding below"), collapsed);
     }
@@ -1230,7 +1221,7 @@ class DescriptionGapCarryoverTest {
       // #970: round 3 echoed the carried gap's label into description_gaps, as "G1: <gap>" (#185)
       // and as a bare "G1" (#186). Neither label is rendered, and the echoed gap is the carried
       // one reported again, so it is listed once.
-      var carry = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113);
+      var carry = Carries.carry(List.of(CAP_GAP), LINKED_113);
 
       var rendered = render(carry.apply(summary(List.of("G1", "G1: " + CAP_GAP), List.of())));
 
@@ -1245,7 +1236,7 @@ class DescriptionGapCarryoverTest {
       // "G2 stands partially unaddressed: <gap>"; the label must not reach the reader.
       var ciGap = "The description omits the deployment/CI half (Dockerfile, workflow).";
       var carry =
-          new DescriptionGapCarryover.Carry(
+          Carries.carry(
               List.of(CAP_GAP, "The description says CI publishes the image, but no job does."),
               LINKED_113);
 
@@ -1273,7 +1264,7 @@ class DescriptionGapCarryoverTest {
       // #974: no labels were issued, so "G1" can only be the garbage collector.
       var gap = "G1 GC is named in the description, but the JVM flags select ZGC.";
 
-      var applied = DescriptionGapCarryover.Carry.NONE.apply(summary(List.of(gap), List.of()));
+      var applied = Carries.NONE.apply(summary(List.of(gap), List.of()));
 
       assertEquals(List.of(gap), applied.descriptionGaps());
     }
@@ -1283,12 +1274,12 @@ class DescriptionGapCarryoverTest {
       var round1 = render(summary(List.of(CAP_GAP), List.of()));
       var conversation = List.of(comment("thrillhousebot[bot]", posted(round1)));
 
-      var carry = DescriptionGapCarryover.of(conversation, BOT, LINKED_113.replace("#113", "#140"));
+      var carry = Carries.of(conversation, BOT, LINKED_113.replace("#113", "#140"));
 
       assertEquals(List.of(), carry.gaps());
       assertEquals(
           List.of(),
-          DescriptionGapCarryover.of(List.of(), BOT, LINKED_113).gaps(),
+          Carries.of(List.of(), BOT, LINKED_113).gaps(),
           "a first round has no summary to carry from");
     }
   }
@@ -1439,7 +1430,7 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aMisquotingGapTheCallReturnsIsDropped() {
-      var carry = DescriptionGapCarryover.of(List.of(), BOT, LINKED_113, PR_TEXT, false);
+      var carry = Carries.of(List.of(), BOT, LINKED_113, PR_TEXT, false);
 
       var applied = carry.apply(summary(List.of(MISQUOTE, EMAIL_GAP, DOCS_GAP), List.of()));
 
@@ -1449,14 +1440,13 @@ class DescriptionGapCarryoverTest {
     @Test
     void aMisquoteCarriedFromTheRoundBeforeIsDroppedOnReRead() {
       // #946: round 1 listed the misquote and round 2 carried it over unchanged.
-      var carry =
-          DescriptionGapCarryover.of(listing(MISQUOTE, CAP_GAP), BOT, LINKED_113, PR_TEXT, false);
+      var carry = Carries.of(listing(MISQUOTE, CAP_GAP), BOT, LINKED_113, PR_TEXT, false);
       assertEquals(List.of(MISQUOTE, CAP_GAP), carry.gaps());
 
       assertEquals(List.of(CAP_GAP), carry.apply(summary(List.of(), List.of())).descriptionGaps());
       // A round with no summary answer screens what it carries too.
       assertEquals(List.of(CAP_GAP), carry.apply(null).descriptionGaps());
-      var onlyMisquote = DescriptionGapCarryover.of(listing(MISQUOTE), BOT, "", PR_TEXT, false);
+      var onlyMisquote = Carries.of(listing(MISQUOTE), BOT, "", PR_TEXT, false);
       assertNull(onlyMisquote.apply(null));
     }
 
@@ -1464,8 +1454,7 @@ class DescriptionGapCarryoverTest {
     void onTheHeadThePreviousRoundReviewedTheCallCannotResolveACarriedGap() {
       // ThrillhouseBot-test#216: three rounds on one head; round 2 dropped the open #117
       // criterion and round 3 the email claim, each on the call's say-so.
-      var carry =
-          DescriptionGapCarryover.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, true);
+      var carry = Carries.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, true);
 
       var applied =
           carry.apply(summary(List.of(), List.of("G1: SchedulerTest covers it", "G2: done")));
@@ -1475,8 +1464,7 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void onAMovedHeadTheCallStillResolvesOne() {
-      var carry =
-          DescriptionGapCarryover.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, false);
+      var carry = Carries.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, false);
 
       var applied = carry.apply(summary(List.of(), List.of("G1: store.py now caps listings")));
 
@@ -1506,7 +1494,7 @@ class DescriptionGapCarryoverTest {
       // #1064: the author answered "the description omits X" by editing only the description.
       var edited = PR_TEXT + "It adds the Redis cache layer in front of the store.\n";
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, OMISSION_GAP, CAP_GAP), BOT, LINKED_113, edited, true);
 
       assertTrue(carry.prTextChanged());
@@ -1517,7 +1505,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void anUnchangedDescriptionKeepsTheHold() {
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, OMISSION_GAP, UNQUOTED_OMISSION_GAP),
               BOT,
               LINKED_113,
@@ -1536,7 +1524,7 @@ class DescriptionGapCarryoverTest {
       // about nor carried; the linked-issue gap is, and on this head the call cannot resolve it.
       var edited = PR_TEXT + "A retry budget setting caps the attempts.\n";
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, UNQUOTED_OMISSION_GAP, CAP_GAP),
               BOT,
               LINKED_113,
@@ -1559,7 +1547,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void onAMovedHeadTheEditedDescriptionsLinkedIssueGapCanStillBeResolved() {
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, UNQUOTED_OMISSION_GAP, CAP_GAP),
               BOT,
               LINKED_113,
@@ -1577,7 +1565,7 @@ class DescriptionGapCarryoverTest {
     void aRoundWithNoSummaryAnswerKeepsAnEditedDescriptionsGaps() {
       // No call judged the new text, so nothing was recomputed: the carried gaps stay.
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, UNQUOTED_OMISSION_GAP, CAP_GAP),
               BOT,
               LINKED_113,
@@ -1637,7 +1625,7 @@ class DescriptionGapCarryoverTest {
       // #1196, ThrillhouseBot-test#297: round 1 judged an empty body; round 2, on the same head,
       // read the body the author then set.
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(SCALA_EMPTY, DESCRIBES_ONLY),
               BOT,
               LINKED_283,
@@ -1658,8 +1646,7 @@ class DescriptionGapCarryoverTest {
           "The description implies the docker build works out of the box, but the Dockerfile"
               + " copies a wheel the build never produces.";
       var carry =
-          DescriptionGapCarryover.of(
-              listingJudgedAgainst(SCALA_EMPTY, implied), BOT, "", SCALA_EDITED, true);
+          Carries.of(listingJudgedAgainst(SCALA_EMPTY, implied), BOT, "", SCALA_EDITED, true);
 
       assertEquals(List.of(), carry.apply(summary(List.of(), List.of())).descriptionGaps());
     }
@@ -1667,7 +1654,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void aSummaryPostedBeforeTheFingerprintReadsAsUnchanged() {
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listing(OMISSION_GAP),
               BOT,
               LINKED_113,
@@ -1727,8 +1714,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void aClaimTheAuthorTookOutOfTheDescriptionLeavesEvenOnTheSameHead() {
       var carry =
-          DescriptionGapCarryover.of(
-              listing(EMAIL_GAP), BOT, "", PR_TEXT.replace("Notification", "No"), true);
+          Carries.of(listing(EMAIL_GAP), BOT, "", PR_TEXT.replace("Notification", "No"), true);
 
       assertNull(carry.apply(null));
     }
@@ -1755,14 +1741,10 @@ class DescriptionGapCarryoverTest {
 
     assertEquals(
         List.of(DescriptionGapScreenTest.LINKED_1141),
-        new DescriptionGapCarryover.Carry(List.of(), linked952)
-            .apply(summary(gaps, List.of()))
-            .descriptionGaps());
+        Carries.carry(List.of(), linked952).apply(summary(gaps, List.of())).descriptionGaps());
     assertEquals(
         List.of(DescriptionGapScreenTest.LINKED_1141),
-        new DescriptionGapCarryover.Carry(gaps, linked952)
-            .apply(summary(List.of(), List.of()))
-            .descriptionGaps());
+        Carries.carry(gaps, linked952).apply(summary(List.of(), List.of())).descriptionGaps());
   }
 
   @Test
@@ -1777,14 +1759,10 @@ class DescriptionGapCarryoverTest {
             DescriptionGapScreenTest.UNCONFIRMED_1137,
             definite);
 
+    assertEquals(List.of(definite), Carries.NONE.apply(summary(gaps, List.of())).descriptionGaps());
     assertEquals(
         List.of(definite),
-        DescriptionGapCarryover.Carry.NONE.apply(summary(gaps, List.of())).descriptionGaps());
-    assertEquals(
-        List.of(definite),
-        new DescriptionGapCarryover.Carry(gaps, "")
-            .apply(summary(List.of(), List.of()))
-            .descriptionGaps());
+        Carries.carry(gaps, "").apply(summary(List.of(), List.of())).descriptionGaps());
   }
 
   /**
@@ -1828,21 +1806,19 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void theEntryOf1124IsRemoved() {
-      var carry = DescriptionGapCarryover.of(List.of(), BOT, "", PR_TEXT, false);
+      var carry = Carries.of(List.of(), BOT, "", PR_TEXT, false);
 
       assertEquals(
           List.of(), carry.apply(summary(List.of(SPECULATIVE), List.of())).descriptionGaps());
       // With no PR text known the guess is still judged.
       assertEquals(
           List.of(),
-          DescriptionGapCarryover.Carry.NONE
-              .apply(summary(List.of(SPECULATIVE), List.of()))
-              .descriptionGaps());
+          Carries.NONE.apply(summary(List.of(SPECULATIVE), List.of())).descriptionGaps());
     }
 
     @Test
     void aDefiniteDiffBackedGapIsKept() {
-      var carry = DescriptionGapCarryover.of(List.of(), BOT, "", PR_TEXT, false);
+      var carry = Carries.of(List.of(), BOT, "", PR_TEXT, false);
 
       var applied = carry.apply(summary(List.of(SPECULATIVE, DEFINITE), List.of()));
 
@@ -1852,7 +1828,7 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aSpeculativeEntryFromRoundOneIsNotShownAfterAnApprovingRoundTwoOnTheSameCommit() {
-      var carry = DescriptionGapCarryover.of(postedRoundOne(), BOT, "", PR_TEXT, true);
+      var carry = Carries.of(postedRoundOne(), BOT, "", PR_TEXT, true);
       assertEquals(List.of(SPECULATIVE), carry.gaps());
 
       var round2 = renderApproved(carry.apply(summary(List.of(), List.of())));
@@ -1861,7 +1837,7 @@ class DescriptionGapCarryoverTest {
       assertFalse(round2.contains("crypto_used_network"), round2);
       // A round whose summary call failed, and one with no PR text known, drop it as well.
       assertNull(carry.apply(null));
-      var unscreened = DescriptionGapCarryover.of(postedRoundOne(), BOT, "");
+      var unscreened = Carries.of(postedRoundOne(), BOT, "");
       assertFalse(
           renderApproved(unscreened.apply(summary(List.of(), List.of())))
               .contains(PrSummaryGenerator.GAPS_HEADING));
@@ -1872,7 +1848,7 @@ class DescriptionGapCarryoverTest {
       var credited =
           "The description says the DCO check covers every commit; a review pass flags that"
               + " `dco.yml` skips merge commits.";
-      var carry = new DescriptionGapCarryover.Carry(List.of(credited), "");
+      var carry = Carries.carry(List.of(credited), "");
 
       var round2 = renderApproved(carry.apply(summary(List.of(), List.of())));
 
@@ -1893,7 +1869,7 @@ class DescriptionGapCarryoverTest {
           o nono.
         """;
     var gap = "A issue vinculada exige 'anúncios pagos ficam no topo da busca'.";
-    var carry = new DescriptionGapCarryover.Carry(List.of(gap), issue, null, false);
+    var carry = Carries.carry(List.of(gap), issue, null, false);
 
     assertNull(
         carry.inLanguage(dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR).apply(null));

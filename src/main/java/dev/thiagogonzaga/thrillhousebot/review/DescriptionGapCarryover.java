@@ -170,8 +170,6 @@ final class DescriptionGapCarryover {
       String previousPrText,
       String language) {
 
-    static final Carry NONE = new Carry(List.of(), "");
-
     Carry {
       gaps = List.copyOf(gaps);
       linkedIssues = linkedIssues == null ? TicketContextResolver.LinkedIssues.NONE : linkedIssues;
@@ -193,24 +191,6 @@ final class DescriptionGapCarryover {
      */
     Carry inLanguage(String language) {
       return new Carry(gaps, linkedIssues, prText, headUnchanged, previousPrText, language);
-    }
-
-    /** A carry with no PR text to screen against, on a head that moved. */
-    Carry(List<String> gaps, String linkedIssues) {
-      this(gaps, linkedIssues, null, false);
-    }
-
-    /**
-     * A carry whose listing round's PR text is not known, on a round where every linked issue was
-     * read.
-     */
-    Carry(List<String> gaps, String linkedIssues, String prText, boolean headUnchanged) {
-      this(
-          gaps,
-          TicketContextResolver.LinkedIssues.allRead(linkedIssues),
-          prText,
-          headUnchanged,
-          null);
     }
 
     /**
@@ -370,54 +350,12 @@ final class DescriptionGapCarryover {
 
   /**
    * The carry for a round: the gaps the bot's latest summary comment on the conversation lists,
-   * less the linked-issue gaps whose issue this round's linked set no longer holds.
-   */
-  static Carry of(
-      List<GitHubCommentClient.IssueComment> conversation,
-      BotIdentity botIdentity,
-      String linkedIssues) {
-    return of(conversation, botIdentity, linkedIssues, null, false);
-  }
-
-  /**
-   * The carry for a round, screened against {@code prText} (the PR title and description the
-   * summary call reads, unfenced; {@code null} for no screen) and holding its gaps when {@code
-   * headUnchanged}.
-   */
-  static Carry of(
-      List<GitHubCommentClient.IssueComment> conversation,
-      BotIdentity botIdentity,
-      String linkedIssues,
-      String prText,
-      boolean headUnchanged) {
-    return of(conversation, botIdentity, linkedIssues, prText, headUnchanged, List.of());
-  }
-
-  /**
-   * The carry for a round where every issue the pull request links was read, less the linked-issue
-   * gaps whose criterion an earlier round recorded and the issue no longer lists.
-   */
-  static Carry of(
-      List<GitHubCommentClient.IssueComment> conversation,
-      BotIdentity botIdentity,
-      String linkedIssues,
-      String prText,
-      boolean headUnchanged,
-      List<ReviewResponse> earlierRounds) {
-    return of(
-        conversation,
-        botIdentity,
-        TicketContextResolver.LinkedIssues.allRead(linkedIssues),
-        prText,
-        headUnchanged,
-        earlierRounds);
-  }
-
-  /**
-   * The carry for a round, less the linked-issue gaps whose issue the pull request no longer links
-   * ({@link #stillLinked}) and those whose criterion an earlier round recorded and the issue no
-   * longer lists ({@link #stillListed}). {@code earlierRounds} are the stored rounds of the pull
-   * request; none means no gap is shown gone, so none leaves on that account.
+   * screened against {@code prText} (the PR title and description the summary call reads, unfenced;
+   * {@code null} for no screen) and held when {@code headUnchanged}, less the linked-issue gaps
+   * whose issue the pull request no longer links ({@link #stillLinked}) and those whose criterion
+   * an earlier round recorded and the issue no longer lists ({@link #stillListed}). {@code
+   * earlierRounds} are the stored rounds of the pull request; none means no gap is shown gone, so
+   * none leaves on that account.
    */
   static Carry of(
       List<GitHubCommentClient.IssueComment> conversation,

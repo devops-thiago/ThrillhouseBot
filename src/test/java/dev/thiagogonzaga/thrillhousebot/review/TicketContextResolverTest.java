@@ -47,10 +47,10 @@ class TicketContextResolverTest {
     }
 
     @Override
-    public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+    public Links links(TicketLookup lookup, int limit) {
       lookups.add(lookup);
       limits.add(limit);
-      return tickets;
+      return new Links(tickets, LinkedSet.NOT_KNOWN);
     }
   }
 
@@ -70,11 +70,6 @@ class TicketContextResolverTest {
       @Override
       public String name() {
         return "github";
-      }
-
-      @Override
-      public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
-        return tickets;
       }
 
       @Override
@@ -124,11 +119,6 @@ class TicketContextResolverTest {
             @Override
             public String name() {
               return "github";
-            }
-
-            @Override
-            public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
-              return List.of();
             }
 
             @Override
@@ -279,7 +269,7 @@ class TicketContextResolverTest {
             }
 
             @Override
-            public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+            public Links links(TicketLookup lookup, int limit) {
               throw new IllegalStateException("tracker down");
             }
           };

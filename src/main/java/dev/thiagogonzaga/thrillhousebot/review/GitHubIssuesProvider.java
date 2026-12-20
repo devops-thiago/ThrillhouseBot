@@ -125,11 +125,6 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
     return ThrillhouseConfig.TicketContextConfig.GITHUB_PROVIDER;
   }
 
-  @Override
-  public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
-    return links(lookup, limit).tickets();
-  }
-
   /**
    * The issues read and the keys of every candidate, read or not (#1846). The candidates are the
    * whole linked set only when the closing references were read and no link was left out for a cap;

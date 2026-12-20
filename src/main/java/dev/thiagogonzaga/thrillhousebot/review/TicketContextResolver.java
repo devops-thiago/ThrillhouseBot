@@ -170,12 +170,6 @@ public class TicketContextResolver {
       linked = linked == null ? IssueTrackerProvider.LinkedSet.NOT_KNOWN : linked;
     }
 
-    /** {@code section} where every issue the pull request links was read. */
-    static LinkedIssues allRead(String section) {
-      return new LinkedIssues(
-          section, new IssueTrackerProvider.LinkedSet(linkedKeys(section), true));
-    }
-
     /**
      * Whether the pull request links none of {@code issues} this round: the linked set is complete
      * and holds none of them, and neither does the section's own key line.

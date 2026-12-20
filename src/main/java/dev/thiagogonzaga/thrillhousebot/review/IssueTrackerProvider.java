@@ -35,25 +35,18 @@ public interface IssueTrackerProvider {
   String name();
 
   /**
-   * The tickets the pull request is linked to, in precedence order, at most {@code limit} of them,
-   * each with its title and body. Tickets that could not be read are left out; never throws.
-   */
-  List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit);
-
-  /**
-   * The {@link #linkedTickets} together with every ticket the pull request is linked to, read or
-   * not (#1846): a ticket that could not be read this round is still linked. A provider that cannot
-   * tell its linked set reports it as {@link LinkedSet#NOT_KNOWN}, which is the default. Never
+   * The tickets the pull request is linked to, in precedence order, at most {@code limit} of them
+   * read, each with its title and body, together with every ticket it is linked to, read or not
+   * (#1846). Tickets that could not be read are left out of the tickets but not of the linked set;
+   * a provider that cannot tell its linked set reports it as {@link LinkedSet#NOT_KNOWN}. Never
    * throws.
    */
-  default Links links(TicketLookup lookup, int limit) {
-    return new Links(linkedTickets(lookup, limit), LinkedSet.NOT_KNOWN);
-  }
+  Links links(TicketLookup lookup, int limit);
 
   /**
    * The tickets read for a pull request and the tickets it is linked to.
    *
-   * @param tickets the tickets read, as {@link #linkedTickets} returns them
+   * @param tickets the tickets read, in precedence order
    * @param linked the tickets the pull request is linked to, read or not; {@code null} reads as
    *     {@link LinkedSet#NOT_KNOWN}
    */
