@@ -35,7 +35,6 @@ class DegradationReasonTest {
     assertFalse(clean.isDegraded());
     assertEquals(List.of(), clean.degradedReasons());
     assertEquals(ReviewTerminalOutcome.COMPLETED, clean.terminalOutcome());
-    assertTrue(ReviewTerminalOutcome.COMPLETED.isCompleted());
   }
 
   @Test
@@ -89,7 +88,6 @@ class DegradationReasonTest {
 
     assertTrue(result.isDegraded());
     assertEquals(ReviewTerminalOutcome.COMPLETED_DEGRADED, result.terminalOutcome());
-    assertTrue(ReviewTerminalOutcome.COMPLETED_DEGRADED.isCompleted());
     assertEquals(
         List.of(
             DegradationReason.VERIFIER_FAILED_OPEN,
@@ -100,9 +98,6 @@ class DegradationReasonTest {
         result.degradedReasons());
     assertEquals("verifier_failed_open", DegradationReason.VERIFIER_FAILED_OPEN.wireName());
     assertEquals("completed_degraded", ReviewTerminalOutcome.COMPLETED_DEGRADED.wireName());
-    assertFalse(ReviewTerminalOutcome.FAILED.isCompleted());
-    assertFalse(ReviewTerminalOutcome.SUPERSEDED.isCompleted());
-    assertFalse(ReviewTerminalOutcome.SKIPPED.isCompleted());
   }
 
   @Test

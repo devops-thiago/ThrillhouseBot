@@ -1104,9 +1104,16 @@ public class ReviewContextLoader {
    * (#1372).
    */
   public static boolean isHeadMoved(Throwable failure) {
+    return headMovedException(failure).isPresent();
+  }
+
+  /**
+   * Returns the {@link StaleReviewException} cause when {@code failure} indicates the pull request
+   * head moved while loading (#1412, #1372).
+   */
+  static Optional<StaleReviewException> headMovedException(Throwable failure) {
     return Throwables.findCause(failure, StaleReviewException.class)
-        .filter(StaleReviewException::headMoved)
-        .isPresent();
+        .filter(StaleReviewException::headMoved);
   }
 
   static final class StaleReviewException extends RuntimeException {

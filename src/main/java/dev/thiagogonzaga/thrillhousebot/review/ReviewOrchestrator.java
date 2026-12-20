@@ -838,9 +838,7 @@ public class ReviewOrchestrator {
    */
   private void endUnpublishedRun(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
-    var moved =
-        Throwables.findCause(e, ReviewContextLoader.StaleReviewException.class)
-            .filter(ReviewContextLoader.StaleReviewException::headMoved);
+    var moved = ReviewContextLoader.headMovedException(e);
     if (moved.isPresent()) {
       closeSupersededWhileLoading(auth, req, session, checkRunId, moved.get().currentHead());
     } else {

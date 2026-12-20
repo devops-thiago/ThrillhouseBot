@@ -131,4 +131,29 @@ class DashboardResourceSummaryTest {
     assertEquals(
         List.of("verifier_failed_open", "summary_degraded"), detail.get("degradedReasons"));
   }
+
+  @Test
+  void extractStatusCountsAggregatesRowsAndHandlesNullStatus() {
+    var nullStatusRow = new java.util.HashMap<String, Object>();
+    nullStatusRow.put("status", null);
+    nullStatusRow.put("cnt", 2L);
+    var nullCountRow = new java.util.HashMap<String, Object>();
+    nullCountRow.put("status", ReviewSession.STATUS_SKIPPED);
+    nullCountRow.put("cnt", null);
+
+    var counts =
+        DashboardResource.extractStatusCounts(
+            List.of(
+                Map.of("status", ReviewSession.STATUS_COMPLETED, "cnt", 3L),
+                Map.of("status", ReviewSession.STATUS_COMPLETED_DEGRADED, "cnt", 1L),
+                Map.of("status", ReviewSession.STATUS_FAILED, "cnt", 4L),
+                nullStatusRow,
+                nullCountRow));
+
+    assertEquals(10L, counts.total());
+    assertEquals(3L, counts.count(ReviewSession.STATUS_COMPLETED));
+    assertEquals(1L, counts.count(ReviewSession.STATUS_COMPLETED_DEGRADED));
+    assertEquals(4L, counts.count(ReviewSession.STATUS_FAILED));
+    assertEquals(0L, counts.count(ReviewSession.STATUS_SUPERSEDED));
+  }
 }

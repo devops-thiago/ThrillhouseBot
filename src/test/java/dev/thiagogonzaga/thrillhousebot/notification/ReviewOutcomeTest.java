@@ -40,7 +40,11 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewTimeoutException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.MalformedAnswers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenSpendCeilingExceededException;
 import jakarta.ws.rs.WebApplicationException;
+import java.io.IOException;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -191,6 +195,31 @@ class ReviewOutcomeTest {
             FailureCategory.of(
                 new AiReviewException("io", 3, new ConnectException("Connection refused"))))
         .isEqualTo(FailureCategory.PROVIDER_UNAVAILABLE);
+    assertThat(
+            FailureCategory.of(
+                new AiReviewException("timeout", 3, new SocketTimeoutException("read timed out"))))
+        .isEqualTo(FailureCategory.PROVIDER_UNAVAILABLE);
+    assertThat(
+            FailureCategory.of(
+                new AiReviewException("dns", 3, new UnknownHostException("api.example"))))
+        .isEqualTo(FailureCategory.PROVIDER_UNAVAILABLE);
+    assertThat(
+            FailureCategory.of(
+                new AiReviewException("http timeout", 3, new HttpTimeoutException("timed out"))))
+        .isEqualTo(FailureCategory.PROVIDER_UNAVAILABLE);
+    assertThat(FailureCategory.of(new ConnectException("not wrapped in AiReviewException")))
+        .isEqualTo(FailureCategory.INTERNAL);
+    assertThat(
+            FailureCategory.of(new AiReviewException("generic io", 3, new IOException("not net"))))
+        .isEqualTo(FailureCategory.AI_ERROR);
+    assertThat(
+            FailureCategory.of(
+                new AiReviewException(
+                    "jackson2 parse failure",
+                    1,
+                    new com.fasterxml.jackson.core.JsonParseException(
+                        (com.fasterxml.jackson.core.JsonParser) null, "Unexpected character"))))
+        .isEqualTo(FailureCategory.AI_ERROR);
     assertThat(
             FailureCategory.of(
                 new AiReviewException("missing model", 1, new ModelNotFoundException("nope"))))

@@ -5407,14 +5407,23 @@ class ReviewOrchestratorTest {
       // GitHub answers new sha. Logs at INFO (no ERROR), posts no failure comment, marks
       // session/metric superseded, then the coalesced run on the new head completes cleanly.
       try (var mockedStatic = mockStatic(ReviewSession.class);
-          var log = CapturedLog.of(ReviewOrchestrator.class)) {
+          var log = CapturedLog.of(ReviewOrchestrator.class);
+          var skipLog = CapturedLog.of(ReviewSkipEmitter.class)) {
         var staleSession =
             stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref("d4389d2aa"));
 
         assertFalse(orchestrator.review(headRequest()).isPresent());
 
         assertTrue(log.at(Level.SEVERE).isEmpty(), "must not log ERROR: " + log.at(Level.SEVERE));
-        assertFalse(log.at(Level.INFO).isEmpty());
+        assertTrue(
+            skipLog.at(Level.INFO).stream()
+                .anyMatch(msg -> msg.contains("reason=HEAD_MOVED") && msg.contains("d4389d2aa")),
+            "expected HEAD_MOVED INFO log mentioning d4389d2aa, got: " + skipLog.at(Level.INFO));
+        assertEquals(
+            1L,
+            skipEmitter
+                .countsByReason(Set.of(headRequest().installationId()))
+                .get(ReviewSkipReason.HEAD_MOVED.name()));
         verify(commentClient, never())
             .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
         verify(staleSession).setStatus(ReviewSession.STATUS_SUPERSEDED);

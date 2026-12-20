@@ -1096,17 +1096,16 @@ public class AiReviewService {
 
   /**
    * Whether a failure represents an AI provider outage or rate limit after retries (#1372): a
-   * {@linkplain #isThrottle throttle}, a 5xx server error, or a network {@link java.io.IOException}
-   * inside an {@link AiReviewException}. Does not treat model misconfiguration ({@link
-   * ModelNotFoundException}) or unreadable/malformed model JSON ({@link MalformedAnswer}; Jackson 3
-   * {@code JacksonException} is unchecked) as an outage.
+   * {@linkplain #isThrottle throttle}, a 5xx server error, or a network failure ({@link
+   * java.net.SocketException}, {@link java.net.SocketTimeoutException}, {@link
+   * java.net.UnknownHostException}, or {@link java.net.http.HttpTimeoutException}) inside an {@link
+   * AiReviewException}. Does not treat model misconfiguration ({@link ModelNotFoundException}) or
+   * JSON parse failures (including LangChain4j's Jackson 2 {@code JsonProcessingException}, which
+   * extends {@link java.io.IOException}, and Jackson 3 {@code JacksonException}) as an outage.
    */
   public static boolean isProviderUnavailable(Throwable failure) {
     if (isThrottle(failure)) {
       return true;
-    }
-    if (isUnreadableAnswer(failure)) {
-      return false;
     }
     if (Throwables.findCause(
             failure,
@@ -1118,7 +1117,14 @@ public class AiReviewService {
       return true;
     }
     return Throwables.findCause(failure, AiReviewException.class).isPresent()
-        && Throwables.findCause(failure, java.io.IOException.class).isPresent();
+        && Throwables.findCause(failure, AiReviewService::namesANetworkFailure).isPresent();
+  }
+
+  private static boolean namesANetworkFailure(Throwable cause) {
+    return cause instanceof java.net.SocketException
+        || cause instanceof java.net.SocketTimeoutException
+        || cause instanceof java.net.UnknownHostException
+        || cause instanceof java.net.http.HttpTimeoutException;
   }
 
   private static boolean namesAServerFailure(Throwable cause) {

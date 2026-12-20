@@ -56,17 +56,17 @@ class ReviewSessionTest {
 
     session.setDegradedReasons(
         List.of(DegradationReason.VERIFIER_FAILED_OPEN, DegradationReason.SUMMARY_DEGRADED));
-    assertEquals("verifier_failed_open,summary_degraded", session.getDegradedReasonsRaw());
+    assertEquals("verifier_failed_open,summary_degraded", session.degradedReasonsRaw);
     assertEquals(List.of("verifier_failed_open", "summary_degraded"), session.getDegradedReasons());
 
-    session.setDegradedReasonsRaw(" verifier_failed_open , , summary_degraded ");
+    session.degradedReasonsRaw = " verifier_failed_open , , summary_degraded ";
     assertEquals(List.of("verifier_failed_open", "summary_degraded"), session.getDegradedReasons());
 
     session.setDegradedReasons(List.of());
-    assertEquals(null, session.getDegradedReasonsRaw());
+    assertEquals(null, session.degradedReasonsRaw);
     assertEquals(List.of(), session.getDegradedReasons());
 
-    session.setDegradedReasonsRaw("  ");
+    session.degradedReasonsRaw = "  ";
     assertEquals(List.of(), session.getDegradedReasons());
     session.setDegradedReasons(null);
     assertEquals(List.of(), session.getDegradedReasons());

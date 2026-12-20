@@ -235,11 +235,6 @@ public class ReviewSession extends PanacheEntity {
     return failureCategory;
   }
 
-  @JsonIgnore
-  public String getDegradedReasonsRaw() {
-    return degradedReasonsRaw;
-  }
-
   /**
    * Stable degradation reasons recorded for this session (#1372), parsed from the persisted
    * comma-separated column into an unmodifiable list.
@@ -347,10 +342,6 @@ public class ReviewSession extends PanacheEntity {
   /** Sets {@link #failureCategory} from its canonical enum value, or clears it when null. */
   public void setFailureCategory(FailureCategory category) {
     this.failureCategory = category == null ? null : category.wireName();
-  }
-
-  public void setDegradedReasonsRaw(String degradedReasonsRaw) {
-    this.degradedReasonsRaw = degradedReasonsRaw;
   }
 
   /** Stores canonical {@link DegradationReason} wire names, or clears the column when empty. */

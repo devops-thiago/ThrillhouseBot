@@ -486,20 +486,22 @@ public class DashboardResource {
     params.put(PARAM_SINCE, since);
     var where = scope.where("s", params);
 
-    var totalReviews = countInScopeWithStatuses(null, since, scope);
-    var completedReviews =
-        countInScopeWithStatuses(
-            List.of(ReviewSession.STATUS_COMPLETED, ReviewSession.STATUS_COMPLETED_DEGRADED),
-            since,
-            scope);
-    var degradedReviews =
-        countInScopeWithStatuses(List.of(ReviewSession.STATUS_COMPLETED_DEGRADED), since, scope);
-    var failedReviews =
-        countInScopeWithStatuses(List.of(ReviewSession.STATUS_FAILED), since, scope);
-    var supersededReviews =
-        countInScopeWithStatuses(List.of(ReviewSession.STATUS_SUPERSEDED), since, scope);
-    var skippedReviews =
-        countInScopeWithStatuses(List.of(ReviewSession.STATUS_SKIPPED), since, scope);
+    List<Map<String, Object>> statusRows =
+        reviewSessionRepository
+            .find(
+                "SELECT s.status as status, COUNT(s) as cnt "
+                    + fromInScopeSince(where)
+                    + " GROUP BY s.status",
+                params)
+            .project(Map.class)
+            .list();
+    var statusCounts = extractStatusCounts(statusRows);
+    var totalReviews = statusCounts.total();
+    var degradedReviews = statusCounts.count(ReviewSession.STATUS_COMPLETED_DEGRADED);
+    var completedReviews = statusCounts.count(ReviewSession.STATUS_COMPLETED) + degradedReviews;
+    var failedReviews = statusCounts.count(ReviewSession.STATUS_FAILED);
+    var supersededReviews = statusCounts.count(ReviewSession.STATUS_SUPERSEDED);
+    var skippedReviews = statusCounts.count(ReviewSession.STATUS_SKIPPED);
 
     var costRow =
         reviewSessionRepository
@@ -539,17 +541,23 @@ public class DashboardResource {
     return Response.ok(summary).build();
   }
 
-  /** Sessions since {@code since} in the caller's scope, optionally filtered to statuses. */
-  private long countInScopeWithStatuses(
-      List<String> statuses, Instant since, RepositoryScope scope) {
-    var params = new HashMap<String, Object>();
-    params.put(PARAM_SINCE, since);
-    var where = FIELD_TIMESTAMP + " > :since AND " + scope.where(null, params);
-    if (statuses != null && !statuses.isEmpty()) {
-      where += " AND " + FIELD_STATUS + " IN :statuses";
-      params.put("statuses", statuses);
+  record StatusCounts(long total, Map<String, Long> byStatus) {
+    long count(String status) {
+      return byStatus.getOrDefault(status, 0L);
     }
-    return nullSafeCount(reviewSessionRepository.count(where, params));
+  }
+
+  static StatusCounts extractStatusCounts(List<? extends Map<?, ?>> rows) {
+    long total = 0L;
+    var byStatus = new HashMap<String, Long>();
+    for (var row : rows) {
+      long count = row.get("cnt") instanceof Number number ? number.longValue() : 0L;
+      total += count;
+      if (row.get(FIELD_STATUS) instanceof String status) {
+        byStatus.merge(status, count, Long::sum);
+      }
+    }
+    return new StatusCounts(total, byStatus);
   }
 
   static String extractTopModel(Map<?, ?> modelRow) {

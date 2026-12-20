@@ -47,9 +47,4 @@ public enum ReviewTerminalOutcome {
   public String wireName() {
     return wireName;
   }
-
-  /** Whether the review completed and posted its verdict ({@code completed} or degraded). */
-  public boolean isCompleted() {
-    return this == COMPLETED || this == COMPLETED_DEGRADED;
-  }
 }

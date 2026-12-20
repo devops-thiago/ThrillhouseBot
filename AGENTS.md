@@ -2640,12 +2640,26 @@ store throws
 `dashboard/DashboardSessionStoreException`, mapped to a 503 without the cause's detail by
 `DashboardSessionStoreExceptionMapper`.
 
-A `ReviewSession` row's `status` (`completed`, `completed_degraded`, `failed`, `superseded`, `skipped`), `failurecategory` (`notification/FailureCategory`, V7), `degradedreasons` (comma-joined `review/DegradationReason`, V7), `errorMessage` and `durationMs` are the review's final outcome (#1372), shared with `observability/ReviewOutcomeMetrics` (`thrillhouse.reviews.total`, `thrillhouse.review.degradations`) and `notification/NotificationPayloads`, written only by its terminal transition (`ReviewOrchestrator.applyReviewResult` / `applyReviewFailure` / `closeStoodDownSession` / `closeSupersededWhileLoading`, #1417): `durationMs` is the elapsed time from the session's `timestamp`, and a completed row (clean or degraded) has no `errorMessage`. `ReviewSessionPersistence.PRIOR_ROUNDS_QUERY` selects both `completed` and `completed_degraded` so degraded rounds stay in follow-up history while `failed`, `superseded`, `skipped` and `in_progress` stay excluded; `DashboardResource` aggregates cost/token/completed stats across both completed statuses while keeping `superseded` and `skipped` out of `failedReviews`. Per-call writes from `OtelObservabilityListener` through
+A `ReviewSession` row's `status` (`completed`, `completed_degraded`, `failed`, `superseded`,
+`skipped`), `failurecategory` (`notification/FailureCategory`, V7), `degradedreasons`
+(comma-joined `review/DegradationReason`, V7), `errorMessage` and `durationMs` are the review's
+final outcome (#1372), shared with `observability/ReviewOutcomeMetrics`
+(`thrillhouse.reviews.total`, `thrillhouse.review.degradations`) and
+`notification/NotificationPayloads`, written only by its terminal transition
+(`ReviewOrchestrator.applyReviewResult` / `applyReviewFailure` / `closeStoodDownSession` /
+`closeSupersededWhileLoading`, #1417): `durationMs` is the elapsed time from the session's
+`timestamp`, and a completed row (clean or degraded) has no `errorMessage`.
+`ReviewSessionPersistence.PRIOR_ROUNDS_QUERY` selects both `completed` and `completed_degraded`
+so degraded rounds stay in follow-up history while `failed`, `superseded`, `skipped` and
+`in_progress` stay excluded; `DashboardResource` aggregates cost/token/completed stats across
+both completed statuses while keeping `superseded` and `skipped` out of `failedReviews`.
+Per-call writes from `OtelObservabilityListener` through
 `ReviewSessionUpdater` add tokens and cost (`recordModelUsage`) and count a failed call
-(`recordFailedModelCall`, column `failedmodelcalls`, V5); they never set the status, category, message
-or duration, so a retried call cannot fail a review that completes, and a late write cannot
-reopen a finished row. A row left `in_progress` by a restart is closed as `failed` / `interrupted_shutdown` by
-`InterruptedSessionReconciler` (recording `INTERRUPTED_SHUTDOWN` on `ReviewOutcomeMetrics`) and keeps `durationMs` 0.
+(`recordFailedModelCall`, column `failedmodelcalls`, V5); they never set the status, category,
+message or duration, so a retried call cannot fail a review that completes, and a late write
+cannot reopen a finished row. A row left `in_progress` by a restart is closed as `failed` /
+`interrupted_shutdown` by `InterruptedSessionReconciler` (recording `INTERRUPTED_SHUTDOWN` on
+`ReviewOutcomeMetrics`) and keeps `durationMs` 0.
 `ReviewSession.aiResponseJson` is more than a dashboard field: it is the record every follow-up
 round reads its earlier findings and statuses from, so a change to the stored `ReviewResponse`
 shape must still parse the rows already stored. A learning is never deleted
