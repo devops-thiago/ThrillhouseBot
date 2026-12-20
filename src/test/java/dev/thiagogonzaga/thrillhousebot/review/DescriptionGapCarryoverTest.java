@@ -581,8 +581,13 @@ class DescriptionGapCarryoverTest {
     @Test
     void withTicketContextOffAMisquotingLinkedIssueBulletIsDropped() {
       var prText =
-          "Title: feat(rust): add the bookings service\nDescription:\nAdds the bookings"
-              + " service.\n\nThe README moves to `docs/RUST-V10.md` unchanged.\n";
+          """
+          Title: feat(rust): add the bookings service
+          Description:
+          Adds the bookings service.
+
+          The README moves to `docs/RUST-V10.md` unchanged.
+          """;
       var probe =
           "Linked issue #12: keep the README path stable — PR description claims '[t]he README"
               + " moves to docs/RUST-VEV10.md unchanged' but the rename is to docs/RUST-V10.md";
