@@ -55,7 +55,7 @@ public class GitHubRestClientOptions implements ContextResolver<HttpClientOption
 
   /**
    * How long a connection may carry nothing before these options close it. A connection that closed
-   * under a call sooner than this after the call began was not closed by them.
+   * under a call sooner than this after the call's request was sent was not closed by them.
    */
   static Duration silenceLimit() {
     return Duration.ofMillis(

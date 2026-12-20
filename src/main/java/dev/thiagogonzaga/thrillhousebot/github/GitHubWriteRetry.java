@@ -213,9 +213,11 @@ public final class GitHubWriteRetry {
     var credential = auth;
     var refreshable = true;
     // The loop is unbounded and `attempt` is not what counts it round: an attempt is spent at the
-    // one point below where a wait GitHub asked for has actually been served. A credential swap
-    // repeats the call without advancing it — the "outside the attempt budget" rule above — so a
-    // counted for-loop here would change how many attempts a refreshed call gets.
+    // two points below, where a wait GitHub asked for has actually been served, and where an
+    // idempotent call is sent again on a fresh connection after GitHub closed the pooled one
+    // (no wait there). A credential swap repeats the call without advancing it — the "outside the
+    // attempt budget" rule above — so a counted for-loop here would change how many attempts a
+    // refreshed call gets.
     var attempt = 1;
     var mayReconnect = idempotent;
     while (true) {

@@ -223,11 +223,12 @@ final class GitHubIdempotentRetry {
   /**
    * Whether to send {@code failure}'s call once more, at once, on a fresh connection: GitHub closed
    * the connection before any answer, sooner than {@link GitHubRestClientOptions#silenceLimit()}
-   * after the attempt began, the calling thread may repeat a call ({@link
-   * GitHubWriteBudget#withoutServerErrorWaits}), and neither the attempts nor the review's budget
-   * are spent. The caller repeats it at most once per call.
+   * after the request was sent (after the attempt began when no send time is known), the calling
+   * thread may repeat a call ({@link GitHubWriteBudget#withoutServerErrorWaits}), and neither the
+   * attempts nor the review's budget are spent. The caller repeats it at most once per call.
    *
-   * @param took how long the failed attempt ran
+   * @param took how long the failed request ran from its send, or from the attempt's start when no
+   *     send time is known
    */
   static boolean closedConnectionRepeat(
       String operation, ProcessingException failure, Duration took, int attempt) {
