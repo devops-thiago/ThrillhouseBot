@@ -233,6 +233,10 @@
             "Enter the webhook host as https://host, with no user name, password, query or fragment.",
         };
       }
+      const authority = withScheme.slice(withScheme.indexOf("://") + 3).split("/")[0];
+      if (authority.endsWith(":") || url.port === "0") {
+        return { error: "Enter a valid webhook host port (1–65535)." };
+      }
       const isSmee = /(^|\.)smee\.io$/i.test(url.hostname);
       if (isSmee) {
         const afterHost = withScheme.slice(withScheme.indexOf("://") + 3);
@@ -303,6 +307,10 @@
           error:
             "Enter the dashboard host as https://host, with no user name, password, path, query or fragment.",
         };
+      }
+      const authority = withScheme.slice(withScheme.indexOf("://") + 3).split("/")[0];
+      if (authority.endsWith(":") || url.port === "0") {
+        return { error: "Enter a valid dashboard host port (1–65535)." };
       }
       if (/(^|\.)smee\.io$/i.test(url.hostname)) {
         return {

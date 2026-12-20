@@ -216,8 +216,8 @@ java.util.Map<String, String> options(String[] args) {
 
 /// Builds DASHBOARD_URL from --host: accepts an explicit https:// scheme (or
 /// http:// only for loopback hosts: localhost, 127.0.0.1 and [::1]), defaults
-/// bare loopback hosts to http:// and other bare hosts to https://, and strips
-/// trailing slashes.
+/// bare loopback hosts to http:// and other bare hosts to https://, validates
+/// host name and port (1-65535), and strips a single trailing slash.
 /// Throws IllegalArgumentException without repeating the value when --host is unusable.
 String resolveDashboardUrl(String host) {
   if (host == null) {
@@ -235,15 +235,29 @@ String resolveDashboardUrl(String host) {
         "--host must use https:// (or http:// for localhost, 127.0.0.1 or [::1]), or be a bare"
             + " host name");
   }
-  var candidate = (hasHttpScheme ? trimmed : "https://" + trimmed).replaceAll("/+$", "");
+  if (hasHttpScheme && !trimmed.matches("(?i)^https?://[^/].*")) {
+    throw new IllegalArgumentException("--host must be an https://host address");
+  }
+  var withScheme = hasHttpScheme ? trimmed : "https://" + trimmed;
+  var candidate =
+      withScheme.endsWith("/") ? withScheme.substring(0, withScheme.length() - 1) : withScheme;
   java.net.URI uri;
   try {
     uri = new java.net.URI(candidate);
   } catch (java.net.URISyntaxException e) {
     throw new IllegalArgumentException("--host is not a valid host name or URL");
   }
-  if (uri.getHost() == null || uri.getHost().endsWith(".")) {
+  var hostname = uri.getHost();
+  var authority = uri.getRawAuthority();
+  if (hostname == null || authority == null) {
     throw new IllegalArgumentException("--host has no valid host name");
+  }
+  if (authority.endsWith(":")) {
+    throw new IllegalArgumentException("--host must not end with a bare ':'");
+  }
+  var port = uri.getPort();
+  if (port != -1 && (port < 1 || port > 65535)) {
+    throw new IllegalArgumentException("--host port must be between 1 and 65535");
   }
   if (uri.getRawUserInfo() != null) {
     throw new IllegalArgumentException("--host must not contain a user name or password");
@@ -254,8 +268,16 @@ String resolveDashboardUrl(String host) {
   if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
     throw new IllegalArgumentException("--host must not contain a query or fragment");
   }
+  var lowerHost = hostname.toLowerCase(java.util.Locale.ROOT);
+  if (lowerHost.equals("smee.io") || lowerHost.endsWith(".smee.io")) {
+    throw new IllegalArgumentException(
+        "--host must not be a smee.io address — use the dashboard host (e.g. localhost:8080)");
+  }
+  var loopback = isLoopbackHost(lowerHost);
+  if (!loopback && !isValidHostName(lowerHost)) {
+    throw new IllegalArgumentException("--host has no valid host name");
+  }
   var scheme = uri.getScheme().toLowerCase(java.util.Locale.ROOT);
-  var loopback = isLoopbackHost(uri.getHost());
   if (!hasHttpScheme && loopback) {
     scheme = "http";
   }
@@ -264,12 +286,36 @@ String resolveDashboardUrl(String host) {
         "--host must use https:// (plain http:// is only allowed for localhost, 127.0.0.1 or"
             + " [::1])");
   }
-  return scheme + candidate.substring(candidate.indexOf("://"));
+  var defaultPort = scheme.equals("https") ? 443 : 80;
+  var portPart = (port == -1 || port == defaultPort) ? "" : ":" + port;
+  return scheme + "://" + lowerHost + portPart;
 }
 
 boolean isLoopbackHost(String hostname) {
-  var lower = hostname.toLowerCase(java.util.Locale.ROOT);
-  return lower.equals("localhost") || lower.equals("127.0.0.1") || lower.equals("[::1]");
+  return hostname.equals("localhost")
+      || hostname.equals("127.0.0.1")
+      || hostname.equals("[::1]");
+}
+
+boolean isValidHostName(String hostname) {
+  if (hostname == null || hostname.isEmpty() || hostname.length() > 253) {
+    return false;
+  }
+  if (hostname.startsWith(".") || hostname.endsWith(".") || hostname.contains("..")) {
+    return false;
+  }
+  var labels = hostname.split("\\.", -1);
+  if (labels.length < 2) {
+    return false;
+  }
+  for (var label : labels) {
+    if (label.isEmpty()
+        || label.length() > 63
+        || !label.matches("(?i)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// What keeps the bot from starting on this GITHUB_URL, or null when it would accept it
