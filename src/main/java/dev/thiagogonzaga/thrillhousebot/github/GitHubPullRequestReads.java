@@ -55,16 +55,17 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
         repo,
         repository -> {
           var pr = repository.getPullRequest(pullNumber);
-          return new PullRequestDetails(
-              pr.getTitle(),
-              pr.getBody(),
-              ref(pr.getHead()),
-              ref(pr.getBase()),
-              pr.getChangedFiles(),
-              pr.getAdditions(),
-              pr.getDeletions(),
-              pr.getState().name().toLowerCase(Locale.ROOT),
-              pr.isDraft());
+          return PullRequestDetails.builder()
+              .title(pr.getTitle())
+              .body(pr.getBody())
+              .head(ref(pr.getHead()))
+              .base(ref(pr.getBase()))
+              .changedFiles(pr.getChangedFiles())
+              .additions(pr.getAdditions())
+              .deletions(pr.getDeletions())
+              .state(pr.getState().name().toLowerCase(Locale.ROOT))
+              .draft(pr.isDraft())
+              .build();
         });
   }
 
