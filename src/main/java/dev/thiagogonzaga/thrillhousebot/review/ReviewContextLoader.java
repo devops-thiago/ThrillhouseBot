@@ -29,6 +29,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ProjectStackResolver;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettingsResolver;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.review.ai.Throwables;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -673,8 +674,9 @@ public class ReviewContextLoader {
     List<ReviewResponse> priorAiResponses =
         followUpAnalyzer.parsePreviousResponses(priorAiResponseJsons);
     // A run of this pull request that stood down for this head (#806) left its verified findings
-    // behind; the pipeline adds them to this round's own (#1411). The superseded session itself is
-    // FAILED and never enters the persisted history (#624), so this is the only way back in.
+    // behind; the pipeline adds them to this round's own (#1411). The superseded session itself
+    // enters history as SUPERSEDED (#1372) and never enters the persisted completed-round queries
+    // (#624), so this is the only way back in.
     var carried =
         carryover.take(req.scope(), req.owner(), req.repo(), req.prNumber(), req.commitSha());
     // #1319: which files changed since the head each earlier round reviewed: from the stored
@@ -1081,6 +1083,23 @@ public class ReviewContextLoader {
           "Unable to confirm the current PR head; refusing to review potentially mixed revisions",
           e);
     }
+  }
+
+  /**
+   * Whether {@code failure} is a {@link StaleReviewException} whose pull request head moved
+   * (#1372).
+   */
+  public static boolean isHeadMoved(Throwable failure) {
+    return headMovedException(failure).isPresent();
+  }
+
+  /**
+   * Returns the {@link StaleReviewException} cause when {@code failure} indicates the pull request
+   * head moved while loading (#1412, #1372).
+   */
+  static Optional<StaleReviewException> headMovedException(Throwable failure) {
+    return Throwables.findCause(failure, StaleReviewException.class)
+        .filter(StaleReviewException::headMoved);
   }
 
   static final class StaleReviewException extends RuntimeException {

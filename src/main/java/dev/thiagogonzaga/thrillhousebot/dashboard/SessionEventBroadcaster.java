@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -24,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -181,7 +183,9 @@ public final class SessionEventBroadcaster {
 
   private static boolean isTerminalReviewEvent(String eventType) {
     return SessionEvent.TYPE_COMPLETED.equals(eventType)
-        || SessionEvent.TYPE_FAILED.equals(eventType);
+        || SessionEvent.TYPE_FAILED.equals(eventType)
+        || SessionEvent.TYPE_SUPERSEDED.equals(eventType)
+        || SessionEvent.TYPE_SKIPPED.equals(eventType);
   }
 
   private void replayActiveSessions(jakarta.websocket.Session wsSession, RepositoryReader reader) {
@@ -350,6 +354,8 @@ public final class SessionEventBroadcaster {
     public static final String TYPE_STREAM_FAILED = "review.stream.failed";
     public static final String TYPE_COMPLETED = "review.completed";
     public static final String TYPE_FAILED = "review.failed";
+    public static final String TYPE_SUPERSEDED = "review.superseded";
+    public static final String TYPE_SKIPPED = "review.skipped";
 
     /**
      * The step a review is on, in the order a review takes them (#66). A multi-call review checks
@@ -526,43 +532,63 @@ public final class SessionEventBroadcaster {
     }
 
     public static SessionEvent completed(ReviewSession session) {
-      return of(
-          TYPE_COMPLETED,
-          session,
-          Map.of(
-              "critical",
-              session.getCriticalFindings(),
-              "high",
-              session.getHighFindings(),
-              "medium",
-              session.getMediumFindings(),
-              "low",
-              session.getLowFindings(),
-              "totalTokens",
-              session.getInputTokens() + session.getOutputTokens(),
-              "inputTokens",
-              session.getInputTokens(),
-              "outputTokens",
-              session.getOutputTokens(),
-              "cost",
-              session.getCost(),
-              "durationMs",
-              session.getDurationMs(),
-              KEY_STATUS,
-              "completed"));
+      var resolvedStatus =
+          ReviewSession.STATUS_COMPLETED_DEGRADED.equals(session.getStatus())
+              ? ReviewSession.STATUS_COMPLETED_DEGRADED
+              : ReviewSession.STATUS_COMPLETED;
+      var data = new LinkedHashMap<String, Object>();
+      data.put("critical", session.getCriticalFindings());
+      data.put("high", session.getHighFindings());
+      data.put("medium", session.getMediumFindings());
+      data.put("low", session.getLowFindings());
+      data.put("totalTokens", session.getInputTokens() + session.getOutputTokens());
+      data.put("inputTokens", session.getInputTokens());
+      data.put("outputTokens", session.getOutputTokens());
+      data.put("cost", session.getCost());
+      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_STATUS, resolvedStatus);
+      data.put("degradedReasons", session.getDegradedReasons());
+      return of(TYPE_COMPLETED, session, data);
     }
 
     public static SessionEvent failed(ReviewSession session) {
-      return of(
-          TYPE_FAILED,
-          session,
-          Map.of(
-              "errorType",
-              session.getErrorMessage() != null ? session.getErrorMessage() : "Unknown",
-              "durationMs",
-              session.getDurationMs(),
-              KEY_STATUS,
-              "failed"));
+      var data = new LinkedHashMap<String, Object>();
+      data.put(
+          "errorType", session.getErrorMessage() != null ? session.getErrorMessage() : "Unknown");
+      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_STATUS, ReviewSession.STATUS_FAILED);
+      if (session.getFailureCategory() != null) {
+        data.put("failureCategory", session.getFailureCategory());
+      }
+      return of(TYPE_FAILED, session, data);
+    }
+
+    /** Terminal event for a review superseded by a newer PR head (#1372). */
+    public static SessionEvent superseded(ReviewSession session) {
+      var data = new LinkedHashMap<String, Object>();
+      data.put("category", FailureCategory.SUPERSEDED.wireName());
+      data.put(
+          "reason",
+          session.getErrorMessage() != null
+              ? session.getErrorMessage()
+              : "Superseded by a newer commit");
+      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_STATUS, ReviewSession.STATUS_SUPERSEDED);
+      return of(TYPE_SUPERSEDED, session, data);
+    }
+
+    /** Terminal event for a review skipped before posting (e.g. pre-publish label gate). */
+    public static SessionEvent skipped(ReviewSession session) {
+      var data = new LinkedHashMap<String, Object>();
+      if (session.getFailureCategory() != null) {
+        data.put("category", session.getFailureCategory());
+      }
+      data.put(
+          "reason",
+          session.getErrorMessage() != null ? session.getErrorMessage() : "Review skipped");
+      data.put("durationMs", session.getDurationMs());
+      data.put(KEY_STATUS, ReviewSession.STATUS_SKIPPED);
+      return of(TYPE_SKIPPED, session, data);
     }
   }
 }

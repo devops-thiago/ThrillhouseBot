@@ -72,4 +72,25 @@ describe('buildLiveReviews', () => {
 
     expect(reviews).toHaveLength(0);
   });
+
+  it('drops superseded and skipped sessions and includes failureCategory on failed reviews', () => {
+    const reviews = buildLiveReviews([
+      event('review.superseded', 5, { category: 'superseded' }, '2026-07-07T12:00:05.000Z'),
+      event('review.skipped', 6, { category: 'budget_skipped' }, '2026-07-07T12:00:05.000Z'),
+      event(
+        'review.failed',
+        7,
+        { errorType: 'bad key', failureCategory: 'provider_key_rejected' },
+        '2026-07-07T12:00:04.000Z',
+      ),
+      event('review.started', 5, {}, '2026-07-07T12:00:01.000Z'),
+      event('review.started', 6, {}, '2026-07-07T12:00:01.000Z'),
+      event('review.started', 7, {}, '2026-07-07T12:00:01.000Z'),
+    ]);
+
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0].sessionId).toBe(7);
+    expect(reviews[0].status).toBe('failed');
+    expect(reviews[0].reason).toBe('provider_key_rejected: bad key');
+  });
 });

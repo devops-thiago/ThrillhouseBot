@@ -33,6 +33,8 @@ Check these before you upgrade an existing installation:
   note that `/metrics` is unauthenticated) and explain why self-hosted instances need their own
   GitHub App.
 
+- **Stable review outcomes, failure categories, and degradation reasons across sessions, metrics, and notifications** (#1372): `ReviewSession` (`V7__review_session_classification.sql` adding `failurecategory` and `degradedreasons`), `thrillhouse.reviews.total` (with `outcome` and bounded `category` attributes plus `thrillhouse.review.degradations`), and outgoing webhook notifications now share one taxonomy (`ReviewTerminalOutcome`, `FailureCategory`, `DegradationReason`). Completed reviews with verifier fail-open, degraded/counts-only summary, response truncation, batch call failures, or spend-ceiling skips are recorded as `completed_degraded` with their reasons while staying in completed cost/token aggregates and follow-up history; `FailureCategory` distinguishes `provider_key_rejected`, `provider_unavailable`, `interrupted_shutdown`, `superseded`, and `budget_skipped` alongside existing categories; superseded and pre-publish label-gated runs record `superseded`/`skipped` instead of `failed`; and the dashboard session list, detail drawer, overview, and live activity views surface categories and degradation reasons.
+
 - **A rate-limited GitHub read is repeated instead of failing the review** (#25): calls made through
   `GitHubTokenRefresh` (the pull request, its files, comparison, contents and tree, the
   installation listings, and the check-run, label, reaction and GraphQL calls outside the comment

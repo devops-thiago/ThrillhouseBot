@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
@@ -52,6 +54,7 @@ public class ReviewSkipEmitter {
   private static final AttributeKey<String> ATTR_REASON = stringKey("reason");
 
   private final LongCounter skipCounter;
+  private final ReviewOutcomeMetrics outcomeMetrics;
 
   /**
    * Counts by installation id, then reason. A skip recorded before the installation is known (a
@@ -64,12 +67,18 @@ public class ReviewSkipEmitter {
   public static final long UNKNOWN_INSTALLATION = 0L;
 
   @Inject
-  public ReviewSkipEmitter(OpenTelemetry otel) {
+  public ReviewSkipEmitter(OpenTelemetry otel, ReviewOutcomeMetrics outcomeMetrics) {
+    this.outcomeMetrics = outcomeMetrics;
     this.skipCounter =
         otel.getMeter("thrillhousebot")
             .counterBuilder("thrillhouse.review.skips")
             .setDescription("Automatic reviews skipped, by structured reason code")
             .build();
+  }
+
+  /** Convenience constructor for unit tests without a separate metrics bean. */
+  ReviewSkipEmitter(OpenTelemetry otel) {
+    this(otel, new ReviewOutcomeMetrics(otel));
   }
 
   /**
@@ -97,6 +106,10 @@ public class ReviewSkipEmitter {
         prNumber,
         detail);
     skipCounter.add(1, Attributes.of(ATTR_REASON, reason.name()));
+    if (reason == ReviewSkipReason.RATE_LIMITED
+        || reason == ReviewSkipReason.REPOSITORY_QUEUE_FULL) {
+      outcomeMetrics.recordSkipped(FailureCategory.BUDGET_SKIPPED);
+    }
     counts
         .computeIfAbsent(installationId, ignored -> new ConcurrentHashMap<>())
         .computeIfAbsent(reason, ignored -> new LongAdder())
