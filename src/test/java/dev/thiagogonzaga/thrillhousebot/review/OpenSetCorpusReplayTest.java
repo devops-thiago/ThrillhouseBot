@@ -173,13 +173,11 @@ class OpenSetCorpusReplayTest {
         .filter(thread -> thread.round() < round)
         .map(
             thread ->
-                new GitHubReviewClient.PullRequestComment(
-                    thread.id(),
-                    null,
-                    thread.path(),
-                    "**" + thread.title() + "**\n\n" + thread.marker(),
-                    BOT_USER,
-                    null))
+                GitHubReviewClient.PullRequestComment.builder(thread.id())
+                    .path(thread.path())
+                    .body("**" + thread.title() + "**\n\n" + thread.marker())
+                    .user(BOT_USER)
+                    .build())
         .toList();
   }
 
@@ -213,12 +211,12 @@ class OpenSetCorpusReplayTest {
    * Runs the newest round of {@code pullRequest} over the rounds before it: the status screen, the
    * open-thread guard and the verdict, as the pipeline runs them, then each surface's text.
    */
-  private Replayed replayNewestRound(PullRequest pullRequest) throws IOException {
+  private Replayed replayNewestRound(PullRequest pullRequest) {
     return replayRound(pullRequest, pullRequest.rounds().size() - 1);
   }
 
   /** As {@link #replayNewestRound}, for the round at {@code newest} over the rounds before it. */
-  private Replayed replayRound(PullRequest pullRequest, int newest) throws IOException {
+  private Replayed replayRound(PullRequest pullRequest, int newest) {
     return replayRound(pullRequest, newest, BlockingStrictness.BALANCED, true);
   }
 
@@ -227,8 +225,7 @@ class OpenSetCorpusReplayTest {
    * the prompt lists as unresolved ({@code reports}) or saying nothing about any of them.
    */
   private Replayed replayRound(
-      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports)
-      throws IOException {
+      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports) {
     var verdict = verdict(pullRequest, keptRounds(pullRequest, newest), mode, reports);
     var result = verdict.result();
     return new Replayed(
@@ -282,8 +279,7 @@ class OpenSetCorpusReplayTest {
   }
 
   /** The entries of the summary's manifest line for {@code result}, as the publisher writes it. */
-  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode)
-      throws IOException {
+  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode) {
     var line =
         FindingsManifest.render(
             PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result), mode));
@@ -998,12 +994,20 @@ class OpenSetCorpusReplayTest {
       ReviewResponse.Finding prior, long threadId, String marker, ReviewResponse.Finding raised) {
     var file = prior.file();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            threadId, null, file, "**" + prior.title() + "**\n\n" + marker, BOT_USER, null);
+        GitHubReviewClient.PullRequestComment.builder(threadId)
+            .path(file)
+            .body("**" + prior.title() + "**\n\n" + marker)
+            .user(BOT_USER)
+            .build();
     var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            9001L, threadId, file, "This is intended.", maintainer, "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(9001L)
+            .inReplyToId(threadId)
+            .path(file)
+            .body("This is intended.")
+            .user(maintainer)
+            .authorAssociation("OWNER")
+            .build();
     var clear =
         IssueComments.of(
             9002L,
@@ -1057,13 +1061,11 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            thread.id(),
-            null,
-            prior.file(),
-            "**" + thread.title() + "**\n\n" + thread.marker(),
-            BOT_USER,
-            null);
+        GitHubReviewClient.PullRequestComment.builder(thread.id())
+            .path(prior.file())
+            .body("**" + thread.title() + "**\n\n" + thread.marker())
+            .user(BOT_USER)
+            .build();
     var priorRounds = List.of(ReviewResponse.builder().findings(List.of(prior)).build());
     var ctx = context(priorRounds, List.of(raised), List.of(root));
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -1150,13 +1152,11 @@ class OpenSetCorpusReplayTest {
               .anyMatch(
                   f -> OpenSetInvariants.key(f.file(), f.line(), f.title()).equals(thread.key()))) {
         comments.add(
-            new GitHubReviewClient.PullRequestComment(
-                thread.id(),
-                null,
-                thread.path(),
-                "**" + thread.title() + "**\n\n" + thread.marker(),
-                BOT_USER,
-                null));
+            GitHubReviewClient.PullRequestComment.builder(thread.id())
+                .path(thread.path())
+                .body("**" + thread.title() + "**\n\n" + thread.marker())
+                .user(BOT_USER)
+                .build());
       }
     }
     return comments;
@@ -1178,13 +1178,13 @@ class OpenSetCorpusReplayTest {
         pullRequest.threads().stream().filter(t -> t.key().equals("9d3adb89")).findFirst();
     var comments = new ArrayList<>(threadsBefore(pullRequest, round));
     comments.add(
-        new GitHubReviewClient.PullRequestComment(
-            9001L,
-            limitThread.orElseThrow().id(),
-            "go/manifest.go",
-            "The limit is enforced upstream by the booking service.",
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "OWNER"));
+        GitHubReviewClient.PullRequestComment.builder(9001L)
+            .inReplyToId(limitThread.orElseThrow().id())
+            .path("go/manifest.go")
+            .body("The limit is enforced upstream by the booking service.")
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("OWNER")
+            .build());
     var ctx = context(priorRounds, List.of(pagination), comments);
 
     var kept =
@@ -1259,17 +1259,20 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            thread.id(),
-            null,
-            file,
-            "**" + thread.title() + "**\n\n" + thread.marker(),
-            BOT_USER,
-            null);
+        GitHubReviewClient.PullRequestComment.builder(thread.id())
+            .path(file)
+            .body("**" + thread.title() + "**\n\n" + thread.marker())
+            .user(BOT_USER)
+            .build();
     var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            9001L, thread.id(), file, "This is intended.", maintainer, "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(9001L)
+            .inReplyToId(thread.id())
+            .path(file)
+            .body("This is intended.")
+            .user(maintainer)
+            .authorAssociation("OWNER")
+            .build();
     var clear =
         IssueComments.of(
             9002L,

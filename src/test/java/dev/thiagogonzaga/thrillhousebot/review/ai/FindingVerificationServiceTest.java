@@ -3383,7 +3383,7 @@ class FindingVerificationServiceTest {
    * its absence.
    */
   @Test
-  void attachesTheMatchedContextEvidenceToTheCandidateItBelongsTo() throws Exception {
+  void attachesTheMatchedContextEvidenceToTheCandidateItBelongsTo() {
     var only = finding("high", "high", "Unescaped splice");
 
     var rendered =
@@ -3401,7 +3401,7 @@ class FindingVerificationServiceTest {
   }
 
   @Test
-  void leavesTheCandidateUntouchedWhenNothingResolved() throws Exception {
+  void leavesTheCandidateUntouchedWhenNothingResolved() {
     var rendered =
         service.renderCandidates(
             List.of(finding("high", "high", "Unescaped splice")),
@@ -3430,7 +3430,7 @@ class FindingVerificationServiceTest {
   }
 
   @Test
-  void eachCandidateIsShownWithItsKey() throws Exception {
+  void eachCandidateIsShownWithItsKey() {
     var only = finding("high", "high", "Unescaped splice");
 
     var rendered =

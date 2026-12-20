@@ -15,16 +15,17 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * What a {@code resolved} or {@code declined} comment names among the open findings on record
- * (#1463), so its acknowledgement says which ones matched instead of leaving a mistyped title to be
- * found out from a review that changes nothing. It reads the stored rows and applies the review's
- * own naming rule; the review still decides.
+ * What {@code resolved} or {@code declined} directives in a comment name among the open findings on
+ * record (#1463), so its acknowledgement says which ones matched under each verb instead of leaving
+ * a mistyped title to be found out from a review that changes nothing. It reads the stored rows and
+ * applies the review's own per-directive naming rule; the review still decides.
  */
 final class DirectiveFeedback {
 
@@ -36,10 +37,9 @@ final class DirectiveFeedback {
   /**
    * The acknowledgement for {@code body}, or empty when no open finding is on record, so nothing
    * can be said about what the comment names.
-   *
-   * @param clear {@code true} for {@code resolved}, {@code false} for {@code declined}
    */
-  static Optional<String> ack(String body, boolean clear, Collection<FindingLedger.Row> rows) {
+  static Optional<String> ack(
+      String body, BotIdentity botIdentity, Collection<FindingLedger.Row> rows) {
     List<FindingLedger.Subject> open =
         rows.stream()
             .filter(row -> FindingLedger.OPEN.equals(row.status().value()))
@@ -58,33 +58,44 @@ final class DirectiveFeedback {
                 .filter(s -> s.file() != null)
                 .map(DirectiveFeedback::locatorOf));
     open = open.stream().filter(s -> !shared.contains(locatorOf(s).posted())).toList();
-    var naming = FollowUpAnalyzer.CommentNaming.of(body);
-    var matched = open.stream().filter(s -> naming.names(s.file(), s.line(), s.title())).toList();
+    var directives = FollowUpAnalyzer.ConversationDirectives.of(body, botIdentity);
+    var cleared =
+        open.stream().filter(s -> directives.clears(s.file(), s.line(), s.title())).toList();
+    var declined =
+        open.stream().filter(s -> directives.declines(s.file(), s.line(), s.title())).toList();
     var matchedLocators = new HashSet<String>();
-    matched.forEach(s -> matchedLocators.add(locator(s)));
+    cleared.forEach(s -> matchedLocators.add(locator(s)));
+    declined.forEach(s -> matchedLocators.add(locator(s)));
     var locatorOnly =
         open.stream()
             .filter(s -> !matchedLocators.contains(locator(s)))
-            .filter(s -> naming.namesPathAndLine(s.file(), s.line(), s.title()))
+            .filter(s -> directives.namesPathAndLine(s.file(), s.line(), s.title()))
             .toList();
     var ack = new StringBuilder();
-    if (matched.isEmpty()) {
+    if (cleared.isEmpty() && declined.isEmpty()) {
       ack.append(
           OutdatedOutputHider.NO_OPEN_FINDING_OPENING + " by both its `path:line` and title.");
     } else {
-      ack.append(
-          clear
-              ? OutdatedOutputHider.NEXT_REVIEW_OPENING
-                  + "close these, named by `path:line` and title:"
-              : OutdatedOutputHider.NEXT_REVIEW_OPENING
-                  + "record these as declined, checking each reason against the"
-                  + " reviewed code:");
-      list(ack, matched);
+      if (!cleared.isEmpty()) {
+        ack.append(
+            OutdatedOutputHider.NEXT_REVIEW_OPENING
+                + "close these, named by `path:line` and title:");
+        list(ack, cleared);
+      }
+      if (!declined.isEmpty()) {
+        if (!cleared.isEmpty()) {
+          ack.append("\n\n");
+        }
+        ack.append(
+            OutdatedOutputHider.NEXT_REVIEW_OPENING
+                + "record these as declined, checking each reason against the reviewed code:");
+        list(ack, declined);
+      }
     }
     if (!locatorOnly.isEmpty()) {
       ack.append("\n\nNamed by `path:line` but not by title, so not matched. The title on record:");
       list(ack, locatorOnly);
-    } else if (matched.isEmpty()) {
+    } else if (cleared.isEmpty() && declined.isEmpty()) {
       ack.append(" Copy both from the summary comment.");
     }
     return Optional.of(ack.append("\n\nAnything not matched stays open.").toString());

@@ -516,7 +516,12 @@ class GapLeftByFixTest {
 
   private static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyTo, String body, String author) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, inReplyTo, FILE, body, new GitHubReviewClient.ReviewResponse.User(author), "MEMBER");
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyTo)
+        .path(FILE)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(author))
+        .authorAssociation("MEMBER")
+        .build();
   }
 }

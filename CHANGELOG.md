@@ -77,6 +77,21 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A comment mixing `resolved` and `declined` directives no longer clears the declined findings**
+  (#1725): `FollowUpAnalyzer.ConversationDirectives` now partitions a PR conversation comment
+  across both `resolved` and `declined` directives so each `declined` directive matches only its own
+  lines and a `resolved` directive below a `declined` one does not enter its reason. Single-verb
+  `resolved` comments still read the whole body, and mixed comments exclude only the `declined`
+  directives' naming and reason lines from `resolved`, so findings listed above a `resolved` mention
+  still clear; `@` followed by a zero-width space (U+200B) is also handled identically by directive
+  recognition and parsing. When the same finding is named by both verbs in one comment, `declined`
+  wins so it still undergoes the decline re-check. `DirectiveFeedback.ack` and
+  `MaintainerReplyService` now list matched `resolved` and `declined` findings under separate
+  headings while keeping single-verb acknowledgements unchanged.
+- **The hourly webhook delivery-id purge no longer stops for good after a JVM error** (#1838): when
+  handing a run to its executor failed with an `Error` rather than an exception (for example
+  `OutOfMemoryError` while starting the thread), the purge stayed marked as running and never ran
+  again until a restart. It now clears that mark whatever the failure, so the next hourly tick runs.
 - **A re-raised double-check item no longer hides the review's delta** (#1831): when a round
   posted no thread and its one finding replaced an item listed earlier under "Things to
   double-check", the review body dropped the "changes since the last review" section and the
@@ -312,10 +327,13 @@ Check these before you upgrade an existing installation:
   PR/issue context names them. Code spans do not introduce clause breaks or words, but a closed
   final span can complete a preceding preposition. `without`, `instead of`, `unlike`, `rather than`
   and `contrary to` negate only within their own clause; a negation immediately before an `as`-lead
-  claim, optionally followed by `exactly`, `fully`, `really`, `entirely` or `strictly`, keeps it,
-  while an earlier negation does not. Claim and clause matching treats non-breaking spaces as
-  whitespace, including between `as` and a participle or before the claim's source. ASCII
-  `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
+  claim, a contracted `n't` included, optionally followed by one or two degree words (an adverb in
+  `-ly`, `quite`, `always`, `just`, `even`, `much`, `so much`, `very much`, `too much`,
+  `that much`, `only`, `yet`, `altogether` or `at all`), keeps it, while an earlier negation does
+  not; a cut that would leave facts ending on such a negation and degree word, as in
+  "…, not just.", drops the sentence instead (#1842). Claim and clause matching treats
+  non-breaking spaces as whitespace, including between `as` and a participle or before the
+  claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
   `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
   removed opening sentence.
   Only the claim is read, never the behaviour, so a sentence saying what the change does is still

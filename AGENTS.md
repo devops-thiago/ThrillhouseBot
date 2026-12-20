@@ -155,7 +155,7 @@ same diff.
 | CI hold and revisit | `review/CiHoldRegistry`, `review/CiHoldRevisit` |
 | Summary purpose conformity screen (#1629): when the rendered Description vs. Implementation section lists a gap or an unmet linked-issue criterion, `PurposeConformity` cuts a closing claim only when its facts stand on their own (an unclosed parenthesis takes the sentence). Code spans are masked for clause and word checks; source-relative claims that restrict a concrete noun are not counted as separate claims in the facts, and restrictive relatives after connectors such as `such as`, `as well as`, `including`, `except`, `besides` and `like` keep their noun phrase, even for example nouns without an article. Free-relative claims include `what was asked in issue #N` and `everything/whatever the issue requires`, while sentences reporting what a source says stay. With `review.language: pt-BR`, common Portuguese active and passive source claims and free-relative forms are screened too. A capitalized one-letter label such as `module A` is not a dangling article. If a cut would leave facts ending on a relative pronoun such as `that`, the sentence is dropped rather than posted as a fragment. Bare `body`/`title`/`description` are sources only directly after `the` or `its` unless PR/issue context names them. `without`, `instead of`, `unlike`, `rather than` and `contrary to` negate only within the claim's clause, and ASCII `--` and `but` open a clause; if a whole opening sentence goes and another follows, `PurposeLead` computes a replacement from changed paths | `review/PurposeConformity` (`PurposeConformityTest`), `review/PurposeLead`, `PrSummaryGeneratorTest.aPurposeClaimingTheIssueIsMetIsCutWhileARecordListsItUnmet`, `aPurposeClaimIsCutByAnUnmetCriterionRecordedOnTheSameHeadInAnEarlierRound` |
 | Summary conformity whitespace and gate | `PurposeConformity` treats Unicode separator spaces such as NBSP as whitespace in source, clause and negation matching. `PrSummaryGenerator` gates on rendered unmet lines (including criterion lines pointing at findings, which `BaseCodeCitations` never releases) and unpointed finding gaps; `PurposeConformityTest` and `PrSummaryGeneratorTest.aPointedCriterionLineActivatesPurposeConformityScreen` pin both behaviors |
-| Summary conformity lexical safety | `PurposeConformity` treats only whole-request free relatives (`what`, `whatever`, `whichever`, `everything`, Portuguese `o que`/`tudo o que`/`qualquer coisa que`) as conformity claims, not person-selecting `who`/`whoever`/`quem`; an `as`-lead negation accepts `quite`, `always` or any adverb ending in `ly` between `not` and `as`. `hasConcreteNounPhrase` scans iteratively so long text cannot overflow the regex stack | `PurposeConformity` (`FREE_RELATIVE`, `AS_LEAD_NEGATION`, `hasConcreteNounPhrase`), `PurposeConformityTest` |
+| Summary conformity lexical safety | `PurposeConformity` treats only whole-request free relatives (`what`, `whatever`, `whichever`, `everything`, Portuguese `o que`/`tudo o que`/`qualquer coisa que`) as conformity claims, not person-selecting `who`/`whoever`/`quem`; an `as`-lead negation, `n't` included, accepts one or two degree words between the negation and `as`: `quite`, `always`, `just`, `even`, `much`, `only`, `yet`, `altogether`, `at all` or any adverb ending in `ly` (a closed list: any other word is a predicate of its own, as in `not arbitrary as described`). `so`, `very`, `too` and `that` count only in front of `much`, so `not so arbitrary as described` is still cut. Facts that end on a negation and such a degree word do not stand, so the sentence is dropped instead of posted as `..., not just.` (#1842). `hasConcreteNounPhrase` scans iteratively so long text cannot overflow the regex stack | `PurposeConformity` (`FREE_RELATIVE`, `AS_LEAD_NEGATION`, `TRAILING_NEGATION`, `hasConcreteNounPhrase`), `PurposeConformityTest` |
 | Summary purpose replacement lead paths | `VerdictBuilder` passes every path in `ReviewContext.files()` through `PrSummaryGenerator.SummaryInputs.purposePaths`, including files omitted from walkthrough rows |
 | Withdrawing the bot's approval when commits are pushed | `review/ApprovalOnPush` (queued by `WebhookEvents`, run by `ReviewDispatcher`, dismissed through `ReviewPublisher.withdrawApprovalsAfterPush`, which hands the walk to `review/ApprovalWithdrawals`; a run that did not conclude waits in `review/WithdrawalRetries` and `review/WithdrawalRetryTimer` brings it back) |
 | Opt-in review learnings: capture after the post, from the round's final statuses | `review/ReviewLearnings.captureSurvivingDeclines` → `review/FollowUpAnalyzer.survivingDeclines` → `review/ReviewLearningService.save` |
@@ -479,6 +479,21 @@ also posts a finding through the publisher and finds its thread from the stored 
   `withLinkedIssueCriteria` and `asRecorded` copy every component, and
   `ReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` checks the copy through
   them. Do not make it public or add a copy that a lane's rebuild could take for a rebuild.
+  `GitHubReviewClient.PullRequestComment.builder(id)` (#1833) takes the id GitHub gave the
+  comment. The path and the text are adjacent strings, and the two lines adjacent `Integer`s, so
+  each is set by name; left unset a comment is a thread's root with no path, no text, no author,
+  no author association, no line and no original commit. Production never builds one: Jackson
+  reads it through the canonical constructor and its `@JsonProperty` names
+  (`PullRequestCommentBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
+  `PullRequestCommentBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `GitHubReviewClient.ReviewResponse.builder(id)` (#1834) takes the id GitHub gave the review.
+  The text, the state and the commit are adjacent strings, so each is set by name; left unset a
+  review has no text, no state, no commit, no author and no node id. It is not
+  `review.ai.ReviewResponse`, the model's answer, whose `builder()` takes no argument.
+  `ReviewListing` builds one for a review read over GraphQL; every other one is read by Jackson
+  through the canonical constructor and its `@JsonProperty` names
+  (`GitHubReviewResponseBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
+  `GitHubReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)
@@ -2082,8 +2097,17 @@ bounded block bounded again is returned as it is.
   reads a code element back as the span it stands for, and `FollowUpAnalyzer.Locator` holds a
   finding's `path:line` both as written and as `codeSpan` posts it (no invisible character), so
   a command copied from the comment's source or from the rendered page names its finding. The
-  directive token is looked for in the text before that read-back (`directiveText` over
-  `unquoted`), so a directive quoted inside a code element stays a quote. Two findings of the
+  directive token is looked for in the text before that read-back (`directiveText`, sharing
+  `quotedTextBlanked(withoutMentionGuard(body))` with `ConversationDirectives.of`), so a
+  directive quoted inside a code element stays a quote and `@` followed by U+200B matches alike in
+  recognizer and parser. `FollowUpAnalyzer.ConversationDirectives` partitions one conversation
+  comment across both `resolved` and `declined` directives together: each `declined` directive
+  owns only its own naming and reason lines, a comment with only `resolved` directives reads the
+  whole body, and in a mixed comment `resolved` reads everything except the `declined` directives'
+  own naming and reason lines (`withoutDeclines`), so findings listed above a `resolved` mention
+  still clear while a `resolved` directive does not leak into a preceding `declined` reason; when
+  the same finding is named by both verbs in one comment, `declined` wins (so it still reaches
+  re-check rather than closing unconditionally), and `DirectiveFeedback.ack` applies the same rule. Two findings of the
   stored rounds with different paths or lines whose locators post as one name
   (`sharedAcrossRounds`; the model path takes them
   through `FollowUpAnalyzer.PreviousRound.over`, the backstop and the two re-raise filters

@@ -16,7 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.config;
 
 import io.quarkus.jackson.JsonMapperBuilderCustomizer;
-import jakarta.inject.Singleton;
+import jakarta.enterprise.context.ApplicationScoped;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.cfg.EnumFeature;
@@ -60,7 +60,7 @@ public final class JsonMappers {
    * Applies the shared settings to the mapper Quarkus produces. It runs after the customizer that
    * applies {@code quarkus.jackson.*}, which has the highest priority, so these settings win.
    */
-  @Singleton
+  @ApplicationScoped
   public static class Customizer implements JsonMapperBuilderCustomizer {
 
     @Override

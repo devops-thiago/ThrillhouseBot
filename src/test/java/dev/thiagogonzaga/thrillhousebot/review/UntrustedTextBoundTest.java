@@ -237,8 +237,10 @@ class UntrustedTextBoundTest {
     assertEquals(CUT, details.body());
     assertNull(new GitHubPullRequestClient.PullRequestDetails(null, null, null, null).body());
     assertNull(IssueComments.of(null, null).body());
-    assertNull(new GitHubReviewClient.PullRequestComment(1, null, "a", null, null).body());
-    assertNull(new GitHubReviewClient.ReviewResponse(1, null, "COMMENTED", null, null).body());
+    assertNull(
+        GitHubReviewClient.PullRequestComment.builder(1).path("a").body(null).build().body());
+    assertNull(
+        GitHubReviewClient.ReviewResponse.builder(1).body(null).state("COMMENTED").build().body());
   }
 
   /** Thirty marks, the longest run kept, {@code times} over with {@code between} after each. */

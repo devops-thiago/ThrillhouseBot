@@ -19,7 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.webhook.PausedPrRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.persistence.Query;
+import jakarta.persistence.Statement;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
 import java.util.List;
@@ -165,7 +165,7 @@ public class ScopeBackfillStore {
                     scope,
                     since)
                 .setParameter(5, verified)
-                .executeUpdate();
+                .execute();
     changed +=
         update(
                 "update FindingFeedback r set r.installationId = ?1, r.repositoryId = ?2"
@@ -175,7 +175,7 @@ public class ScopeBackfillStore {
                 name,
                 scope,
                 since)
-            .executeUpdate();
+            .execute();
     changed +=
         update(
                 "update ReviewLearning r set r.repositoryId = ?2"
@@ -185,15 +185,15 @@ public class ScopeBackfillStore {
                 name,
                 scope,
                 since)
-            .executeUpdate();
+            .execute();
     return changed;
   }
 
   /** An update taking the scope as {@code ?1} and {@code ?2}, the name and the time as ?3, ?4. */
-  private Query update(String statement, String name, RepoScope scope, Instant since) {
+  private Statement update(String statement, String name, RepoScope scope, Instant since) {
     return sessions
         .getEntityManager()
-        .createQuery(statement)
+        .createStatement(statement)
         .setParameter(1, scope.installationId())
         .setParameter(2, scope.repositoryId())
         .setParameter(3, name)

@@ -545,20 +545,6 @@ public class ReviewContextLoader {
       return new InlineComments(inlineComments, inlineCommentsComplete);
     }
 
-    /** This context with {@code language} as the configured review prose language (#1255). */
-    public ReviewContext withReviewLanguage(String language) {
-      return toBuilder()
-          .repoSettings(
-              new RepoSettings(
-                  repoSettings.ignoredFiles(),
-                  repoSettings.pathInstructions(),
-                  repoSettings.coverageArtifact(),
-                  repoSettings.checkFailOn(),
-                  repoSettings.source(),
-                  language))
-          .build();
-    }
-
     /**
      * Memoized {@link DiffLineResolver} for this review — one construction shared by the finding
      * pipeline, approve backstop, and {@code postReview}.

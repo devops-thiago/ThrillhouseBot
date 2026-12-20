@@ -1409,12 +1409,11 @@ class ReviewPublisherTest {
     // being unmatched, not for the PR having no inline comments at all.
     var otherThread =
         List.of(
-            new GitHubReviewClient.PullRequestComment(
-                5L,
-                null,
-                "src/main/java/B.java",
-                "unrelated",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot")));
+            GitHubReviewClient.PullRequestComment.builder(5L)
+                .path("src/main/java/B.java")
+                .body("unrelated")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+                .build());
 
     var delta =
         publisher.followUpDeltaSection(
@@ -1458,10 +1457,22 @@ class ReviewPublisherTest {
     when(config.github()).thenReturn(githubConfig);
     when(githubConfig.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
     var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
-    var prior = new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha1", bot);
+    var prior =
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body("")
+            .state("APPROVED")
+            .commitId("sha1")
+            .user(bot)
+            .build();
     when(reviewClient.createReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
-        .thenReturn(new GitHubReviewClient.ReviewResponse(2L, "", "APPROVE", "sha1", bot));
+        .thenReturn(
+            GitHubReviewClient.ReviewResponse.builder(2L)
+                .body("")
+                .state("APPROVE")
+                .commitId("sha1")
+                .user(bot)
+                .build());
     publisher.postReview(
         ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
             .auth("auth")
@@ -1482,7 +1493,13 @@ class ReviewPublisherTest {
     when(config.github()).thenReturn(githubConfig);
     when(githubConfig.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
     var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
-    var prior = new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha1", bot);
+    var prior =
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body("")
+            .state("APPROVED")
+            .commitId("sha1")
+            .user(bot)
+            .build();
     var clean =
         ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
             .summaryMarkdown("summary")
@@ -1507,12 +1524,12 @@ class ReviewPublisherTest {
 
   private static GitHubReviewClient.ReviewResponse review(
       long id, String state, String commitSha, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id,
-        "",
-        state,
-        commitSha,
-        login == null ? null : new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state(state)
+        .commitId(commitSha)
+        .user(login == null ? null : new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** A follow-up with no new findings whose approval pending CI holds back. */
