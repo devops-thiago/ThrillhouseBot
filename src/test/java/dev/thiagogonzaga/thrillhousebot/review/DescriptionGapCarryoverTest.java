@@ -546,16 +546,18 @@ class DescriptionGapCarryoverTest {
     }
 
     /**
-     * With the linked set not known no gap leaves as unlinked, but no issue is known to be linked
-     * and unread either, so the gap is held to the issue text the round read.
+     * With the linked set not known no gap leaves as unlinked, and an issue not read may still be
+     * linked, so its gap is not held to the text of the issues that were read.
      */
     @Test
-    void withTheLinkedSetNotKnownTheGapIsCarriedAndHeldToTheIssuesRead() {
+    void everyGapStaysWhenTheLinkedSetIsNotKnown() {
       var carry = carry((IssueTrackerProvider.LinkedSet) null, GAP_122, DESCRIPTION_GAP);
 
       assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.gaps());
       assertEquals(
-          List.of(DESCRIPTION_GAP), carry.apply(summary(List.of(), List.of())).descriptionGaps());
+          List.of(GAP_122, DESCRIPTION_GAP),
+          carry.apply(summary(List.of(), List.of())).descriptionGaps());
+      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.apply(null).descriptionGaps());
     }
 
     /** L1-V1-1846-01: an unread issue's gap still answers for what it says of the PR text. */
@@ -591,19 +593,32 @@ class DescriptionGapCarryoverTest {
     }
 
     /**
-     * A set that is not complete keeps every gap in the carry; only an issue among the links found
-     * is known to be linked and unread, so only its gap skips the issue text.
+     * L1-V2-1846-05: a set that is not complete keeps a gap whether its issue is among the links
+     * found or was linked only where the round could not read (the closing references failed, more
+     * of them than one page, a link past the cap), and holds neither to the text of the issues
+     * read.
      */
     @Test
-    void aSetThatIsNotCompleteKeepsTheGapAndSkipsTheIssueTextOnlyForALinkFound() {
-      var found =
-          carry(new IssueTrackerProvider.LinkedSet(List.of("#120", "#122"), false), GAP_122);
-      var notFound = carry(new IssueTrackerProvider.LinkedSet(List.of("#120"), false), GAP_122);
+    void aSetThatIsNotCompleteKeepsTheGapAndHoldsItToNoIssueTextTheRoundLacks() {
+      var probe =
+          "Linked issue #122: refuse archives larger than 64 MiB — the unpacker reads every entry.";
+      for (var found : List.of(List.of("#120", "#122"), List.of("#120"))) {
+        var carry =
+            new DescriptionGapCarryover.Carry(
+                List.of(GAP_122, probe),
+                new TicketContextResolver.LinkedIssues(
+                    READ_120, new IssueTrackerProvider.LinkedSet(found, false)),
+                PR_TEXT,
+                false,
+                null);
 
-      assertEquals(List.of(GAP_122), found.gaps());
-      assertEquals(List.of(GAP_122), found.apply(summary(List.of(), List.of())).descriptionGaps());
-      assertEquals(List.of(GAP_122), notFound.gaps());
-      assertEquals(List.of(), notFound.apply(summary(List.of(), List.of())).descriptionGaps());
+        assertEquals(
+            List.of(GAP_122, probe), carry.apply(null).descriptionGaps(), found.toString());
+        assertEquals(
+            List.of(GAP_122, probe),
+            carry.apply(summary(List.of(), List.of())).descriptionGaps(),
+            found.toString());
+      }
     }
 
     /** The next round reads the gap back from the rendered summary, with #122 still unread. */
