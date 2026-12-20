@@ -328,10 +328,13 @@ Check these before you upgrade an existing installation:
   PR/issue context names them. Code spans do not introduce clause breaks or words, but a closed
   final span can complete a preceding preposition. `without`, `instead of`, `unlike`, `rather than`
   and `contrary to` negate only within their own clause; a negation immediately before an `as`-lead
-  claim, optionally followed by `exactly`, `fully`, `really`, `entirely` or `strictly`, keeps it,
-  while an earlier negation does not. Claim and clause matching treats non-breaking spaces as
-  whitespace, including between `as` and a participle or before the claim's source. ASCII
-  `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
+  claim, a contracted `n't` included, optionally followed by one or two degree words (an adverb in
+  `-ly`, `quite`, `always`, `just`, `even`, `much`, `so much`, `very much`, `too much`,
+  `that much`, `only`, `yet`, `altogether` or `at all`), keeps it, while an earlier negation does
+  not; a cut that would leave facts ending on such a negation and degree word, as in
+  "…, not just.", drops the sentence instead (#1842). Claim and clause matching treats
+  non-breaking spaces as whitespace, including between `as` and a participle or before the
+  claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
   `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
   removed opening sentence.
   Only the claim is read, never the behaviour, so a sentence saying what the change does is still

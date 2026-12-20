@@ -334,21 +334,20 @@ class ModelSuppliedTextInLogLinesTest {
             + TestMappers.strict().valueToTree(FORGED_TITLE)
             + ", \"description\": \"d\"}]}";
     var botComment =
-        new GitHubReviewClient.PullRequestComment(
-            100L,
-            null,
-            "src/B.java",
-            "**MEDIUM — " + FORGED_TITLE + "**",
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot"),
-            "MEMBER");
+        GitHubReviewClient.PullRequestComment.builder(100L)
+            .path("src/B.java")
+            .body("**MEDIUM — " + FORGED_TITLE + "**")
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+            .authorAssociation("MEMBER")
+            .build();
     var maintainerReply =
-        new GitHubReviewClient.PullRequestComment(
-            101L,
-            100L,
-            "src/B.java",
-            "Declining.",
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "MEMBER");
+        GitHubReviewClient.PullRequestComment.builder(101L)
+            .inReplyToId(100L)
+            .path("src/B.java")
+            .body("Declining.")
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("MEMBER")
+            .build();
     var reRaised = response(finding("src/B.java", 5, FORGED_TITLE, null));
 
     var captured =

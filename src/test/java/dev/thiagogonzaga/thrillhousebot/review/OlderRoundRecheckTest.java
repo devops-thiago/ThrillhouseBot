@@ -141,17 +141,16 @@ class OlderRoundRecheckTest {
         var finding = round.findings().get(i);
         if (Finding.fromAiResponse(finding).postsInline()) {
           comments.add(
-              new GitHubReviewClient.PullRequestComment(
-                  1000L + comments.size(),
-                  null,
-                  finding.file(),
-                  "**"
-                      + finding.title()
-                      + "**\n\n"
-                      + SuggestionFormatter.findingMarker(
-                          i + 1, finding.file(), finding.line(), finding.title()),
-                  BOT_USER,
-                  null));
+              GitHubReviewClient.PullRequestComment.builder(1000L + comments.size())
+                  .path(finding.file())
+                  .body(
+                      "**"
+                          + finding.title()
+                          + "**\n\n"
+                          + SuggestionFormatter.findingMarker(
+                              i + 1, finding.file(), finding.line(), finding.title()))
+                  .user(BOT_USER)
+                  .build());
         }
       }
     }

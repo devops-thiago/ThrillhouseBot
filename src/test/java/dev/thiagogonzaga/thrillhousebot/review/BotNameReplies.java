@@ -494,7 +494,12 @@ final class BotNameReplies {
     var batched = mock(GitHubReviewClient.class);
     when(batched.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(
-            new GitHubReviewClient.ReviewResponse(9L, "", "PENDING", "sha2", null, "PRR_9"));
+            GitHubReviewClient.ReviewResponse.builder(9L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha2")
+                .nodeId("PRR_9")
+                .build());
     when(batched.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
         .thenThrow(new WebApplicationException(422));
     var threads = mock(ReviewThreadService.class);
@@ -564,12 +569,11 @@ final class BotNameReplies {
 
   /** A thread's root comment by {@code login}, which names a finding. */
   private static GitHubReviewClient.PullRequestComment threadRoot(long id, String login) {
-    return new GitHubReviewClient.PullRequestComment(
-        id,
-        null,
-        FILE,
-        "**🔴 HIGH — Unchecked cast**\n\nThe cast can fail.",
-        new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .path(FILE)
+        .body("**🔴 HIGH — Unchecked cast**\n\nThe cast can fail.")
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** An open pull request whose head branch is in {@code headRepository}. */
@@ -595,8 +599,12 @@ final class BotNameReplies {
   }
 
   private static GitHubReviewClient.ReviewResponse approval(long id, String sha, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", "APPROVED", sha, new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state("APPROVED")
+        .commitId(sha)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** A publisher for {@code identity} that opens at most {@code maxComments} inline threads. */

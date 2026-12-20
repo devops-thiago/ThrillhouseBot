@@ -555,7 +555,11 @@ class ThrottledInlineCommentTest {
         int pullNumber,
         CreateReviewRequest request) {
       reviewBodies.add(request.body());
-      return new ReviewResponse(1L, request.body(), request.event(), request.commitId(), null);
+      return ReviewResponse.builder(1L)
+          .body(request.body())
+          .state(request.event())
+          .commitId(request.commitId())
+          .build();
     }
 
     @Override

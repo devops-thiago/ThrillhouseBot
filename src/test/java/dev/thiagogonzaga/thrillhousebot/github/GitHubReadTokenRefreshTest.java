@@ -287,7 +287,7 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .listReviewsPage(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
-    var reviews = List.of(new GitHubReviewClient.ReviewResponse(1L, null, null, null, null));
+    var reviews = List.of(GitHubReviewClient.ReviewResponse.builder(1L).build());
     when(client.listReviewsPageOnce(DEAD, "json", "o", "r", 7, 100, 1)).thenThrow(badCredentials());
     when(client.listReviewsPageOnce(FRESH, "json", "o", "r", 7, 100, 1)).thenReturn(reviews);
 

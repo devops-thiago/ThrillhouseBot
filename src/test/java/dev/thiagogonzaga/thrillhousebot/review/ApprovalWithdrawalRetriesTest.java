@@ -318,8 +318,12 @@ class ApprovalWithdrawalRetriesTest {
   }
 
   private static GitHubReviewClient.ReviewResponse review(long id, String state, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", state, "shaA", new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state(state)
+        .commitId("shaA")
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   private static ApprovalOnPush.Push push(String sha) {

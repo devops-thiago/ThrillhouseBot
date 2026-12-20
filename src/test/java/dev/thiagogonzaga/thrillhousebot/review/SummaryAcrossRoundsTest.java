@@ -1655,7 +1655,13 @@ class SummaryAcrossRoundsTest {
   private static String priorContextFrom(String body) {
     return new FollowUpAnalyzer(TestMappers.strict())
         .buildPreviousFindingsContext(
-            List.of(new GitHubReviewClient.ReviewResponse(1L, body, "COMMENTED", "sha", BOT_USER)),
+            List.of(
+                GitHubReviewClient.ReviewResponse.builder(1L)
+                    .body(body)
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT_USER)
+                    .build()),
             BOT);
   }
 
@@ -1987,31 +1993,30 @@ class SummaryAcrossRoundsTest {
   /** The bot's root comment for round one's finding {@code id}, as it posts one. */
   private static GitHubReviewClient.PullRequestComment rootComment(
       long commentId, ReviewResponse.Finding finding, int id) {
-    return new GitHubReviewClient.PullRequestComment(
-        commentId,
-        null,
-        finding.file(),
-        "**🟠 "
-            + finding.risk().toUpperCase(java.util.Locale.ROOT)
-            + " — "
-            + finding.title()
-            + "**\n\n"
-            + finding.description()
-            + "\n\n"
-            + SuggestionFormatter.findingMarker(id),
-        BOT_USER,
-        null);
+    return GitHubReviewClient.PullRequestComment.builder(commentId)
+        .path(finding.file())
+        .body(
+            "**🟠 "
+                + finding.risk().toUpperCase(java.util.Locale.ROOT)
+                + " — "
+                + finding.title()
+                + "**\n\n"
+                + finding.description()
+                + "\n\n"
+                + SuggestionFormatter.findingMarker(id))
+        .user(BOT_USER)
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment maintainerReply(
       long commentId, long rootId, String body) {
-    return new GitHubReviewClient.PullRequestComment(
-        commentId,
-        rootId,
-        FILE,
-        body,
-        new GitHubReviewClient.ReviewResponse.User("maintainer"),
-        "OWNER");
+    return GitHubReviewClient.PullRequestComment.builder(commentId)
+        .inReplyToId(rootId)
+        .path(FILE)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+        .authorAssociation("OWNER")
+        .build();
   }
 
   private ReviewResult roundThree(
@@ -3724,13 +3729,13 @@ class SummaryAcrossRoundsTest {
     var thread = rootComment(502L, NULL_BODY_LOW, 1);
     var other = rootComment(503L, NEW_IN_ROUND_TWO, 1);
     var answered =
-        new GitHubReviewClient.PullRequestComment(
-            602L,
-            502L,
-            SERVER,
-            reply,
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(602L)
+            .inReplyToId(502L)
+            .path(SERVER)
+            .body(reply)
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("OWNER")
+            .build();
     var clear =
         IssueComments.of(
             900L,

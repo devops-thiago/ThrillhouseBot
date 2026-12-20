@@ -117,8 +117,12 @@ class ApprovalOnPushTest {
 
   private static GitHubReviewClient.ReviewResponse review(
       long id, String state, String commitSha, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", state, commitSha, new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state(state)
+        .commitId(commitSha)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   private void verifyDismissed(long reviewId, String headSha) {
