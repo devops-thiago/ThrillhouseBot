@@ -613,6 +613,152 @@ class PurposeConformityTest {
             .prPurpose());
   }
 
+  /**
+   * A partitive before a generic head ("none of", "some of", "part of") selects part of what the
+   * source states, so it claims nothing whole and the sentence stays, in either language; "all of"
+   * is still the whole (#1845).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements none of the features the PR description states.",
+        "It implements some of the features the issue lists.",
+        "It implements part of the requirements the issue lists.",
+        "It implements half of the features the issue lists.",
+        "It implements most of the requirements the issue lists.",
+        "It implements one of the features the issue lists.",
+        "It implements few of the features the issue lists.",
+        "It implements only some of the requirements the issue lists."
+      })
+  void aPartitiveBeforeAGenericHeadIsKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
+  @Test
+  void allOfAGenericHeadIsTheWholeAndTakesTheSentence() {
+    assertEquals(
+        "",
+        PurposeConformity.screen(
+                answer("It implements all of the features the PR description states."), true, PATHS)
+            .prPurpose());
+  }
+
+  /**
+   * After a verb of explaining or showing, "como" asks how, and leads into no claim: the sentence
+   * stays, as "Explains how the issue asks." does.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Mostra como pede a issue.",
+        "Explica como a issue pede.",
+        "Descreve como pede a issue.",
+        "Atualiza o README para explicar como a issue pede.",
+        "Documenta e mostra como a descrição do PR descreve."
+      })
+  void anInterrogativeComoAfterAVerbOfExplainingIsKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
+  /**
+   * Facts that would be a lone verb, or that end on the antecedent of a comparison ("da mesma
+   * forma", "do jeito"), are no sentence: it goes instead of being posted as a fragment.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa como pede a issue.",
+        "Implementa conforme pedido na issue.",
+        "Implementa a taxa da mesma forma como pede a issue.",
+        "Implementa a taxa do jeito como pede a issue.",
+        "Implementa a taxa de modo como a issue pede.",
+        "Implementa a taxa da forma como a issue pede.",
+        "Implementa a taxa da mesma maneira como a issue pede."
+      })
+  void aPortugueseCutThatLeavesAFragmentTakesTheSentence(String purpose) {
+    assertEquals(
+        "",
+        PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
+  /**
+   * Facts that end on a comparison noun with no antecedent determiner, or on a mark rather than a
+   * word, stand; a partitive that opens the clause is no generic head either.
+   */
+  @Test
+  void factsThatAreNoFragmentStand() {
+    assertEquals(
+        "Implementa a taxa de outra forma.",
+        PurposeConformity.screen(
+                answer("Implementa a taxa de outra forma, como pede a issue."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Implementa a taxa (v2).",
+        PurposeConformity.screen(
+                answer("Implementa a taxa (v2) — como pede a issue."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching — of the features the issue lists."), true, PATHS)
+            .prPurpose());
+  }
+
+  /** In English too a lone verb is no sentence. */
+  @Test
+  void factsThatAreALoneWordTakeTheSentence() {
+    assertEquals(
+        "",
+        PurposeConformity.screen(answer("Implements, as described in the PR body."), true, PATHS)
+            .prPurpose());
+  }
+
+  /**
+   * A pt-BR negation keeps the sentence only when it governs the verb the lead attaches to: an "e"
+   * or "mas" between them opens a clause of its own, as in English.
+   */
+  @Test
+  void aPortugueseNegationOfAnEarlierCoordinateVerbDoesNotGovernTheClaim() {
+    assertEquals(
+        "Não altera a API e implementa a taxa.",
+        PurposeConformity.screen(
+                answer("Não altera a API e implementa a taxa como a issue pede."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Não altera a API mas implementa a taxa.",
+        PurposeConformity.screen(
+                answer("Não altera a API mas implementa a taxa conforme pedido na issue #289."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "It does not change the API and implements the fee.",
+        PurposeConformity.screen(
+                answer("It does not change the API and implements the fee as the issue asks."),
+                true,
+                PATHS)
+            .prPurpose());
+    var negatedFreeRelative = answer("Não implementa a taxa e o que foi pedido na issue #289.");
+    assertSame(
+        negatedFreeRelative,
+        PurposeConformity.screen(negatedFreeRelative, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
   /** A pt-BR cut through a "como" with a facts clause before it keeps those facts. */
   @Test
   void aPortugueseClaimAfterACommaKeepsTheFacts() {

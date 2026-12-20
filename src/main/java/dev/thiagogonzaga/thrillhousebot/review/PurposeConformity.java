@@ -85,15 +85,19 @@ import java.util.regex.Pattern;
  * claim's clause like "as" when they lead straight into it ("conforme pedido na issue #N", "como a
  * descrição do PR descreve", "como pede a issue #N", also after "tal", "bem", "assim", "exatamente"
  * or "justamente"), and only then, so "como parâmetro" and "conforme o RFC 7231" open nothing and
- * the article "as" is no clause break; a negation anywhere in the clause before such a lead keeps
- * the sentence. Free-relative claims such as "what was asked in issue #N" and "everything the issue
- * requires" are cut. A capitalized one-letter label such as "module A" is not a dangling article.
- * Bare {@code body}, {@code title} and {@code description} name a source only immediately after
- * {@code the} or {@code its}; otherwise the source needs PR or issue context. Facts holding an
- * unclosed parenthesis do not stand on their own, so the sentence goes; when it was the first one
- * with a sentence after it the paragraph is opened by a lead computed from the changed files
- * ({@link PurposeLead}). Nothing else in the summary is touched: findings, gaps and file summaries
- * are carried through as they were.
+ * the article "as" is no clause break. After a verb of explaining or showing ("explica", "mostra",
+ * "descreve") "como" asks how and leads into nothing. A negation keeps the sentence when it governs
+ * the verb the lead attaches to, so not across an "e" or "mas" that coordinates a second verb; a
+ * cut that would leave a lone word or the antecedent of a comparison ("da mesma forma") drops the
+ * sentence instead. A partitive before a generic head ("none of the features", "parte das
+ * mudanças") claims nothing whole and stays. Free-relative claims such as "what was asked in issue
+ * #N" and "everything the issue requires" are cut. A capitalized one-letter label such as "module
+ * A" is not a dangling article. Bare {@code body}, {@code title} and {@code description} name a
+ * source only immediately after {@code the} or {@code its}; otherwise the source needs PR or issue
+ * context. Facts holding an unclosed parenthesis do not stand on their own, so the sentence goes;
+ * when it was the first one with a sentence after it the paragraph is opened by a lead computed
+ * from the changed files ({@link PurposeLead}). Nothing else in the summary is touched: findings,
+ * gaps and file summaries are carried through as they were.
  */
 final class PurposeConformity {
 
@@ -332,6 +336,7 @@ final class PurposeConformity {
               "the changes",
               "the functionality"),
           Set.of("all"),
+          Set.of("of"),
           Set.of("that", "which"));
 
   /** The Portuguese generic heads, read in NFC-normalised text. */
@@ -345,7 +350,42 @@ final class PurposeConformity {
               "as alterações",
               "as funcionalidades"),
           Set.of("todos", "todas"),
+          Set.of(),
           Set.of("que"));
+
+  /**
+   * The verbs of explaining or showing after which "como" asks how ("Explica como a issue pede")
+   * and leads into no claim.
+   */
+  private static final Set<String> PORTUGUESE_EXPLAINING_VERBS =
+      Set.of(
+          "explica",
+          "explicam",
+          "explicar",
+          "explicando",
+          "mostra",
+          "mostram",
+          "mostrar",
+          "mostrando",
+          "descreve",
+          "descrevem",
+          "descrever",
+          "descrevendo");
+
+  /** The nouns a Portuguese comparison names before its "como": "da mesma forma como". */
+  private static final Set<String> PORTUGUESE_COMPARISON_NOUNS =
+      Set.of("forma", "jeito", "modo", "maneira");
+
+  /** What stands before such a noun when it is the antecedent: "da", "do", "de", "mesma". */
+  private static final Set<String> PORTUGUESE_COMPARISON_DETERMINERS =
+      Set.of("da", "do", "de", "mesma", "mesmo");
+
+  /**
+   * In a pt-BR review, the "e" or "mas" that coordinates a second verb, after which a negation of
+   * the first no longer governs a claim ("Não altera a API e implementa a taxa como a issue pede").
+   */
+  private static final Pattern PORTUGUESE_COORDINATOR =
+      Pattern.compile(AFTER_SPACE + "(?:e|mas)" + SPACE, Pattern.CASE_INSENSITIVE);
 
   /** A word, as the generic heads are read: letters, digits and the joiners a name may hold. */
   private static final Pattern TAIL_WORD = Pattern.compile("[\\p{L}\\p{N}_'’-]++");
@@ -516,9 +556,12 @@ final class PurposeConformity {
   /**
    * A closed list of generic heads: a determiner and noun ({@code phrases}), with an optional word
    * before them ({@code leaders}, "all the features") and an optional relative pronoun after them
-   * ({@code relatives}, "the features that").
+   * ({@code relatives}, "the features that"). A partitive before them ({@code partitives}, "none
+   * of", "some of", "part of the features") selects a part and claims nothing whole, unless its
+   * quantifier is a leader ("all of the features").
    */
-  private record GenericHeads(Set<String> phrases, Set<String> leaders, Set<String> relatives) {
+  private record GenericHeads(
+      Set<String> phrases, Set<String> leaders, Set<String> partitives, Set<String> relatives) {
 
     /**
      * Where the generic head that ends {@code text} starts, its leader included; {@code -1} when
@@ -534,23 +577,26 @@ final class PurposeConformity {
           || !phrases.contains(word(text, words.get(n - 2)) + " " + word(text, words.get(n - 1)))) {
         return -1;
       }
+      if (n > 2 && partitives.contains(word(text, words.get(n - 3)))) {
+        return n > 3 && leaders.contains(word(text, words.get(n - 4))) ? words.get(n - 4)[0] : -1;
+      }
       var start = words.get(n - 2)[0];
       return n > 2 && leaders.contains(word(text, words.get(n - 3))) ? words.get(n - 3)[0] : start;
     }
 
-    private static String word(String text, int[] span) {
+    static String word(String text, int[] span) {
       return text.substring(span[0], span[1]).toLowerCase(Locale.ROOT);
     }
 
     /**
-     * The spans of the last four words of {@code text} that only spaces separate from each other
+     * The spans of the last five words of {@code text} that only spaces separate from each other
      * and from its end; none when anything else follows the last word.
      */
-    private static List<int[]> tailWords(String text) {
+    static List<int[]> tailWords(String text) {
       var spans = new ArrayList<int[]>();
       var words = TAIL_WORD.matcher(text);
       while (words.find()) {
-        if (spans.size() == 4) {
+        if (spans.size() == 5) {
           spans.removeFirst();
         }
         spans.add(new int[] {words.start(), words.end()});
@@ -680,7 +726,9 @@ final class PurposeConformity {
     }
     factsEnd = TRAILING_BREAK.matcher(sentence.substring(0, factsEnd)).replaceFirst("").length();
     var facts = sentence.substring(0, factsEnd);
-    if (!stands(facts) || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
+    if (!stands(facts)
+        || isFragment(facts, language)
+        || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
       return null;
     }
     return facts + terminal(sentence.substring(claim.end()), facts);
@@ -729,7 +777,8 @@ final class PurposeConformity {
   /**
    * Whether a negation governs {@code claim}, whose clause starts at {@code clauseStart}. In an
    * English review a claim led by "as" or "like" is negated only by what stands right before that
-   * word; in a pt-BR review a negation anywhere in the clause before the lead governs it.
+   * word; in a pt-BR review a negation in the clause before the lead governs it unless an "e" or
+   * "mas" coordinating a second verb stands between them.
    */
   private static boolean claimNegated(
       String masked, Claim claim, int clauseStart, String language) {
@@ -740,7 +789,8 @@ final class PurposeConformity {
     var clause =
         masked.substring(Math.max(0, negationScopeStart(masked, leadAt, language)), leadAt);
     if (ReviewLanguage.isPortuguese(language)) {
-      return negates(clause, language);
+      var coordinated = lastStart(PORTUGUESE_COORDINATOR, clause, clause.length());
+      return negates(clause.substring(Math.max(0, coordinated)), language);
     }
     return endsWithMatch(AS_LEAD_NEGATION, clause) || endsWithMatch(PREPOSITIONAL_NEGATION, clause);
   }
@@ -1035,12 +1085,37 @@ final class PurposeConformity {
   private static int breakBefore(String sentence, int end) {
     var at = -1;
     for (var pattern : CLAUSE_BREAKS) {
-      var breaks = pattern.matcher(sentence).region(0, end);
-      while (breaks.find()) {
-        at = Math.max(at, breaks.start());
-      }
+      at = Math.max(at, lastStart(pattern, sentence, end));
     }
     return at;
+  }
+
+  /** Where the last match of {@code pattern} before {@code end} starts; {@code -1} if none. */
+  private static int lastStart(Pattern pattern, String text, int end) {
+    var at = -1;
+    var matches = pattern.matcher(text).region(0, end);
+    while (matches.find()) {
+      at = matches.start();
+    }
+    return at;
+  }
+
+  /**
+   * Whether {@code facts} are no sentence though they {@link #stands stand}: a lone word
+   * ("Implementa"), or in a pt-BR review the antecedent of a comparison whose "como" was cut ("… da
+   * mesma forma").
+   */
+  private static boolean isFragment(String facts, String language) {
+    var nouns = codeSpansAsNounTokens(facts);
+    var words = GenericHeads.tailWords(nouns.stripTrailing());
+    if (TAIL_WORD.matcher(nouns).results().limit(2).count() < 2) {
+      return true;
+    }
+    var n = words.size();
+    return ReviewLanguage.isPortuguese(language)
+        && n >= 2
+        && PORTUGUESE_COMPARISON_NOUNS.contains(GenericHeads.word(nouns, words.get(n - 1)))
+        && PORTUGUESE_COMPARISON_DETERMINERS.contains(GenericHeads.word(nouns, words.get(n - 2)));
   }
 
   /**
@@ -1052,7 +1127,21 @@ final class PurposeConformity {
     var own = LEAD_WORD.matcher(sentence).region(claim.start(), claim.end());
     var end = own.lookingAt() ? own.end() : claim.start();
     var lead = PORTUGUESE_LEAD.matcher(sentence).region(0, end);
-    return lead.find() ? lead.start() : -1;
+    if (!lead.find() || asksHow(sentence, lead.start())) {
+      return -1;
+    }
+    return lead.start();
+  }
+
+  /** Whether the lead at {@code at} is a "como" that asks how, after a verb of explaining. */
+  private static boolean asksHow(String sentence, int at) {
+    if (!sentence.regionMatches(true, at, "como", 0, 4)) {
+      return false;
+    }
+    var before = sentence.substring(0, at);
+    var words = GenericHeads.tailWords(before);
+    return !words.isEmpty()
+        && PORTUGUESE_EXPLAINING_VERBS.contains(GenericHeads.word(before, words.getLast()));
   }
 
   /**
