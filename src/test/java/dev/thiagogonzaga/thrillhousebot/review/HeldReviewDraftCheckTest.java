@@ -62,8 +62,12 @@ class HeldReviewDraftCheckTest {
   private void pullRequestIs(boolean draft) {
     when(prClient.getPullRequest("Bearer t", ACCEPT, "owner", "repo", 7))
         .thenReturn(
-            new GitHubPullRequestClient.PullRequestDetails(
-                "title", "", null, null, 0, 0, 0, "open", draft));
+            GitHubPullRequestClient.PullRequestDetails.builder()
+                .title("title")
+                .body("")
+                .state("open")
+                .draft(draft)
+                .build());
   }
 
   @Test
