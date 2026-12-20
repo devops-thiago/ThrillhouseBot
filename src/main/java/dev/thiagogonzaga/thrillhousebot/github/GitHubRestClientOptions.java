@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.github;
 
 import io.vertx.core.http.HttpClientOptions;
 import jakarta.ws.rs.ext.ContextResolver;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.eclipse.microprofile.config.ConfigProvider;
 
@@ -47,12 +48,19 @@ public class GitHubRestClientOptions implements ContextResolver<HttpClientOption
 
   @Override
   public HttpClientOptions getContext(Class<?> type) {
-    var silence =
-        ConfigProvider.getConfig()
-            .getOptionalValue(READ_TIMEOUT, Integer.class)
-            .orElse(DEFAULT_READ_TIMEOUT_MILLIS);
     return new HttpClientOptions()
         .setIdleTimeoutUnit(TimeUnit.MILLISECONDS)
-        .setIdleTimeout(silence);
+        .setIdleTimeout((int) silenceLimit().toMillis());
+  }
+
+  /**
+   * How long a connection may carry nothing before these options close it. A connection that closed
+   * under a call sooner than this after the call began was not closed by them.
+   */
+  static Duration silenceLimit() {
+    return Duration.ofMillis(
+        ConfigProvider.getConfig()
+            .getOptionalValue(READ_TIMEOUT, Integer.class)
+            .orElse(DEFAULT_READ_TIMEOUT_MILLIS));
   }
 }

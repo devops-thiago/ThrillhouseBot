@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.time.Instant;
@@ -198,8 +199,10 @@ public final class GitHubWriteRetry {
    * leaves, so on top of the throttle it is also repeated on a {@link
    * GitHubApiError#isTransientServerError() transient server error}, the failure {@link
    * #call(String, String, Function)} must not repeat, as {@link
-   * GitHubIdempotentRetry#serverErrorDelay} decides. A throttle and a server error share the
-   * attempts and the review's budget; only the throttle's wait is handed to the pacer.
+   * GitHubIdempotentRetry#serverErrorDelay} decides, and once, at once, on a connection GitHub
+   * closed before answering ({@link GitHubIdempotentRetry#closedConnectionRepeat}, #1851). A
+   * throttle, a server error and a closed connection share the attempts and the review's budget;
+   * only the throttle's wait is handed to the pacer.
    */
   public <T> T callIdempotent(String operation, String auth, Function<String, T> operationCall) {
     return repeating(operation, auth, operationCall, true);
@@ -214,11 +217,24 @@ public final class GitHubWriteRetry {
     // repeats the call without advancing it — the "outside the attempt budget" rule above — so a
     // counted for-loop here would change how many attempts a refreshed call gets.
     var attempt = 1;
+    var mayReconnect = idempotent;
     while (true) {
+      // Left at MIN when the pacer or the token fails, before anything was sent: never repeated.
+      var started = Instant.MIN;
       try {
         pacer.acquire(operation);
         credential = credentials.current(credential);
+        started = clock.get();
         return operationCall.apply(credential);
+      } catch (ProcessingException e) {
+        // Timed from the send alone: a wait for the pacer or a token is not the connection's.
+        var took = Duration.between(started, clock.get());
+        if (!mayReconnect
+            || !GitHubIdempotentRetry.closedConnectionRepeat(operation, e, took, attempt)) {
+          throw e;
+        }
+        mayReconnect = false;
+        attempt++;
       } catch (WebApplicationException e) {
         var fresh = replacementCredential(operation, credential, refreshable, e);
         if (fresh.isPresent()) {
