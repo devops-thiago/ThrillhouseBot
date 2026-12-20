@@ -373,15 +373,17 @@ public class SummaryCall {
 
   /**
    * The description gaps carried into this round: the ones the bot's previous summary comment
-   * listed, checked against the issues this round's prompt links (#923), screened against the PR
-   * title and description the summary call reads (#946), and held on an unchanged head (#964).
+   * listed, checked against the issues this round's prompt links, read or not (#923, #1846),
+   * screened against the PR title and description the summary call reads (#946), and held on an
+   * unchanged head (#964).
    */
   private DescriptionGapCarryover.Carry carryFor(
       ReviewContextLoader.ReviewContext ctx, PromptInputs promptInputs) {
     return DescriptionGapCarryover.of(
             ctx.conversationComments(),
             botIdentity,
-            promptInputs.linkedIssues(),
+            new TicketContextResolver.LinkedIssues(
+                promptInputs.linkedIssues(), promptInputs.linkedIssueKeys()),
             PromptTemplateEscaper.unfence(promptInputs.prContext()),
             ctx.previousRoundHeadUnchanged(),
             ctx.priorAiResponses())

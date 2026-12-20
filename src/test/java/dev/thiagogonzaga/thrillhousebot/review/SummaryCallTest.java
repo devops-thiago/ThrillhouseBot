@@ -33,6 +33,8 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
@@ -129,6 +131,54 @@ class SummaryCallTest {
 
     assertEquals(1, warnings.size(), warnings.toString());
     assertTrue(warnings.get(0).contains("skips its summary call"), warnings.toString());
+  }
+
+  /**
+   * #1846: a carried gap on an issue the pull request still links but whose read failed this round
+   * reaches the stored summary; one on an issue it no longer links does not.
+   */
+  @Test
+  void aCarriedGapStaysWhileItsIssueIsLinkedButUnreadAndLeavesOnceUnlinked() {
+    var gap =
+        "Linked issue #122: refuse archives larger than 64 MiB when unpacking — no changed file"
+            + " checks the archive size.";
+    var previous =
+        IssueComments.of(
+            PrSummaryGenerator.SUMMARY_MARKER
+                + "\n"
+                + PrSummaryGenerator.GAPS_HEADING
+                + "\nIntro:\n- "
+                + gap
+                + "\n\n### Changes Overview\n",
+            new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
+    var ctx =
+        ReviewContexts.empty("en").toBuilder().conversationComments(List.of(previous)).build();
+    var section =
+        """
+        Issues this pull request is linked to: #120
+
+        ### Issue #120: Upload limits
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] reject request bodies over the limit with 413
+        """;
+    var unread =
+        inputs().toBuilder().linkedIssues(section).linkedIssueKeys(List.of("#120", "#122"));
+    var unlinked = inputs().toBuilder().linkedIssues(section).linkedIssueKeys(List.of("#120"));
+
+    var kept =
+        summaryCall().summarySkippedAtCallCap(session(), oneFinding(), plan(), ctx, unread.build());
+    var dropped =
+        summaryCall()
+            .summarySkippedAtCallCap(session(), oneFinding(), plan(), ctx, unlinked.build());
+
+    assertEquals(List.of(gap), gapsOf(kept));
+    assertEquals(List.of(), gapsOf(dropped));
+  }
+
+  /** The description gaps of {@code response}'s summary; none with no summary. */
+  private static List<String> gapsOf(ReviewResponse response) {
+    return response.summary() == null ? List.of() : response.summary().descriptionGaps();
   }
 
   /** #664: the call the cap left no room for is not made; the findings are kept and stored. */

@@ -41,6 +41,31 @@ public interface IssueTrackerProvider {
   List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit);
 
   /**
+   * The {@link #linkedTickets} together with the keys of every ticket the pull request is linked
+   * to, read or not (#1846): a ticket that could not be read this round is still linked. A provider
+   * that cannot tell its whole linked set reports it as not known, which is the default. Never
+   * throws.
+   */
+  default Links links(TicketLookup lookup, int limit) {
+    return new Links(linkedTickets(lookup, limit), null);
+  }
+
+  /**
+   * The tickets read for a pull request and the keys of every ticket it is linked to.
+   *
+   * @param tickets the tickets read, as {@link #linkedTickets} returns them
+   * @param linked the keys of every linked ticket, read or not, in the form {@link
+   *     LinkedTicket#key} takes; {@code null} when the provider could not tell the whole set, as
+   *     when a source of links could not be read
+   */
+  record Links(List<LinkedTicket> tickets, List<String> linked) {
+    public Links {
+      tickets = tickets == null ? List.of() : List.copyOf(tickets);
+      linked = linked == null ? null : List.copyOf(linked);
+    }
+  }
+
+  /**
    * What a provider gets to find a pull request's tickets with.
    *
    * @param auth the installation credential for the pull request's repository

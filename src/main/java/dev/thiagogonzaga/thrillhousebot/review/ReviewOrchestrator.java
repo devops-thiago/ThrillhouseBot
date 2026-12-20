@@ -432,7 +432,7 @@ public class ReviewOrchestrator {
       var ciFailures = ciReadings.failuresIn(auth, req, earlyReading);
       var staticFindings = ciReadings.staticFindingsIn(auth, req, earlyReading, ctx);
       // #58: the linked issues' text, read-only and best-effort; "" when the feature is off.
-      var linkedIssues =
+      var linked =
           ticketContext.resolve(
               auth,
               req.owner(),
@@ -440,6 +440,7 @@ public class ReviewOrchestrator {
               req.prNumber(),
               req.prDescription(),
               req.installationId());
+      var linkedIssues = linked.section();
 
       // #38: what maintainers taught the review on earlier pull requests, bounded and relevant to
       // the files this one changes; blank when the feature is off.
@@ -452,7 +453,7 @@ public class ReviewOrchestrator {
                   ctx,
                   req,
                   new ReviewPromptAssembler.TrailingContext(
-                      ciFailures, staticFindings, linkedIssues, learned.section())));
+                      ciFailures, staticFindings, linked, learned.section())));
       var plan = budgetPlanner.plan(ctx.reviewableFiles(), promptInputs);
 
       if (ciFuture == null) {

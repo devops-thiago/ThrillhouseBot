@@ -126,6 +126,16 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
 
   @Override
   public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+    return links(lookup, limit).tickets();
+  }
+
+  /**
+   * The issues read and the keys of every candidate, read or not (#1846). The candidates are the
+   * whole linked set only when the closing references were read and no link was left out for a cap;
+   * otherwise the set is reported as not known.
+   */
+  @Override
+  public Links links(TicketLookup lookup, int limit) {
     GHRepository repository = null;
     try {
       repository =
@@ -138,8 +148,9 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
       Log.warnf(
           "Could not resolve repository %s/%s: %s", lookup.owner(), lookup.repo(), e.toString());
     }
+    var candidates = candidates(lookup, limit);
     var tickets = new ArrayList<LinkedTicket>();
-    for (var candidate : candidates(lookup, limit).entrySet()) {
+    for (var candidate : candidates.numbers().entrySet()) {
       if (tickets.size() >= limit) {
         break;
       }
@@ -148,21 +159,33 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
         tickets.add(ticket);
       }
     }
-    return tickets;
+    return new Links(
+        tickets,
+        candidates.complete()
+            ? candidates.numbers().keySet().stream().map(number -> "#" + number).toList()
+            : null);
   }
 
-  /** Candidate issue numbers, in precedence order, each with how it was linked. */
-  private Map<Integer, String> candidates(TicketLookup lookup, int limit) {
+  /**
+   * Candidate issue numbers, in precedence order, each with how it was linked, and whether they are
+   * every issue the pull request links.
+   */
+  private record Candidates(Map<Integer, String> numbers, boolean complete) {}
+
+  private Candidates candidates(TicketLookup lookup, int limit) {
     var candidates = new LinkedHashMap<Integer, String>();
+    var complete = true;
     for (int number : bodyReferences(lookup.prBody(), lookup.owner(), lookup.repo())) {
-      addCandidate(candidates, lookup, number, VIA_BODY);
+      complete &= addCandidate(candidates, lookup, number, VIA_BODY);
     }
     if (candidates.size() >= limit) {
-      return candidates;
+      // The closing references are not read, so links made there alone are not known.
+      return new Candidates(candidates, false);
     }
     var links = readLinks(lookup);
+    complete &= links.path("closingIssuesReferences").path("nodes").isArray();
     for (int number : closingReferences(links, lookup.owner(), lookup.repo())) {
-      addCandidate(candidates, lookup, number, VIA_CLOSING_REFERENCE);
+      complete &= addCandidate(candidates, lookup, number, VIA_CLOSING_REFERENCE);
     }
     if (candidates.isEmpty() && lookup.fromBranch()) {
       var branchNumber = branchIssueNumber(links.path("headRefName").asString(""));
@@ -170,14 +193,20 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
         addCandidate(candidates, lookup, branchNumber, VIA_BRANCH);
       }
     }
-    return candidates;
+    return new Candidates(candidates, complete);
   }
 
-  private static void addCandidate(
+  /** Adds a candidate; {@code false} only when a link was left out for {@link #MAX_CANDIDATES}. */
+  private static boolean addCandidate(
       Map<Integer, String> candidates, TicketLookup lookup, int number, String via) {
-    if (number > 0 && number != lookup.prNumber() && candidates.size() < MAX_CANDIDATES) {
-      candidates.putIfAbsent(number, via);
+    if (number <= 0 || number == lookup.prNumber() || candidates.containsKey(number)) {
+      return true;
     }
+    if (candidates.size() >= MAX_CANDIDATES) {
+      return false;
+    }
+    candidates.put(number, via);
+    return true;
   }
 
   /**
@@ -511,7 +540,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
           () -> {
             try (var client =
                 clientProvider.getInstallationGraphQLClient(lookup.installationId())) {
-              return links(client, lookup);
+              return queryLinks(client, lookup);
             }
           });
     } catch (InterruptedException e) {
@@ -534,7 +563,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
     }
   }
 
-  private static JsonNode links(DynamicGraphQLClient client, TicketLookup lookup)
+  private static JsonNode queryLinks(DynamicGraphQLClient client, TicketLookup lookup)
       throws ExecutionException, InterruptedException {
     var variables = new LinkedHashMap<String, Object>();
     variables.put("owner", lookup.owner());

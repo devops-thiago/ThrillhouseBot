@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -692,6 +693,58 @@ class GitHubIssuesProviderTest {
 
       assertEquals(
           List.of(), provider.linkedTickets(lookup("Closes #1 Closes #2 Closes #3", false), 3));
+    }
+
+    /** #1846: an issue whose read fails is left out of the tickets but is still linked. */
+    @Test
+    void anIssueThatCouldNotBeReadIsStillReportedLinked() throws Exception {
+      graphQl(links("main", "o/r", "3"));
+      when(repository.getIssue(2))
+          .thenThrow(new HttpException("down", 502, "Bad Gateway", "https://api.github.com"));
+
+      var links = provider.links(lookup("Closes #1 Closes #2", false), 3);
+
+      assertEquals(List.of("#1", "#3"), keys(links.tickets()));
+      assertEquals(List.of("#1", "#2", "#3"), links.linked());
+    }
+
+    @Test
+    void anIssueTheBranchNameLinksIsInTheLinkedSet() throws Exception {
+      graphQl(links("fix/9-thing"));
+
+      assertEquals(List.of("#9"), provider.links(lookup("", true), 3).linked());
+    }
+
+    /**
+     * #1846: the linked set is not known when a link may have been missed, so no carried gap leaves
+     * on its account.
+     */
+    @Test
+    void theLinkedSetIsNotKnownWhenALinkMayHaveBeenMissed() throws Exception {
+      // The closing references could not be read.
+      when(graphQLClient.executeSync(anyString(), any(java.util.Map.class)))
+          .thenThrow(new WebApplicationException(502));
+      assertNull(provider.links(lookup("Closes #1", false), 3).linked());
+      // They came back without the list.
+      graphQl("{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\"main\"}}}}");
+      assertNull(provider.links(lookup("Closes #1", false), 3).linked());
+      // The body filled the cap, so they were not read.
+      assertNull(provider.links(lookup("Closes #1 Closes #2", false), 2).linked());
+      // A link past the candidate cap was left out.
+      graphQl(links("main"));
+      var body = new StringBuilder();
+      for (var i = 1; i <= GitHubIssuesProvider.MAX_CANDIDATES + 1; i++) {
+        body.append("Closes #").append(i).append('\n');
+      }
+      assertNull(provider.links(lookup(body.toString(), false), 20).linked());
+    }
+
+    @Test
+    void aRepeatedLinkOrThePullRequestsOwnNumberLeavesTheSetKnown() throws Exception {
+      graphQl(links("main", "o/r", "1", "o/r", "42"));
+
+      assertEquals(
+          List.of("#1"), provider.links(lookup("Closes #1 Closes #42", false), 3).linked());
     }
 
     @Test

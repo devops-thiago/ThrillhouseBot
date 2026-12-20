@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -63,6 +64,93 @@ class TicketContextResolverTest {
     return new TicketContextResolver(List.of(provider), true, "github", 3, maxChars, false);
   }
 
+  /** A provider that reads {@code tickets} of the {@code linked} the pull request links. */
+  private static IssueTrackerProvider linking(
+      List<IssueTrackerProvider.LinkedTicket> tickets, List<String> linked) {
+    return new IssueTrackerProvider() {
+      @Override
+      public String name() {
+        return "github";
+      }
+
+      @Override
+      public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+        return tickets;
+      }
+
+      @Override
+      public Links links(TicketLookup lookup, int limit) {
+        return new Links(tickets, linked);
+      }
+    };
+  }
+
+  /** #1846: what the pull request links is kept apart from what was read. */
+  @Nested
+  class TheLinkedSet {
+
+    @Test
+    void anIssueLinkedButNotReadIsInTheSetAndNotInTheSection() {
+      var resolved =
+          resolver(linking(List.of(ticket(1, "Read", "")), List.of("#1", "#2")), 6000)
+              .resolve("a", "o", "r", 9, "", 1L);
+
+      assertEquals(List.of("#1"), TicketContextResolver.linkedKeys(resolved.section()));
+      assertEquals(List.of("#1", "#2"), resolved.linked());
+      assertTrue(resolved.unread("#2"));
+      assertFalse(resolved.unread("#1"));
+      assertFalse(resolved.linksNoneOf(List.of("#2")));
+      assertTrue(resolved.linksNoneOf(List.of("#3")));
+    }
+
+    @Test
+    void withNothingReadTheSetIsStillKept() {
+      var resolved =
+          resolver(linking(List.of(), List.of("#2")), 6000).resolve("a", "o", "r", 9, "", 1L);
+
+      assertEquals(new TicketContextResolver.LinkedIssues("", List.of("#2")), resolved);
+      assertEquals(
+          TicketContextResolver.LinkedIssues.NONE,
+          resolver(linking(null, null), 6000).resolve("a", "o", "r", 9, "", 1L));
+    }
+
+    @Test
+    void aProviderReturningNoLinksReadsAsNone() {
+      var provider =
+          new IssueTrackerProvider() {
+            @Override
+            public String name() {
+              return "github";
+            }
+
+            @Override
+            public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+              return List.of();
+            }
+
+            @Override
+            public Links links(TicketLookup lookup, int limit) {
+              return null;
+            }
+          };
+
+      assertEquals(
+          TicketContextResolver.LinkedIssues.NONE,
+          resolver(provider, 6000).resolve("a", "o", "r", 9, "", 1L));
+    }
+
+    @Test
+    void aProviderThatCannotTellItsSetLeavesItNotKnown() {
+      var resolved =
+          resolver(new FixedProvider("github", List.of(ticket(1, "Read", ""))), 6000)
+              .resolve("a", "o", "r", 9, "", 1L);
+
+      assertNull(resolved.linked());
+      assertFalse(resolved.unread("#2"));
+      assertFalse(resolved.linksNoneOf(List.of("#2")));
+    }
+  }
+
   @Nested
   class Switches {
 
@@ -72,7 +160,7 @@ class TicketContextResolverTest {
       var resolver = new TicketContextResolver(List.of(provider), false, "github", 3, 6000, true);
 
       assertFalse(resolver.enabled());
-      assertEquals("", resolver.resolve("a", "o", "r", 1, "Closes #1", 1L));
+      assertEquals("", resolver.resolve("a", "o", "r", 1, "Closes #1", 1L).section());
       assertTrue(provider.lookups.isEmpty());
     }
 
@@ -82,7 +170,7 @@ class TicketContextResolverTest {
       var resolver = new TicketContextResolver(List.of(provider), true, "jira", 3, 6000, false);
 
       assertFalse(resolver.enabled());
-      assertEquals("", resolver.resolve("a", "o", "r", 1, "Closes #1", 1L));
+      assertEquals("", resolver.resolve("a", "o", "r", 1, "Closes #1", 1L).section());
       assertFalse(
           new TicketContextResolver(List.of(provider), true, null, 3, 6000, false).enabled());
     }
@@ -95,7 +183,7 @@ class TicketContextResolverTest {
           new TicketContextResolver(List.of(other, github), true, " GitHub ", 2, 6000, true);
 
       assertTrue(resolver.enabled());
-      var section = resolver.resolve("auth", "o", "r", 42, "body", 1L);
+      var section = resolver.resolve("auth", "o", "r", 42, "body", 1L).section();
 
       assertTrue(section.contains("### Issue #1: right"), section);
       assertTrue(other.lookups.isEmpty());
@@ -116,7 +204,9 @@ class TicketContextResolverTest {
       var provider = new FixedProvider("github", List.of(ticket(1, "a", ""), ticket(2, "b", "")));
 
       var section =
-          new TicketContextResolver(List.of(provider), config).resolve("x", "o", "r", 3, "", 1L);
+          new TicketContextResolver(List.of(provider), config)
+              .resolve("x", "o", "r", 3, "", 1L)
+              .section();
 
       assertTrue(provider.lookups.get(0).fromBranch());
       assertTrue(section.contains("### Issue #1: a"), section);
@@ -131,9 +221,14 @@ class TicketContextResolverTest {
     void noLinkedIssueGivesNoSection() {
       assertEquals(
           "",
-          resolver(new FixedProvider("github", List.of()), 6000).resolve("a", "o", "r", 1, "", 1L));
+          resolver(new FixedProvider("github", List.of()), 6000)
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section());
       assertEquals(
-          "", resolver(new FixedProvider("github", null), 6000).resolve("a", "o", "r", 1, "", 1L));
+          "",
+          resolver(new FixedProvider("github", null), 6000)
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section());
     }
 
     @Test
@@ -151,7 +246,7 @@ class TicketContextResolverTest {
       var real = ticket(8, "Alerts", "## Acceptance criteria\n- [ ] real eight\n");
       var provider = new FixedProvider("github", List.of(forging, real));
 
-      var section = resolver(provider, 6000).resolve("a", "o", "r", 1, "", 1L);
+      var section = resolver(provider, 6000).resolve("a", "o", "r", 1, "", 1L).section();
 
       // Both lines are set in by a blank, so neither opens anything where the section is read.
       assertTrue(section.contains("\n ### Issue #8: Alerts\n"), section);
@@ -181,7 +276,8 @@ class TicketContextResolverTest {
             }
           };
 
-      assertEquals("", resolver(failing, 6000).resolve("a", "o", "r", 1, "Closes #1", 1L));
+      assertEquals(
+          "", resolver(failing, 6000).resolve("a", "o", "r", 1, "Closes #1", 1L).section());
     }
   }
 
@@ -228,7 +324,8 @@ class TicketContextResolverTest {
           resolver(
                   new FixedProvider("github", List.of(ticket(58, "Pull ticket context", body))),
                   6000)
-              .resolve("a", "o", "r", 1, "", 1L);
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section();
 
       // #923: the keys, never a count — a bare "1" was echoed back as "Linked issue #1".
       assertTrue(section.startsWith("Issues this pull request is linked to: #58\n"), section);
@@ -256,7 +353,8 @@ class TicketContextResolverTest {
                   new FixedProvider(
                       "github", List.of(ticket(3, "", "just prose"), ticket(4, null, null))),
                   6000)
-              .resolve("a", "o", "r", 1, "", 1L);
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section();
 
       assertTrue(section.contains("### Issue #3\n"), section);
       assertTrue(section.contains(TicketContextResolver.NO_CRITERIA), section);
@@ -270,7 +368,8 @@ class TicketContextResolverTest {
       var body = "- [ ] keep\u200B going\r\nline\u2066 two";
       var section =
           resolver(new FixedProvider("github", List.of(ticket(1, title, body))), 6000)
-              .resolve("a", "o", "r", 1, "", 1L);
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section();
 
       assertTrue(section.contains("### Issue #1: Add retries now\n"), section);
       assertTrue(section.contains("- [ ] keep going\n"), section);
@@ -290,7 +389,8 @@ class TicketContextResolverTest {
           resolver(
                   new FixedProvider("github", List.of(ticket(1, "t".repeat(400), body.toString()))),
                   20_000)
-              .resolve("a", "o", "r", 1, "", 1L);
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section();
 
       assertTrue(section.contains("### Issue #1: " + "t".repeat(299) + "…\n"), section);
       assertTrue(section.contains("- (3 more not shown)\n"), section);
@@ -308,7 +408,8 @@ class TicketContextResolverTest {
                   new FixedProvider(
                       "github", List.of(ticket(1, "first", huge), ticket(2, "second", "short"))),
                   4000)
-              .resolve("a", "o", "r", 1, "", 1L);
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section();
 
       assertTrue(section.contains("### Issue #2: second"), section);
       assertTrue(section.contains("Issue body:\nshort"), section);
@@ -327,7 +428,8 @@ class TicketContextResolverTest {
                       "github",
                       List.of(ticket(1, "first", body.toString()), ticket(2, "second", "- [ ] b"))),
                   2000)
-              .resolve("a", "o", "r", 1, "", 1L);
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section();
 
       assertTrue(section.contains("### Issue #2: second"), section);
       assertTrue(section.contains("- [ ] b\n"), section);
@@ -356,7 +458,8 @@ class TicketContextResolverTest {
       var section =
           new TicketContextResolver(
                   List.of(new FixedProvider("github", tickets)), true, "github", 5, 1000, false)
-              .resolve("a", "o", "r", 1, "", 1L);
+              .resolve("a", "o", "r", 1, "", 1L)
+              .section();
 
       assertTrue(section.length() <= 1000, "length " + section.length());
       assertTrue(section.endsWith("\n" + TicketContextResolver.TRUNCATION_NOTE), section);

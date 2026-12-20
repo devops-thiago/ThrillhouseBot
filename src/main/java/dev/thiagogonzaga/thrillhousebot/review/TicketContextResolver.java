@@ -23,6 +23,7 @@ import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -151,30 +152,74 @@ public class TicketContextResolver {
   }
 
   /**
-   * The linked-issue section for the review and summary prompts, unfenced, or {@code ""} when the
-   * feature is off, the pull request links no readable issue, or the section could not be built.
+   * The linked-issue section of a round and the keys of every issue the pull request links, read or
+   * not (#1846).
+   *
+   * @param section the unfenced linked-issue section, {@code ""} when none; its first line holds
+   *     the keys of the issues read ({@link #linkedKeys})
+   * @param linked the keys of every issue the pull request is linked to this round, an issue that
+   *     could not be read included; {@code null} when that set is not known
    */
-  String resolve(
+  record LinkedIssues(String section, List<String> linked) {
+
+    /** No section, and no linked set known. */
+    static final LinkedIssues NONE = new LinkedIssues("", null);
+
+    LinkedIssues {
+      section = section == null ? "" : section;
+      linked = linked == null ? null : List.copyOf(linked);
+    }
+
+    /** {@code section} where every issue the pull request links was read. */
+    static LinkedIssues allRead(String section) {
+      return new LinkedIssues(section, linkedKeys(section));
+    }
+
+    /**
+     * Whether the pull request links none of {@code issues} this round: the set is known and holds
+     * none of them, and neither does the section's own key line.
+     */
+    boolean linksNoneOf(Collection<String> issues) {
+      var read = linkedKeys(section);
+      return linked != null
+          && issues.stream().noneMatch(issue -> read.contains(issue) || linked.contains(issue));
+    }
+
+    /** Whether the pull request links {@code issue} but it was not read this round. */
+    boolean unread(String issue) {
+      return linked != null && linked.contains(issue) && !linkedKeys(section).contains(issue);
+    }
+  }
+
+  /**
+   * The linked-issue section for the review and summary prompts, unfenced, or {@code ""} when the
+   * feature is off, the pull request links no readable issue, or the section could not be built,
+   * with the keys of every issue the pull request links ({@link LinkedIssues}).
+   */
+  LinkedIssues resolve(
       String auth, String owner, String repo, int prNumber, String prBody, long installationId) {
     if (provider == null) {
-      return "";
+      return LinkedIssues.NONE;
     }
     try {
-      var tickets =
-          provider.linkedTickets(
+      var links =
+          provider.links(
               new IssueTrackerProvider.TicketLookup(
                   auth, owner, repo, prNumber, prBody, fromBranch, installationId),
               maxIssues);
-      if (tickets == null || tickets.isEmpty()) {
-        return "";
+      if (links == null || links.tickets().isEmpty()) {
+        return new LinkedIssues("", links == null ? null : links.linked());
       }
-      return CiFailureContextResolver.cap(
-          render(tickets.subList(0, Math.min(tickets.size(), maxIssues))),
-          maxChars,
-          TRUNCATION_NOTE);
+      var tickets = links.tickets();
+      return new LinkedIssues(
+          CiFailureContextResolver.cap(
+              render(tickets.subList(0, Math.min(tickets.size(), maxIssues))),
+              maxChars,
+              TRUNCATION_NOTE),
+          links.linked());
     } catch (RuntimeException e) {
       Log.warn("Linked-issue context could not be built, continuing without it", e);
-      return "";
+      return LinkedIssues.NONE;
     }
   }
 

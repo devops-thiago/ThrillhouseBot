@@ -412,9 +412,136 @@ class DescriptionGapCarryoverTest {
     void aLinkedIssueGapLeavesWithItsIssueButStaysWhenNothingWasRead() {
       var gaps = List.of(CAP_GAP, TTL_GAP);
 
-      assertEquals(List.of(TTL_GAP), DescriptionGapCarryover.stillLinked(gaps, List.of("#200")));
-      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, List.of("#113")));
-      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, List.of()));
+      assertEquals(List.of(TTL_GAP), DescriptionGapCarryover.stillLinked(gaps, read("#200")));
+      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, read("#113")));
+      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, read()));
+    }
+
+    @Test
+    void aLinkedIssueGapStaysWhileItsIssueIsLinkedButUnreadOrTheLinkedSetIsNotKnown() {
+      var gaps = List.of(CAP_GAP, TTL_GAP);
+      var section = "Issues this pull request is linked to: #200\n";
+
+      assertEquals(
+          gaps,
+          DescriptionGapCarryover.stillLinked(
+              gaps, new TicketContextResolver.LinkedIssues(section, List.of("#200", "#113"))));
+      assertEquals(
+          gaps,
+          DescriptionGapCarryover.stillLinked(
+              gaps, new TicketContextResolver.LinkedIssues(section, null)));
+      assertEquals(
+          List.of(TTL_GAP),
+          DescriptionGapCarryover.stillLinked(
+              gaps, new TicketContextResolver.LinkedIssues(section, List.of("#200"))));
+    }
+
+    /** A round that read exactly the issues {@code keys}, every one the pull request links. */
+    private static TicketContextResolver.LinkedIssues read(String... keys) {
+      return TicketContextResolver.LinkedIssues.allRead(
+          keys.length == 0
+              ? ""
+              : "Issues this pull request is linked to: " + String.join(", ", keys) + "\n");
+    }
+  }
+
+  /**
+   * A carried {@code Linked issue #N:} gap whose issue is still linked but could not be read this
+   * round stays; it leaves only once the pull request no longer links the issue (#1846).
+   */
+  @Nested
+  class AnIssueLinkedButNotRead {
+
+    /** The section of a round that read #120 alone, of the #120 and #122 the pull request links. */
+    private static final String READ_120 =
+        """
+        Issues this pull request is linked to: #120
+
+        ### Issue #120: Upload limits
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] reject request bodies over the limit with 413
+        """;
+
+    private static final String PR_TEXT =
+        "Title: feat: upload limits\nDescription:\nRejects oversized uploads and archives.\n";
+
+    private static final String GAP_122 =
+        "Linked issue #122: refuse archives larger than 64 MiB when unpacking — no changed file"
+            + " checks the archive size.";
+
+    private static final String QUOTED_122 =
+        "Linked issue #122: \"refuse archives larger than 64 MiB when unpacking\" — the unpacker"
+            + " reads every entry whatever its size.";
+
+    private static final String GAP_BOTH =
+        "Linked issue #120 or #122: refuse archives larger than 64 MiB when unpacking — nothing"
+            + " in the change reads the archive size.";
+
+    private static final String DESCRIPTION_GAP =
+        "The description says uploads are streamed, but the handler buffers the whole body.";
+
+    private static List<IssueComment> listing(String... gaps) {
+      var body = new StringBuilder(PrSummaryGenerator.GAPS_HEADING).append("\nIntro:\n");
+      for (var gap : gaps) {
+        body.append("- ").append(gap).append('\n');
+      }
+      return List.of(summaryComment(body.append("\n### Changes Overview\n").toString()));
+    }
+
+    private static DescriptionGapCarryover.Carry carry(List<String> linked, String... gaps) {
+      return DescriptionGapCarryover.of(
+          listing(gaps),
+          BOT,
+          new TicketContextResolver.LinkedIssues(READ_120, linked),
+          PR_TEXT,
+          false,
+          List.of());
+    }
+
+    @Test
+    void aGapOnALinkedIssueThatCouldNotBeReadStays() {
+      var carry = carry(List.of("#120", "#122"), GAP_122, QUOTED_122, DESCRIPTION_GAP);
+
+      assertEquals(List.of(GAP_122, QUOTED_122, DESCRIPTION_GAP), carry.gaps());
+      assertEquals(
+          List.of(GAP_122, QUOTED_122, DESCRIPTION_GAP),
+          carry.apply(summary(List.of(), List.of())).descriptionGaps());
+      assertEquals(
+          List.of(GAP_122, QUOTED_122, DESCRIPTION_GAP), carry.apply(null).descriptionGaps());
+    }
+
+    @Test
+    void aGapNamingAReadIssueAndAnUnreadOneStays() {
+      var carry = carry(List.of("#120", "#122"), GAP_BOTH);
+
+      assertEquals(List.of(GAP_BOTH), carry.gaps());
+      assertEquals(List.of(GAP_BOTH), carry.apply(summary(List.of(), List.of())).descriptionGaps());
+    }
+
+    @Test
+    void aGapOnAnIssueNoLongerLinkedLeaves() {
+      var carry = carry(List.of("#120"), GAP_122, GAP_BOTH, DESCRIPTION_GAP);
+
+      assertEquals(List.of(GAP_BOTH, DESCRIPTION_GAP), carry.gaps());
+      assertEquals(
+          List.of(DESCRIPTION_GAP), carry.apply(summary(List.of(), List.of())).descriptionGaps());
+    }
+
+    @Test
+    void everyGapStaysWhenTheLinkedSetIsNotKnown() {
+      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry(null, GAP_122, DESCRIPTION_GAP).gaps());
+    }
+
+    @Test
+    void aFreshGapNamingAnUnreadIssueIsStillRewrittenToARead() {
+      var carry = carry(List.of("#120", "#122"));
+
+      var applied = carry.apply(summary(List.of(GAP_122), List.of()));
+
+      // The call never read #122, so its own gap is held to the issue it did read.
+      assertFalse(
+          applied.descriptionGaps().contains(GAP_122), applied.descriptionGaps().toString());
     }
   }
 
@@ -832,7 +959,12 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aMissingSectionReadsAsNone() {
-      assertEquals("", new DescriptionGapCarryover.Carry(List.of(), null).linkedIssues());
+      assertEquals("", new DescriptionGapCarryover.Carry(List.of(), null).linkedIssues().section());
+      assertEquals(
+          TicketContextResolver.LinkedIssues.NONE,
+          new DescriptionGapCarryover.Carry(
+                  List.of(), (TicketContextResolver.LinkedIssues) null, null, false, null)
+              .linkedIssues());
     }
 
     @Test
@@ -1443,7 +1575,12 @@ class DescriptionGapCarryoverTest {
       assertFalse(carry.prTextChanged());
       // Nor is a change read without this round's PR text.
       assertFalse(
-          new DescriptionGapCarryover.Carry(List.of(OMISSION_GAP), "", null, true, "0123")
+          new DescriptionGapCarryover.Carry(
+                  List.of(OMISSION_GAP),
+                  TicketContextResolver.LinkedIssues.NONE,
+                  null,
+                  true,
+                  "0123")
               .prTextChanged());
       assertEquals(
           List.of(OMISSION_GAP), carry.apply(summary(List.of(), List.of("G1"))).descriptionGaps());

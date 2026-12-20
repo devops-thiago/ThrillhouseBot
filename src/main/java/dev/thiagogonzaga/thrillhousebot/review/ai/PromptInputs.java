@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineNumbers;
 import io.quarkus.qute.TemplateData;
+import java.util.List;
 
 /**
  * The prompt sections sent to the model for one review, pre-escaped for templating. The
@@ -35,7 +36,10 @@ import io.quarkus.qute.TemplateData;
  *
  * <p>{@code linkedIssues} is the unfenced linked-issue section (#58) both calls already carry
  * inside their guidance, kept apart as well so the summary's {@code Linked issue #N} entries can be
- * checked against the issues actually linked (#923). {@code null} reads as {@code ""}.
+ * checked against the issues actually linked (#923). {@code null} reads as {@code ""}. {@code
+ * linkedIssueKeys} holds the keys of every issue the pull request links this round, one that could
+ * not be read included, so a carried gap on an unread issue is kept (#1846); {@code null} when that
+ * set is not known. It is read by the summary's carry alone, never by a template.
  *
  * <p>The record itself is the review call's one template variable (#993): {@link
  * PrReviewer#reviewStream} binds it as {@code inputs}, and {@link PrReviewPrompts#USER} and the
@@ -54,18 +58,20 @@ public record PromptInputs(
     String repoInstructions,
     String summaryInstructions,
     String reviewSystemPrompt,
-    String linkedIssues) {
+    String linkedIssues,
+    List<String> linkedIssueKeys) {
 
   public PromptInputs {
     reviewSystemPrompt = reviewSystemPrompt == null ? PrReviewPrompts.SYSTEM : reviewSystemPrompt;
     linkedIssues = linkedIssues == null ? "" : linkedIssues;
+    linkedIssueKeys = linkedIssueKeys == null ? null : List.copyOf(linkedIssueKeys);
   }
 
   /**
    * Starts inputs with every section empty and the monolithic system prompt, every dimension
    * included: no linked-issue section, and no summary-call guidance, so no label section, diagram
-   * request or repository instructions reach the summary call. All ten components are strings, so
-   * none is an argument here and each section is set by name.
+   * request or repository instructions reach the summary call, and no linked set known. There are
+   * eleven components, so none is an argument here and each is set by name.
    */
   public static Builder builder() {
     return new Builder();
@@ -86,7 +92,8 @@ public record PromptInputs(
         .repoInstructions(repoInstructions)
         .summaryInstructions(summaryInstructions)
         .reviewSystemPrompt(reviewSystemPrompt)
-        .linkedIssues(linkedIssues);
+        .linkedIssues(linkedIssues)
+        .linkedIssueKeys(linkedIssueKeys);
   }
 
   /** Builds {@link PromptInputs} by component name; see {@link PromptInputs#builder}. */
@@ -101,6 +108,7 @@ public record PromptInputs(
     private String summaryInstructions = "";
     private String reviewSystemPrompt = PrReviewPrompts.SYSTEM;
     private String linkedIssues = "";
+    private List<String> linkedIssueKeys;
 
     private Builder() {}
 
@@ -156,6 +164,12 @@ public record PromptInputs(
       return this;
     }
 
+    /** A null list is read as a linked set not known, as the record reads it. */
+    public Builder linkedIssueKeys(List<String> linkedIssueKeys) {
+      this.linkedIssueKeys = linkedIssueKeys == null ? null : List.copyOf(linkedIssueKeys);
+      return this;
+    }
+
     public PromptInputs build() {
       return new PromptInputs(
           diff,
@@ -167,7 +181,8 @@ public record PromptInputs(
           repoInstructions,
           summaryInstructions,
           reviewSystemPrompt,
-          linkedIssues);
+          linkedIssues,
+          linkedIssueKeys);
     }
   }
 

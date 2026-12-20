@@ -36,7 +36,8 @@ class PromptInputsBuilderTest {
         "instructions",
         "summary instructions",
         "system",
-        "issues");
+        "issues",
+        List.of("#7"));
   }
 
   @Test
@@ -44,7 +45,7 @@ class PromptInputsBuilderTest {
     var built = PromptInputs.builder().build();
 
     assertEquals(
-        new PromptInputs("", "", "", "", "", "", "", "", PrReviewPrompts.SYSTEM, ""), built);
+        new PromptInputs("", "", "", "", "", "", "", "", PrReviewPrompts.SYSTEM, "", null), built);
   }
 
   @Test
@@ -61,6 +62,7 @@ class PromptInputsBuilderTest {
             .summaryInstructions("summary instructions")
             .reviewSystemPrompt("system")
             .linkedIssues("issues")
+            .linkedIssueKeys(List.of("#7"))
             .build();
 
     assertEquals(full(), built);
@@ -116,7 +118,8 @@ class PromptInputsBuilderTest {
             "repoInstructions",
             "summaryInstructions",
             "reviewSystemPrompt",
-            "linkedIssues"),
+            "linkedIssues",
+            "linkedIssueKeys"),
         Arrays.stream(PromptInputs.class.getRecordComponents()).map(c -> c.getName()).toList());
   }
 }
