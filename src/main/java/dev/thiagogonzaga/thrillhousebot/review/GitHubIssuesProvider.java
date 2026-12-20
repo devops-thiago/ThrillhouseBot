@@ -144,7 +144,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
       Log.warnf(
           "Could not resolve repository %s/%s: %s", lookup.owner(), lookup.repo(), e.toString());
     }
-    var candidates = candidates(lookup, limit);
+    var candidates = candidates(lookup);
     var tickets = new ArrayList<LinkedTicket>();
     for (var candidate : candidates.numbers().entrySet()) {
       if (tickets.size() >= limit) {
@@ -168,7 +168,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
    */
   private record Candidates(Map<Integer, String> numbers, boolean complete) {}
 
-  private Candidates candidates(TicketLookup lookup, int limit) {
+  private Candidates candidates(TicketLookup lookup) {
     var candidates = new LinkedHashMap<Integer, String>();
     var complete = true;
     for (int number : bodyReferences(lookup.prBody(), lookup.owner(), lookup.repo())) {
