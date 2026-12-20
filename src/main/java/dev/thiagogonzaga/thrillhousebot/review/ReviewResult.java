@@ -314,10 +314,10 @@ public record ReviewResult(
    * covered (#623): like the summary degradation it is not a file-coverage gap — the verifier fails
    * open by design, so every finding posts either way — but a finding set the audit never (or only
    * partially) screened must say so instead of reading exactly like a verified one. The file
-   * classes and the summary degradation are all empty on the legacy line-cap path, where only a
-   * count is known — the rendered copy then falls back to the numeric clause — but {@code
-   * verification} is carried on that lane too: the legacy uncapped single call verifies its
-   * findings like any other, so its disclosure does not depend on the plan being budgeted.
+   * classes are all empty on the legacy line-cap path, where only a count is known — the rendered
+   * copy then falls back to the numeric clause — but {@code summaryDegradation} (#1372) and {@code
+   * verification} are carried on that lane too: the legacy uncapped single call summarizes and
+   * verifies like any other, so neither disclosure depends on the plan being budgeted.
    */
   @RegisterForReflection
   public record TruncationDetail(
@@ -1497,6 +1497,27 @@ public record ReviewResult(
 
   public int totalFindings() {
     return findings.size();
+  }
+
+  /** Stable degradation reasons derived from {@link #truncation()} in canonical order (#1372). */
+  public List<DegradationReason> degradedReasons() {
+    return DegradationReason.of(truncation);
+  }
+
+  /** Whether this completed review suffered any disclosed degradation (#1372). */
+  public boolean isDegraded() {
+    return !degradedReasons().isEmpty();
+  }
+
+  /**
+   * Stable terminal outcome for this completed result: {@link
+   * ReviewTerminalOutcome#COMPLETED_DEGRADED} when {@link #isDegraded()}, otherwise {@link
+   * ReviewTerminalOutcome#COMPLETED}.
+   */
+  public ReviewTerminalOutcome terminalOutcome() {
+    return isDegraded()
+        ? ReviewTerminalOutcome.COMPLETED_DEGRADED
+        : ReviewTerminalOutcome.COMPLETED;
   }
 
   /**

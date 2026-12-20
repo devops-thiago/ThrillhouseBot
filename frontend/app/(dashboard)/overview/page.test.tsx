@@ -143,4 +143,62 @@ describe('OverviewPage', () => {
     });
     expect(screen.getByText(/No recent reviews\./)).toBeInTheDocument();
   });
+
+  it('renders degraded completions, superseded runs, skipped runs and failure categories in activity', async () => {
+    socket([
+      startedEvent({
+        type: 'review.completed',
+        sessionId: 10,
+        prNumber: 100,
+        data: {
+          status: 'completed_degraded',
+          degradedReasons: ['verifier_failed_open'],
+          critical: 0,
+          high: 1,
+          medium: 0,
+          low: 0,
+          totalTokens: 100,
+          cost: 0.01,
+        },
+      }),
+      startedEvent({
+        type: 'review.superseded',
+        sessionId: 11,
+        prNumber: 101,
+        data: { reason: 'PR head moved' },
+      }),
+      startedEvent({
+        type: 'review.failed',
+        sessionId: 12,
+        prNumber: 102,
+        data: { failureCategory: 'provider_key_rejected', errorType: '401' },
+      }),
+    ]);
+
+    render(<OverviewPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/degraded: verifier_failed_open/)).toBeInTheDocument();
+    });
+    expect(screen.getByText('PR head moved')).toBeInTheDocument();
+    expect(screen.getByText(/\[provider_key_rejected\] 401/)).toBeInTheDocument();
+  });
+
+  it('shows degraded, superseded and skipped breakdown subtitles on summary cards when non-zero', async () => {
+    vi.mocked(api).mockReturnValue({
+      summary: vi.fn().mockResolvedValue({
+        ...mockSummary,
+        degradedReviews: 2,
+        supersededReviews: 3,
+        skippedReviews: 1,
+      }),
+    } as unknown as ReturnType<typeof api>);
+
+    render(<OverviewPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('2 degraded')).toBeInTheDocument();
+    });
+    expect(screen.getByText('3 superseded · 1 skipped')).toBeInTheDocument();
+  });
 });
