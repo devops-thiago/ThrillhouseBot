@@ -317,43 +317,38 @@ final class PurposeConformity {
           PORTUGUESE_PATTERN_FLAGS);
 
   /**
-   * A generic head a restrictive relative claim closes: "the features the PR description states"
+   * The generic heads a restrictive relative claim closes: "the features the PR description states"
    * restricts nothing, so it claims the change delivers what the source states, as a free relative
-   * does (#1845). A closed list, determiner and noun with no word between, so a concrete noun ("the
-   * endpoints", "the billing features") keeps the rule for restrictive relatives.
+   * does (#1845). A closed list of determiner and noun, so a concrete noun ("the endpoints", "the
+   * billing features", "the change") keeps the rule for restrictive relatives.
    */
-  private static final Pattern GENERIC_HEAD =
-      Pattern.compile(
-          "(?i)(?<![\\p{L}\\p{N}_'’-])(?:all"
-              + SPACE
-              + "(?:(?:the|its)"
-              + SPACE
-              + ")?|(?:the|its|these|those)"
-              + SPACE
-              + ")(?:features?|requirements?|behaviou?rs?|changes?|functionality|functionalities)"
-              + "(?:"
-              + SPACE
-              + "(?:that|which))?"
-              + OPTIONAL_SPACE
-              + "\\z");
+  private static final GenericHeads GENERIC_HEADS =
+      new GenericHeads(
+          Set.of(
+              "the features",
+              "the requirements",
+              "the behaviour",
+              "the behavior",
+              "the changes",
+              "the functionality"),
+          Set.of("all"),
+          Set.of("that", "which"));
 
-  /**
-   * The Portuguese generic heads, matched against NFC-normalised text, so the accented words are
-   * written precomposed and {@link Pattern#CANON_EQ} stays off.
-   */
-  private static final Pattern PORTUGUESE_GENERIC_HEAD =
-      Pattern.compile(
-          "(?<![\\p{L}\\p{N}_])(?:tod[oa]s"
-              + SPACE
-              + ")?[oa]s?"
-              + SPACE
-              + "(?:recursos?|requisitos?|comportamentos?|mudanças?|alterações|alteração"
-              + "|funcionalidades?)(?:"
-              + SPACE
-              + "que)?"
-              + OPTIONAL_SPACE
-              + "\\z",
-          Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+  /** The Portuguese generic heads, read in NFC-normalised text. */
+  private static final GenericHeads PORTUGUESE_GENERIC_HEADS =
+      new GenericHeads(
+          Set.of(
+              "os recursos",
+              "os requisitos",
+              "o comportamento",
+              "as mudanças",
+              "as alterações",
+              "as funcionalidades"),
+          Set.of("todos", "todas"),
+          Set.of("que"));
+
+  /** A word, as the generic heads are read: letters, digits and the joiners a name may hold. */
+  private static final Pattern TAIL_WORD = Pattern.compile("[\\p{L}\\p{N}_'’-]++");
 
   private static final Pattern PORTUGUESE_TUDO_PREFIX =
       Pattern.compile("(?i)\\btudo" + SPACE + "\\z");
@@ -518,6 +513,61 @@ final class PurposeConformity {
   /** One line break of any kind, a CRLF counted once. */
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
+  /**
+   * A closed list of generic heads: a determiner and noun ({@code phrases}), with an optional word
+   * before them ({@code leaders}, "all the features") and an optional relative pronoun after them
+   * ({@code relatives}, "the features that").
+   */
+  private record GenericHeads(Set<String> phrases, Set<String> leaders, Set<String> relatives) {
+
+    /**
+     * Where the generic head that ends {@code text} starts, its leader included; {@code -1} when
+     * the text does not end with one. Only the last words, separated by spaces alone, are read.
+     */
+    int startAtEnd(String text) {
+      var words = tailWords(text);
+      var n = words.size();
+      if (n > 0 && relatives.contains(word(text, words.get(n - 1)))) {
+        n--;
+      }
+      if (n < 2
+          || !phrases.contains(word(text, words.get(n - 2)) + " " + word(text, words.get(n - 1)))) {
+        return -1;
+      }
+      var start = words.get(n - 2)[0];
+      return n > 2 && leaders.contains(word(text, words.get(n - 3))) ? words.get(n - 3)[0] : start;
+    }
+
+    private static String word(String text, int[] span) {
+      return text.substring(span[0], span[1]).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The spans of the last four words of {@code text} that only spaces separate from each other
+     * and from its end; none when anything else follows the last word.
+     */
+    private static List<int[]> tailWords(String text) {
+      var spans = new ArrayList<int[]>();
+      var words = TAIL_WORD.matcher(text);
+      while (words.find()) {
+        if (spans.size() == 4) {
+          spans.removeFirst();
+        }
+        spans.add(new int[] {words.start(), words.end()});
+      }
+      if (spans.isEmpty() || !isUnicodeWhitespaceOnly(text.substring(spans.getLast()[1]))) {
+        return List.of();
+      }
+      var first = spans.size() - 1;
+      while (first > 0
+          && isUnicodeWhitespaceOnly(
+              text.substring(spans.get(first - 1)[1], spans.get(first)[0]))) {
+        first--;
+      }
+      return spans.subList(first, spans.size());
+    }
+  }
+
   /** One claim and where it sits in the sentence it was read in. */
   private record Claim(int start, int end) {}
 
@@ -624,7 +674,8 @@ final class PurposeConformity {
           : sentence;
     }
     var factsEnd = clauseStart;
-    if (!generic && hasRestrictiveNounPhrase(sentence.substring(clauseStart, claim.start()))) {
+    if (!generic
+        && hasRestrictiveNounPhrase(sentence.substring(clauseStart, claim.start()), language)) {
       factsEnd = claim.start();
     }
     factsEnd = TRAILING_BREAK.matcher(sentence.substring(0, factsEnd)).replaceFirst("").length();
@@ -709,12 +760,18 @@ final class PurposeConformity {
    * claim after it restricts, rather than a source report.
    */
   private static boolean hasGenericHeadClaim(String prefix, String language) {
-    return hasFreeRelativeClaim(prefix, GENERIC_HEAD, language)
+    return endsWithGenericHead(prefix, GENERIC_HEADS, language)
         || (ReviewLanguage.isPortuguese(language)
-            && hasFreeRelativeClaim(
+            && endsWithGenericHead(
                 Normalizer.normalize(prefix, Normalizer.Form.NFC),
-                PORTUGUESE_GENERIC_HEAD,
+                PORTUGUESE_GENERIC_HEADS,
                 language));
+  }
+
+  /** Whether {@code prefix} ends with one of {@code heads} that no source report governs. */
+  private static boolean endsWithGenericHead(String prefix, GenericHeads heads, String language) {
+    var start = heads.startAtEnd(prefix);
+    return start >= 0 && !sourceReportingPrefix(prefix.substring(0, start), language);
   }
 
   /** Whether {@code clause} holds a negation or contrast marker in its language. */
@@ -890,11 +947,11 @@ final class PurposeConformity {
   }
 
   /** Whether the clause tail is a connector followed by a concrete noun phrase. */
-  private static boolean hasRestrictiveNounPhrase(String text) {
+  private static boolean hasRestrictiveNounPhrase(String text, String language) {
     var phraseText = codeSpansAsNounTokens(text);
     var connector = PHRASE_WORD.matcher(phraseText);
     while (connector.find()) {
-      if (RESTRICTIVE_CONNECTORS.contains(connector.group().toLowerCase(Locale.ROOT))) {
+      if (isRestrictiveConnector(connector.group().toLowerCase(Locale.ROOT), language)) {
         var phrase = withoutLeadingArticle(phraseText.substring(connector.end()).strip());
         if (PHRASE_WORDS.matcher(phrase).matches()) {
           return true;
@@ -902,6 +959,15 @@ final class PurposeConformity {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether {@code word} connects a restrictive noun phrase; in a pt-BR review "as" is the article
+   * ("e as rotas que a issue exige"), never the connector.
+   */
+  private static boolean isRestrictiveConnector(String word, String language) {
+    return RESTRICTIVE_CONNECTORS.contains(word)
+        && !(ReviewLanguage.isPortuguese(language) && "as".equals(word));
   }
 
   private static String codeSpansAsNounTokens(String text) {

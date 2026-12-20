@@ -177,6 +177,10 @@ class PurposeConformityTest {
         "Implements the billing features the issue requires.",
         "Adds the feature flag the issue requires.",
         "The PR description lists the features the issue requires.",
+        "Reverts the change the issue describes.",
+        "Adds its features the issue lists.",
+        "Adds a \"the features\" toggle the issue lists.",
+        "Adds \"the features\" the issue lists.",
         "It implements the fee, not the requirements the issue lists.",
         "Adds a webhook that notifies who the issue lists.",
         "Adds a webhook that notifies whoever the issue lists.",
@@ -436,7 +440,7 @@ class PurposeConformityTest {
         "It applies the changes the issue requests.",
         "It adds the functionality the issue requires.",
         "It implements all the features the PR description states.",
-        "It implements the feature which the PR description states.",
+        "It implements the features which the PR description states.",
         "It delivers everything requested in issue #289.",
         "It delivers everything requested by the issue."
       })
@@ -556,12 +560,57 @@ class PurposeConformityTest {
         "Não implementa a taxa como o que foi pedido na issue #289.",
         "Não implementa os recursos que a descrição do PR afirma.",
         "A descrição do PR lista os recursos que a issue exige.",
-        "Adiciona o parâmetro conforme pedido."
+        "Adiciona o parâmetro conforme pedido.",
+        "Adiciona o recurso que a issue pede.",
+        "Reverte a mudança que a issue descreve."
       })
   void aPortugueseSentenceWithoutAClosingClaimIsKept(String purpose) {
     var summary = answer(purpose);
 
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
+  /** The three pt-BR purposes #1845 quotes, word for word, under a pt-BR review only. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa a taxa como a descrição do PR descreve.",
+        "Implementa a taxa — como pede a issue #289."
+      })
+  void theQuotedPortugueseComoClaimsAreCut(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals(
+        "Implementa a taxa.",
+        PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS, ReviewLanguage.PT_BR));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * Under pt-BR only "as" stops being a restrictive connector; the others still keep their noun
+   * phrase, and a claim with no words before it holds no generic head.
+   */
+  @Test
+  void aPortugueseReviewKeepsTheOtherRestrictiveConnectors() {
+    assertEquals(
+        "It adds caching, including the eviction policy.",
+        PurposeConformity.screen(
+                answer("It adds caching, including the eviction policy the issue requires."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    var bare = answer("The PR description states.");
+    assertSame(bare, PurposeConformity.screen(bare, true, PATHS, ReviewLanguage.PT_BR));
+    assertEquals(
+        "It implements the fee.",
+        PurposeConformity.screen(
+                answer("It implements the fee (the features the PR description states)."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
   }
 
   /** A pt-BR cut through a "como" with a facts clause before it keeps those facts. */
@@ -584,7 +633,15 @@ class PurposeConformityTest {
                 ReviewLanguage.PT_BR)
             .prPurpose());
     assertEquals(
-        "",
+        "Adiciona o cache.",
+        PurposeConformity.screen(
+                answer("Adiciona o cache, e os endpoints que a issue exige."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Adiciona o cache.",
         PurposeConformity.screen(
                 answer("Adiciona o cache, e as rotas que a issue exige."),
                 true,
