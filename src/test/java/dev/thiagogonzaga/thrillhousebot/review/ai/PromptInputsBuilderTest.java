@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
+import dev.thiagogonzaga.thrillhousebot.review.IssueTrackerProvider;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,7 @@ class PromptInputsBuilderTest {
         "summary instructions",
         "system",
         "issues",
-        List.of("#7"));
+        new IssueTrackerProvider.LinkedSet(List.of("#7"), true));
   }
 
   @Test
@@ -45,7 +46,19 @@ class PromptInputsBuilderTest {
     var built = PromptInputs.builder().build();
 
     assertEquals(
-        new PromptInputs("", "", "", "", "", "", "", "", PrReviewPrompts.SYSTEM, "", null), built);
+        new PromptInputs(
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            PrReviewPrompts.SYSTEM,
+            "",
+            IssueTrackerProvider.LinkedSet.NOT_KNOWN),
+        built);
   }
 
   @Test
@@ -62,7 +75,7 @@ class PromptInputsBuilderTest {
             .summaryInstructions("summary instructions")
             .reviewSystemPrompt("system")
             .linkedIssues("issues")
-            .linkedIssueKeys(List.of("#7"))
+            .linkedIssueSet(new IssueTrackerProvider.LinkedSet(List.of("#7"), true))
             .build();
 
     assertEquals(full(), built);
@@ -119,7 +132,7 @@ class PromptInputsBuilderTest {
             "summaryInstructions",
             "reviewSystemPrompt",
             "linkedIssues",
-            "linkedIssueKeys"),
+            "linkedIssueSet"),
         Arrays.stream(PromptInputs.class.getRecordComponents()).map(c -> c.getName()).toList());
   }
 }

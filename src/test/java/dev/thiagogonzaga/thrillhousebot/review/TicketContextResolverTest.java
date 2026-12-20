@@ -17,7 +17,6 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -80,7 +79,7 @@ class TicketContextResolverTest {
 
       @Override
       public Links links(TicketLookup lookup, int limit) {
-        return new Links(tickets, linked);
+        return new Links(tickets, linked == null ? null : new LinkedSet(linked, true));
       }
     };
   }
@@ -96,7 +95,8 @@ class TicketContextResolverTest {
               .resolve("a", "o", "r", 9, "", 1L);
 
       assertEquals(List.of("#1"), TicketContextResolver.linkedKeys(resolved.section()));
-      assertEquals(List.of("#1", "#2"), resolved.linked());
+      assertEquals(
+          new IssueTrackerProvider.LinkedSet(List.of("#1", "#2"), true), resolved.linked());
       assertTrue(resolved.unread("#2"));
       assertFalse(resolved.unread("#1"));
       assertFalse(resolved.linksNoneOf(List.of("#2")));
@@ -108,7 +108,10 @@ class TicketContextResolverTest {
       var resolved =
           resolver(linking(List.of(), List.of("#2")), 6000).resolve("a", "o", "r", 9, "", 1L);
 
-      assertEquals(new TicketContextResolver.LinkedIssues("", List.of("#2")), resolved);
+      assertEquals(
+          new TicketContextResolver.LinkedIssues(
+              "", new IssueTrackerProvider.LinkedSet(List.of("#2"), true)),
+          resolved);
       assertEquals(
           TicketContextResolver.LinkedIssues.NONE,
           resolver(linking(null, null), 6000).resolve("a", "o", "r", 9, "", 1L));
@@ -145,8 +148,10 @@ class TicketContextResolverTest {
           resolver(new FixedProvider("github", List.of(ticket(1, "Read", ""))), 6000)
               .resolve("a", "o", "r", 9, "", 1L);
 
-      assertNull(resolved.linked());
-      assertFalse(resolved.unread("#2"));
+      assertEquals(IssueTrackerProvider.LinkedSet.NOT_KNOWN, resolved.linked());
+      // An issue not read may still be linked, and none is shown unlinked.
+      assertTrue(resolved.unread("#2"));
+      assertFalse(resolved.unread("#1"));
       assertFalse(resolved.linksNoneOf(List.of("#2")));
     }
   }

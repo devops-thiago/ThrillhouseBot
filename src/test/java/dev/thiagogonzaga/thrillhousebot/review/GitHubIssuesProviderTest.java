@@ -16,7 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -705,14 +705,17 @@ class GitHubIssuesProviderTest {
       var links = provider.links(lookup("Closes #1 Closes #2", false), 3);
 
       assertEquals(List.of("#1", "#3"), keys(links.tickets()));
-      assertEquals(List.of("#1", "#2", "#3"), links.linked());
+      assertEquals(
+          new IssueTrackerProvider.LinkedSet(List.of("#1", "#2", "#3"), true), links.linked());
     }
 
     @Test
     void anIssueTheBranchNameLinksIsInTheLinkedSet() throws Exception {
       graphQl(links("fix/9-thing"));
 
-      assertEquals(List.of("#9"), provider.links(lookup("", true), 3).linked());
+      assertEquals(
+          new IssueTrackerProvider.LinkedSet(List.of("#9"), true),
+          provider.links(lookup("", true), 3).linked());
     }
 
     /**
@@ -724,19 +727,22 @@ class GitHubIssuesProviderTest {
       // The closing references could not be read.
       when(graphQLClient.executeSync(anyString(), any(java.util.Map.class)))
           .thenThrow(new WebApplicationException(502));
-      assertNull(provider.links(lookup("Closes #1", false), 3).linked());
+      assertFalse(provider.links(lookup("Closes #1", false), 3).linked().complete());
       // They came back without the list.
       graphQl("{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\"main\"}}}}");
-      assertNull(provider.links(lookup("Closes #1", false), 3).linked());
+      assertFalse(provider.links(lookup("Closes #1", false), 3).linked().complete());
       // The body filled the cap, so they were not read.
-      assertNull(provider.links(lookup("Closes #1 Closes #2", false), 2).linked());
+      var capped = provider.links(lookup("Closes #1 Closes #2", false), 2).linked();
+      assertFalse(capped.complete());
+      // The links found are still known, so a gap on one of them is not judged unlinked.
+      assertEquals(List.of("#1", "#2"), capped.keys());
       // A link past the candidate cap was left out.
       graphQl(links("main"));
       var body = new StringBuilder();
       for (var i = 1; i <= GitHubIssuesProvider.MAX_CANDIDATES + 1; i++) {
         body.append("Closes #").append(i).append('\n');
       }
-      assertNull(provider.links(lookup(body.toString(), false), 20).linked());
+      assertFalse(provider.links(lookup(body.toString(), false), 20).linked().complete());
     }
 
     @Test
@@ -744,7 +750,7 @@ class GitHubIssuesProviderTest {
       graphQl(links("main", "o/r", "1", "o/r", "42"));
 
       assertEquals(
-          List.of("#1"), provider.links(lookup("Closes #1 Closes #42", false), 3).linked());
+          List.of("#1"), provider.links(lookup("Closes #1 Closes #42", false), 3).linked().keys());
     }
 
     @Test

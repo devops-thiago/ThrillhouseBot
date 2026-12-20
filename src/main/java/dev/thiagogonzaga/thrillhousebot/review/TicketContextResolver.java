@@ -152,42 +152,48 @@ public class TicketContextResolver {
   }
 
   /**
-   * The linked-issue section of a round and the keys of every issue the pull request links, read or
-   * not (#1846).
+   * The linked-issue section of a round and the issues the pull request links, read or not (#1846).
    *
    * @param section the unfenced linked-issue section, {@code ""} when none; its first line holds
    *     the keys of the issues read ({@link #linkedKeys})
-   * @param linked the keys of every issue the pull request is linked to this round, an issue that
-   *     could not be read included; {@code null} when that set is not known
+   * @param linked the issues the pull request was found linked to this round, an issue that could
+   *     not be read included; {@code null} reads as {@link
+   *     IssueTrackerProvider.LinkedSet#NOT_KNOWN}
    */
-  record LinkedIssues(String section, List<String> linked) {
+  record LinkedIssues(String section, IssueTrackerProvider.LinkedSet linked) {
 
-    /** No section, and no linked set known. */
-    static final LinkedIssues NONE = new LinkedIssues("", null);
+    /** No section, and no linked issue known. */
+    static final LinkedIssues NONE = new LinkedIssues("", IssueTrackerProvider.LinkedSet.NOT_KNOWN);
 
     LinkedIssues {
       section = section == null ? "" : section;
-      linked = linked == null ? null : List.copyOf(linked);
+      linked = linked == null ? IssueTrackerProvider.LinkedSet.NOT_KNOWN : linked;
     }
 
     /** {@code section} where every issue the pull request links was read. */
     static LinkedIssues allRead(String section) {
-      return new LinkedIssues(section, linkedKeys(section));
+      return new LinkedIssues(
+          section, new IssueTrackerProvider.LinkedSet(linkedKeys(section), true));
     }
 
     /**
-     * Whether the pull request links none of {@code issues} this round: the set is known and holds
-     * none of them, and neither does the section's own key line.
+     * Whether the pull request links none of {@code issues} this round: the linked set is complete
+     * and holds none of them, and neither does the section's own key line.
      */
     boolean linksNoneOf(Collection<String> issues) {
       var read = linkedKeys(section);
-      return linked != null
-          && issues.stream().noneMatch(issue -> read.contains(issue) || linked.contains(issue));
+      return linked.complete()
+          && issues.stream()
+              .noneMatch(issue -> read.contains(issue) || linked.keys().contains(issue));
     }
 
-    /** Whether the pull request links {@code issue} but it was not read this round. */
+    /**
+     * Whether {@code issue} was not read this round though the pull request links it, or may link
+     * it when the linked set is not complete: its text is not there to check a gap against.
+     */
     boolean unread(String issue) {
-      return linked != null && linked.contains(issue) && !linkedKeys(section).contains(issue);
+      return !linkedKeys(section).contains(issue)
+          && (linked.keys().contains(issue) || !linked.complete());
     }
   }
 
@@ -207,8 +213,11 @@ public class TicketContextResolver {
               new IssueTrackerProvider.TicketLookup(
                   auth, owner, repo, prNumber, prBody, fromBranch, installationId),
               maxIssues);
-      if (links == null || links.tickets().isEmpty()) {
-        return new LinkedIssues("", links == null ? null : links.linked());
+      if (links == null) {
+        return LinkedIssues.NONE;
+      }
+      if (links.tickets().isEmpty()) {
+        return new LinkedIssues("", links.linked());
       }
       var tickets = links.tickets();
       return new LinkedIssues(

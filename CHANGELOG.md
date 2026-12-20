@@ -97,9 +97,9 @@ Check these before you upgrade an existing installation:
   the summary because of a failed read. The issue provider now also reports every issue the pull
   request links, read or not (`IssueTrackerProvider.links`), and the carry drops a gap only when
   the pull request links none of the issues it names. A gap on a linked issue that was not read
-  stays and is not checked against issue text the round does not have. When the linked set cannot
-  be told (the closing references could not be read, the PR body's links fill the issue cap, or a
-  link is past the candidate cap), every gap stays. A gap whose issue was unlinked still leaves.
+  stays and is not checked against issue text the round does not have. When the linked set may be
+  incomplete (the closing references could not be read, the PR body's links fill the issue cap, or
+  a link is past the candidate cap), every gap stays. A gap whose issue was unlinked still leaves.
 
 - **A comment mixing `resolved` and `declined` directives no longer clears the declined findings**
   (#1725): `FollowUpAnalyzer.ConversationDirectives` now partitions a PR conversation comment

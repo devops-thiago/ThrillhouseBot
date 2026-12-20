@@ -383,7 +383,7 @@ public class SummaryCall {
             ctx.conversationComments(),
             botIdentity,
             new TicketContextResolver.LinkedIssues(
-                promptInputs.linkedIssues(), promptInputs.linkedIssueKeys()),
+                promptInputs.linkedIssues(), promptInputs.linkedIssueSet()),
             PromptTemplateEscaper.unfence(promptInputs.prContext()),
             ctx.previousRoundHeadUnchanged(),
             ctx.priorAiResponses())

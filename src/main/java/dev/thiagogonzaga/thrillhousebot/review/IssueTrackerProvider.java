@@ -41,27 +41,45 @@ public interface IssueTrackerProvider {
   List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit);
 
   /**
-   * The {@link #linkedTickets} together with the keys of every ticket the pull request is linked
-   * to, read or not (#1846): a ticket that could not be read this round is still linked. A provider
-   * that cannot tell its whole linked set reports it as not known, which is the default. Never
+   * The {@link #linkedTickets} together with every ticket the pull request is linked to, read or
+   * not (#1846): a ticket that could not be read this round is still linked. A provider that cannot
+   * tell its linked set reports it as {@link LinkedSet#NOT_KNOWN}, which is the default. Never
    * throws.
    */
   default Links links(TicketLookup lookup, int limit) {
-    return new Links(linkedTickets(lookup, limit), null);
+    return new Links(linkedTickets(lookup, limit), LinkedSet.NOT_KNOWN);
   }
 
   /**
-   * The tickets read for a pull request and the keys of every ticket it is linked to.
+   * The tickets read for a pull request and the tickets it is linked to.
    *
    * @param tickets the tickets read, as {@link #linkedTickets} returns them
-   * @param linked the keys of every linked ticket, read or not, in the form {@link
-   *     LinkedTicket#key} takes; {@code null} when the provider could not tell the whole set, as
-   *     when a source of links could not be read
+   * @param linked the tickets the pull request is linked to, read or not; {@code null} reads as
+   *     {@link LinkedSet#NOT_KNOWN}
    */
-  record Links(List<LinkedTicket> tickets, List<String> linked) {
+  record Links(List<LinkedTicket> tickets, LinkedSet linked) {
     public Links {
       tickets = tickets == null ? List.of() : List.copyOf(tickets);
-      linked = linked == null ? null : List.copyOf(linked);
+      linked = linked == null ? LinkedSet.NOT_KNOWN : linked;
+    }
+  }
+
+  /**
+   * The keys of the tickets a pull request was found linked to, read or not, and whether they are
+   * all of them.
+   *
+   * @param keys the keys found, in the form {@link LinkedTicket#key} takes; {@code null} reads as
+   *     none
+   * @param complete whether {@code keys} are every ticket the pull request links; {@code false}
+   *     when a source of links could not be read or a link was left out for a cap
+   */
+  record LinkedSet(List<String> keys, boolean complete) {
+
+    /** No key known, and more may be linked. */
+    public static final LinkedSet NOT_KNOWN = new LinkedSet(List.of(), false);
+
+    public LinkedSet {
+      keys = keys == null ? List.of() : List.copyOf(keys);
     }
   }
 

@@ -425,15 +425,26 @@ class DescriptionGapCarryoverTest {
       assertEquals(
           gaps,
           DescriptionGapCarryover.stillLinked(
-              gaps, new TicketContextResolver.LinkedIssues(section, List.of("#200", "#113"))));
+              gaps, new TicketContextResolver.LinkedIssues(section, complete("#200", "#113"))));
       assertEquals(
           gaps,
           DescriptionGapCarryover.stillLinked(
               gaps, new TicketContextResolver.LinkedIssues(section, null)));
       assertEquals(
+          gaps,
+          DescriptionGapCarryover.stillLinked(
+              gaps,
+              new TicketContextResolver.LinkedIssues(
+                  section, new IssueTrackerProvider.LinkedSet(List.of("#200"), false))));
+      assertEquals(
           List.of(TTL_GAP),
           DescriptionGapCarryover.stillLinked(
-              gaps, new TicketContextResolver.LinkedIssues(section, List.of("#200"))));
+              gaps, new TicketContextResolver.LinkedIssues(section, complete("#200"))));
+    }
+
+    /** A linked set holding every issue the pull request links. */
+    private static IssueTrackerProvider.LinkedSet complete(String... keys) {
+      return new IssueTrackerProvider.LinkedSet(List.of(keys), true);
     }
 
     /** A round that read exactly the issues {@code keys}, every one the pull request links. */
@@ -489,7 +500,13 @@ class DescriptionGapCarryoverTest {
       return List.of(summaryComment(body.append("\n### Changes Overview\n").toString()));
     }
 
+    /** The carry where the pull request links all of {@code linked}; none known for null. */
     private static DescriptionGapCarryover.Carry carry(List<String> linked, String... gaps) {
+      return carry(linked == null ? null : new IssueTrackerProvider.LinkedSet(linked, true), gaps);
+    }
+
+    private static DescriptionGapCarryover.Carry carry(
+        IssueTrackerProvider.LinkedSet linked, String... gaps) {
       return DescriptionGapCarryover.of(
           listing(gaps),
           BOT,
@@ -530,7 +547,60 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void everyGapStaysWhenTheLinkedSetIsNotKnown() {
-      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry(null, GAP_122, DESCRIPTION_GAP).gaps());
+      var carry = carry((IssueTrackerProvider.LinkedSet) null, GAP_122, DESCRIPTION_GAP);
+
+      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.gaps());
+      assertEquals(
+          List.of(GAP_122, DESCRIPTION_GAP),
+          carry.apply(summary(List.of(), List.of())).descriptionGaps());
+      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.apply(null).descriptionGaps());
+    }
+
+    /**
+     * A set that is not complete still keeps a gap whether its issue is among the links found or
+     * not, and holds neither to text the round lacks.
+     */
+    @Test
+    void aSetThatIsNotCompleteKeepsTheGapThroughTheScreen() {
+      for (var found : List.of(List.of("#120", "#122"), List.of("#120"))) {
+        var carry = carry(new IssueTrackerProvider.LinkedSet(found, false), GAP_122, QUOTED_122);
+
+        assertEquals(List.of(GAP_122, QUOTED_122), carry.gaps(), found.toString());
+        assertEquals(
+            List.of(GAP_122, QUOTED_122),
+            carry.apply(summary(List.of(), List.of())).descriptionGaps(),
+            found.toString());
+      }
+    }
+
+    /** The next round reads the gap back from the rendered summary, with #122 still unread. */
+    @Test
+    void theUnreadIssuesGapIsRenderedAndReadBackNextRound() {
+      var round1 =
+          new PrSummaryGenerator(false)
+              .generate(
+                  1,
+                  1,
+                  0,
+                  List.of(),
+                  new CiFailureOverview.Overview(
+                      carry(List.of("#120", "#122"), GAP_122).apply(summary(List.of(), List.of())),
+                      ""),
+                  ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+                      .build(),
+                  PrSummaryGenerator.DescriptionSources.builder().linkedIssues(READ_120).build());
+
+      assertEquals(List.of(GAP_122), DescriptionGapCarryover.listedGaps(round1));
+      var round2 =
+          DescriptionGapCarryover.of(
+              List.of(summaryComment(round1)),
+              BOT,
+              new TicketContextResolver.LinkedIssues(
+                  READ_120, new IssueTrackerProvider.LinkedSet(List.of("#120", "#122"), true)),
+              PR_TEXT,
+              false,
+              List.of());
+      assertEquals(List.of(GAP_122), round2.gaps());
     }
 
     @Test

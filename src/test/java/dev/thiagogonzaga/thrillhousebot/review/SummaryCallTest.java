@@ -163,8 +163,13 @@ class SummaryCallTest {
         - [ ] reject request bodies over the limit with 413
         """;
     var unread =
-        inputs().toBuilder().linkedIssues(section).linkedIssueKeys(List.of("#120", "#122"));
-    var unlinked = inputs().toBuilder().linkedIssues(section).linkedIssueKeys(List.of("#120"));
+        inputs().toBuilder()
+            .linkedIssues(section)
+            .linkedIssueSet(new IssueTrackerProvider.LinkedSet(List.of("#120", "#122"), true));
+    var unlinked =
+        inputs().toBuilder()
+            .linkedIssues(section)
+            .linkedIssueSet(new IssueTrackerProvider.LinkedSet(List.of("#120"), true));
 
     var kept =
         summaryCall().summarySkippedAtCallCap(session(), oneFinding(), plan(), ctx, unread.build());

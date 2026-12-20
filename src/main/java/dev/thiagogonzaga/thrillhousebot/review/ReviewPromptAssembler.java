@@ -207,7 +207,7 @@ public class ReviewPromptAssembler {
         // swaps in each batch's own; budgeting off, the one call reviews exactly these files.
         .reviewSystemPrompt(dimensionRouter.systemPromptFor(ctx.reviewableFiles()))
         .linkedIssues(linkedIssues)
-        .linkedIssueKeys(extra.linkedIssues().linked())
+        .linkedIssueSet(extra.linkedIssues().linked())
         .build();
   }
 
