@@ -89,21 +89,22 @@ import java.util.stream.Stream;
  * or "justamente"), and only then, so "como parâmetro" and "conforme o RFC 7231" open nothing and
  * the article "as" is no clause break. After a verb of explaining or showing ("explica", "mostra",
  * "documenta", "detalha", "ilustra", "demonstra", "descreve"), "como", paired or not ("exatamente
- * como"), asks how and leads into nothing. A negation keeps the sentence when it governs the verb
- * the lead attaches to, so not across an "e" or "mas" followed by a second verb; an "e" before a
- * noun phrase ("e o limite") stays inside the negation. A cut that would leave a lone word, an
- * explaining verb, "para" and an infinitive, or the antecedent of a comparison ("na forma", "da
- * mesma forma", "desse jeito") drops the sentence instead. A partitive with a partial quantifier
- * before a generic head ("none of the features", "nearly all of the features", "parte das
- * mudanças") claims nothing whole and stays, while "each of", "both of" or "the rest of" is the
- * claim. Free-relative claims such as "what was asked in issue #N" and "everything the issue
- * requires" are cut. A capitalized one-letter label such as "module A" is not a dangling article.
- * Bare {@code body}, {@code title} and {@code description} name a source only immediately after
- * {@code the} or {@code its}; otherwise the source needs PR or issue context. Facts holding an
- * unclosed parenthesis do not stand on their own, so the sentence goes; when it was the first one
- * with a sentence after it the paragraph is opened by a lead computed from the changed files
- * ({@link PurposeLead}). Nothing else in the summary is touched: findings, gaps and file summaries
- * are carried through as they were.
+ * como"), asks how and leads into nothing. A negation anywhere in the clause before the lead keeps
+ * the sentence, even across an "e" or "mas" that coordinates a second verb, where English cuts: a
+ * known difference, since keeping a claim is safer than posting a denial the author never wrote. A
+ * cut that would leave a lone word, "para" and one of a closed list of infinitives ("para
+ * explicar", "para cobrir"), or a determiner and "forma", "jeito", "modo" or "maneira" running
+ * straight into the cut "como" ("na forma como", "desse jeito como") drops the sentence instead. A
+ * partitive before a generic head claims nothing whole and stays ("none of", "two of", "the
+ * majority of", "nearly all of the features"), unless its quantifier covers the whole list ("all
+ * of", "each of", "both of", "every one of", "the rest of"). Free-relative claims such as "what was
+ * asked in issue #N" and "everything the issue requires" are cut. A capitalized one-letter label
+ * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
+ * description} name a source only immediately after {@code the} or {@code its}; otherwise the
+ * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
+ * own, so the sentence goes; when it was the first one with a sentence after it the paragraph is
+ * opened by a lead computed from the changed files ({@link PurposeLead}). Nothing else in the
+ * summary is touched: findings, gaps and file summaries are carried through as they were.
  */
 final class PurposeConformity {
 
@@ -362,8 +363,7 @@ final class PurposeConformity {
   /**
    * The verbs of explaining or showing after which "como" asks how ("Explica como a issue pede")
    * and leads into no claim: "explicar", "mostrar", "documentar", "detalhar", "ilustrar",
-   * "demonstrar" and "descrever", each in its third person, infinitive and gerund. Facts ending on
-   * one of them are a fragment.
+   * "demonstrar" and "descrever", each in its third person, infinitive and gerund.
    */
   private static final Set<String> PORTUGUESE_EXPLAINING_VERBS =
       Stream.concat(
@@ -389,50 +389,45 @@ final class PurposeConformity {
           "seu");
 
   /**
-   * In a pt-BR review, the "e" or "mas" that may coordinate a second verb, after which a negation
-   * of the first no longer governs a claim ("Não altera a API e implementa a taxa como a issue
-   * pede"). It does so only when no noun phrase opens after it ({@link
-   * #PORTUGUESE_NOUN_PHRASE_OPENERS}): "Não implementa a taxa e o limite" negates both.
+   * The quantifiers of an English partitive that cover the whole list ("all of", "each of", "the
+   * rest of"), after which a generic head is still the claim. Any other partitive ("none of", "two
+   * of", "the majority of", "a list of") may select part of it, so the sentence stays.
    */
-  private static final Pattern PORTUGUESE_COORDINATOR =
-      Pattern.compile(AFTER_SPACE + "(?:e|mas)" + SPACE, Pattern.CASE_INSENSITIVE);
-
-  /** The words that open a Portuguese noun phrase: articles, possessives, demonstratives. */
-  private static final Set<String> PORTUGUESE_NOUN_PHRASE_OPENERS =
+  private static final Set<String> WHOLE_LIST_QUANTIFIERS =
       Set.of(
-          "o", "a", "os", "as", "um", "uma", "uns", "umas", "seu", "sua", "seus", "suas", "meu",
-          "minha", "meus", "minhas", "nosso", "nossa", "nossos", "nossas", "este", "esta", "estes",
-          "estas", "esse", "essa", "esses", "essas", "aquele", "aquela", "aqueles", "aquelas",
-          "todo", "toda", "todos", "todas", "cada", "outro", "outra", "outros", "outras", "dois",
-          "duas", "três", "vários", "várias", "algum", "alguma", "alguns", "algumas");
-
-  /**
-   * The quantifiers of an English partitive that select part of a list ("none of", "some of", "a
-   * few of"), so a generic head after them claims nothing whole. Any other word before "of"
-   * ("each", "both", "the rest", "every one") covers the whole list and is the claim.
-   */
-  private static final Set<String> PARTIAL_QUANTIFIERS =
-      Set.of(
-          "none",
-          "some",
-          "part",
-          "parts",
-          "half",
-          "most",
-          "one",
-          "few",
-          "several",
-          "many",
-          "any",
-          "couple",
-          "handful",
-          "subset",
-          "portion",
-          "fraction",
-          "minority");
+          "all",
+          "each",
+          "both",
+          "each one",
+          "every one",
+          "every single one",
+          "the rest",
+          "the whole",
+          "the entire set");
 
   /** The words that make "all of" partial: "not all of", "nearly all of", "almost all of". */
   private static final Set<String> ALL_SOFTENERS = Set.of("not", "nearly", "almost");
+
+  /**
+   * The infinitives of a purpose ("para explicar", "para cobrir") that leave facts with no object
+   * once the "como" after them is cut. A closed list: "para exportar" or "para Docker" stand.
+   */
+  private static final Set<String> PORTUGUESE_DANGLING_INFINITIVES =
+      Set.of(
+          "explicar",
+          "mostrar",
+          "documentar",
+          "detalhar",
+          "ilustrar",
+          "demonstrar",
+          "descrever",
+          "cobrir");
+
+  /** A "como", paired or not, that opens the cut clause: "como", "exatamente como". */
+  private static final Pattern PORTUGUESE_COMO_LEAD =
+      Pattern.compile(
+          "(?:(?:tal|bem|assim|exatamente|justamente)" + SPACE + ")?como\\b",
+          Pattern.CASE_INSENSITIVE);
 
   /** A word, as the generic heads are read: letters, digits and the joiners a name may hold. */
   private static final Pattern TAIL_WORD = Pattern.compile("[\\p{L}\\p{N}_'’-]++");
@@ -604,9 +599,9 @@ final class PurposeConformity {
    * A closed list of generic heads: a determiner and noun ({@code phrases}), with an optional word
    * before them ({@code leaders}, "all the features") and an optional relative pronoun after them
    * ({@code relatives}, "the features that"). A partitive before them ({@code partitives}, "none
-   * of", "some of", "part of the features") selects a part and claims nothing whole when its
-   * quantifier is partial ({@link #PARTIAL_QUANTIFIERS}); "all of", "each of" or "the rest of" is
-   * still the whole list.
+   * of", "two of", "the majority of the features") may select a part and claims nothing whole,
+   * unless its quantifier covers the whole list ({@link #WHOLE_LIST_QUANTIFIERS}: "all of", "each
+   * of", "the rest of").
    */
   private record GenericHeads(
       Set<String> phrases, Set<String> leaders, Set<String> partitives, Set<String> relatives) {
@@ -626,24 +621,29 @@ final class PurposeConformity {
         return -1;
       }
       if (n > 2 && partitives.contains(word(text, words.get(n - 3)))) {
-        return n > 3 && !partial(text, words, n - 4) ? words.get(n - 4)[0] : -1;
+        return n > 3 && wholeList(text, words, n - 4) ? words.get(n - 4)[0] : -1;
       }
       var start = words.get(n - 2)[0];
       return n > 2 && leaders.contains(word(text, words.get(n - 3))) ? words.get(n - 3)[0] : start;
     }
 
     /**
-     * Whether the quantifier at {@code at} selects part of the list: one of {@link
-     * #PARTIAL_QUANTIFIERS} ("one" but not "every one"), or "all" after {@link #ALL_SOFTENERS}.
+     * Whether the quantifier ending at {@code at} covers the whole list: one of {@link
+     * #WHOLE_LIST_QUANTIFIERS} of up to three words, "all" not after {@link #ALL_SOFTENERS}.
      */
-    private static boolean partial(String text, List<int[]> words, int at) {
-      var quantifier = word(text, words.get(at));
+    private static boolean wholeList(String text, List<int[]> words, int at) {
+      var phrase = word(text, words.get(at));
       var before = at > 0 ? word(text, words.get(at - 1)) : "";
-      if ("one".equals(quantifier)) {
-        return !"every".equals(before);
+      if ("all".equals(phrase)) {
+        return !ALL_SOFTENERS.contains(before);
       }
-      return PARTIAL_QUANTIFIERS.contains(quantifier)
-          || ("all".equals(quantifier) && ALL_SOFTENERS.contains(before));
+      for (int from = at - 1; from >= Math.max(0, at - 2); from--) {
+        if (WHOLE_LIST_QUANTIFIERS.contains(phrase)) {
+          return true;
+        }
+        phrase = word(text, words.get(from)) + " " + phrase;
+      }
+      return WHOLE_LIST_QUANTIFIERS.contains(phrase);
     }
 
     static String word(String text, int[] span) {
@@ -651,14 +651,14 @@ final class PurposeConformity {
     }
 
     /**
-     * The spans of the last six words of {@code text} that only spaces separate from each other and
-     * from its end; none when anything else follows the last word.
+     * The spans of the last seven words of {@code text} that only spaces separate from each other
+     * and from its end; none when anything else follows the last word.
      */
     static List<int[]> tailWords(String text) {
       var spans = new ArrayList<int[]>();
       var words = TAIL_WORD.matcher(text);
       while (words.find()) {
-        if (spans.size() == 6) {
+        if (spans.size() == 7) {
           spans.removeFirst();
         }
         spans.add(new int[] {words.start(), words.end()});
@@ -789,7 +789,7 @@ final class PurposeConformity {
     factsEnd = TRAILING_BREAK.matcher(sentence.substring(0, factsEnd)).replaceFirst("").length();
     var facts = sentence.substring(0, factsEnd);
     if (!stands(facts)
-        || isFragment(facts, language)
+        || isFragment(facts, language, runsIntoComo(masked, factsEnd, clauseStart))
         || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
       return null;
     }
@@ -839,8 +839,9 @@ final class PurposeConformity {
   /**
    * Whether a negation governs {@code claim}, whose clause starts at {@code clauseStart}. In an
    * English review a claim led by "as" or "like" is negated only by what stands right before that
-   * word; in a pt-BR review a negation in the clause before the lead governs it unless an "e" or
-   * "mas" coordinating a second verb stands between them.
+   * word; in a pt-BR review a negation anywhere in the clause before the lead governs it, even
+   * across an "e" or "mas" that coordinates a second verb (a known difference from English, which
+   * cuts there: keeping a claim is safer than posting a denial the author never wrote).
    */
   private static boolean claimNegated(
       String masked, Claim claim, int clauseStart, String language) {
@@ -851,7 +852,7 @@ final class PurposeConformity {
     var clause =
         masked.substring(Math.max(0, negationScopeStart(masked, leadAt, language)), leadAt);
     if (ReviewLanguage.isPortuguese(language)) {
-      return negates(clause.substring(Math.max(0, coordinatedVerb(clause))), language);
+      return negates(clause, language);
     }
     return endsWithMatch(AS_LEAD_NEGATION, clause) || endsWithMatch(PREPOSITIONAL_NEGATION, clause);
   }
@@ -1151,28 +1152,6 @@ final class PurposeConformity {
     return at;
   }
 
-  /**
-   * Where the last "e" or "mas" of {@code clause} that coordinates a second verb starts: one after
-   * which no noun phrase opens; {@code -1} when there is none.
-   */
-  private static int coordinatedVerb(String clause) {
-    var at = -1;
-    var coordinators = PORTUGUESE_COORDINATOR.matcher(clause);
-    while (coordinators.find()) {
-      var next = TAIL_WORD.matcher(clause).region(coordinators.end(), clause.length());
-      if (next.lookingAt() && !opensNounPhrase(next.group())) {
-        at = coordinators.start();
-      }
-    }
-    return at;
-  }
-
-  /** Whether {@code word} opens a Portuguese noun phrase: an opener or a numeral. */
-  private static boolean opensNounPhrase(String word) {
-    var lower = Normalizer.normalize(word, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
-    return PORTUGUESE_NOUN_PHRASE_OPENERS.contains(lower) || Character.isDigit(lower.charAt(0));
-  }
-
   /** Where the last match of {@code pattern} before {@code end} starts; {@code -1} if none. */
   private static int lastStart(Pattern pattern, String text, int end) {
     var at = -1;
@@ -1188,7 +1167,7 @@ final class PurposeConformity {
    * ("Implementa"), or in a pt-BR review the antecedent of a comparison whose "como" was cut ("… da
    * mesma forma").
    */
-  private static boolean isFragment(String facts, String language) {
+  private static boolean isFragment(String facts, String language, boolean beforeComo) {
     var nouns = Normalizer.normalize(codeSpansAsNounTokens(facts), Normalizer.Form.NFC);
     if (TAIL_WORD.matcher(nouns).results().limit(2).count() < 2) {
       return true;
@@ -1200,15 +1179,20 @@ final class PurposeConformity {
     }
     var last = GenericHeads.word(nouns, words.get(n - 1));
     var before = GenericHeads.word(nouns, words.get(n - 2));
-    return PORTUGUESE_EXPLAINING_VERBS.contains(last)
-        || ("para".equals(before) && isInfinitive(last))
-        || (PORTUGUESE_COMPARISON_NOUNS.contains(last)
+    return ("para".equals(before) && PORTUGUESE_DANGLING_INFINITIVES.contains(last))
+        || (beforeComo
+            && PORTUGUESE_COMPARISON_NOUNS.contains(last)
             && PORTUGUESE_COMPARISON_DETERMINERS.contains(before));
   }
 
-  /** Whether {@code word} has an infinitive's ending, read after "para": "cobrir", "pôr". */
-  private static boolean isInfinitive(String word) {
-    return Stream.of("ar", "er", "ir", "ôr").anyMatch(word::endsWith);
+  /**
+   * Whether the facts ending at {@code factsEnd} run straight into a "como" that opens the cut
+   * clause at {@code clauseStart}, with no punctuation between: "na forma como a issue pede".
+   */
+  private static boolean runsIntoComo(String masked, int factsEnd, int clauseStart) {
+    return factsEnd <= clauseStart
+        && masked.substring(factsEnd, clauseStart).isBlank()
+        && PORTUGUESE_COMO_LEAD.matcher(masked).region(clauseStart, masked.length()).lookingAt();
   }
 
   /**

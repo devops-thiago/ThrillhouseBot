@@ -29,6 +29,7 @@ import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -634,7 +635,19 @@ class PurposeConformityTest {
         "It implements a few of the features the issue lists.",
         "It implements not all of the features the issue lists.",
         "It implements nearly all of the features the issue lists.",
-        "It implements almost all of the features that the issue lists."
+        "It implements almost all of the features that the issue lists.",
+        "It implements two of the features the issue lists.",
+        "It implements 2 of the features the issue lists.",
+        "It implements three of the features the issue lists.",
+        "It implements only two of the features the issue lists.",
+        "It implements the majority of the features the issue lists.",
+        "It implements a number of the features the issue lists.",
+        "It implements a third of the features the issue lists.",
+        "It implements a lot of the features the issue lists.",
+        "It implements lots of the features the issue lists.",
+        "It implements a bunch of the features the issue lists.",
+        "It implements various of the features the issue lists.",
+        "It implements a list of the features the issue lists."
       })
   void aPartitiveBeforeAGenericHeadIsKept(String purpose) {
     var summary = answer(purpose);
@@ -652,7 +665,10 @@ class PurposeConformityTest {
         "It implements both of the requirements the issue lists.",
         "It implements every one of the features the issue lists.",
         "It implements the rest of the features the issue lists.",
-        "It implements a list of the features the issue lists."
+        "It implements each one of the features the issue lists.",
+        "It implements every single one of the features that the issue lists.",
+        "It implements the whole of the features the issue lists.",
+        "It implements the entire set of the features the issue lists."
       })
   void aWholeListQuantifierBeforeAGenericHeadTakesTheSentence(String purpose) {
     assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
@@ -701,7 +717,7 @@ class PurposeConformityTest {
         "Implementa a taxa na forma como a issue pede.",
         "Implementa a taxa pela forma como a issue pede.",
         "Usa a forma como a issue pede.",
-        "Implementa a taxa desse jeito, como a issue pede.",
+        "Implementa a taxa desse jeito como a issue pede.",
         "Atualiza o README para explicar, conforme a issue pede.",
         "Atualiza o README para cobrir, conforme a issue pede."
       })
@@ -753,6 +769,37 @@ class PurposeConformityTest {
             .prPurpose());
   }
 
+  /**
+   * Only a closed list of infinitives after "para" ("para explicar", "para cobrir"), and a
+   * comparison noun right before the "como" that was cut, make a fragment; other facts keep the
+   * clean cut.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Adiciona suporte para Docker, como a issue pede.|Adiciona suporte para Docker.",
+        "Adiciona suporte para Docker como a issue pede.|Adiciona suporte para Docker.",
+        "Adiciona suporte para Angular, como a issue pede.|Adiciona suporte para Angular.",
+        "Adiciona suporte para integer, como a issue pede.|Adiciona suporte para integer.",
+        "Adiciona suporte para celular, como a issue pede.|Adiciona suporte para celular.",
+        "Adiciona suporte para Dakar como a issue pede.|Adiciona suporte para Dakar.",
+        "Adiciona um botão para exportar, como a issue pede.|Adiciona um botão para exportar.",
+        "Adiciona um botão para exportar como a issue pede.|Adiciona um botão para exportar.",
+        "Ativa o modo, conforme pedido na issue.|Ativa o modo.",
+        "Corrige a forma, como a issue pede.|Corrige a forma.",
+        "Altera o modo — como pede a issue #3.|Altera o modo.",
+        "Ativa o modo conforme pedido na issue.|Ativa o modo.",
+        "Corrige o bug e o documenta, como a issue pede.|Corrige o bug e o documenta.",
+        "Adiciona a taxa e documenta, conforme a issue pede.|Adiciona a taxa e documenta.",
+        "Implementa a taxa de outra forma como a issue pede.|Implementa a taxa de outra forma."
+      })
+  void aPortugueseCutOutsideTheFragmentListsKeepsItsFacts(String purpose, String facts) {
+    assertEquals(
+        facts,
+        PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
   /** In English too a lone verb is no sentence. */
   @Test
   void factsThatAreALoneWordTakeTheSentence() {
@@ -763,27 +810,36 @@ class PurposeConformityTest {
   }
 
   /**
-   * A pt-BR negation keeps the sentence only when it governs the verb the lead attaches to: an "e"
-   * or "mas" between them opens a clause of its own, as in English.
+   * A pt-BR negation anywhere in the clause before the lead keeps the sentence, as on main, even
+   * when an "e" or "mas" coordinates a second verb. English cuts "It does not change the API and
+   * implements the fee as the issue asks." to its facts: a known difference, kept because keeping a
+   * claim is safer than posting a denial the author never wrote.
    */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Não altera a API e implementa a taxa como a issue pede.",
+        "Não altera a API mas implementa a taxa conforme pedido na issue #289.",
+        "Não implementa a taxa e limites como a issue pede.",
+        "Não implementa a taxa e o limite como a issue pede.",
+        "Não implementa a taxa e o limite conforme pedido na issue.",
+        "Não implementa o cache e a taxa como pede a issue.",
+        "Não implementa a taxa e Redis como a issue pede.",
+        "Não implementa a taxa e cache como a issue pede.",
+        "Não implementa a taxa e quaisquer limites como a issue pede.",
+        "Não implementa a taxa e três limites como a issue pede.",
+        "Não implementa a taxa e tre\u0302s limites como a issue pede.",
+        "Não implementa cache e retry como a issue pede.",
+        "Não implementa a taxa e o que foi pedido na issue #289."
+      })
+  void aPortugueseNegationAnywhereBeforeTheLeadKeepsTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
   @Test
-  void aPortugueseNegationOfAnEarlierCoordinateVerbDoesNotGovernTheClaim() {
-    assertEquals(
-        "Não altera a API e implementa a taxa.",
-        PurposeConformity.screen(
-                answer("Não altera a API e implementa a taxa como a issue pede."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
-    assertEquals(
-        "Não altera a API mas implementa a taxa.",
-        PurposeConformity.screen(
-                answer("Não altera a API mas implementa a taxa conforme pedido na issue #289."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
+  void anEnglishNegationOfAnEarlierCoordinateVerbDoesNotGovernTheClaim() {
     assertEquals(
         "It does not change the API and implements the fee.",
         PurposeConformity.screen(
@@ -791,21 +847,6 @@ class PurposeConformityTest {
                 true,
                 PATHS)
             .prPurpose());
-    for (var nounPhrase :
-        List.of(
-            "Não implementa a taxa e o limite como a issue pede.",
-            "Não implementa a taxa e o limite conforme pedido na issue.",
-            "Não implementa o cache e a taxa como pede a issue.",
-            "Não implementa a taxa e seus limites como a issue pede.",
-            "Não implementa a taxa e 2 limites como a issue pede.",
-            "Não implementa a taxa e `fee_cap` como a issue pede.")) {
-      var kept = answer(nounPhrase);
-      assertSame(kept, PurposeConformity.screen(kept, true, PATHS, ReviewLanguage.PT_BR));
-    }
-    var negatedFreeRelative = answer("Não implementa a taxa e o que foi pedido na issue #289.");
-    assertSame(
-        negatedFreeRelative,
-        PurposeConformity.screen(negatedFreeRelative, true, PATHS, ReviewLanguage.PT_BR));
   }
 
   /** A pt-BR cut through a "como" with a facts clause before it keeps those facts. */
