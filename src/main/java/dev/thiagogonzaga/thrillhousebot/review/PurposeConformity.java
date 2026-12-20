@@ -93,18 +93,19 @@ import java.util.stream.Stream;
  * the sentence, even across an "e" or "mas" that coordinates a second verb, where English cuts: a
  * known difference, since keeping a claim is safer than posting a denial the author never wrote. A
  * cut that would leave a lone word, "para" and one of a closed list of infinitives ("para
- * explicar", "para cobrir"), or a determiner and "forma", "jeito", "modo" or "maneira" running
- * straight into the cut "como" ("na forma como", "desse jeito como") drops the sentence instead. A
- * partitive before a generic head claims nothing whole and stays ("none of", "two of", "the
- * majority of", "nearly all of the features"), unless its quantifier covers the whole list ("all
- * of", "each of", "both of", "every one of", "the rest of"). Free-relative claims such as "what was
- * asked in issue #N" and "everything the issue requires" are cut. A capitalized one-letter label
- * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
- * description} name a source only immediately after {@code the} or {@code its}; otherwise the
- * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
- * own, so the sentence goes; when it was the first one with a sentence after it the paragraph is
- * opened by a lead computed from the changed files ({@link PurposeLead}). Nothing else in the
- * summary is touched: findings, gaps and file summaries are carried through as they were.
+ * explicar", "para cobrir"), or a preposition contraction and "forma", "jeito", "modo" or "maneira"
+ * running straight into the cut "como" ("na forma como", "desse jeito como", "da mesma forma como")
+ * drops the sentence instead; after a bare article the noun is a direct object and stands
+ * ("Implementa o modo"). A partitive before a generic head claims nothing whole and stays ("none
+ * of", "two of", "the majority of", "nearly all of the features"), unless its quantifier covers the
+ * whole list ("all of", "each of", "both of", "every one of", "the rest of"). Free-relative claims
+ * such as "what was asked in issue #N" and "everything the issue requires" are cut. A capitalized
+ * one-letter label such as "module A" is not a dangling article. Bare {@code body}, {@code title}
+ * and {@code description} name a source only immediately after {@code the} or {@code its};
+ * otherwise the source needs PR or issue context. Facts holding an unclosed parenthesis do not
+ * stand on their own, so the sentence goes; when it was the first one with a sentence after it the
+ * paragraph is opened by a lead computed from the changed files ({@link PurposeLead}). Nothing else
+ * in the summary is touched: findings, gaps and file summaries are carried through as they were.
  */
 final class PurposeConformity {
 
@@ -377,16 +378,18 @@ final class PurposeConformity {
       Set.of("forma", "jeito", "modo", "maneira");
 
   /**
-   * What stands before such a noun when it is the antecedent: an article, a contraction with one or
-   * a demonstrative ("na forma", "pela forma", "desse jeito", "da mesma forma"). "de outra forma"
-   * is a manner of its own and stands.
+   * The preposition contractions before such a noun that make it the antecedent of the cut "como"
+   * ("na forma como", "pela forma como", "desta forma como", "da mesma forma como"). A bare article
+   * or demonstrative makes it a direct object ("Implementa o modo", "Usa essa forma"), which
+   * stands, and so does "de outra forma".
    */
-  private static final Set<String> PORTUGUESE_COMPARISON_DETERMINERS =
+  private static final Set<String> PORTUGUESE_COMPARISON_CONTRACTIONS =
       Set.of(
-          "a", "o", "as", "os", "à", "ao", "na", "no", "nas", "nos", "da", "do", "das", "dos", "de",
-          "pela", "pelo", "pelas", "pelos", "uma", "um", "essa", "esse", "esta", "este", "dessa",
-          "desse", "desta", "deste", "nessa", "nesse", "nesta", "neste", "mesma", "mesmo", "sua",
-          "seu");
+          "na", "no", "nas", "nos", "pela", "pelo", "pelas", "pelos", "da", "do", "das", "dos",
+          "de", "à", "ao", "desse", "dessa", "deste", "desta", "nesse", "nessa", "neste", "nesta");
+
+  /** "mesma" or "mesmo", an antecedent only after a contraction: "da mesma forma". */
+  private static final Set<String> PORTUGUESE_SAME = Set.of("mesma", "mesmo");
 
   /**
    * The quantifiers of an English partitive that cover the whole list ("all of", "each of", "the
@@ -1179,10 +1182,18 @@ final class PurposeConformity {
     }
     var last = GenericHeads.word(nouns, words.get(n - 1));
     var before = GenericHeads.word(nouns, words.get(n - 2));
-    return ("para".equals(before) && PORTUGUESE_DANGLING_INFINITIVES.contains(last))
-        || (beforeComo
-            && PORTUGUESE_COMPARISON_NOUNS.contains(last)
-            && PORTUGUESE_COMPARISON_DETERMINERS.contains(before));
+    if ("para".equals(before) && PORTUGUESE_DANGLING_INFINITIVES.contains(last)) {
+      return true;
+    }
+    if (!beforeComo || !PORTUGUESE_COMPARISON_NOUNS.contains(last)) {
+      return false;
+    }
+    if (PORTUGUESE_SAME.contains(before)) {
+      return n > 2
+          && PORTUGUESE_COMPARISON_CONTRACTIONS.contains(
+              GenericHeads.word(nouns, words.get(n - 3)));
+    }
+    return PORTUGUESE_COMPARISON_CONTRACTIONS.contains(before);
   }
 
   /**

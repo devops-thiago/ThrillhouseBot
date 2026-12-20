@@ -716,7 +716,8 @@ class PurposeConformityTest {
         "Implementa a taxa da mesma maneira como a issue pede.",
         "Implementa a taxa na forma como a issue pede.",
         "Implementa a taxa pela forma como a issue pede.",
-        "Usa a forma como a issue pede.",
+        "Implementa a taxa desta forma como a issue pede.",
+        "Implementa a taxa do mesmo jeito como a issue pede.",
         "Implementa a taxa desse jeito como a issue pede.",
         "Atualiza o README para explicar, conforme a issue pede.",
         "Atualiza o README para cobrir, conforme a issue pede."
@@ -792,7 +793,14 @@ class PurposeConformityTest {
         "Ativa o modo conforme pedido na issue.|Ativa o modo.",
         "Corrige o bug e o documenta, como a issue pede.|Corrige o bug e o documenta.",
         "Adiciona a taxa e documenta, conforme a issue pede.|Adiciona a taxa e documenta.",
-        "Implementa a taxa de outra forma como a issue pede.|Implementa a taxa de outra forma."
+        "Implementa a taxa de outra forma como a issue pede.|Implementa a taxa de outra forma.",
+        "Usa a forma como a issue pede.|Usa a forma.",
+        "Implementa o modo como a issue pede.|Implementa o modo.",
+        "Adiciona a forma como a issue pede.|Adiciona a forma.",
+        "Corrige o jeito como a issue pede.|Corrige o jeito.",
+        "Usa essa forma como a issue pede.|Usa essa forma.",
+        "Usa a mesma forma como a issue pede.|Usa a mesma forma.",
+        "Mesma forma como a issue pede.|Mesma forma."
       })
   void aPortugueseCutOutsideTheFragmentListsKeepsItsFacts(String purpose, String facts) {
     assertEquals(
