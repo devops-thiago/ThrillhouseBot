@@ -85,6 +85,18 @@ class GitHubClosedConnectionRetryTest {
     assertEquals(List.of(), slept);
   }
 
+  /** A call made with no credential layer around it is timed from the start of its attempt. */
+  @Test
+  void aCallWithNoCredentialLayerIsTimedFromItsAttempt() {
+    var calls = new AtomicInteger();
+    var call = failing(calls, 1, closed());
+
+    var result = reads.call("the App's own read", () -> call.apply(null));
+
+    assertEquals("read", result);
+    assertEquals(2, calls.get());
+  }
+
   @Test
   void aReadWhoseConnectionClosesAgainIsNotSentAThirdTime() {
     var calls = new AtomicInteger();
@@ -141,6 +153,44 @@ class GitHubClosedConnectionRetryTest {
             });
     assertEquals("read", result);
     assertEquals(2, calls.get());
+  }
+
+  /**
+   * The idle limit is measured from the send: a throttle the credential layer waited out before it
+   * sent the read again is not time the connection was quiet under the read.
+   */
+  @Test
+  void aCloseRightAfterAThrottleWaitIsStillRepeated() {
+    var throttleAware =
+        new GitHubIdempotentRetry(
+            slept::add,
+            new GitHubTokenRefresh(delay -> now = now.plus(delay), () -> now, _ -> 0L),
+            () -> now);
+    var throttle =
+        new WebApplicationException(
+            Response.status(403)
+                .header("Retry-After", "30")
+                .entity("{\"message\":\"You have exceeded a secondary rate limit.\"}")
+                .build());
+    var calls = new AtomicInteger();
+
+    var result =
+        throttleAware.retrying(
+            "comments of o/r #1",
+            "auth",
+            _ -> {
+              var call = calls.incrementAndGet();
+              if (call == 1) {
+                throw throttle;
+              }
+              if (call == 2) {
+                throw closed();
+              }
+              return "read";
+            });
+
+    assertEquals("read", result);
+    assertEquals(3, calls.get());
   }
 
   static Stream<ProcessingException> otherTransportFailures() {

@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -63,7 +64,7 @@ import org.slf4j.LoggerFactory;
  * (#1851). Such a call is sent once more, at once, on a fresh connection ({@link
  * #closedConnectionRepeat}), for the calls above and nowhere else: a content-creating write may
  * have reached GitHub before the connection went. The repeat is an attempt like any other and needs
- * the review's budget open, though it waits for nothing. A close that came only after the call had
+ * the review's budget open, though it waits for nothing. A close that came only after the send had
  * been quiet for {@link GitHubRestClientOptions#silenceLimit()} may be the client's own, ending a
  * stall, and is not repeated.
  *
@@ -120,7 +121,20 @@ final class GitHubIdempotentRetry {
    * @param operation what is being read, for the log — never credentials or content
    */
   <T> T retrying(String operation, String auth, Function<String, T> call) {
-    return call(operation, () -> credentials.retrying(operation, auth, call));
+    // When the last send began: a throttle wait or a credential swap before it is not the
+    // connection's quiet time.
+    var sent = new AtomicReference<>(Instant.MIN);
+    return call(
+        operation,
+        () ->
+            credentials.retrying(
+                operation,
+                auth,
+                credential -> {
+                  sent.set(clock.get());
+                  return call.apply(credential);
+                }),
+        sent::get);
   }
 
   /**
@@ -128,6 +142,11 @@ final class GitHubIdempotentRetry {
    * closed, within the bounds above.
    */
   <T> T call(String operation, Supplier<T> attempt) {
+    return call(operation, attempt, () -> Instant.MIN);
+  }
+
+  /** The same, timing a closed connection from {@code lastSend} when it falls in the attempt. */
+  private <T> T call(String operation, Supplier<T> attempt, Supplier<Instant> lastSend) {
     var attempts = 1;
     var mayReconnect = true;
     while (true) {
@@ -135,7 +154,8 @@ final class GitHubIdempotentRetry {
       try {
         return attempt.get();
       } catch (ProcessingException e) {
-        var took = Duration.between(started, clock.get());
+        var send = lastSend.get();
+        var took = Duration.between(send.isAfter(started) ? send : started, clock.get());
         if (!mayReconnect || !closedConnectionRepeat(operation, e, took, attempts)) {
           throw e;
         }

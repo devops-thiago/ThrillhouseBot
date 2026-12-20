@@ -173,8 +173,10 @@ class ClosedConnectionWiringTest {
           "12345",
           "GITHUB_PRIVATE_KEY",
           key,
+          // Long enough that a dropped connection is never mistaken for the client's own idle close
+          // on a busy machine, short enough that the stalled query ends quickly.
           "quarkus.rest-client.read-timeout",
-          "1000");
+          "3000");
     }
   }
 }

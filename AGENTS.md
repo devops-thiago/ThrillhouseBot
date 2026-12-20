@@ -1731,9 +1731,9 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   attempt. A timeout is not repeated. The same calls, and only them, are sent once more at once
   when GitHub closed the pooled connection before answering (#1851,
   `GitHubIdempotentRetry.closedConnectionRepeat`): a `ProcessingException` around a plain
-  `IOException` whose message is Vert.x's `Connection was closed`, raised sooner after the attempt
-  began than `GitHubRestClientOptions.silenceLimit()`, since a later close may be the client's own
-  idle close ending a stall. The repeat is an attempt, needs the review's budget open and is never
+  `IOException` whose message is Vert.x's `Connection was closed`, raised sooner after the send
+  than `GitHubRestClientOptions.silenceLimit()` (a throttle wait or token swap before the send does
+  not count), since a later close may be the client's own idle close ending a stall. The repeat is an attempt, needs the review's budget open and is never
   made on the delivery's thread. `ClosedConnectionWiringTest` and `ClosingGitHub` pin it against a
   loopback server that drops a reused connection.
 - **A write whose answer is lost may be posted again (known limit, not fixed).** A timeout, a
