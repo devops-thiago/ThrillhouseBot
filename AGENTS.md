@@ -495,6 +495,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   through the canonical constructor and its `@JsonProperty` names
   (`GitHubReviewResponseBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
   `GitHubReviewResponseBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+  `GitHubPullRequestClient.PullRequestDetails.builder()` (#1836) takes no argument: the title
+  and the description are adjacent strings, the head and the base adjacent refs, and the three
+  counts adjacent `int`s, so each is set by name; left unset the details have no title, no
+  description, no head, no base, zero counts, no state and are not a draft. It is not read by
+  Jackson: `GitHubPullRequestReads` builds it from hub4j's objects, as it does `FileDiff`.
+  `PullRequestDetailsBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

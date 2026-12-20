@@ -110,8 +110,16 @@ class GitHubPullRequestReadsTest {
     var pr = reads.getPullRequest(AUTH, JSON, "o", "r", 7);
 
     assertEquals(
-        new PullRequestDetails(
-            "T", "B", new Ref("h1", "feature"), new Ref("b1", "main"), 27, 975, 196, "open"),
+        PullRequestDetails.builder()
+            .title("T")
+            .body("B")
+            .head(new Ref("h1", "feature"))
+            .base(new Ref("b1", "main"))
+            .changedFiles(27)
+            .additions(975)
+            .deletions(196)
+            .state("open")
+            .build(),
         pr);
     assertEquals(List.of("GET " + ROOT, "GET " + ROOT + "/pulls/7"), sent());
   }

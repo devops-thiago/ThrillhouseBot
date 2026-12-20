@@ -180,7 +180,7 @@ class UnitTestGeneratorTest {
 
   private void prDetails() {
     when(prClient.getPullRequest(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("title", "body", null, null));
+        .thenReturn(PullRequestDetails.builder().title("title").body("body").build());
   }
 
   private String generate() {
@@ -886,7 +886,7 @@ class UnitTestGeneratorTest {
     // Empty title/body/instructions, so the only sections in play are the diff and the findings
     // and the budget arithmetic has no unrelated slack to hide an overshoot in.
     when(prClient.getPullRequest(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("", "", null, null));
+        .thenReturn(PullRequestDetails.builder().title("").body("").build());
     prWithFiles(chunky(1), chunky(2), chunky(3), chunky(4));
     var counter = new TokenCounter();
     int overhead =
