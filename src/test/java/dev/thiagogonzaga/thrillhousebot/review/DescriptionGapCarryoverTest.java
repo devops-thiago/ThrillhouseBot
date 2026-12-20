@@ -574,8 +574,9 @@ class DescriptionGapCarryoverTest {
     }
 
     /**
-     * L1-V1-1846-01: with the ticket context off no issue is linked as far as the round knows, so a
-     * bullet misquoting the PR text is dropped as it was before #1846.
+     * L1-V1-1846-01: with the ticket context off the linked set is not known, so #12 counts as
+     * unread and the bullet skips the issue-text hold, which has no section to read anyway; the
+     * PR-text misquote check runs on every gap and drops it, as before #1846.
      */
     @Test
     void withTicketContextOffAMisquotingLinkedIssueBulletIsDropped() {
