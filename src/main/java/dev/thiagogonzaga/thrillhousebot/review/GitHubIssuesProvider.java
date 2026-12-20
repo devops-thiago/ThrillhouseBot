@@ -84,6 +84,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
           pullRequest(number: $number) {
             headRefName
             closingIssuesReferences(first: 10) {
+              totalCount
               nodes { number repository { nameWithOwner } }
             }
           }
@@ -178,12 +179,10 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
     for (int number : bodyReferences(lookup.prBody(), lookup.owner(), lookup.repo())) {
       complete &= addCandidate(candidates, lookup, number, VIA_BODY);
     }
-    if (candidates.size() >= limit) {
-      // The closing references are not read, so links made there alone are not known.
-      return new Candidates(candidates, false);
-    }
+    // Read even when the body's links fill the cap: they come first among the issues read, but
+    // only with the closing references is the whole linked set known (#1846).
     var links = readLinks(lookup);
-    complete &= links.path("closingIssuesReferences").path("nodes").isArray();
+    complete &= allClosingReferencesListed(links.path("closingIssuesReferences"));
     for (int number : closingReferences(links, lookup.owner(), lookup.repo())) {
       complete &= addCandidate(candidates, lookup, number, VIA_CLOSING_REFERENCE);
     }
@@ -194,6 +193,16 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
       }
     }
     return new Candidates(candidates, complete);
+  }
+
+  /**
+   * Whether the query's answer lists every closing reference: the list is there, and the count
+   * GitHub gives is no more than the one page holds.
+   */
+  private static boolean allClosingReferencesListed(JsonNode references) {
+    var nodes = references.path("nodes");
+    var total = references.path("totalCount");
+    return nodes.isArray() && total.isInt() && total.asInt() <= nodes.size();
   }
 
   /** Adds a candidate; {@code false} only when a link was left out for {@link #MAX_CANDIDATES}. */

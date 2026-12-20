@@ -135,7 +135,9 @@ class GitHubIssuesProviderTest {
     }
     return "{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\""
         + headRef
-        + "\",\"closingIssuesReferences\":{\"nodes\":["
+        + "\",\"closingIssuesReferences\":{\"totalCount\":"
+        + nameWithOwnerAndNumber.length / 2
+        + ",\"nodes\":["
         + nodes
         + "]}}}}}";
   }
@@ -616,12 +618,69 @@ class GitHubIssuesProviderTest {
       verify(repository, never()).getIssue(42);
     }
 
+    /**
+     * L1-V1-1846-02: the closing references are read even when the body's links fill the cap, so
+     * the linked set is known; they never take a body link's place among the issues read.
+     */
     @Test
-    void theClosingReferenceReadIsSkippedWhenTheBodyFillsTheCap() {
-      var tickets = provider.linkedTickets(lookup("Closes #1 Closes #2", false), 2);
+    void theClosingReferencesAreReadEvenWhenTheBodyFillsTheCap() throws Exception {
+      graphQl(links("main", "o/r", "3"));
 
-      assertEquals(List.of("#1", "#2"), keys(tickets));
-      verifyNoInteractions(graphQLClient);
+      var links = provider.links(lookup("Closes #1 Closes #2", false), 2);
+
+      assertEquals(List.of("#1", "#2"), keys(links.tickets()));
+      assertEquals(
+          new IssueTrackerProvider.LinkedSet(List.of("#1", "#2", "#3"), true), links.linked());
+      verify(repository, never()).getIssue(3);
+    }
+
+    /**
+     * L1-V1-1846-02: at one issue a round, an author who moves {@code Fixes #5} to {@code Fixes #6}
+     * unlinks #5, and its carried gap leaves.
+     */
+    @Test
+    void aGapOnTheIssueTheBodyNoLongerLinksLeavesAtACapOfOne() throws Exception {
+      graphQl(links("main"));
+
+      var linked = provider.links(lookup("Fixes #6", false), 1).linked();
+      var issues =
+          new TicketContextResolver.LinkedIssues(
+              "Issues this pull request is linked to: #6\n", linked);
+
+      assertEquals(new IssueTrackerProvider.LinkedSet(List.of("#6"), true), linked);
+      assertEquals(
+          List.of(),
+          DescriptionGapCarryover.stillLinked(
+              List.of("Linked issue #5: a cap on uploads — no file sets one."), issues));
+    }
+
+    /**
+     * L1-V1-1846-04: one page holds ten closing references, so more than that leaves the set not
+     * complete, as does an answer that does not say how many there are.
+     */
+    @Test
+    void moreClosingReferencesThanThePageHoldsLeaveTheSetNotComplete() throws Exception {
+      var nodes = new StringBuilder();
+      for (var i = 1; i <= 10; i++) {
+        nodes
+            .append(i == 1 ? "" : ",")
+            .append("{\"number\":")
+            .append(i)
+            .append(",\"repository\":{\"nameWithOwner\":\"o/r\"}}");
+      }
+      var page =
+          "{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\"main\","
+              + "\"closingIssuesReferences\":{%s\"nodes\":["
+              + nodes
+              + "]}}}}}";
+
+      graphQl(page.formatted("\"totalCount\":11,"));
+      assertFalse(provider.links(lookup("", false), 3).linked().complete());
+      graphQl(page.formatted(""));
+      assertFalse(provider.links(lookup("", false), 3).linked().complete());
+      graphQl(page.formatted("\"totalCount\":10,"));
+      assertTrue(provider.links(lookup("", false), 3).linked().complete());
+      assertTrue(GitHubIssuesProvider.LINKS_QUERY.contains("totalCount"));
     }
 
     @Test
@@ -731,11 +790,8 @@ class GitHubIssuesProviderTest {
       // They came back without the list.
       graphQl("{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\"main\"}}}}");
       assertFalse(provider.links(lookup("Closes #1", false), 3).linked().complete());
-      // The body filled the cap, so they were not read.
-      var capped = provider.links(lookup("Closes #1 Closes #2", false), 2).linked();
-      assertFalse(capped.complete());
       // The links found are still known, so a gap on one of them is not judged unlinked.
-      assertEquals(List.of("#1", "#2"), capped.keys());
+      assertEquals(List.of("#1"), provider.links(lookup("Closes #1", false), 3).linked().keys());
       // A link past the candidate cap was left out.
       graphQl(links("main"));
       var body = new StringBuilder();
