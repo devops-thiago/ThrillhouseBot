@@ -174,7 +174,10 @@ class PurposeConformityTest {
         "Implements the retry the issue asks for.",
         "Adds the header the PR description expects.",
         "Adds the fields the description listed.",
-        "The change delivers the features the description promises.",
+        "Implements the billing features the issue requires.",
+        "Adds the feature flag the issue requires.",
+        "The PR description lists the features the issue requires.",
+        "It implements the fee, not the requirements the issue lists.",
         "Adds a webhook that notifies who the issue lists.",
         "Adds a webhook that notifies whoever the issue lists.",
         "Adds a webhook that notifies whoever is listed in the PR body.");
@@ -414,6 +417,180 @@ class PurposeConformityTest {
     var summary = answer("It implements what was asked in issue #289, and adds a retry.");
 
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * A relative clause on a generic head ("the features", "the requirements") restricts nothing: it
+   * says the change delivers what the source states, like a free relative does (#1845). With no
+   * clause break before it the sentence goes, as "It implements what the PR description states"
+   * does.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements the features the PR description states.",
+        "The change delivers the features the description promises.",
+        "It implements the requirements the issue lists.",
+        "It adds the behaviour the issue asks for.",
+        "It adds the behavior that the PR description expects.",
+        "It applies the changes the issue requests.",
+        "It adds the functionality the issue requires.",
+        "It implements all the features the PR description states.",
+        "It implements the feature which the PR description states.",
+        "It delivers everything requested in issue #289.",
+        "It delivers everything requested by the issue."
+      })
+  void aGenericHeadRestrictiveClaimTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
+  }
+
+  /**
+   * A generic head after a clause break is no concrete noun phrase to keep: the cut falls back to
+   * the punctuation that opens the clause, and facts holding such a claim do not stand.
+   */
+  @Test
+  void aGenericHeadAfterAClauseBreakIsCutWithItsConnector() {
+    assertEquals(
+        "It implements the fee.",
+        PurposeConformity.screen(
+                answer("It implements the fee, and the features the PR description states."),
+                true,
+                PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching, as well as the requirements the issue lists."),
+                true,
+                PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching, like the behaviour the issue requires."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "",
+        PurposeConformity.screen(
+                answer("It adds caching as the behaviour the issue requires."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "",
+        PurposeConformity.screen(
+                answer("It implements the features the PR description states, as issue #12 asks."),
+                true,
+                PATHS)
+            .prPurpose());
+  }
+
+  /** The Portuguese generic heads, also written decomposed, under a pt-BR review only (#1845). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa os recursos que a descrição do PR afirma.",
+        "Implementa os requisitos que a issue exige.",
+        "Mantém o comportamento que a issue pede.",
+        "Aplica as mudanças que a descrição do PR descreve.",
+        "Aplica todas as alterações que a issue pede.",
+        "Entrega as funcionalidades que a descrição do PR promete.",
+        "Aplica as mudanc\u0327as que a descric\u0327a\u0303o do PR descreve."
+      })
+  void aPortugueseGenericHeadRestrictiveClaimTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals(
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS, ReviewLanguage.PT_BR));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * "conforme" and "como" open the claim's clause when they lead straight into it, as "as" does,
+   * and "como" or "conforme" before the verb reads the source after it (#1845).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa o limite conforme pedido na issue #289.",
+        "Implementa o limite como pedido na issue #289.",
+        "Implementa o limite como a descrição do PR descreve.",
+        "Implementa o limite conforme a issue pede.",
+        "Implementa o limite — como pede a issue #289.",
+        "Implementa o limite, como afirma a descrição do PR.",
+        "Implementa o limite conforme exige a issue.",
+        "Implementa o limite, tal como pede a issue #289.",
+        "Implementa o limite exatamente como a issue pede.",
+        "Implementa o limite como descreve a descric\u0327a\u0303o do PR."
+      })
+  void aPortugueseConformeOrComoClaimIsCutAtClauseLevel(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals(
+        "Implementa o limite.",
+        PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS, ReviewLanguage.PT_BR));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * What stays under pt-BR: a concrete noun's relative clause, a "como" or "conforme" that leads
+   * into something other than the claim, a negated claim, a source report and the article "as".
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adiciona os endpoints que a issue exige.",
+        "Adiciona as rotas que a issue exige.",
+        "Recebe o limite como parâmetro.",
+        "Retorna 400 conforme o RFC 7231.",
+        "Retorna 400 conforme o RFC que a issue exige.",
+        "Expõe o limite como o parâmetro que a issue exige.",
+        "Não implementa o limite como a issue pede.",
+        "Implementa a taxa, não como a descrição do PR descreve.",
+        "Implementa a taxa, não conforme solicitado na descrição do PR.",
+        "Implementa a taxa, mas não exatamente como pede a issue #289.",
+        "Implementa a taxa diferente de como pede a issue #289.",
+        "Não implementa a taxa como o que foi pedido na issue #289.",
+        "Não implementa os recursos que a descrição do PR afirma.",
+        "A descrição do PR lista os recursos que a issue exige.",
+        "Adiciona o parâmetro conforme pedido."
+      })
+  void aPortugueseSentenceWithoutAClosingClaimIsKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
+  /** A pt-BR cut through a "como" with a facts clause before it keeps those facts. */
+  @Test
+  void aPortugueseClaimAfterACommaKeepsTheFacts() {
+    assertEquals(
+        "Retorna 400 conforme o RFC 7231.",
+        PurposeConformity.screen(
+                answer("Retorna 400 conforme o RFC 7231, como a issue pede."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Adiciona o cache.",
+        PurposeConformity.screen(
+                answer("Adiciona o cache, bem como a política que a issue exige."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "",
+        PurposeConformity.screen(
+                answer("Adiciona o cache, e as rotas que a issue exige."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
   }
 
   @Test
