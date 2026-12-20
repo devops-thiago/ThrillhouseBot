@@ -149,6 +149,9 @@ class TicketContextResolverTest {
               .resolve("a", "o", "r", 9, "", 1L);
 
       assertEquals(IssueTrackerProvider.LinkedSet.NOT_KNOWN, resolved.linked());
+      assertEquals(
+          IssueTrackerProvider.LinkedSet.NOT_KNOWN,
+          new IssueTrackerProvider.LinkedSet(null, false));
       // An issue not read may still be linked, and none is shown unlinked.
       assertTrue(resolved.unread("#2"));
       assertFalse(resolved.unread("#1"));

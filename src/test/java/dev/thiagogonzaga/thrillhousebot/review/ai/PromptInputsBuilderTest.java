@@ -83,7 +83,12 @@ class PromptInputsBuilderTest {
 
   @Test
   void aNullSystemPromptOrLinkedIssueSectionBuildsAsTheRecordReadsIt() {
-    var built = PromptInputs.builder().reviewSystemPrompt(null).linkedIssues(null).build();
+    var built =
+        PromptInputs.builder()
+            .reviewSystemPrompt(null)
+            .linkedIssues(null)
+            .linkedIssueSet(null)
+            .build();
 
     assertEquals(PromptInputs.builder().build(), built);
   }
