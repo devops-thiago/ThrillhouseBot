@@ -304,6 +304,11 @@ for (const name of Object.keys(PAGES)) {
       assert.equal(manifest.hook_attributes.url, "https://smee.io/AbCd1234");
       assert.equal(page.disabled(), false);
 
+      page.webhookHost("https://10.0.0.5:8443");
+      manifest = JSON.parse(page.manifest());
+      assert.equal(manifest.hook_attributes.url, "https://10.0.0.5:8443/api/webhook");
+      assert.equal(page.disabled(), false);
+
       page.webhookHost("");
       page.dashboardHost("http://localhost:8080/");
       manifest = JSON.parse(page.manifest());
@@ -379,6 +384,14 @@ for (const name of Object.keys(PAGES)) {
       const invalid = [
         "http://hooks.example.com",
         "http://localhost:8080",
+        "https://localhost",
+        "https://127.0.0.1",
+        "127.0.0.1:8443",
+        "https://127.0.0.2",
+        "https://[::1]",
+        "0.0.0.0",
+        "https://0.0.0.0:8443",
+        "https://[::]",
         "ftp://hooks.example.com",
         "javascript:alert(1)",
         "https:hooks.example.com",

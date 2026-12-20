@@ -252,6 +252,17 @@
         const origin = url.origin + channel;
         return { origin, webhookUrl: origin, isSmee: true };
       }
+      if (
+        isLoopbackHost(url.hostname) ||
+        /^127(?:\.\d{1,3}){3}$/.test(url.hostname) ||
+        url.hostname === "0.0.0.0" ||
+        url.hostname === "[::]"
+      ) {
+        return {
+          error:
+            "Use a reachable https:// webhook host — GitHub cannot deliver to a loopback or 0.0.0.0 address.",
+        };
+      }
       if (!isValidHostName(url.hostname)) {
         return { error: "Enter a valid webhook host, e.g. hooks.example.com." };
       }
