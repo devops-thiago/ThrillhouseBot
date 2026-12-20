@@ -80,14 +80,20 @@ class ReadBackPathFormTest {
 
   @Test
   void aConversationCommentNamingThePathLineAndTitleNamesTheFinding() {
-    var naming =
-        FollowUpAnalyzer.CommentNaming.of(
-            read("@thrillhousebot resolved " + PATH + ":5 — " + TITLE));
+    var resolved =
+        FollowUpAnalyzer.ConversationDirectives.of(
+            read("@thrillhousebot resolved " + PATH + ":5 — " + TITLE), BOT);
 
-    assertTrue(naming.names(PATH, 5, TITLE));
-    assertTrue(naming.namesPathAndLine(PATH, 5, TITLE));
-    assertFalse(naming.names(PATH, 50, TITLE));
-    assertFalse(naming.namesPathAndLine("src/Other.java", 5, TITLE));
+    assertTrue(resolved.clears(PATH, 5, TITLE));
+    assertTrue(resolved.namesPathAndLine(PATH, 5, TITLE));
+    assertFalse(resolved.clears(PATH, 50, TITLE));
+    assertFalse(resolved.namesPathAndLine("src/Other.java", 5, TITLE));
+
+    var declined =
+        FollowUpAnalyzer.ConversationDirectives.of(
+            read("@thrillhousebot declined " + PATH + ":5 — " + TITLE + "\nBy design."), BOT);
+    assertTrue(declined.declines(PATH, 5, TITLE));
+    assertFalse(declined.declines(PATH, 50, TITLE));
   }
 
   /** The clear directive on the conversation drops the cleared finding raised again. */
