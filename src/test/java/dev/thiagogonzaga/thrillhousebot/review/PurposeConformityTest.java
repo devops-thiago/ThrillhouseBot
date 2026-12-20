@@ -628,7 +628,13 @@ class PurposeConformityTest {
         "It implements most of the requirements the issue lists.",
         "It implements one of the features the issue lists.",
         "It implements few of the features the issue lists.",
-        "It implements only some of the requirements the issue lists."
+        "It implements only some of the requirements the issue lists.",
+        "It implements several of the features the issue lists.",
+        "It implements many of the features the issue lists.",
+        "It implements a few of the features the issue lists.",
+        "It implements not all of the features the issue lists.",
+        "It implements nearly all of the features the issue lists.",
+        "It implements almost all of the features that the issue lists."
       })
   void aPartitiveBeforeAGenericHeadIsKept(String purpose) {
     var summary = answer(purpose);
@@ -637,13 +643,19 @@ class PurposeConformityTest {
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
   }
 
-  @Test
-  void allOfAGenericHeadIsTheWholeAndTakesTheSentence() {
-    assertEquals(
-        "",
-        PurposeConformity.screen(
-                answer("It implements all of the features the PR description states."), true, PATHS)
-            .prPurpose());
+  /** A quantifier over the whole list ("all of", "each of", "the rest of") is still the claim. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements all of the features the PR description states.",
+        "It implements each of the features the issue lists.",
+        "It implements both of the requirements the issue lists.",
+        "It implements every one of the features the issue lists.",
+        "It implements the rest of the features the issue lists.",
+        "It implements a list of the features the issue lists."
+      })
+  void aWholeListQuantifierBeforeAGenericHeadTakesTheSentence(String purpose) {
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
   /**
@@ -657,7 +669,14 @@ class PurposeConformityTest {
         "Explica como a issue pede.",
         "Descreve como pede a issue.",
         "Atualiza o README para explicar como a issue pede.",
-        "Documenta e mostra como a descrição do PR descreve."
+        "Documenta e mostra como a descrição do PR descreve.",
+        "Atualiza o README para explicar exatamente como a issue pede.",
+        "Atualiza o README para mostrar bem como a issue pede.",
+        "Explica exatamente como a issue pede.",
+        "Atualiza o README para documentar como a issue pede.",
+        "Atualiza o README para detalhar como a issue pede.",
+        "Ilustra como a issue pede.",
+        "Adiciona um exemplo demonstrando como a issue pede."
       })
   void anInterrogativeComoAfterAVerbOfExplainingIsKept(String purpose) {
     var summary = answer(purpose);
@@ -678,7 +697,13 @@ class PurposeConformityTest {
         "Implementa a taxa do jeito como pede a issue.",
         "Implementa a taxa de modo como a issue pede.",
         "Implementa a taxa da forma como a issue pede.",
-        "Implementa a taxa da mesma maneira como a issue pede."
+        "Implementa a taxa da mesma maneira como a issue pede.",
+        "Implementa a taxa na forma como a issue pede.",
+        "Implementa a taxa pela forma como a issue pede.",
+        "Usa a forma como a issue pede.",
+        "Implementa a taxa desse jeito, como a issue pede.",
+        "Atualiza o README para explicar, conforme a issue pede.",
+        "Atualiza o README para cobrir, conforme a issue pede."
       })
   void aPortugueseCutThatLeavesAFragmentTakesTheSentence(String purpose) {
     assertEquals(
@@ -712,6 +737,19 @@ class PurposeConformityTest {
         "It adds caching.",
         PurposeConformity.screen(
                 answer("It adds caching — of the features the issue lists."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching — some of the features the issue lists."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "Implementa a taxa para clientes.",
+        PurposeConformity.screen(
+                answer("Implementa a taxa para clientes, como a issue pede."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
             .prPurpose());
   }
 
@@ -753,6 +791,17 @@ class PurposeConformityTest {
                 true,
                 PATHS)
             .prPurpose());
+    for (var nounPhrase :
+        List.of(
+            "Não implementa a taxa e o limite como a issue pede.",
+            "Não implementa a taxa e o limite conforme pedido na issue.",
+            "Não implementa o cache e a taxa como pede a issue.",
+            "Não implementa a taxa e seus limites como a issue pede.",
+            "Não implementa a taxa e 2 limites como a issue pede.",
+            "Não implementa a taxa e `fee_cap` como a issue pede.")) {
+      var kept = answer(nounPhrase);
+      assertSame(kept, PurposeConformity.screen(kept, true, PATHS, ReviewLanguage.PT_BR));
+    }
     var negatedFreeRelative = answer("Não implementa a taxa e o que foi pedido na issue #289.");
     assertSame(
         negatedFreeRelative,
