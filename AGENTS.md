@@ -37,10 +37,11 @@ same diff.
 - Installer pages: `install.html` (offline, reads `manifest.json`), `website/public/install.html`
   (hosted, takes a typed bot host) and `src/main/resources/META-INF/resources/install.html`
   (served by the bot, uses its own origin, and takes its default GitHub address from `GET
-  /api/install/github`). Each stays self-contained, so the `github-fields` markup and the
-  `github-target` script, which build the form action from user input, are copied byte for byte
-  into all three; change them together. `node --test scripts/installer/install.test.mjs` (a step
-  of the `frontend` CI job) fails when the copies differ.
+  /api/install/github`). Each stays self-contained, so the `app-fields` and `github-fields`
+  markup and the `manifest-options` and `github-target` scripts — which apply optional App name
+  and split webhook/dashboard hosts and build the form action from user input — are copied byte
+  for byte into all three; change them together. `node --test scripts/installer/install.test.mjs`
+  (a step of the `frontend` CI job) fails when the copies differ.
 - CI also runs Dependency Review, Trivy, SonarCloud (new issues fail the `test` job's scan step)
   and, when `pom.xml`, `src/main/**`, the native integration tests or the CI workflow change,
   the GraalVM native build followed by the `*IT` suite against the built binary (#671).
