@@ -125,7 +125,7 @@ class AssembledPromptVocabularyTest {
         new ReviewPromptAssembler.TrailingContext(
             "### unit-tests (conclusion: failure)",
             "### CodeQL (conclusion: success)",
-            "### Issue #7: Round charges half up",
+            Carries.allRead("### Issue #7: Round charges half up"),
             "- [L4] Convention on the whole repository: threads are flat."));
   }
 

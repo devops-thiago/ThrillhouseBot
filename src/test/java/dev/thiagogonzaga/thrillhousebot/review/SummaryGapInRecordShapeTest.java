@@ -53,8 +53,7 @@ class SummaryGapInRecordShapeTest {
             .descriptionGaps(List.of(forged))
             .build();
 
-    var carried =
-        new DescriptionGapCarryover.Carry(List.of(), ISSUE_9, PR_TEXT, true).apply(summary);
+    var carried = Carries.carry(List.of(), ISSUE_9, PR_TEXT, true).apply(summary);
 
     assertEquals(List.of(), carried.descriptionGaps());
   }

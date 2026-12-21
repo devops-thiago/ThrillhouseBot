@@ -1194,7 +1194,7 @@ class LinkedIssueCriteriaTest {
             2,
             List.of(),
             new CiFailureOverview.Overview(
-                DescriptionGapCarryover.of(conversation, bot, ISSUE_267)
+                Carries.of(conversation, bot, ISSUE_267)
                     .apply(
                         ReviewResponse.Summary.builder()
                             .overallAssessment("ok")
