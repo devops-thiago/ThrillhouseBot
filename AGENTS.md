@@ -1704,7 +1704,13 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
 - **A read made with a token from `GitHubAuthClient` keeps that token** (#1314). `GitHubTokenReads`
   builds hub4j with the caller's `Authorization` header, never an installation client from
   `GitHubClientProvider`, which reaches the whole installation. It uses `GitHubAppConnector`, and
-  its listings keep the page bounds the REST clients had.
+  its listings keep the page bounds the REST clients had. The two multi-page listings that are
+  repeated (`installationRepositories`, `repositoryLabels`) keep the pages already read in one
+  `PagedWalk` per call, so a repeat asks only for the page that failed (#1849). The retry stays
+  around the whole walk, never around a page: its attempts and its one credential swap are counted
+  per listing, or a long listing would gain three waits a page. After a swap the walk's client
+  sends the replacement for the pages that follow, which is the one case where a client changes
+  its token (`GitHubListingResumeTest`).
 - **Every outbound call ends within a time limit, the response body included.** A JDK
   `HttpRequest.timeout` and a REST client's read timeout both stop at the response headers, and the
   extension's hub4j connector and GraphQL client set none. What bounds what:
