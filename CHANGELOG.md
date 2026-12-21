@@ -367,7 +367,13 @@ Check these before you upgrade an existing installation:
   while sentences that merely report what a source says stay. Free-relative claims, including
   `what was asked in issue #N` and `everything/whatever the issue requires`, are cut; relative
   clauses selecting people with `who`, `whoever` or Portuguese `quem` remain as behavior
-  statements. Long candidate noun phrases are scanned without recursive regex repetition. A
+  statements. A relative clause on a generic head ("the features the PR description states",
+  "the requirements the issue lists", Portuguese "os recursos que a descrição do PR afirma") is
+  a claim like a free relative, from a closed list of heads, so "Adds the endpoints the issue
+  requires" and a partitive such as "none of the features the issue lists" stay (#1845). In a
+  pt-BR review `conforme` and `como` open the claim's clause when they lead straight into it, including the verb-first "como pede a issue #N", while "como
+  parâmetro" and "conforme o RFC 7231" open nothing and the article `as` is no longer read as a
+  clause break. Long candidate noun phrases are scanned without recursive regex repetition. A
   capitalized one-letter label such as `module A` is not a dangling article. A cut that would leave
   facts ending on a relative pronoun such as `that` drops the sentence instead of posting a fragment.
   Bare `body`, `title` and `description` are sources only directly after `the` or `its`, unless
@@ -378,7 +384,9 @@ Check these before you upgrade an existing installation:
   `-ly`, `quite`, `always`, `just`, `even`, `much`, `so much`, `very much`, `too much`,
   `that much`, `only`, `yet`, `altogether` or `at all`), keeps it, while an earlier negation does
   not; a cut that would leave facts ending on such a negation and degree word, as in
-  "…, not just.", drops the sentence instead (#1842). Claim and clause matching treats
+  "…, not just.", drops the sentence instead (#1842). A claim softened right before its lead word
+  ("almost as the issue asks", "quase como a issue pede") stays too, since it does not claim the
+  whole is met (#1864). Claim and clause matching treats
   non-breaking spaces as whitespace, including between `as` and a participle or before the
   claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
   `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
