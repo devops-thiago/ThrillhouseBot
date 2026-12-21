@@ -3355,6 +3355,77 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void aStepFailureCarryingTheInterruptAsItsCauseRunsOnceMoreEvenWhenTheFlagIsGone() {
+      var interruptSeenByRetry = new AtomicReference<Boolean>();
+      var conclusionCalls = new java.util.concurrent.atomic.AtomicInteger();
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = mock(ReviewSession.class);
+        session.id = 1L;
+        when(session.getRepository()).thenReturn("owner/repo");
+        when(session.getPrNumber()).thenReturn(42);
+        when(session.getPrTitle()).thenReturn("Test PR");
+        when(session.getCommitSha()).thenReturn("abcdefgh");
+        when(session.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+        when(checkRunClient.createCheckRun(
+                anyString(), anyString(), anyString(), anyString(), any()))
+            .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+        when(prClient.getPullRequestFiles(
+                anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                ReviewResponse.builder()
+                    .findings(List.of())
+                    .previousFindingsStatus(List.of())
+                    .build());
+        doAnswer(
+                invocation -> {
+                  if (conclusionCalls.incrementAndGet() <= 2) {
+                    throw new IllegalStateException(
+                        "the call saw the interrupt and cleared the flag",
+                        new InterruptedException("shutdown"));
+                  }
+                  interruptSeenByRetry.set(Thread.currentThread().isInterrupted());
+                  return null;
+                })
+            .when(checkRunClient)
+            .updateCheckRun(anyString(), anyString(), anyString(), anyString(), anyLong(), any());
+
+        try {
+          orchestrator.review(
+              ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                  .commitSha("abcdefgh")
+                  .prTitle("Test PR")
+                  .prDescription("")
+                  .baseSha("base1234567")
+                  .defaultBranch("main")
+                  .installationId(123L)
+                  .repositoryId(TestScopes.REPOSITORY_ID)
+                  .build());
+
+          assertEquals(3, conclusionCalls.get());
+          assertEquals(Boolean.FALSE, interruptSeenByRetry.get());
+          assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+          Thread.interrupted();
+        }
+        verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
+      }
+    }
+
+    @Test
     void shouldNotApproveWhenPrFilesFetchFails() {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
