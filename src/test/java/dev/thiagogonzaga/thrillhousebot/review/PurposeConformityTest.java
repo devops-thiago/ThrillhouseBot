@@ -719,9 +719,10 @@ class PurposeConformityTest {
   }
 
   /**
-   * A softener before a whole-list quantifier or before the leader "all"/"todos" makes it partial
-   * however long the quantifier is, so the sentence stays; the same heads with no softener are
-   * still cut (#1864).
+   * A softened claim admits the match is partial, so the sentence stays. The softener stands right
+   * before a whole-list quantifier, however long, or the leader "all"/"todos" of a generic head; or
+   * right before the lead word of the claim ("almost as the issue asks"), its paired word included,
+   * or before one "sempre" or "always" there (#1864).
    */
   @ParameterizedTest
   @CsvSource(
@@ -731,40 +732,7 @@ class PurposeConformityTest {
         "en|It delivers nearly the entire set of the features that the issue lists.",
         "en|It delivers almost all the features that the issue lists.",
         "pt|Entrega quase todos os recursos que a issue pede.",
-        "pt|Entrega nem todos os recursos que a issue pede."
-      })
-  void aSoftenerBeforeALongWholeListQuantifierKeepsTheSentence(String language, String purpose) {
-    var summary = answer(purpose);
-    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, review));
-  }
-
-  @ParameterizedTest
-  @CsvSource(
-      delimiter = '|',
-      value = {
-        "en|It delivers every single one of the features that the issue lists.",
-        "en|It delivers the entire set of the features that the issue lists.",
-        "en|It delivers all the features that the issue lists.",
-        "en|All the features the PR description states.",
-        "pt|Entrega todos os recursos que a issue pede."
-      })
-  void anUnsoftenedLongWholeListQuantifierTakesTheSentence(String language, String purpose) {
-    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
-
-    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
-  }
-
-  /**
-   * "Almost as the issue asks" admits the match is partial, so the sentence stays: a softener right
-   * before the lead word, its paired word included, or before one "sempre" or "always" there
-   * (#1864).
-   */
-  @ParameterizedTest
-  @CsvSource(
-      delimiter = '|',
-      value = {
+        "pt|Entrega nem todos os recursos que a issue pede.",
         "pt|Implementa a taxa quase como a issue pede.",
         "pt|Implementa a taxa, quase como a issue pede.",
         "pt|Implementa a taxa quase conforme a issue pede.",
@@ -804,11 +772,39 @@ class PurposeConformityTest {
         "en|It implements the fee - mostly as the issue asks.",
         "en|It implements the fee --mostly as the issue asks."
       })
-  void aSoftenerRightBeforeTheLeadKeepsTheSentence(String language, String purpose) {
+  void aSoftenedClaimKeepsTheSentence(String language, String purpose) {
     var summary = answer(purpose);
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
 
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS, review));
+  }
+
+  /**
+   * A whole-request claim that no softener excuses takes the sentence: a generic head whose
+   * quantifier or leader is not softened; or a free relative or generic-head phrase, softened or
+   * negated itself included, before a softened claim, which excuses only itself (#1864).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "en|It delivers every single one of the features that the issue lists.",
+        "en|It delivers the entire set of the features that the issue lists.",
+        "en|It delivers all the features that the issue lists.",
+        "en|All the features the PR description states.",
+        "pt|Entrega todos os recursos que a issue pede.",
+        "en|It delivers everything the issue requires, mostly as described in the PR body.",
+        "en|It implements the features the issue lists, almost exactly as the PR description"
+            + " states.",
+        "pt|Entrega tudo o que a issue pede, quase como a descrição do PR afirma.",
+        "pt|Entrega os recursos que a issue pede, em grande parte como a descrição do PR afirma.",
+        "en|It delivers almost everything the issue requires, mostly as described in the PR body.",
+        "en|It does not deliver everything the issue requires, mostly as described in the PR body."
+      })
+  void aWholeRequestClaimNoSoftenerExcusesTakesTheSentence(String language, String purpose) {
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
   }
 
   /** A softener that qualifies anything but the lead, a code span included, keeps no claim. */
@@ -841,28 +837,6 @@ class PurposeConformityTest {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
 
     assertEquals(facts, PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
-  }
-
-  /**
-   * A softened claim excuses only itself: a free relative or generic-head phrase before it still
-   * takes the sentence, even when that phrase is softened or negated itself (#1864).
-   */
-  @ParameterizedTest
-  @CsvSource(
-      delimiter = '|',
-      value = {
-        "en|It delivers everything the issue requires, mostly as described in the PR body.",
-        "en|It implements the features the issue lists, almost exactly as the PR description"
-            + " states.",
-        "pt|Entrega tudo o que a issue pede, quase como a descrição do PR afirma.",
-        "pt|Entrega os recursos que a issue pede, em grande parte como a descrição do PR afirma.",
-        "en|It delivers almost everything the issue requires, mostly as described in the PR body.",
-        "en|It does not deliver everything the issue requires, mostly as described in the PR body."
-      })
-  void aSoftenedClaimDoesNotKeepAnEarlierWholeRequestClaim(String language, String purpose) {
-    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
-
-    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
   }
 
   /** A quantifier over the whole list ("all of", "each of", "the rest of") is still the claim. */
