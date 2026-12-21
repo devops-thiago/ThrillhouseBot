@@ -25,10 +25,12 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -541,34 +543,90 @@ class PurposeConformityTest {
   }
 
   /**
-   * What stays under pt-BR: a concrete noun's relative clause, a "como" or "conforme" that leads
-   * into something other than the claim, a negated claim, a source report and the article "as".
+   * What stays under pt-BR, each case with the rule that keeps it: no closing claim, a "como" that
+   * asks how, a negation before the lead, a negated free relative.
    */
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Adiciona os endpoints que a issue exige.",
-        "Adiciona as rotas que a issue exige.",
-        "Recebe o limite como parâmetro.",
-        "Retorna 400 conforme o RFC 7231.",
-        "Retorna 400 conforme o RFC que a issue exige.",
-        "Expõe o limite como o parâmetro que a issue exige.",
-        "Não implementa o limite como a issue pede.",
-        "Implementa a taxa, não como a descrição do PR descreve.",
-        "Implementa a taxa, não conforme solicitado na descrição do PR.",
-        "Implementa a taxa, mas não exatamente como pede a issue #289.",
-        "Implementa a taxa diferente de como pede a issue #289.",
-        "Não implementa a taxa como o que foi pedido na issue #289.",
-        "Não implementa os recursos que a descrição do PR afirma.",
-        "A descrição do PR lista os recursos que a issue exige.",
-        "Adiciona o parâmetro conforme pedido.",
-        "Adiciona o recurso que a issue pede.",
-        "Reverte a mudança que a issue descreve."
-      })
-  void aPortugueseSentenceWithoutAClosingClaimIsKept(String purpose) {
+  @ParameterizedTest(name = "{0}: {1}")
+  @MethodSource("portugueseSentencesKept")
+  void aPortugueseSentenceIsKept(String reason, String purpose) {
     var summary = answer(purpose);
 
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+    assertSame(
+        summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR), reason);
+  }
+
+  static Stream<Arguments> portugueseSentencesKept() {
+    return Stream.of(
+            // What stays under pt-BR: a concrete noun's relative clause, a "como" or "conforme"
+            // that leads into something other than the claim, a negated claim, a source report and
+            // the article "as".
+            keptFor(
+                "no closing claim",
+                "Adiciona os endpoints que a issue exige.",
+                "Adiciona as rotas que a issue exige.",
+                "Recebe o limite como parâmetro.",
+                "Retorna 400 conforme o RFC 7231.",
+                "Retorna 400 conforme o RFC que a issue exige.",
+                "Expõe o limite como o parâmetro que a issue exige.",
+                "Não implementa o limite como a issue pede.",
+                "Implementa a taxa, não como a descrição do PR descreve.",
+                "Implementa a taxa, não conforme solicitado na descrição do PR.",
+                "Implementa a taxa, mas não exatamente como pede a issue #289.",
+                "Implementa a taxa diferente de como pede a issue #289.",
+                "Não implementa a taxa como o que foi pedido na issue #289.",
+                "Não implementa os recursos que a descrição do PR afirma.",
+                "A descrição do PR lista os recursos que a issue exige.",
+                "Adiciona o parâmetro conforme pedido.",
+                "Adiciona o recurso que a issue pede.",
+                "Reverte a mudança que a issue descreve."),
+            // After a verb of explaining or showing, "como" asks how, and leads into no claim: the
+            // sentence stays, as "Explains how the issue asks." does.
+            keptFor(
+                "interrogative como",
+                "Mostra como pede a issue.",
+                "Explica como a issue pede.",
+                "Descreve como pede a issue.",
+                "Atualiza o README para explicar como a issue pede.",
+                "Documenta e mostra como a descrição do PR descreve.",
+                "Atualiza o README para explicar exatamente como a issue pede.",
+                "Atualiza o README para mostrar bem como a issue pede.",
+                "Explica exatamente como a issue pede.",
+                "Atualiza o README para documentar como a issue pede.",
+                "Atualiza o README para detalhar como a issue pede.",
+                "Ilustra como a issue pede.",
+                "Adiciona um exemplo demonstrando como a issue pede."),
+            // A pt-BR negation anywhere in the clause before the lead keeps the sentence, as on
+            // main, even when an "e" or "mas" coordinates a second verb. English cuts "It does not
+            // change the API and implements the fee as the issue asks." to its facts: a known
+            // difference, kept because keeping a claim is safer than posting a denial the author
+            // never wrote.
+            keptFor(
+                "negation before the lead",
+                "Não altera a API e implementa a taxa como a issue pede.",
+                "Não altera a API mas implementa a taxa conforme pedido na issue #289.",
+                "Não implementa a taxa e limites como a issue pede.",
+                "Não implementa a taxa e o limite como a issue pede.",
+                "Não implementa a taxa e o limite conforme pedido na issue.",
+                "Não implementa o cache e a taxa como pede a issue.",
+                "Não implementa a taxa e Redis como a issue pede.",
+                "Não implementa a taxa e cache como a issue pede.",
+                "Não implementa a taxa e quaisquer limites como a issue pede.",
+                "Não implementa a taxa e três limites como a issue pede.",
+                "Não implementa a taxa e tre\u0302s limites como a issue pede.",
+                "Não implementa cache e retry como a issue pede.",
+                "Não implementa a taxa e o que foi pedido na issue #289."),
+            keptFor(
+                "negated free relative",
+                "Não implementa o que foi pedido na issue #289.",
+                "Nunca cobre tudo o que a descrição do PR afirma.",
+                "Adiciona o campo, sem o que foi pedido na issue #289.",
+                "Adiciona o campo, em vez do que foi pedido na issue #289.",
+                "Na\u0303o implementa o que foi pedido na issue #289."))
+        .flatMap(Function.identity());
+  }
+
+  private static Stream<Arguments> keptFor(String reason, String... purposes) {
+    return Stream.of(purposes).map(purpose -> Arguments.of(reason, purpose));
   }
 
   /** The three pt-BR purposes #1845 quotes, word for word, under a pt-BR review only. */
@@ -675,33 +733,12 @@ class PurposeConformityTest {
         "It implements the entire set of the features the issue lists."
       })
   void aWholeListQuantifierBeforeAGenericHeadTakesTheSentence(String purpose) {
-    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
-  }
-
-  /**
-   * After a verb of explaining or showing, "como" asks how, and leads into no claim: the sentence
-   * stays, as "Explains how the issue asks." does.
-   */
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Mostra como pede a issue.",
-        "Explica como a issue pede.",
-        "Descreve como pede a issue.",
-        "Atualiza o README para explicar como a issue pede.",
-        "Documenta e mostra como a descrição do PR descreve.",
-        "Atualiza o README para explicar exatamente como a issue pede.",
-        "Atualiza o README para mostrar bem como a issue pede.",
-        "Explica exatamente como a issue pede.",
-        "Atualiza o README para documentar como a issue pede.",
-        "Atualiza o README para detalhar como a issue pede.",
-        "Ilustra como a issue pede.",
-        "Adiciona um exemplo demonstrando como a issue pede."
-      })
-  void anInterrogativeComoAfterAVerbOfExplainingIsKept(String purpose) {
     var summary = answer(purpose);
 
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
+    assertEquals(
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
   }
 
   /**
@@ -730,9 +767,11 @@ class PurposeConformityTest {
         "Atualiza o README para cobrir, conforme a issue pede."
       })
   void aPortugueseCutThatLeavesAFragmentTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
     assertEquals(
-        "",
-        PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
   }
 
   /**
@@ -822,35 +861,6 @@ class PurposeConformityTest {
         "",
         PurposeConformity.screen(answer("Implements, as described in the PR body."), true, PATHS)
             .prPurpose());
-  }
-
-  /**
-   * A pt-BR negation anywhere in the clause before the lead keeps the sentence, as on main, even
-   * when an "e" or "mas" coordinates a second verb. English cuts "It does not change the API and
-   * implements the fee as the issue asks." to its facts: a known difference, kept because keeping a
-   * claim is safer than posting a denial the author never wrote.
-   */
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Não altera a API e implementa a taxa como a issue pede.",
-        "Não altera a API mas implementa a taxa conforme pedido na issue #289.",
-        "Não implementa a taxa e limites como a issue pede.",
-        "Não implementa a taxa e o limite como a issue pede.",
-        "Não implementa a taxa e o limite conforme pedido na issue.",
-        "Não implementa o cache e a taxa como pede a issue.",
-        "Não implementa a taxa e Redis como a issue pede.",
-        "Não implementa a taxa e cache como a issue pede.",
-        "Não implementa a taxa e quaisquer limites como a issue pede.",
-        "Não implementa a taxa e três limites como a issue pede.",
-        "Não implementa a taxa e tre\u0302s limites como a issue pede.",
-        "Não implementa cache e retry como a issue pede.",
-        "Não implementa a taxa e o que foi pedido na issue #289."
-      })
-  void aPortugueseNegationAnywhereBeforeTheLeadKeepsTheSentence(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
   }
 
   @Test
@@ -972,21 +982,6 @@ class PurposeConformityTest {
     assertEquals(
         "",
         PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Não implementa o que foi pedido na issue #289.",
-        "Nunca cobre tudo o que a descrição do PR afirma.",
-        "Adiciona o campo, sem o que foi pedido na issue #289.",
-        "Adiciona o campo, em vez do que foi pedido na issue #289.",
-        "Na\u0303o implementa o que foi pedido na issue #289."
-      })
-  void aNegatedPortugueseFreeRelativeClaimKeepsItsSentence(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
   }
 
   /**
