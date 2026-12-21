@@ -35,6 +35,8 @@
         <surefire-plugin.version>3.7.0</surefire-plugin.version>
         <!-- Default for @{argLine} in surefire; overwritten by the JaCoCo agent when active -->
         <argLine></argLine>
+        <!-- Per-fork ceilings; override with -Dtest.jvm.memory.args=... when needed -->
+        <test.jvm.memory.args>-Xmx3g -XX:MaxMetaspaceSize=3g</test.jvm.memory.args>
         <spotless.version>3.12.0</spotless.version>
         <google-java-format.version>1.33.0</google-java-format.version>
 
@@ -315,7 +317,7 @@
                 <version>${surefire-plugin.version}</version>
                 <configuration>
                     <!-- @{argLine} preserves the JaCoCo agent injected by prepare-agent -->
-                    <argLine>@{argLine} -XX:+UseCompactObjectHeaders</argLine>
+                    <argLine>@{argLine} ${test.jvm.memory.args} -XX:+UseCompactObjectHeaders</argLine>
                     <groups>${surefire.groups}</groups>
                     <excludedGroups>${surefire.excluded.groups}</excludedGroups>
                     <systemPropertyVariables>
@@ -337,7 +339,7 @@
                     </execution>
                 </executions>
                 <configuration>
-                    <argLine>@{argLine} -XX:+UseCompactObjectHeaders</argLine>
+                    <argLine>@{argLine} ${test.jvm.memory.args} -XX:+UseCompactObjectHeaders</argLine>
                     <systemPropertyVariables>
                         <native.image.path
                         >${project.build.directory}/${project.build.finalName}-runner</native.image.path>
