@@ -592,8 +592,7 @@ final class SummarySurfaceDeduplicator {
   private static boolean sameSubject(Claim plain, Claim negated, String prefixedForm) {
     var base = withoutPrefix(prefixedForm);
     var before = precedingWords(plain, prefixedForm);
-    return !before.isEmpty()
-        && before.equals(precedingWords(negated, base))
+    return before.equals(precedingWords(negated, base))
         && IntStream.range(0, negated.forms().size())
             .filter(at -> negated.forms().get(at).equals(base))
             .allMatch(negated.negatedAt()::contains);
