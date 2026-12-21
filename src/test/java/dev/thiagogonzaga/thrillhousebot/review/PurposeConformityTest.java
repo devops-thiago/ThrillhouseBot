@@ -718,6 +718,44 @@ class PurposeConformityTest {
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
   }
 
+  /**
+   * A softener before a whole-list quantifier or before the leader "all"/"todos" makes it partial
+   * however long the quantifier is, so the sentence stays; the same heads with no softener are
+   * still cut (#1864).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "en|It delivers almost every single one of the features that the issue lists.",
+        "en|It delivers nearly the entire set of the features that the issue lists.",
+        "en|It delivers almost all the features that the issue lists.",
+        "pt|Entrega quase todos os recursos que a issue pede.",
+        "pt|Entrega nem todos os recursos que a issue pede."
+      })
+  void aSoftenerBeforeALongWholeListQuantifierKeepsTheSentence(String language, String purpose) {
+    var summary = answer(purpose);
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, review));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "en|It delivers every single one of the features that the issue lists.",
+        "en|It delivers the entire set of the features that the issue lists.",
+        "en|It delivers all the features that the issue lists.",
+        "en|All the features the PR description states.",
+        "pt|Entrega todos os recursos que a issue pede."
+      })
+  void anUnsoftenedLongWholeListQuantifierTakesTheSentence(String language, String purpose) {
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
+  }
+
   /** A quantifier over the whole list ("all of", "each of", "the rest of") is still the claim. */
   @ParameterizedTest
   @ValueSource(

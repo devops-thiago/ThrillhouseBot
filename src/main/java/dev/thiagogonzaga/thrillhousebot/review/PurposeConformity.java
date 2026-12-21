@@ -98,14 +98,16 @@ import java.util.stream.Stream;
  * drops the sentence instead; after a bare article the noun is a direct object and stands
  * ("Implementa o modo"). A partitive before a generic head claims nothing whole and stays ("none
  * of", "two of", "the majority of", "nearly all of the features"), unless its quantifier covers the
- * whole list ("all of", "each of", "both of", "every one of", "the rest of"). Free-relative claims
- * such as "what was asked in issue #N" and "everything the issue requires" are cut. A capitalized
- * one-letter label such as "module A" is not a dangling article. Bare {@code body}, {@code title}
- * and {@code description} name a source only immediately after {@code the} or {@code its};
- * otherwise the source needs PR or issue context. Facts holding an unclosed parenthesis do not
- * stand on their own, so the sentence goes; when it was the first one with a sentence after it the
- * paragraph is opened by a lead computed from the changed files ({@link PurposeLead}). Nothing else
- * in the summary is touched: findings, gaps and file summaries are carried through as they were.
+ * whole list ("all of", "each of", "both of", "every one of", "the rest of") with no "not",
+ * "nearly" or "almost" before it; the same softeners, and Portuguese "quase", "nem" and "não",
+ * before "all", "todos" or "todas" keep the sentence too. Free-relative claims such as "what was
+ * asked in issue #N" and "everything the issue requires" are cut. A capitalized one-letter label
+ * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
+ * description} name a source only immediately after {@code the} or {@code its}; otherwise the
+ * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
+ * own, so the sentence goes; when it was the first one with a sentence after it the paragraph is
+ * opened by a lead computed from the changed files ({@link PurposeLead}). Nothing else in the
+ * summary is touched: findings, gaps and file summaries are carried through as they were.
  */
 final class PurposeConformity {
 
@@ -345,7 +347,8 @@ final class PurposeConformity {
               "the functionality"),
           Set.of("all"),
           Set.of("of"),
-          Set.of("that", "which"));
+          Set.of("that", "which"),
+          Set.of("not", "nearly", "almost"));
 
   /** The Portuguese generic heads, read in NFC-normalised text. */
   private static final GenericHeads PORTUGUESE_GENERIC_HEADS =
@@ -359,7 +362,8 @@ final class PurposeConformity {
               "as funcionalidades"),
           Set.of("todos", "todas"),
           Set.of(),
-          Set.of("que"));
+          Set.of("que"),
+          Set.of("quase", "nem", "não"));
 
   /**
    * The verbs of explaining or showing after which "como" asks how ("Explica como a issue pede")
@@ -409,10 +413,11 @@ final class PurposeConformity {
           "the entire set");
 
   /**
-   * The words that make a whole-list quantifier partial: "not all of", "nearly all of", "almost
-   * each of", "nearly every one of".
+   * How many words the generic heads read at most: the longest whole-list quantifier, "of", the
+   * determiner and noun, and a relative pronoun ("every single one of the features that").
    */
-  private static final Set<String> QUANTIFIER_SOFTENERS = Set.of("not", "nearly", "almost");
+  private static final int TAIL_WINDOW =
+      WHOLE_LIST_QUANTIFIERS.stream().mapToInt(q -> q.split(" ").length).max().orElse(1) + 4;
 
   /**
    * The infinitives of a purpose ("para explicar", "para cobrir") that leave facts with no object
@@ -607,10 +612,15 @@ final class PurposeConformity {
    * ({@code relatives}, "the features that"). A partitive before them ({@code partitives}, "none
    * of", "two of", "the majority of the features") may select a part and claims nothing whole,
    * unless its quantifier covers the whole list ({@link #WHOLE_LIST_QUANTIFIERS}: "all of", "each
-   * of", "the rest of").
+   * of", "the rest of"). One of {@code softeners} right before that quantifier or before a leader
+   * makes it partial too ("nearly all of", "almost all the features", "quase todos os recursos").
    */
   private record GenericHeads(
-      Set<String> phrases, Set<String> leaders, Set<String> partitives, Set<String> relatives) {
+      Set<String> phrases,
+      Set<String> leaders,
+      Set<String> partitives,
+      Set<String> relatives,
+      Set<String> softeners) {
 
     /**
      * Where the generic head that ends {@code text} starts, its leader included; {@code -1} when
@@ -629,22 +639,35 @@ final class PurposeConformity {
       if (n > 2 && partitives.contains(word(text, words.get(n - 3)))) {
         return n > 3 && wholeList(text, words, n - 4) ? words.get(n - 4)[0] : -1;
       }
-      var start = words.get(n - 2)[0];
-      return n > 2 && leaders.contains(word(text, words.get(n - 3))) ? words.get(n - 3)[0] : start;
+      if (n > 2 && leaders.contains(word(text, words.get(n - 3)))) {
+        var leader = words.get(n - 3)[0];
+        return softened(text, leader) ? -1 : leader;
+      }
+      return words.get(n - 2)[0];
+    }
+
+    /**
+     * Whether the word right before {@code start}, read from the whole text and not only the words
+     * the window holds, is one of {@link #softeners}.
+     */
+    private boolean softened(String text, int start) {
+      var before = text.substring(0, start);
+      var words = tailWords(before);
+      return !words.isEmpty() && softeners.contains(word(before, words.getLast()));
     }
 
     /**
      * Whether the quantifier ending at {@code at} covers the whole list: one of {@link
-     * #WHOLE_LIST_QUANTIFIERS} of up to three words, not after one of {@link #QUANTIFIER_SOFTENERS}
-     * ("nearly all", "almost each", "nearly every one").
+     * #WHOLE_LIST_QUANTIFIERS} of up to three words, not after one of {@link #softeners} ("nearly
+     * all", "almost each", "almost every single one").
      */
-    private static boolean wholeList(String text, List<int[]> words, int at) {
+    private boolean wholeList(String text, List<int[]> words, int at) {
       var phrase = "";
       for (int from = at; from >= Math.max(0, at - 2); from--) {
         var next = word(text, words.get(from));
         phrase = phrase.isEmpty() ? next : next + " " + phrase;
         if (WHOLE_LIST_QUANTIFIERS.contains(phrase)) {
-          return from == 0 || !QUANTIFIER_SOFTENERS.contains(word(text, words.get(from - 1)));
+          return !softened(text, words.get(from)[0]);
         }
       }
       return false;
@@ -655,14 +678,14 @@ final class PurposeConformity {
     }
 
     /**
-     * The spans of the last seven words of {@code text} that only spaces separate from each other
-     * and from its end; none when anything else follows the last word.
+     * The spans of the last {@link #TAIL_WINDOW} words of {@code text} that only spaces separate
+     * from each other and from its end; none when anything else follows the last word.
      */
     static List<int[]> tailWords(String text) {
       var spans = new ArrayList<int[]>();
       var words = TAIL_WORD.matcher(text);
       while (words.find()) {
-        if (spans.size() == 7) {
+        if (spans.size() == TAIL_WINDOW) {
           spans.removeFirst();
         }
         spans.add(new int[] {words.start(), words.end()});
