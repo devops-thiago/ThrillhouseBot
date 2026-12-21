@@ -800,7 +800,9 @@ class PurposeConformityTest {
         "en|It implements the fee **almost** as the issue asks.",
         "en|It implements the fee _mostly_ as described in the PR body.",
         "pt|Implementa a taxa **em parte** como a issue pede.",
-        "en|It adds the endpoints the issue requires, mostly as described in the PR body."
+        "en|It adds the endpoints the issue requires, mostly as described in the PR body.",
+        "en|It implements the fee - mostly as the issue asks.",
+        "en|It implements the fee --mostly as the issue asks."
       })
   void aSoftenerRightBeforeTheLeadKeepsTheSentence(String language, String purpose) {
     var summary = answer(purpose);
@@ -831,7 +833,9 @@ class PurposeConformityTest {
         "pt|Implementa a taxa parcialmente fixa como a issue pede."
             + "|Implementa a taxa parcialmente fixa.",
         "pt|Implementa em parte a taxa como a issue pede.|Implementa em parte a taxa.",
-        "en|It renames the flag to is_almost as the issue asks.|It renames the flag to is_almost."
+        "en|It renames the flag to is_almost as the issue asks.|It renames the flag to is_almost.",
+        "en|It adds the built-in part as the issue asks.|It adds the built-in part.",
+        "en|It adds the plug-in part as the issue asks.|It adds the plug-in part."
       })
   void aSoftenerElsewhereDoesNotKeepTheClaim(String language, String purpose, String facts) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
@@ -840,8 +844,8 @@ class PurposeConformityTest {
   }
 
   /**
-   * A softened claim excuses only itself: an unsoftened whole-request claim before it, a free
-   * relative or a generic head, still takes the sentence (#1864).
+   * A softened claim excuses only itself: a free relative or generic-head phrase before it still
+   * takes the sentence, even when that phrase is softened or negated itself (#1864).
    */
   @ParameterizedTest
   @CsvSource(
@@ -851,7 +855,9 @@ class PurposeConformityTest {
         "en|It implements the features the issue lists, almost exactly as the PR description"
             + " states.",
         "pt|Entrega tudo o que a issue pede, quase como a descrição do PR afirma.",
-        "pt|Entrega os recursos que a issue pede, em grande parte como a descrição do PR afirma."
+        "pt|Entrega os recursos que a issue pede, em grande parte como a descrição do PR afirma.",
+        "en|It delivers almost everything the issue requires, mostly as described in the PR body.",
+        "en|It does not deliver everything the issue requires, mostly as described in the PR body."
       })
   void aSoftenedClaimDoesNotKeepAnEarlierWholeRequestClaim(String language, String purpose) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;

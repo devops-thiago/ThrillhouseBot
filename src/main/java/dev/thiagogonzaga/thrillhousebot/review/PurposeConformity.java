@@ -77,8 +77,8 @@ import java.util.stream.Stream;
  *       "em grande parte", "na maior parte" or "em sua maior parte" right before its "as", "like",
  *       "como" or "conforme" ("almost as the issue asks", "quase exatamente como a issue pede"), or
  *       before one "always" or "sempre" there. A softener of anything else keeps nothing, nor does
- *       one after an unsoftened free relative or generic head ("everything the issue requires,
- *       mostly as described in the PR body") (#1864).
+ *       one after any free relative or generic-head phrase, softened or negated included ("almost
+ *       everything the issue requires, mostly as described in the PR body") (#1864).
  *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
  *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
  *       facts before the claim dangle.
@@ -378,11 +378,12 @@ final class PurposeConformity {
    * "always" or "sempre" there: "almost as the issue asks", "quase sempre como a issue pede" admit
    * a partial match (#1864). A closed list: the softeners of the generic heads and the
    * partial-match adverbials that count only here. Emphasis markup may stand right around it
-   * ("**almost** as").
+   * ("**almost** as"). A single hyphen before it makes it part of a compound ("built-in part"),
+   * while a dash, "--" included, does not.
    */
   private static final Pattern SOFTENED_LEAD =
       Pattern.compile(
-          "(?<![\\p{L}\\p{N}_])[*_]{0,3}+(?:"
+          "(?<![\\p{L}\\p{N}_]|(?<!-)-)[*_]{0,3}+(?:"
               + Stream.of(
                       GENERIC_HEADS.softeners(),
                       PORTUGUESE_GENERIC_HEADS.softeners(),
@@ -915,7 +916,8 @@ final class PurposeConformity {
   }
 
   /**
-   * Whether {@code text} credits the change with a whole request: a free relative or generic head.
+   * Whether {@code text} holds a claim on a free relative or generic-head phrase, whether or not
+   * that phrase is softened or negated itself ("almost everything the issue requires").
    */
   private static boolean claimsWhole(String text, String language) {
     return claims(text, language).stream()
