@@ -81,25 +81,30 @@ public class ReviewPromptAssembler {
    * The opt-in, per-review sections the orchestrator resolves before assembly, each the unfenced
    * text its resolver built or blank when there is none: the CI-failure list (#59, {@link
    * CiFailureContextResolver}), the static-analysis annotations (#34, {@link
-   * StaticAnalysisContextResolver}), the linked issues (#58, {@link TicketContextResolver}) and the
-   * learnings (#38, {@link ReviewLearnings#promptSection}). One record rather than an overload per
-   * section, so a new section is one component and every caller is visible to the compiler.
+   * StaticAnalysisContextResolver}), the linked issues (#58, {@link TicketContextResolver}), with
+   * the keys of every issue linked, read or not (#1846), and the learnings (#38, {@link
+   * ReviewLearnings#promptSection}). One record rather than an overload per section, so a new
+   * section is one component and every caller is visible to the compiler.
    */
   record TrailingContext(
-      String ciFailures, String staticAnalysis, String linkedIssues, String learnings) {
+      String ciFailures,
+      String staticAnalysis,
+      TicketContextResolver.LinkedIssues linkedIssues,
+      String learnings) {
 
     /** No opt-in section: the review as it is with every feature off. */
-    static final TrailingContext NONE = new TrailingContext("", "", "", "");
+    static final TrailingContext NONE =
+        new TrailingContext("", "", TicketContextResolver.LinkedIssues.NONE, "");
 
     TrailingContext {
       ciFailures = ciFailures == null ? "" : ciFailures;
       staticAnalysis = staticAnalysis == null ? "" : staticAnalysis;
-      linkedIssues = linkedIssues == null ? "" : linkedIssues;
+      linkedIssues = linkedIssues == null ? TicketContextResolver.LinkedIssues.NONE : linkedIssues;
       learnings = learnings == null ? "" : learnings;
     }
 
     boolean hasLinkedIssues() {
-      return !linkedIssues.isBlank();
+      return !linkedIssues.section().isBlank();
     }
   }
 
@@ -126,7 +131,7 @@ public class ReviewPromptAssembler {
       ReviewOrchestrator.ReviewRequest req,
       TrailingContext extra) {
     var ciFailures = extra.ciFailures();
-    var linkedIssues = extra.linkedIssues();
+    var linkedIssues = extra.linkedIssues().section();
     var hasLinkedIssues = extra.hasLinkedIssues();
     String fencedDiff = PromptTemplateEscaper.fence(ctx.diff());
     String fencedStack = PromptTemplateEscaper.fence(ctx.projectStack());
@@ -202,6 +207,7 @@ public class ReviewPromptAssembler {
         // swaps in each batch's own; budgeting off, the one call reviews exactly these files.
         .reviewSystemPrompt(dimensionRouter.systemPromptFor(ctx.reviewableFiles()))
         .linkedIssues(linkedIssues)
+        .linkedIssueSet(extra.linkedIssues().linked())
         .build();
   }
 

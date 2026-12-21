@@ -6996,6 +6996,10 @@ class FindingPipelineTest {
         .summaryInstructions("labels")
         .reviewSystemPrompt(null)
         .linkedIssues(linkedIssues)
+        // Every issue the pull request links was read (#1846).
+        .linkedIssueSet(
+            new IssueTrackerProvider.LinkedSet(
+                TicketContextResolver.linkedKeys(linkedIssues), true))
         .build();
   }
 

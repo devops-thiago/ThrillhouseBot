@@ -774,7 +774,7 @@ class ReviewPromptAssemblerTest {
           ctx,
           req,
           new ReviewPromptAssembler.TrailingContext(
-              ciFailures, staticAnalysis, linkedIssues, learnings));
+              ciFailures, staticAnalysis, Carries.allRead(linkedIssues), learnings));
     }
   }
 
@@ -1027,7 +1027,9 @@ class ReviewPromptAssemblerTest {
               .baseRef("main")
               .build();
       return assembler.assemble(
-          ctx, req, new ReviewPromptAssembler.TrailingContext("", "", linkedIssues, ""));
+          ctx,
+          req,
+          new ReviewPromptAssembler.TrailingContext("", "", Carries.allRead(linkedIssues), ""));
     }
   }
 
