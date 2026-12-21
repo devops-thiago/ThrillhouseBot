@@ -457,6 +457,7 @@ public class VerdictBuilder {
                 .build()
             : ReviewResult.TruncationDetail.builder()
                 .patchlessFileNames(plan.patchlessFiles())
+                .summaryDegradation(plan.summaryDegradation())
                 .verification(verificationCoverage)
                 .build();
     var omitted =

@@ -189,7 +189,7 @@ class ChangelogEntryGeneratorTest {
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", null, null));
+        .thenReturn(PullRequestDetails.builder().title("Title").body("Body").build());
     when(prClient.getPullRequestFiles(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
@@ -424,7 +424,7 @@ class ChangelogEntryGeneratorTest {
 
   @Test
   void treatsNullTitleAndBodyAsEmptyContext() {
-    prWithFilesAndDetails(new PullRequestDetails(null, null, null, null));
+    prWithFilesAndDetails(PullRequestDetails.builder().title(null).body(null).build());
     draftReturns("### Added\n- x (#7)");
 
     generate();

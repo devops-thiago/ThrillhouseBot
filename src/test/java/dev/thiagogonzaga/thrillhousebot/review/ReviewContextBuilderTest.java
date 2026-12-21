@@ -118,7 +118,13 @@ class ReviewContextBuilderTest {
             "base",
             2,
             List.of(
-                new GitHubReviewClient.ReviewResponse(1, "body", "COMMENTED", "sha", user, "n")),
+                GitHubReviewClient.ReviewResponse.builder(1)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(user)
+                    .nodeId("n")
+                    .build()),
             List.of("{}"),
             List.of(ReviewResponse.builder().build()),
             false,
@@ -211,7 +217,7 @@ class ReviewContextBuilderTest {
     var original =
         ReviewContext.builder(List.of(file("a.java")), RESOLVER).repoSettings(settings).build();
 
-    var translated = original.withReviewLanguage("pt-BR");
+    var translated = ReviewContexts.inLanguage(original, "pt-BR");
 
     assertEquals("pt-BR", translated.reviewLanguage());
     assertEquals(

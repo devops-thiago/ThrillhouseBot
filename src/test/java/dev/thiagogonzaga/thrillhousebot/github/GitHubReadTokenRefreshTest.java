@@ -65,8 +65,12 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt());
     var details =
-        new GitHubPullRequestClient.PullRequestDetails(
-            "t", "b", new GitHubPullRequestClient.Ref("s"), new GitHubPullRequestClient.Ref("m"));
+        GitHubPullRequestClient.PullRequestDetails.builder()
+            .title("t")
+            .body("b")
+            .head(new GitHubPullRequestClient.Ref("s"))
+            .base(new GitHubPullRequestClient.Ref("m"))
+            .build();
     when(client.getPullRequestOnce(DEAD, "json", "o", "r", 7)).thenThrow(badCredentials());
     when(client.getPullRequestOnce(FRESH, "json", "o", "r", 7)).thenReturn(details);
 
@@ -93,8 +97,12 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt());
     var details =
-        new GitHubPullRequestClient.PullRequestDetails(
-            "t", "b", new GitHubPullRequestClient.Ref("s"), new GitHubPullRequestClient.Ref("m"));
+        GitHubPullRequestClient.PullRequestDetails.builder()
+            .title("t")
+            .body("b")
+            .head(new GitHubPullRequestClient.Ref("s"))
+            .base(new GitHubPullRequestClient.Ref("m"))
+            .build();
     when(client.getPullRequestOnce(FRESH, "json", "o", "r", 7)).thenReturn(details);
 
     assertSame(details, client.getPullRequest(FRESH, "json", "o", "r", 7));
@@ -287,7 +295,7 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .listReviewsPage(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
-    var reviews = List.of(new GitHubReviewClient.ReviewResponse(1L, null, null, null, null));
+    var reviews = List.of(GitHubReviewClient.ReviewResponse.builder(1L).build());
     when(client.listReviewsPageOnce(DEAD, "json", "o", "r", 7, 100, 1)).thenThrow(badCredentials());
     when(client.listReviewsPageOnce(FRESH, "json", "o", "r", 7, 100, 1)).thenReturn(reviews);
 

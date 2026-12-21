@@ -285,7 +285,11 @@ class RescuedFindingLostWriteTest {
         int pullNumber,
         CreateReviewRequest request) {
       reviewBodies.add(request.body());
-      return new ReviewResponse(1L, request.body(), request.event(), request.commitId(), null);
+      return ReviewResponse.builder(1L)
+          .body(request.body())
+          .state(request.event())
+          .commitId(request.commitId())
+          .build();
     }
 
     /** GitHub refusing the comment's anchor — the rejection the fallback routes exist for. */

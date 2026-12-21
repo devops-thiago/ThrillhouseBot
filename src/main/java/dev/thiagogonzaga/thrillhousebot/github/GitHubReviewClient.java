@@ -1083,9 +1083,66 @@ public interface GitHubReviewClient {
       body = CombiningMarks.bounded(body);
     }
 
-    /** A review whose node id is not known. */
-    public ReviewResponse(long id, String body, String state, String commitId, User user) {
-      this(id, body, state, commitId, user, null);
+    /**
+     * Starts a review with the id GitHub gave it and nothing else known: no text, no state, no
+     * commit, no author and no node id. The text, the state and the commit are adjacent strings, so
+     * each is set by name. The component names are GitHub's field names.
+     */
+    public static Builder builder(long id) {
+      return new Builder(id);
+    }
+
+    /**
+     * A builder holding every component of this review, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder(id).body(body).state(state).commitId(commitId).user(user).nodeId(nodeId);
+    }
+
+    /** Builds a {@link ReviewResponse} by component name; see {@link ReviewResponse#builder}. */
+    public static final class Builder {
+      private final long id;
+      private String body;
+      private String state;
+      private String commitId;
+      private User user;
+      private String nodeId;
+
+      private Builder(long id) {
+        this.id = id;
+      }
+
+      public Builder body(String body) {
+        this.body = body;
+        return this;
+      }
+
+      /** GitHub's word for the review's state, such as {@code PENDING} or {@code APPROVED}. */
+      public Builder state(String state) {
+        this.state = state;
+        return this;
+      }
+
+      public Builder commitId(String commitId) {
+        this.commitId = commitId;
+        return this;
+      }
+
+      public Builder user(User user) {
+        this.user = user;
+        return this;
+      }
+
+      /** The review's GraphQL node id (#1434). */
+      public Builder nodeId(String nodeId) {
+        this.nodeId = nodeId;
+        return this;
+      }
+
+      public ReviewResponse build() {
+        return new ReviewResponse(id, body, state, commitId, user, nodeId);
+      }
     }
   }
 }

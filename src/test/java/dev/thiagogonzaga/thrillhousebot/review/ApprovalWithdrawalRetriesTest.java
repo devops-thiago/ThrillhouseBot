@@ -219,8 +219,12 @@ class ApprovalWithdrawalRetriesTest {
           .thenAnswer(
               call -> {
                 failIfTold(Point.HEAD);
-                return new GitHubPullRequestClient.PullRequestDetails(
-                    "t", "b", new GitHubPullRequestClient.Ref(head), null, 0, 0, 0, state, false);
+                return GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("t")
+                    .body("b")
+                    .head(new GitHubPullRequestClient.Ref(head))
+                    .state(state)
+                    .build();
               });
       when(reviewClient.dismissReview(
               anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
@@ -318,8 +322,12 @@ class ApprovalWithdrawalRetriesTest {
   }
 
   private static GitHubReviewClient.ReviewResponse review(long id, String state, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", state, "shaA", new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state(state)
+        .commitId("shaA")
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   private static ApprovalOnPush.Push push(String sha) {
@@ -745,7 +753,8 @@ class ApprovalWithdrawalRetriesTest {
     assertThrows(NotConcluded.class, () -> headless.approvalOnPush.withdraw(PUSH_TO_B));
     var noRef = world();
     when(noRef.prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
-        .thenReturn(new GitHubPullRequestClient.PullRequestDetails("t", "b", null, null));
+        .thenReturn(
+            GitHubPullRequestClient.PullRequestDetails.builder().title("t").body("b").build());
     assertThrows(NotConcluded.class, () -> noRef.approvalOnPush.withdraw(PUSH_TO_B));
     assertTrue(empty.stands.get() && headless.stands.get() && noRef.stands.get());
   }

@@ -92,15 +92,13 @@ class FindingStateLifecycleTest {
   }
 
   private static GitHubPullRequestClient.PullRequestDetails details(String state) {
-    return new GitHubPullRequestClient.PullRequestDetails(
-        "t",
-        "b",
-        new GitHubPullRequestClient.Ref("h"),
-        new GitHubPullRequestClient.Ref("b"),
-        0,
-        0,
-        0,
-        state);
+    return GitHubPullRequestClient.PullRequestDetails.builder()
+        .title("t")
+        .body("b")
+        .head(new GitHubPullRequestClient.Ref("h"))
+        .base(new GitHubPullRequestClient.Ref("b"))
+        .state(state)
+        .build();
   }
 
   @Test

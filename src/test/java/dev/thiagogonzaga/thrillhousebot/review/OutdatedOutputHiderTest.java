@@ -300,9 +300,71 @@ class OutdatedOutputHiderTest {
             MaintainerReplyService.clearDirectiveNoLocatorAck(identity),
             MaintainerReplyService.declineDirectiveNoLocatorAck(identity),
             MaintainerReplyService.clearDirectiveUnauthorizedAck(identity),
-            MaintainerReplyService.declineDirectiveUnauthorizedAck(identity))) {
+            MaintainerReplyService.declineDirectiveUnauthorizedAck(identity),
+            MaintainerReplyService.MIXED_DIRECTIVE_ACK,
+            MaintainerReplyService.MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK,
+            MaintainerReplyService.mixedDirectiveNoLocatorAck(identity),
+            MaintainerReplyService.mixedDirectiveUnauthorizedAck(identity))) {
       assertTrue(OutdatedOutputHider.isNotice(notice, identity), notice);
     }
+  }
+
+  @Test
+  void recognizesAndMinimizesMixedDirectiveFeedbackAcknowledgements() {
+    var rows =
+        List.of(
+            new FindingLedger.Row(
+                "r",
+                new FindingLedger.Subject("src/R.java", 10, "medium", "high", "Resolved one", null),
+                null,
+                null,
+                new FindingLedger.Status(FindingLedger.OPEN, null, null),
+                null),
+            new FindingLedger.Row(
+                "d",
+                new FindingLedger.Subject("src/D.java", 20, "medium", "high", "Declined one", null),
+                null,
+                null,
+                new FindingLedger.Status(FindingLedger.OPEN, null, null),
+                null));
+    var bothMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/R.java:10` — Resolved one\n"
+                    + "@thrillhousebot declined `src/D.java:20` — Declined one\nBy design.",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+    var resolvedOnlyMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/R.java:10` — Resolved one\n"
+                    + "@thrillhousebot declined `src/X.java:99` — Unknown",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+    var declinedOnlyMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/X.java:99` — Unknown\n"
+                    + "@thrillhousebot declined `src/D.java:20` — Declined one\nBy design.",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+    var noneMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/X.java:99` — Unknown\n"
+                    + "@thrillhousebot declined `src/Y.java:99` — Unknown",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+
+    comments.add(comment("M_BOTH", bothMatched, BOT, 1));
+    comments.add(comment("M_RES", resolvedOnlyMatched, BOT, 1));
+    comments.add(comment("M_DEC", declinedOnlyMatched, BOT, 1));
+    comments.add(comment("M_NONE", noneMatched, BOT, 1));
+
+    for (var entry : comments) {
+      assertTrue(OutdatedOutputHider.isNotice(entry.body(), IDENTITY), entry.id());
+    }
+    assertEquals(List.of("M_BOTH", "M_RES", "M_DEC", "M_NONE"), hidden());
   }
 
   private void hide() {

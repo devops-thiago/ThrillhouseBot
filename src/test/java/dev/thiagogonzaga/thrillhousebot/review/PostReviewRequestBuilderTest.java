@@ -67,7 +67,12 @@ class PostReviewRequestBuilderTest {
                 .description("d")
                 .build()),
         "delta",
-        List.of(new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha", null)),
+        List.of(
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body("")
+                .state("APPROVED")
+                .commitId("sha")
+                .build()),
         BASIS,
         true,
         InlineComments.UNREAD,

@@ -433,14 +433,15 @@ class ReviewContextLoaderTest {
           .thenReturn(files);
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  2,
-                  10,
-                  3));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(2)
+                  .additions(10)
+                  .deletions(3)
+                  .build());
       when(prClient.compareCommits(
               any(), any(), eq("owner"), eq("repo"), eq("basesha1"), eq("headsha1")))
           .thenReturn(
@@ -1334,11 +1335,12 @@ class ReviewContextLoaderTest {
     void currentHeadShaReturnsTheFreshHead() {
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref("fresh-sha"),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("fresh-sha"))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       assertEquals(java.util.Optional.of("fresh-sha"), loader.currentHeadSha("auth", request()));
     }
@@ -1350,14 +1352,19 @@ class ReviewContextLoaderTest {
           .thenThrow(new RuntimeException("GitHub unavailable"))
           .thenReturn(null)
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title", "", null, new GitHubPullRequestClient.Ref("base-sha")))
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(null)
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build())
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref(""),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref(""))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       for (var ignored = 0; ignored < 4; ignored++) {
         assertTrue(loader.currentHeadSha("auth", request()).isEmpty());
@@ -1370,11 +1377,12 @@ class ReviewContextLoaderTest {
           .thenReturn(List.of());
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref("new-sha"),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("new-sha"))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       var error =
           assertThrows(
@@ -1404,13 +1412,18 @@ class ReviewContextLoaderTest {
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
               null,
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title", "", null, new GitHubPullRequestClient.Ref("base-sha")),
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref(null),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(null)
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build(),
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref(null))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       for (var ignored = 0; ignored < 3; ignored++) {
         var error =
@@ -1427,11 +1440,12 @@ class ReviewContextLoaderTest {
           .thenReturn(List.of());
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref("current-sha"),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("current-sha"))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       var error =
           assertThrows(
@@ -1528,14 +1542,14 @@ class ReviewContextLoaderTest {
                       .build()));
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  1,
-                  1,
-                  0));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .build());
       when(prClient.compareCommits(
               any(), any(), eq("owner"), eq("repo"), eq("basesha1"), eq("headsha1")))
           .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
@@ -1954,12 +1968,12 @@ class ReviewContextLoaderTest {
     void shouldReturnReviewsOnSuccess() {
       var expected =
           List.of(
-              new GitHubReviewClient.ReviewResponse(
-                  1L,
-                  "Looks good",
-                  "APPROVED",
-                  "abc123",
-                  new GitHubReviewClient.ReviewResponse.User("some-user")));
+              GitHubReviewClient.ReviewResponse.builder(1L)
+                  .body("Looks good")
+                  .state("APPROVED")
+                  .commitId("abc123")
+                  .user(new GitHubReviewClient.ReviewResponse.User("some-user"))
+                  .build());
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(10)))
           .thenReturn(expected);
 
@@ -1989,11 +2003,12 @@ class ReviewContextLoaderTest {
     void shouldFetchPrDetailsWhenShaIsBlank() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "add new API",
-                  "Adds a new API endpoint",
-                  new GitHubPullRequestClient.Ref("headsha1234"),
-                  new GitHubPullRequestClient.Ref("basesha5678")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("add new API")
+                  .body("Adds a new API endpoint")
+                  .head(new GitHubPullRequestClient.Ref("headsha1234"))
+                  .base(new GitHubPullRequestClient.Ref("basesha5678"))
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", manualRequest(""));
 
@@ -2029,11 +2044,12 @@ class ReviewContextLoaderTest {
     void aReviewThatCarriesNoDescriptionReadsItAndKeepsTheHeadItNames() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "new title",
-                  "Adds a new API endpoint",
-                  new GitHubPullRequestClient.Ref("movedhead99"),
-                  new GitHubPullRequestClient.Ref("basesha5678", "release")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("new title")
+                  .body("Adds a new API endpoint")
+                  .head(new GitHubPullRequestClient.Ref("movedhead99"))
+                  .base(new GitHubPullRequestClient.Ref("basesha5678", "release"))
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest("heldhead11"));
 
@@ -2055,11 +2071,12 @@ class ReviewContextLoaderTest {
     void aReviewThatCarriesNoDescriptionAndNoHeadReadsBoth() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "new title",
-                  null,
-                  new GitHubPullRequestClient.Ref("headsha1234"),
-                  new GitHubPullRequestClient.Ref("basesha5678")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("new title")
+                  .body(null)
+                  .head(new GitHubPullRequestClient.Ref("headsha1234"))
+                  .base(new GitHubPullRequestClient.Ref("basesha5678"))
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest(" "));
 
@@ -2070,7 +2087,13 @@ class ReviewContextLoaderTest {
     @Test
     void shouldTolerateMissingRefsInPrDetails() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
-          .thenReturn(new GitHubPullRequestClient.PullRequestDetails(null, null, null, null));
+          .thenReturn(
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title(null)
+                  .body(null)
+                  .head(null)
+                  .base(null)
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", manualRequest(null));
 
@@ -2088,14 +2111,15 @@ class ReviewContextLoaderTest {
     void returnsGitHubAuthoritativeTotalsFromThePullRequest() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(46)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "add API",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha"),
-                  new GitHubPullRequestClient.Ref("basesha"),
-                  27,
-                  975,
-                  196));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("add API")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha"))
+                  .base(new GitHubPullRequestClient.Ref("basesha"))
+                  .changedFiles(27)
+                  .additions(975)
+                  .deletions(196)
+                  .build());
 
       var totals = loader.fetchPrTotals("Bearer tok", "owner", "repo", 46);
 
@@ -2429,14 +2453,14 @@ class ReviewContextLoaderTest {
           .thenReturn(files);
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  1,
-                  1,
-                  0));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .build());
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(List.of());
       when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
@@ -2723,23 +2747,23 @@ class ReviewContextLoaderTest {
                       .build()));
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  1,
-                  1,
-                  0));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .build());
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
               List.of(
-                  new GitHubReviewClient.ReviewResponse(
-                      1L,
-                      ReviewResult.unresolvedPreviousMessage(1),
-                      "COMMENTED",
-                      "abc",
-                      new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
+                  GitHubReviewClient.ReviewResponse.builder(1L)
+                      .body(ReviewResult.unresolvedPreviousMessage(1))
+                      .state("COMMENTED")
+                      .commitId("abc")
+                      .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                      .build()));
       when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(List.of());
       when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))

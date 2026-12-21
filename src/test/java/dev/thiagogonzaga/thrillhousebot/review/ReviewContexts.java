@@ -28,7 +28,17 @@ final class ReviewContexts {
   /** {@code ctx} with its review language set to {@code language}. */
   static ReviewContextLoader.ReviewContext inLanguage(
       ReviewContextLoader.ReviewContext ctx, String language) {
-    return ctx.withReviewLanguage(language);
+    var settings = ctx.repoSettings();
+    return ctx.toBuilder()
+        .repoSettings(
+            new RepoSettings(
+                settings.ignoredFiles(),
+                settings.pathInstructions(),
+                settings.coverageArtifact(),
+                settings.checkFailOn(),
+                settings.source(),
+                language))
+        .build();
   }
 
   /**
