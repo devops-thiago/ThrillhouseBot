@@ -72,10 +72,13 @@ import java.util.stream.Stream;
  *       states" is true, and a negation that governs the claim leaves the sentence alone. A
  *       prepositional {@code without} or {@code instead of} does so only in the same clause. So
  *       does a claim the sentence softens itself, with "almost", "nearly", "practically",
- *       "virtually", "mostly", "largely", "partly", "partially", "quase", "praticamente",
- *       "parcialmente" or "em parte" right before its "as", "like", "como" or "conforme" ("almost
- *       as the issue asks", "quase exatamente como a issue pede"), or before one "always" or
- *       "sempre" there; a softener of anything else keeps nothing (#1864).
+ *       "virtually", "mostly", "largely", "partly", "partially", "in part", "for the most part",
+ *       "quase", "praticamente", "virtualmente", "majoritariamente", "parcialmente", "em parte",
+ *       "em grande parte", "na maior parte" or "em sua maior parte" right before its "as", "like",
+ *       "como" or "conforme" ("almost as the issue asks", "quase exatamente como a issue pede"), or
+ *       before one "always" or "sempre" there. A softener of anything else keeps nothing, nor does
+ *       one after an unsoftened free relative or generic head ("everything the issue requires,
+ *       mostly as described in the PR body") (#1864).
  *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
  *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
  *       facts before the claim dangle.
@@ -374,20 +377,23 @@ final class PurposeConformity {
    * A softener right before the lead word of a claim, its paired word included, or before one
    * "always" or "sempre" there: "almost as the issue asks", "quase sempre como a issue pede" admit
    * a partial match (#1864). A closed list: the softeners of the generic heads and the
-   * partial-match adverbs that count only here.
+   * partial-match adverbials that count only here. Emphasis markup may stand right around it
+   * ("**almost** as").
    */
   private static final Pattern SOFTENED_LEAD =
       Pattern.compile(
-          "(?<![\\p{L}\\p{N}_])(?:"
+          "(?<![\\p{L}\\p{N}_])[*_]{0,3}+(?:"
               + Stream.of(
                       GENERIC_HEADS.softeners(),
                       PORTUGUESE_GENERIC_HEADS.softeners(),
                       Set.of(
                           "practically|virtually|mostly|largely|partly|partially",
-                          "praticamente|parcialmente|em" + SPACE + "parte"))
+                          "praticamente|virtualmente|majoritariamente|parcialmente|em parte",
+                          "in part|for the most part|em grande parte|na maior parte|em sua maior parte"))
                   .flatMap(Set::stream)
                   .collect(Collectors.joining("|"))
-              + ")"
+                  .replace(" ", SPACE)
+              + ")[*_]{0,3}+"
               + SPACE
               + "(?:(?:always|sempre)"
               + SPACE
@@ -897,14 +903,26 @@ final class PurposeConformity {
 
   /**
    * Whether the sentence says itself that {@code claim} is not met in full: a softener stands right
-   * before its lead word ({@link #SOFTENED_LEAD}; a code span between them is a word), or a
-   * negation governs it.
+   * before its lead word ({@link #SOFTENED_LEAD}; a code span between them is a word) and no {@link
+   * #claimsWhole whole-request claim} stands before that softener, or a negation governs it.
    */
   private static boolean claimQualified(
       String sentence, String masked, Claim claim, int clauseStart, String language) {
     var upToLead = codeSpansAsNounTokens(sentence).substring(0, leadEnd(masked, claim));
-    return SOFTENED_LEAD.matcher(upToLead).find()
+    var softened = SOFTENED_LEAD.matcher(upToLead);
+    return (softened.find() && !claimsWhole(masked.substring(0, softened.start()), language))
         || claimNegated(masked, claim, clauseStart, language);
+  }
+
+  /**
+   * Whether {@code text} credits the change with a whole request: a free relative or generic head.
+   */
+  private static boolean claimsWhole(String text, String language) {
+    return claims(text, language).stream()
+        .map(claim -> text.substring(0, claim.start()))
+        .anyMatch(
+            before ->
+                hasFreeRelativeClaim(before, language) || hasGenericHeadClaim(before, language));
   }
 
   /**

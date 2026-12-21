@@ -788,7 +788,19 @@ class PurposeConformityTest {
         "en|It implements the fee partially as the issue asks.",
         "pt|Implementa a taxa parcialmente como a issue pede.",
         "pt|Implementa a taxa, em parte como a issue pede.",
-        "pt|Implementa a taxa em\u00A0parte conforme pedido na issue #289."
+        "pt|Implementa a taxa em\u00A0parte conforme pedido na issue #289.",
+        "pt|Implementa a taxa em grande parte como a issue pede.",
+        "pt|Implementa a taxa, em grande parte conforme pedido na issue #289.",
+        "pt|Implementa a taxa na maior parte como a issue pede.",
+        "pt|Implementa a taxa em sua maior parte como a issue pede.",
+        "pt|Implementa a taxa majoritariamente como a issue pede.",
+        "pt|Implementa a taxa virtualmente como a issue pede.",
+        "en|It implements the fee, in part as the issue asks.",
+        "en|It implements the fee for the most part as the issue asks.",
+        "en|It implements the fee **almost** as the issue asks.",
+        "en|It implements the fee _mostly_ as described in the PR body.",
+        "pt|Implementa a taxa **em parte** como a issue pede.",
+        "en|It adds the endpoints the issue requires, mostly as described in the PR body."
       })
   void aSoftenerRightBeforeTheLeadKeepsTheSentence(String language, String purpose) {
     var summary = answer(purpose);
@@ -818,12 +830,33 @@ class PurposeConformityTest {
             + "|It implements the mostly static fee.",
         "pt|Implementa a taxa parcialmente fixa como a issue pede."
             + "|Implementa a taxa parcialmente fixa.",
-        "pt|Implementa em parte a taxa como a issue pede.|Implementa em parte a taxa."
+        "pt|Implementa em parte a taxa como a issue pede.|Implementa em parte a taxa.",
+        "en|It renames the flag to is_almost as the issue asks.|It renames the flag to is_almost."
       })
   void aSoftenerElsewhereDoesNotKeepTheClaim(String language, String purpose, String facts) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
 
     assertEquals(facts, PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
+  }
+
+  /**
+   * A softened claim excuses only itself: an unsoftened whole-request claim before it, a free
+   * relative or a generic head, still takes the sentence (#1864).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "en|It delivers everything the issue requires, mostly as described in the PR body.",
+        "en|It implements the features the issue lists, almost exactly as the PR description"
+            + " states.",
+        "pt|Entrega tudo o que a issue pede, quase como a descrição do PR afirma.",
+        "pt|Entrega os recursos que a issue pede, em grande parte como a descrição do PR afirma."
+      })
+  void aSoftenedClaimDoesNotKeepAnEarlierWholeRequestClaim(String language, String purpose) {
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
   }
 
   /** A quantifier over the whole list ("all of", "each of", "the rest of") is still the claim. */
