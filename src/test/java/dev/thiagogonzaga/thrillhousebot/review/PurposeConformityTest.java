@@ -756,6 +756,64 @@ class PurposeConformityTest {
     assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
   }
 
+  /**
+   * "Almost as the issue asks" admits the match is partial, so the sentence stays: a softener right
+   * before the lead word, its paired word included, or before one "sempre" or "always" there
+   * (#1864).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "pt|Implementa a taxa quase como a issue pede.",
+        "pt|Implementa a taxa, quase como a issue pede.",
+        "pt|Implementa a taxa quase conforme a issue pede.",
+        "pt|Implementa a taxa quase exatamente como a issue pede.",
+        "pt|Implementa a taxa quase sempre como a issue pede.",
+        "pt|Implementa a taxa praticamente como a issue pede.",
+        "pt|Implementa a taxa quase conforme pedido na issue #289.",
+        "pt|Implementa a taxa quase\u00A0sempre exatamente como pede a issue #289.",
+        "pt|Implementa a taxa nem como a issue pede.",
+        "pt|Implementa a taxa não como a issue pede.",
+        "pt|It implements the fee almost as the issue asks.",
+        "en|It implements the fee almost as the issue asks.",
+        "en|It implements the fee, nearly as the issue asks.",
+        "en|It implements the fee practically as described in the PR body.",
+        "en|It implements the fee virtually like the issue asks.",
+        "en|It implements the fee almost always as the issue asks.",
+        "en|It implements the fee almost exactly as the issue asks."
+      })
+  void aSoftenerRightBeforeTheLeadKeepsTheSentence(String language, String purpose) {
+    var summary = answer(purpose);
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, review));
+  }
+
+  /** A softener that qualifies anything but the lead, a code span included, keeps no claim. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "pt|Implementa a taxa como a issue pede.|Implementa a taxa.",
+        "pt|Implementa a taxa sempre como a issue pede.|Implementa a taxa sempre.",
+        "pt|Implementa quase toda a validação e a taxa, como a issue pede."
+            + "|Implementa quase toda a validação e a taxa.",
+        "pt|Implementa quase sempre a taxa como a issue pede.|Implementa quase sempre a taxa.",
+        "pt|Aceita quase `100` como a issue pede.|Aceita quase `100`.",
+        "en|It implements the fee as the issue asks.|It implements the fee.",
+        "en|It covers nearly all the code and the fee, as the issue asks."
+            + "|It covers nearly all the code and the fee.",
+        "en|It accepts nearly `100` as the issue asks.|It accepts nearly `100`.",
+        "en|It retries almost like the client the issue describes."
+            + "|It retries almost like the client."
+      })
+  void aSoftenerElsewhereDoesNotKeepTheClaim(String language, String purpose, String facts) {
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertEquals(facts, PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
+  }
+
   /** A quantifier over the whole list ("all of", "each of", "the rest of") is still the claim. */
   @ParameterizedTest
   @ValueSource(

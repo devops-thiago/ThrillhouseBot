@@ -70,7 +70,11 @@ import java.util.stream.Stream;
  *       which restricts nothing (#1845).
  *   <li><b>A negated claim stays.</b> "It does not implement the features the PR description
  *       states" is true, and a negation that governs the claim leaves the sentence alone. A
- *       prepositional {@code without} or {@code instead of} does so only in the same clause.
+ *       prepositional {@code without} or {@code instead of} does so only in the same clause. So
+ *       does a claim the sentence softens itself, with "almost", "nearly", "practically",
+ *       "virtually", "quase" or "praticamente" right before its "as", "like", "como" or "conforme"
+ *       ("almost as the issue asks", "quase exatamente como a issue pede"), or before one "always"
+ *       or "sempre" there; a softener of anything else keeps nothing (#1864).
  *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
  *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
  *       facts before the claim dangle.
@@ -364,6 +368,30 @@ final class PurposeConformity {
           Set.of(),
           Set.of("que"),
           Set.of("quase", "nem", "não"));
+
+  /**
+   * A softener right before the lead word of a claim, its paired word included, or before one
+   * "always" or "sempre" there: "almost as the issue asks", "quase sempre como a issue pede" admit
+   * a partial match (#1864). A closed list: the softeners of the generic heads and three synonyms.
+   */
+  private static final Pattern SOFTENED_LEAD =
+      Pattern.compile(
+          "(?<![\\p{L}\\p{N}_])(?:"
+              + Stream.of(
+                      GENERIC_HEADS.softeners(),
+                      PORTUGUESE_GENERIC_HEADS.softeners(),
+                      Set.of("practically", "virtually", "praticamente"))
+                  .flatMap(Set::stream)
+                  .collect(Collectors.joining("|"))
+              + ")"
+              + SPACE
+              + "(?:(?:always|sempre)"
+              + SPACE
+              + ")?(?:exactly"
+              + SPACE
+              + ")?"
+              + PORTUGUESE_LEAD.pattern(),
+          Pattern.CASE_INSENSITIVE);
 
   /**
    * The verbs of explaining or showing after which "como" asks how ("Explica como a issue pede")
@@ -800,7 +828,7 @@ final class PurposeConformity {
     if (generic) {
       clauseStart = breakBefore(masked, claim.end());
     }
-    if (claimNegated(masked, claim, clauseStart, language)) {
+    if (claimQualified(sentence, masked, claim, clauseStart, language)) {
       return sentence;
     }
     if (clauseStart < 0) {
@@ -861,6 +889,18 @@ final class PurposeConformity {
   private static boolean negatesClauseBefore(String sentence, int end, String language) {
     var clause = sentence.substring(Math.max(0, negationScopeStart(sentence, end, language)), end);
     return negates(clause, language);
+  }
+
+  /**
+   * Whether the sentence says itself that {@code claim} is not met in full: a softener stands right
+   * before its lead word ({@link #SOFTENED_LEAD}; a code span between them is a word), or a
+   * negation governs it.
+   */
+  private static boolean claimQualified(
+      String sentence, String masked, Claim claim, int clauseStart, String language) {
+    var upToLead = codeSpansAsNounTokens(sentence).substring(0, leadEnd(masked, claim));
+    return SOFTENED_LEAD.matcher(upToLead).find()
+        || claimNegated(masked, claim, clauseStart, language);
   }
 
   /**
@@ -1238,13 +1278,21 @@ final class PurposeConformity {
    * {@code -1} when neither leads into it.
    */
   private static int portugueseLead(String sentence, Claim claim) {
-    var own = LEAD_WORD.matcher(sentence).region(claim.start(), claim.end());
-    var end = own.lookingAt() ? own.end() : claim.start();
+    var end = leadEnd(sentence, claim);
     var lead = PORTUGUESE_LEAD.matcher(sentence).region(0, end);
     if (!lead.find() || asksHow(sentence, lead.start(), end)) {
       return -1;
     }
     return lead.start();
+  }
+
+  /**
+   * Where a lead word that runs straight into {@code claim} would end: after the claim's own first
+   * word when that is one, at the claim's start otherwise.
+   */
+  private static int leadEnd(String sentence, Claim claim) {
+    var own = LEAD_WORD.matcher(sentence).region(claim.start(), claim.end());
+    return own.lookingAt() ? own.end() : claim.start();
   }
 
   /**

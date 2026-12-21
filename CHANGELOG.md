@@ -372,7 +372,9 @@ Check these before you upgrade an existing installation:
   `-ly`, `quite`, `always`, `just`, `even`, `much`, `so much`, `very much`, `too much`,
   `that much`, `only`, `yet`, `altogether` or `at all`), keeps it, while an earlier negation does
   not; a cut that would leave facts ending on such a negation and degree word, as in
-  "…, not just.", drops the sentence instead (#1842). Claim and clause matching treats
+  "…, not just.", drops the sentence instead (#1842). A claim softened right before its lead word
+  ("almost as the issue asks", "quase como a issue pede") stays too, since it does not claim the
+  whole is met (#1864). Claim and clause matching treats
   non-breaking spaces as whitespace, including between `as` and a participle or before the
   claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
   `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
