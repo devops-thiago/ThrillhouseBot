@@ -562,19 +562,20 @@ final class SummarySurfaceDeduplicator {
    * safe direction.
    */
   private static boolean statesTheNegationWithAPrefix(Claim plain, Claim negated) {
+    var negatedForms = Set.copyOf(negated.forms());
     var prefixed =
         plain.forms().stream()
             .filter(
                 form ->
                     form.startsWith(NEGATING_PREFIX)
                         && PREFIXED_ENDINGS.stream().anyMatch(form::endsWith)
-                        && negated.forms().contains(withoutPrefix(form)))
+                        && negatedForms.contains(withoutPrefix(form)))
             .toList();
     return !prefixed.isEmpty()
         && prefixed.stream()
             .allMatch(
                 form ->
-                    !writesThePlainWord(plain, negated, form)
+                    !writesThePlainWord(plain, negatedForms, form)
                         && !negated.wordSet().contains(stem(form))
                         && sameSubject(plain, negated, form));
   }
@@ -605,13 +606,14 @@ final class SummarySurfaceDeduplicator {
         .collect(Collectors.toUnmodifiableSet());
   }
 
-  private static boolean writesThePlainWord(Claim plain, Claim negated, String prefixedForm) {
+  private static boolean writesThePlainWord(
+      Claim plain, Set<String> negatedForms, String prefixedForm) {
     var base = withoutPrefix(prefixedForm);
     return plain.forms().stream()
         .anyMatch(
             form ->
                 stem(form).equals(stem(base))
-                    && (form.equals(base) || !negated.forms().contains(form)));
+                    && (form.equals(base) || !negatedForms.contains(form)));
   }
 
   private static String withoutPrefix(String prefixedForm) {
