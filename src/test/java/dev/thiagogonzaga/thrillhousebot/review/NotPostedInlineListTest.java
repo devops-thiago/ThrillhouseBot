@@ -500,12 +500,12 @@ class NotPostedInlineListTest {
   void theListSurvivesBeingReadBackAsPreviousFindings() {
     var body = postedBody(false, DELTA, doubleCheck("Quoted:\n\n  call();"));
     var prior =
-        new GitHubReviewClient.ReviewResponse(
-            1L,
-            body,
-            "COMMENTED",
-            "sha",
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot"));
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body(body)
+            .state("COMMENTED")
+            .commitId("sha")
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+            .build();
 
     var context =
         new FollowUpAnalyzer(TestMappers.strict())

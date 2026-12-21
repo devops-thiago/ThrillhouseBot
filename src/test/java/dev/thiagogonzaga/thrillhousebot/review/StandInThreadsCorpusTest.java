@@ -335,13 +335,11 @@ class StandInThreadsCorpusTest {
           && kept.get(thread.round()).findings().stream()
               .anyMatch(f -> FollowUpRounds.key(f).equals(thread.key()))) {
         comments.add(
-            new GitHubReviewClient.PullRequestComment(
-                thread.id(),
-                null,
-                thread.path(),
-                "**" + thread.title() + "**\n\n" + thread.marker(),
-                BOT_USER,
-                null));
+            GitHubReviewClient.PullRequestComment.builder(thread.id())
+                .path(thread.path())
+                .body("**" + thread.title() + "**\n\n" + thread.marker())
+                .user(BOT_USER)
+                .build());
       }
     }
     return comments;

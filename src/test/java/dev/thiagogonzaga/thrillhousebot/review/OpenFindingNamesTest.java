@@ -46,8 +46,11 @@ class OpenFindingNamesTest {
 
   private static GitHubReviewClient.PullRequestComment comment(
       long id, String login, String path, String body) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, null, path, body, new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .path(path)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment root(long id, Finding finding) {

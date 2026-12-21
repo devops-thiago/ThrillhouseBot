@@ -23,7 +23,10 @@ import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
 import jakarta.websocket.RemoteEndpoint;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -754,6 +757,50 @@ class SessionEventBroadcasterTest {
     assertEquals("review.failed", event.type());
     assertEquals("Unknown", event.data().get("errorType"));
     assertEquals("failed", event.data().get("status"));
+    assertFalse(event.data().containsKey("failureCategory"));
+  }
+
+  @Test
+  void shouldCarryDegradedReasonsCategorySupersededAndSkippedEventsAndEvictReplayBuffer() {
+    var degradedSession = createReviewSession();
+    degradedSession.id = 401L;
+    degradedSession.setStatus(ReviewSession.STATUS_COMPLETED_DEGRADED);
+    degradedSession.setDegradedReasons(List.of(DegradationReason.VERIFIER_FAILED_OPEN));
+    var completedDegraded = SessionEventBroadcaster.SessionEvent.completed(degradedSession);
+    assertEquals("completed_degraded", completedDegraded.data().get("status"));
+    assertEquals(List.of("verifier_failed_open"), completedDegraded.data().get("degradedReasons"));
+
+    var failedSession = createReviewSession();
+    failedSession.id = 402L;
+    failedSession.setFailureCategory(FailureCategory.PROVIDER_KEY_REJECTED);
+    failedSession.setErrorMessage("401");
+    var failedWithCategory = SessionEventBroadcaster.SessionEvent.failed(failedSession);
+    assertEquals("provider_key_rejected", failedWithCategory.data().get("failureCategory"));
+
+    var supSession = createReviewSession();
+    supSession.id = 403L;
+    supSession.setErrorMessage(null);
+    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(supSession));
+    assertEquals(1, broadcaster.replayStateCount());
+    var supEvent = SessionEventBroadcaster.SessionEvent.superseded(supSession);
+    assertEquals("review.superseded", supEvent.type());
+    assertEquals("superseded", supEvent.data().get("status"));
+    assertEquals("superseded", supEvent.data().get("category"));
+    broadcaster.broadcast(supEvent);
+    assertEquals(0, broadcaster.replayStateCount());
+
+    var skipSession = createReviewSession();
+    skipSession.id = 404L;
+    skipSession.setFailureCategory(FailureCategory.BUDGET_SKIPPED);
+    skipSession.setErrorMessage("Label gated");
+    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(skipSession));
+    assertEquals(1, broadcaster.replayStateCount());
+    var skipEvent = SessionEventBroadcaster.SessionEvent.skipped(skipSession);
+    assertEquals("review.skipped", skipEvent.type());
+    assertEquals("skipped", skipEvent.data().get("status"));
+    assertEquals("budget_skipped", skipEvent.data().get("category"));
+    broadcaster.broadcast(skipEvent);
+    assertEquals(0, broadcaster.replayStateCount());
   }
 
   @Test

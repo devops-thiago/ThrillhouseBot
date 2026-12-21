@@ -19,8 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import io.quarkus.runtime.StartupEvent;
 import org.junit.jupiter.api.Test;
 
@@ -29,21 +33,37 @@ class InterruptedSessionReconcilerStartupTest {
   @Test
   void onStartShouldNotLogWhenNoSessionWasStranded() {
     ReviewSessionRepository repository = mock(ReviewSessionRepository.class);
-    when(repository.update(anyString(), any(), any(), any())).thenReturn(0);
+    ReviewOutcomeMetrics metrics = mock(ReviewOutcomeMetrics.class);
+    when(repository.update(anyString(), any(), any(), any(), any())).thenReturn(0);
 
-    var reconciler = new InterruptedSessionReconciler(repository);
+    var reconciler = new InterruptedSessionReconciler(repository, metrics);
 
     assertDoesNotThrow(() -> reconciler.onStart(mock(StartupEvent.class)));
+    verifyNoInteractions(metrics);
+  }
+
+  @Test
+  void onStartRecordsInterruptedShutdownMetricWhenSessionsReconciled() {
+    ReviewSessionRepository repository = mock(ReviewSessionRepository.class);
+    ReviewOutcomeMetrics metrics = mock(ReviewOutcomeMetrics.class);
+    when(repository.update(anyString(), any(), any(), any(), any())).thenReturn(3);
+
+    var reconciler = new InterruptedSessionReconciler(repository, metrics);
+
+    reconciler.onStart(mock(StartupEvent.class));
+    verify(metrics).recordFailed(FailureCategory.INTERRUPTED_SHUTDOWN, 3);
   }
 
   @Test
   void onStartShouldSwallowAReconciliationFailure() {
     ReviewSessionRepository repository = mock(ReviewSessionRepository.class);
-    when(repository.update(anyString(), any(), any(), any()))
+    ReviewOutcomeMetrics metrics = mock(ReviewOutcomeMetrics.class);
+    when(repository.update(anyString(), any(), any(), any(), any()))
         .thenThrow(new RuntimeException("db down"));
 
-    var reconciler = new InterruptedSessionReconciler(repository);
+    var reconciler = new InterruptedSessionReconciler(repository, metrics);
 
     assertDoesNotThrow(() -> reconciler.onStart(mock(StartupEvent.class)));
+    verifyNoInteractions(metrics);
   }
 }

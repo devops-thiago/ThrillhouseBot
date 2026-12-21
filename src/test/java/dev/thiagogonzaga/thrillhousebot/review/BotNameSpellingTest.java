@@ -515,6 +515,8 @@ class BotNameSpellingTest {
                   "Clearing a finding takes write access",
                   "so nothing will be declined. Name each one",
                   "Declining a finding takes write access",
+                  "so nothing will be cleared or declined. Name each one",
+                  "Clearing or declining a finding takes write access",
                   "comment on the PR conversation — this finding is no longer tracked as open",
                   " resolved comment on the PR conversation.",
                   " declined comment on the PR conversation.",

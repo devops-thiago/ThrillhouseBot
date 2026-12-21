@@ -268,6 +268,10 @@ to use a managed PostgreSQL.
 ## GitHub App setup
 
 Create the GitHub App before starting the bot; its credentials go in `.env`.
+Unlike SaaS reviewers where the vendor owns and operates one shared App, a
+self-hosted instance signs API calls with your own App private key and receives
+webhooks directly from GitHub on your host — so each self-hosted deployment
+creates its own GitHub App.
 
 ### Option A: manifest install (recommended)
 
@@ -280,20 +284,34 @@ Create the GitHub App before starting the bot; its credentials go in `.env`.
    local `/api/webhook`. After registration GitHub redirects to
    `http://localhost:8080` with the one-time code, never to smee.io.
 
-   The installer also has two optional fields. **Organization** registers the
-   App under that organization instead of your personal account. **GitHub
-   address** (default `https://github.com`) takes a plain `https://host` and
-   changes where the manifest is sent. For another address the page also shows
-   the `GITHUB_URL` line to set in the bot's `.env`, from which the bot derives
-   its API addresses. Other addresses have not been tested on a real GitHub
-   Enterprise instance
-   ([#1487](https://github.com/devops-thiago/ThrillhouseBot/issues/1487)).
+   The installer has optional fields for custom setups:
+
+   - **App name** (default `ThrillhouseBot`) sets the GitHub App name. GitHub
+     derives the App slug from it; when the slug differs from the default
+     (`thrillhousebot` / `thrillhouse-bot`), set
+     `GITHUB_BOT_LOGINS=<slug>[bot]` in `.env` (multiple logins are
+     comma-separated; otherwise loop protection, `/resolve` and summary
+     deduplication will not recognize the bot's own activity).
+   - **Webhook host** overrides the public HTTPS host (or Smee channel URL)
+     where GitHub delivers `/api/webhook`.
+   - **Dashboard / OAuth callback host** overrides the host used for the App
+     URL, setup redirect and OAuth callback (`/api/auth/callback`) — useful
+     when the dashboard stays private behind Cloudflare Access or Tailscale.
+   - **Organization** registers the App under that organization instead of your
+     personal account.
+   - **GitHub address** (default `https://github.com`) takes a plain
+     `https://host` and changes where the manifest is sent. For another address
+     the page also shows the `GITHUB_URL` line to set in the bot's `.env`, from
+     which the bot derives its API addresses. Other addresses have not been
+     tested on a real GitHub Enterprise instance
+     ([#1487](https://github.com/devops-thiago/ThrillhouseBot/issues/1487)).
 
    <details>
    <summary>Offline alternative: serve the installer locally</summary>
 
    Replace every `<your-host>` in `manifest.json` with your public hostname (no
-   trailing slash) and serve the repository root:
+   trailing slash) — or fill both **Webhook host** and **Dashboard / OAuth
+   callback host** on the installer page — and serve the repository root:
 
    ```bash
    java -m jdk.httpserver -p 8081
@@ -315,10 +333,17 @@ Create the GitHub App before starting the bot; its credentials go in `.env`.
      | java scripts/GenEnv.java --host <your-host>
    ```
 
-   The script also writes a new random `DASHBOARD_SESSION_KEY`, which dashboard
-   login needs, and leaves `AI_API_KEY` and `DB_PASSWORD` for you to fill in. It
-   overwrites an existing `.env`, so running it again on a bot in use rotates
-   the key and signs every dashboard user out.
+   When webhooks and the dashboard use separate hosts, pass the **dashboard
+   host** to `--host` (it sets `DASHBOARD_URL`; loopback hosts like
+   `localhost:8080` default to `http://`, and an explicit `https://` scheme —
+   or `http://` on loopback hosts `localhost`, `127.0.0.1` and `[::1]` — is
+   preserved). If the App slug differs from
+   the default (`thrillhousebot` / `thrillhouse-bot`), the script also writes
+   `GITHUB_BOT_LOGINS=<slug>[bot]`. It also writes a new random
+   `DASHBOARD_SESSION_KEY`, which dashboard login needs, and leaves `AI_API_KEY`
+   and `DB_PASSWORD` for you to fill in. It overwrites an existing `.env`, so
+   running it again on a bot in use rotates the key and signs every dashboard
+   user out.
 
    For an app registered on another GitHub address, ask that GitHub for the
    conversion and pass its web address, so the `.env` gets `GITHUB_URL`
@@ -332,7 +357,7 @@ Create the GitHub App before starting the bot; its credentials go in `.env`.
 
 > Once the bot is running, `install.html` on its own URL
 > (`https://<your-host>/install.html`, or `http://localhost:8080/install.html`)
-> detects the URL and builds the manifest for you. It has the same two optional
+> detects the URL and builds the manifest for you. It has the same optional
 > fields; left empty, its GitHub address is the one the bot is configured with.
 
 ### Option B: manual registration
@@ -355,6 +380,27 @@ commit or branch. An app registered with Contents: Read keeps reviewing, but
 cannot resolve its own threads or run `/fix`; change it under **Settings → Developer
 settings → GitHub Apps → your app → Permissions & events → Repository
 permissions**, then accept the new permission on each installation.
+
+### Public webhook, private dashboard
+
+In a homelab or private-network setup you do not need to expose the dashboard on
+the public internet:
+
+- **Public host (tunnel or reverse proxy):** expose **only**
+  `POST /api/webhook` to GitHub (`https://<webhook-host>/api/webhook`). GitHub
+  signs every delivery with `GITHUB_WEBHOOK_SECRET`, and the bot verifies the
+  HMAC signature before processing.
+- **Private host (Cloudflare Access, Tailscale, VPN or internal proxy):** serve
+  the dashboard and register `https://<dashboard-host>/api/auth/callback` as the
+  App's OAuth **Callback URL**. Set `DASHBOARD_URL=https://<dashboard-host>` in
+  `.env` (or pass `--host <dashboard-host>` to `scripts/GenEnv.java`).
+- **Keep `/metrics` private:** when `PROMETHEUS_METRICS_ENABLED=true`,
+  `GET /metrics` is **unauthenticated** and belongs behind the same private gate
+  as the dashboard (never expose `/metrics` on the public webhook host).
+- **Custom App name/slug:** if you set a custom **App name** in the installer,
+  keep `GITHUB_BOT_LOGINS=<slug>[bot]` in `.env` (`scripts/GenEnv.java` writes
+  it automatically) so loop protection, `/resolve` and summary deduplication
+  recognize the bot's own comments.
 
 ## Configuration
 
@@ -1904,6 +1950,7 @@ again. Commands such as `/describe` or `/improve` send nothing.
 {
   "schema_version": 1,
   "event": "review.completed",
+  "outcome": "completed",
   "timestamp": "2026-09-29T12:00:00Z",
   "bot": { "name": "thrillhousebot", "version": "0.10.0" },
   "repository": "octo/repo",
@@ -1915,6 +1962,8 @@ again. Commands such as `/describe` or `/improve` send nothing.
     "highest_risk": "HIGH",
     "held_on_ci": false,
     "partial_coverage": false,
+    "degraded": false,
+    "degraded_reasons": [],
     "first_review": true,
     "findings": { "total": 3, "critical": 0, "high": 1, "medium": 2, "low": 0 },
     "previous_findings": { "resolved": 0, "unresolved": 0 }
@@ -1922,16 +1971,22 @@ again. Commands such as `/describe` or `/improve` send nothing.
 }
 ```
 
-A `review.failed` payload carries `failure.category` instead of `review`: one of
-`ai_response_truncated`, `ai_context_window_exceeded`, `ai_timeout`,
-`token_spend_ceiling`, `ai_error`, `github_auth`, `publish_failed`, `github_api`
-or `internal`. The error message is never sent, since it can quote provider or
-GitHub responses. No code, diff, finding description, suggested fix, summary or
-PR title is sent. `NOTIFICATIONS_WEBHOOK_INCLUDE_CONTENT=true` adds
-`pull_request.title` and `review.finding_list` (up to 25 findings, most severe
-first, each with `severity`, `file`, `line` and `title`); descriptions and code
-are never sent. `session_url` is built from `DASHBOARD_URL`, and left out while
-`DASHBOARD_URL` is unset or names a loopback or unspecified host.
+Every notification carries the top-level `outcome` (`completed`, `completed_degraded` or
+`failed`), matching `ReviewSession.status` and the `thrillhouse.reviews.total` metric. When a
+review completes with disclosed quality degradations, `event` stays `review.completed` with
+`outcome: "completed_degraded"`, `review.degraded: true`, and `review.degraded_reasons` listing
+any of `verifier_failed_open`, `summary_degraded`, `token_spend_ceiling`, `response_truncated`,
+or `batch_call_failed` in canonical order (and Slack/Discord chat headlines append
+`(degraded: …)`). A `review.failed` payload carries `failure.category` instead of `review`: one
+of `ai_response_truncated`, `ai_context_window_exceeded`, `provider_key_rejected`, `ai_timeout`,
+`token_spend_ceiling`, `interrupted_shutdown`, `provider_unavailable`, `ai_error`,
+`github_auth`, `publish_failed`, `github_api` or `internal`. The error message is never sent,
+since it can quote provider or GitHub responses. No code, diff, finding description, suggested
+fix, summary or PR title is sent. `NOTIFICATIONS_WEBHOOK_INCLUDE_CONTENT=true` adds
+`pull_request.title` and `review.finding_list` (up to 25 findings, most severe first, each with
+`severity`, `file`, `line` and `title`); descriptions and code are never sent. `session_url` is
+built from `DASHBOARD_URL`, and left out while `DASHBOARD_URL` is unset or names a loopback or
+unspecified host.
 
 `NOTIFICATIONS_WEBHOOK_INCLUDE_OPEN_FINDINGS=true` adds `review.open_findings`
 to the `json` format, with or without content: every finding still open on the pull request, including ones carried from earlier
@@ -2313,7 +2368,27 @@ Traces and metrics are exported over OTLP (gRPC) to `OTEL_EXPORTER_ENDPOINT`
 | `gen_ai.client.operation.duration` | Histogram: latency in seconds |
 | `thrillhouse.ai.cost.total` | Counter: USD cost by model |
 | `thrillhouse.review.skips` | Counter: automatic reviews skipped, tagged with `reason`. It carried a `repository` label through v0.9.2; that label is gone, so update any dashboard or alert that groups by it |
-| `thrillhouse.reviews.total` | Counter: finished reviews by `outcome` (`completed`/`failed`) |
+| `thrillhouse.reviews.total` | Counter: finished reviews by `outcome` (`completed`, `completed_degraded`, `failed`, `superseded`, `skipped`) and bounded `category` where applicable |
+| `thrillhouse.review.degradations` | Counter: degradation reasons recorded on `completed_degraded` reviews, tagged with `reason` |
+
+Stable attribute values share one taxonomy across `thrillhouse.reviews.total`, the database
+`reviewsession` row (`status`, `failurecategory`, `degradedreasons`), and outgoing webhook
+notifications:
+
+- **`outcome` (`reviewsession.status`):** `completed` (clean completion), `completed_degraded`
+  (posted with disclosed degradations), `failed`, `superseded` (abandoned because a newer head
+  took over — session and metric only, not a failure or notification), `skipped` (pre-publish
+  label-gate stand-down on `reviewsession` and metric; rate-limit and repository-queue skips
+  are metric-only with no session row).
+- **`category` (`failure.category` / `failurecategory`):** `provider_key_rejected` (401/403 API
+  key error), `provider_unavailable` (provider 5xx, 429 throttle, or network failure after
+  retries), `ai_timeout`, `ai_context_window_exceeded`, `ai_response_truncated`,
+  `token_spend_ceiling`, `ai_error`, `github_auth`, `publish_failed`, `github_api`,
+  `interrupted_shutdown` (reconciled on restart), `superseded` (session/metric only, never sent
+  on `review.failed`), `budget_skipped` (metric-only for auto-review rate window or repository
+  queue full), `internal`.
+- **`reason` (`degraded_reasons` / `degradedreasons`):** `verifier_failed_open`,
+  `summary_degraded`, `token_spend_ceiling`, `response_truncated`, `batch_call_failed`.
 
 Spans and metrics carry `gen_ai.provider.name`, derived from `AI_BASE_URL`
 (`deepseek`, `openai`, `groq`, `openrouter`, …). Loopback and unrecognized

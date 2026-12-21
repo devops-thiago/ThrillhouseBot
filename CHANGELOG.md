@@ -21,6 +21,20 @@ Check these before you upgrade an existing installation:
 
 ### Added
 
+- **Custom App name and separate webhook/dashboard hosts in the installer** (#1460): the offline
+  (`install.html`), hosted (`website/public/install.html`) and bundled
+  (`src/main/resources/META-INF/resources/install.html`) installers now accept optional **App
+  name**, **Webhook host** and **Dashboard / OAuth callback host** fields while keeping
+  `public: false`, letting self-hosted deployments expose only `POST /api/webhook` on a public
+  host and keep the dashboard and `/api/auth/callback` on a private host. `scripts/GenEnv.java`
+  now writes `GITHUB_BOT_LOGINS=<slug>[bot]` into `.env` when the converted App slug differs from
+  the defaults (`thrillhousebot`, `thrillhouse-bot`) and refuses malformed slugs fail-closed.
+  Setup and operations docs add a short public-webhook / private-dashboard recipe (including a
+  note that `/metrics` is unauthenticated) and explain why self-hosted instances need their own
+  GitHub App.
+
+- **Stable review outcomes, failure categories, and degradation reasons across sessions, metrics, and notifications** (#1372): `ReviewSession` (`V7__review_session_classification.sql` adding `failurecategory` and `degradedreasons`), `thrillhouse.reviews.total` (with `outcome` and bounded `category` attributes plus `thrillhouse.review.degradations`), and outgoing webhook notifications now share one taxonomy (`ReviewTerminalOutcome`, `FailureCategory`, `DegradationReason`). Completed reviews with verifier fail-open, degraded/counts-only summary, response truncation, batch call failures, or spend-ceiling skips are recorded as `completed_degraded` with their reasons while staying in completed cost/token aggregates and follow-up history; `FailureCategory` distinguishes `provider_key_rejected`, `provider_unavailable`, `interrupted_shutdown`, `superseded`, and `budget_skipped` alongside existing categories; superseded and pre-publish label-gated runs record `superseded`/`skipped` instead of `failed`; and the dashboard session list, detail drawer, overview, and live activity views surface categories and degradation reasons.
+
 - **A rate-limited GitHub read is repeated instead of failing the review** (#25): calls made through
   `GitHubTokenRefresh` (the pull request, its files, comparison, contents and tree, the
   installation listings, and the check-run, label, reaction and GraphQL calls outside the comment
@@ -35,6 +49,7 @@ Check these before you upgrade an existing installation:
   first page on a repeat.
 - **`REVIEW_SHUTDOWN_DRAIN_TIMEOUT`** (#26): how long a graceful shutdown waits for running
   reviews before interrupting them (default `30s`).
+
 - **Configurable check-run failure threshold (`REVIEW_CHECK_FAIL_ON`)** (#1540): operators can now
   choose when the `ThrillhouseBot Review` check run concludes `failure` independently of when the
   pull request review requests changes (`blocking` default = `REQUEST_CHANGES` only, `medium` = any
@@ -78,6 +93,17 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A comment mixing `resolved` and `declined` directives no longer clears the declined findings**
+  (#1725): `FollowUpAnalyzer.ConversationDirectives` now partitions a PR conversation comment
+  across both `resolved` and `declined` directives so each `declined` directive matches only its own
+  lines and a `resolved` directive below a `declined` one does not enter its reason. Single-verb
+  `resolved` comments still read the whole body, and mixed comments exclude only the `declined`
+  directives' naming and reason lines from `resolved`, so findings listed above a `resolved` mention
+  still clear; `@` followed by a zero-width space (U+200B) is also handled identically by directive
+  recognition and parsing. When the same finding is named by both verbs in one comment, `declined`
+  wins so it still undergoes the decline re-check. `DirectiveFeedback.ack` and
+  `MaintainerReplyService` now list matched `resolved` and `declined` findings under separate
+  headings while keeping single-verb acknowledgements unchanged.
 - **The hourly webhook delivery-id purge no longer stops for good after a JVM error** (#1838): when
   handing a run to its executor failed with an `Error` rather than an exception (for example
   `OutOfMemoryError` while starting the thread), the purge stayed marked as running and never ran
@@ -326,10 +352,13 @@ Check these before you upgrade an existing installation:
   PR/issue context names them. Code spans do not introduce clause breaks or words, but a closed
   final span can complete a preceding preposition. `without`, `instead of`, `unlike`, `rather than`
   and `contrary to` negate only within their own clause; a negation immediately before an `as`-lead
-  claim, optionally followed by `exactly`, `fully`, `really`, `entirely` or `strictly`, keeps it,
-  while an earlier negation does not. Claim and clause matching treats non-breaking spaces as
-  whitespace, including between `as` and a participle or before the claim's source. ASCII
-  `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
+  claim, a contracted `n't` included, optionally followed by one or two degree words (an adverb in
+  `-ly`, `quite`, `always`, `just`, `even`, `much`, `so much`, `very much`, `too much`,
+  `that much`, `only`, `yet`, `altogether` or `at all`), keeps it, while an earlier negation does
+  not; a cut that would leave facts ending on such a negation and degree word, as in
+  "…, not just.", drops the sentence instead (#1842). Claim and clause matching treats
+  non-breaking spaces as whitespace, including between `as` and a participle or before the
+  claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
   `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
   removed opening sentence.
   Only the claim is read, never the behaviour, so a sentence saying what the change does is still

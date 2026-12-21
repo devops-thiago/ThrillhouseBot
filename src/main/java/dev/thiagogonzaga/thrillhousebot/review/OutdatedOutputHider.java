@@ -107,7 +107,8 @@ public class OutdatedOutputHider {
           "That comment names no finding",
           "A line number followed by a spaced separator",
           "Clearing a finding takes write access",
-          "Declining a finding takes write access");
+          "Declining a finding takes write access",
+          "Clearing or declining a finding takes write access");
 
   private final ThrillhouseConfig config;
   private final CommentVisibilityService visibility;

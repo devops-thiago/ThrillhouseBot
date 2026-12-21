@@ -155,16 +155,15 @@ class OpenSetRoundsTest {
       kept.add(guarded);
       if (!guarded.findings().isEmpty()) {
         threads.add(
-            new GitHubReviewClient.PullRequestComment(
-                1000L + threads.size(),
-                null,
-                SERVER,
-                "**"
-                    + copy.title()
-                    + "**\n\n"
-                    + SuggestionFormatter.findingMarker(1, SERVER, copy.line(), copy.title()),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-                null));
+            GitHubReviewClient.PullRequestComment.builder(1000L + threads.size())
+                .path(SERVER)
+                .body(
+                    "**"
+                        + copy.title()
+                        + "**\n\n"
+                        + SuggestionFormatter.findingMarker(1, SERVER, copy.line(), copy.title()))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
       }
     }
     return threads.size();

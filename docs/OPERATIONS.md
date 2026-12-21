@@ -143,6 +143,18 @@ connection reset, a 5xx), the bot cannot tell that from a write that never
 happened. A finding comment or the summary can then be posted a second time,
 and a check run whose creation answer is lost stays in progress.
 
+## Public webhook, private dashboard
+
+When exposing the bot through a tunnel or reverse proxy, GitHub only needs to
+reach `POST /api/webhook` on the public host. Keep the dashboard behind your
+private gate (such as Cloudflare Access, Tailscale or a VPN), register
+`https://<dashboard-host>/api/auth/callback` as the GitHub App's OAuth callback
+URL and set `DASHBOARD_URL=https://<dashboard-host>` in `.env`.
+
+`GET /metrics` (when `PROMETHEUS_METRICS_ENABLED=true`) is unauthenticated and
+belongs behind the same private gate as the dashboard — do not route `/metrics`
+on the public webhook host.
+
 ## Health endpoints
 
 The bot serves the SmallRye Health endpoints on its listener: the plain HTTP

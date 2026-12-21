@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import dev.langchain4j.exception.InternalServerException;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
@@ -32,8 +33,10 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
 import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
+import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
@@ -287,14 +290,15 @@ class ReviewOrchestratorTest {
     lenient()
         .when(prClient.getPullRequest(any(), any(), any(), any(), anyInt()))
         .thenReturn(
-            new GitHubPullRequestClient.PullRequestDetails(
-                "Test PR",
-                "",
-                new GitHubPullRequestClient.Ref("abcdefgh"),
-                new GitHubPullRequestClient.Ref("base-sha"),
-                1,
-                1,
-                1));
+            GitHubPullRequestClient.PullRequestDetails.builder()
+                .title("Test PR")
+                .body("")
+                .head(new GitHubPullRequestClient.Ref("abcdefgh"))
+                .base(new GitHubPullRequestClient.Ref("base-sha"))
+                .changedFiles(1)
+                .additions(1)
+                .deletions(1)
+                .build());
     diagramConfig = mock(ThrillhouseConfig.DiagramConfig.class);
     when(reviewConfig.diagram()).thenReturn(diagramConfig);
     // Follow-up delta section: off, as it ships — these tests assert the default posting behaviour.
@@ -959,12 +963,12 @@ class ReviewOrchestratorTest {
               .previousFindings(List.of(gone))
               .priorReviews(
                   List.of(
-                      new GitHubReviewClient.ReviewResponse(
-                          1L,
-                          "",
-                          "APPROVED",
-                          "sha",
-                          new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))))
+                      GitHubReviewClient.ReviewResponse.builder(1L)
+                          .body("")
+                          .state("APPROVED")
+                          .commitId("sha")
+                          .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                          .build()))
               .build());
 
       var captor = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
@@ -2156,14 +2160,15 @@ class ReviewOrchestratorTest {
         when(session.getCommitSha()).thenReturn(head);
         when(prClient.getPullRequest(any(), any(), any(), any(), anyInt()))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "Test PR",
-                    "",
-                    new GitHubPullRequestClient.Ref(head),
-                    new GitHubPullRequestClient.Ref("base-sha"),
-                    1,
-                    1,
-                    1));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("Test PR")
+                    .body("")
+                    .head(new GitHubPullRequestClient.Ref(head))
+                    .base(new GitHubPullRequestClient.Ref("base-sha"))
+                    .changedFiles(1)
+                    .additions(1)
+                    .deletions(1)
+                    .build());
         when(session.getTimestamp()).thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
         mockedStatic
             .when(
@@ -3165,7 +3170,11 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(
+                ReviewResponse.builder()
+                    .findings(List.of())
+                    .previousFindingsStatus(List.of())
+                    .build());
         doAnswer(
                 invocation -> {
                   Thread.currentThread().interrupt();
@@ -3232,7 +3241,11 @@ class ReviewOrchestratorTest {
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(aiReviewService.review(any(ReviewSession.class), any()))
-            .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+            .thenReturn(
+                ReviewResponse.builder()
+                    .findings(List.of())
+                    .previousFindingsStatus(List.of())
+                    .build());
         doAnswer(
                 invocation -> {
                   Thread.currentThread().interrupt();
@@ -3570,8 +3583,12 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
         var pending =
-            new GitHubReviewClient.ReviewResponse(
-                99L, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+            GitHubReviewClient.ReviewResponse.builder(99L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                .build();
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(List.of(pending));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
@@ -3845,12 +3862,12 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        99L,
-                        "",
-                        "PENDING",
-                        "sha",
-                        new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
+                    GitHubReviewClient.ReviewResponse.builder(99L)
+                        .body("")
+                        .state("PENDING")
+                        .commitId("sha")
+                        .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                        .build()));
         doThrow(new StackOverflowError("simulated"))
             .when(reviewClient)
             .deletePendingReview(
@@ -4016,12 +4033,12 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        1L,
-                        "",
-                        "APPROVED",
-                        "abc12345",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.ReviewResponse.builder(1L)
+                        .body("")
+                        .state("APPROVED")
+                        .commitId("abc12345")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(followUpAnalyzer.buildPreviousFindingsContext(
@@ -4128,12 +4145,12 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        1L,
-                        "",
-                        "APPROVED",
-                        "abc12345",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.ReviewResponse.builder(1L)
+                        .body("")
+                        .state("APPROVED")
+                        .commitId("abc12345")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(sessionPersistence.findAllPriorAiResponseJsons(
@@ -4473,12 +4490,12 @@ class ReviewOrchestratorTest {
       when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
-                  new GitHubReviewClient.ReviewResponse(
-                      1L,
-                      "",
-                      "APPROVED",
-                      "abc12345",
-                      new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                  GitHubReviewClient.ReviewResponse.builder(1L)
+                      .body("")
+                      .state("APPROVED")
+                      .commitId("abc12345")
+                      .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                      .build()));
       when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
           .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
       when(sessionPersistence.findAllPriorAiResponseJsons(
@@ -4544,12 +4561,12 @@ class ReviewOrchestratorTest {
         var session =
             reviewCleanFollowUpCommand(
                 mockedStatic,
-                new GitHubReviewClient.ReviewResponse(
-                    1L,
-                    "",
-                    "COMMENTED",
-                    "abc12345",
-                    new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN)));
+                GitHubReviewClient.ReviewResponse.builder(1L)
+                    .body("")
+                    .state("COMMENTED")
+                    .commitId("abc12345")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                    .build());
 
         verify(reviewClient)
             .createReview(
@@ -4571,12 +4588,12 @@ class ReviewOrchestratorTest {
         var session =
             reviewCleanFollowUpCommand(
                 mockedStatic,
-                new GitHubReviewClient.ReviewResponse(
-                    1L,
-                    "",
-                    "APPROVED",
-                    "abcdefgh",
-                    new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN)));
+                GitHubReviewClient.ReviewResponse.builder(1L)
+                    .body("")
+                    .state("APPROVED")
+                    .commitId("abcdefgh")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                    .build());
 
         verify(reviewClient, never())
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -4668,12 +4685,12 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        1L,
-                        "",
-                        "APPROVED",
-                        "abc12345",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.ReviewResponse.builder(1L)
+                        .body("")
+                        .state("APPROVED")
+                        .commitId("abc12345")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(sessionPersistence.findAllPriorAiResponseJsons(
@@ -4765,13 +4782,14 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        1L,
-                        "",
-                        "APPROVED",
-                        // The bot already approved this head, so the clean review is not restated.
-                        "abcdefgh",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.ReviewResponse.builder(1L)
+                        .body("")
+                        .state("APPROVED")
+                        .commitId( // The bot already approved this head, so the clean review is not
+                            // restated.
+                            "abcdefgh")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
@@ -4848,12 +4866,12 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        1L,
-                        "",
-                        "APPROVED",
-                        "abc12345",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.ReviewResponse.builder(1L)
+                        .body("")
+                        .state("APPROVED")
+                        .commitId("abc12345")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
@@ -4986,12 +5004,12 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        1L,
-                        "",
-                        "APPROVED",
-                        "abc12345",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.ReviewResponse.builder(1L)
+                        .body("")
+                        .state("APPROVED")
+                        .commitId("abc12345")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
             .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
@@ -5215,14 +5233,26 @@ class ReviewOrchestratorTest {
     @Test
     void shouldDismissPendingBotReviews() {
       var pending =
-          new GitHubReviewClient.ReviewResponse(
-              99L, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+          GitHubReviewClient.ReviewResponse.builder(99L)
+              .body("")
+              .state("PENDING")
+              .commitId("sha")
+              .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+              .build();
       var approved =
-          new GitHubReviewClient.ReviewResponse(
-              1L, "", "APPROVED", "sha", new GitHubReviewClient.ReviewResponse.User("other-user"));
+          GitHubReviewClient.ReviewResponse.builder(1L)
+              .body("")
+              .state("APPROVED")
+              .commitId("sha")
+              .user(new GitHubReviewClient.ReviewResponse.User("other-user"))
+              .build();
       var pendingHuman =
-          new GitHubReviewClient.ReviewResponse(
-              2L, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User("other-user"));
+          GitHubReviewClient.ReviewResponse.builder(2L)
+              .body("")
+              .state("PENDING")
+              .commitId("sha")
+              .user(new GitHubReviewClient.ReviewResponse.User("other-user"))
+              .build();
 
       reviewPublisher.dismissPendingBotReviews(
           "Bearer tok", "owner", "repo", 7, List.of(pending, approved, pendingHuman));
@@ -5240,10 +5270,20 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldDismissBotPendingReviewDespiteAGhostReviewWithNullUser() {
-      var ghost = new GitHubReviewClient.ReviewResponse(5L, "", "PENDING", "sha", null);
+      var ghost =
+          GitHubReviewClient.ReviewResponse.builder(5L)
+              .body("")
+              .state("PENDING")
+              .commitId("sha")
+              .user(null)
+              .build();
       var botPending =
-          new GitHubReviewClient.ReviewResponse(
-              99L, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+          GitHubReviewClient.ReviewResponse.builder(99L)
+              .body("")
+              .state("PENDING")
+              .commitId("sha")
+              .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+              .build();
 
       reviewPublisher.dismissPendingBotReviews(
           "Bearer tok", "owner", "repo", 7, List.of(ghost, botPending));
@@ -5259,8 +5299,12 @@ class ReviewOrchestratorTest {
     @Test
     void shouldContinueWhenDismissPendingReviewsFails() {
       var pending =
-          new GitHubReviewClient.ReviewResponse(
-              99L, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+          GitHubReviewClient.ReviewResponse.builder(99L)
+              .body("")
+              .state("PENDING")
+              .commitId("sha")
+              .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+              .build();
       doThrow(new RuntimeException("GitHub unavailable"))
           .when(reviewClient)
           .deletePendingReview(
@@ -5380,6 +5424,32 @@ class ReviewOrchestratorTest {
     }
 
     @Test
+    void closeStoodDownSessionPreservesAiResponseJsonWhenAlreadyProduced() {
+      var session =
+          ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 42, "T", "abcdefgh");
+      session.id = 7L;
+      session.setAiResponseJson("{\"findings\":[]}");
+      var persisted = new ReviewSession();
+      doAnswer(
+              invocation -> {
+                Consumer<ReviewSession> mutator = invocation.getArgument(1);
+                mutator.accept(persisted);
+                return null;
+              })
+          .when(sessionPersistence)
+          .update(eq(7L), any());
+
+      orchestrator.closeStoodDownSession(
+          session,
+          new PrePublishGuard.StandDown(
+              ReviewSkipReason.HEAD_MOVED, "", "", "", "Superseded", "superseded"));
+
+      assertEquals(ReviewSession.STATUS_SUPERSEDED, persisted.getStatus());
+      assertEquals(FailureCategory.SUPERSEDED.wireName(), persisted.getFailureCategory());
+      assertEquals("{\"findings\":[]}", persisted.getAiResponseJson());
+    }
+
+    @Test
     void closeSupersededWhileLoadingRecordsTheElapsedTime() {
       var session =
           ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 42, "T", "abcdefgh");
@@ -5388,8 +5458,10 @@ class ReviewOrchestratorTest {
 
       orchestrator.closeSupersededWhileLoading("auth", headRequest(), session, -1L, "d4389d2aa");
 
-      assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(ReviewSession.STATUS_SUPERSEDED, session.getStatus());
+      assertEquals(FailureCategory.SUPERSEDED.wireName(), session.getFailureCategory());
       assertTrue(session.getDurationMs() >= 30_000L && session.getDurationMs() < 60_000L);
+      verify(outcomeMetrics).recordSuperseded();
     }
 
     @Test
@@ -5405,7 +5477,8 @@ class ReviewOrchestratorTest {
                   "auth", headRequest(), session, -1L, "d4389d2aa"));
 
       assertEquals(1, lifecycleBroadcasts().size());
-      verify(outcomeMetrics, never()).recordFailed();
+      verify(outcomeMetrics, never()).recordFailed(any());
+      verify(outcomeMetrics).recordSuperseded();
     }
 
     @Test
@@ -5443,23 +5516,25 @@ class ReviewOrchestratorTest {
         // #701 shape: a push landing during the minutes-long model call.
         when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "Test PR",
-                    "",
-                    new GitHubPullRequestClient.Ref("abcdefgh"),
-                    new GitHubPullRequestClient.Ref("base-sha"),
-                    1,
-                    1,
-                    1))
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("Test PR")
+                    .body("")
+                    .head(new GitHubPullRequestClient.Ref("abcdefgh"))
+                    .base(new GitHubPullRequestClient.Ref("base-sha"))
+                    .changedFiles(1)
+                    .additions(1)
+                    .deletions(1)
+                    .build())
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "Test PR",
-                    "",
-                    new GitHubPullRequestClient.Ref("d4389d2aa"),
-                    new GitHubPullRequestClient.Ref("base-sha"),
-                    1,
-                    1,
-                    1));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("Test PR")
+                    .body("")
+                    .head(new GitHubPullRequestClient.Ref("d4389d2aa"))
+                    .base(new GitHubPullRequestClient.Ref("base-sha"))
+                    .changedFiles(1)
+                    .additions(1)
+                    .deletions(1)
+                    .build());
 
         var surfaced =
             orchestrator
@@ -5489,7 +5564,10 @@ class ReviewOrchestratorTest {
             .updateCheckRun(
                 anyString(), anyString(), anyString(), anyString(), eq(1L), updateCaptor.capture());
         assertEquals("skipped", updateCaptor.getValue().conclusion());
-        verify(session).setStatus(ReviewSession.STATUS_FAILED);
+        verify(session).setStatus(ReviewSession.STATUS_SUPERSEDED);
+        verify(session).setFailureCategory(FailureCategory.SUPERSEDED);
+        verify(outcomeMetrics).recordSuperseded();
+        verify(outcomeMetrics, never()).recordFailed(any());
         assertEquals(2, lifecycleBroadcasts().size());
         // #73: the result was discarded, so no outcome is announced; the run for the new head
         // sends its own.
@@ -5521,8 +5599,15 @@ class ReviewOrchestratorTest {
           .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
       when(prClient.getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Test PR", "", head, new GitHubPullRequestClient.Ref("base-sha"), 1, 1, 1));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Test PR")
+                  .body("")
+                  .head(head)
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .deletions(1)
+                  .build());
       return session;
     }
 
@@ -5561,12 +5646,14 @@ class ReviewOrchestratorTest {
             .updateCheckRun(
                 anyString(), anyString(), anyString(), anyString(), eq(1L), updateCaptor.capture());
         assertEquals("skipped", updateCaptor.getValue().conclusion());
-        verify(session).setStatus(ReviewSession.STATUS_FAILED);
+        verify(session).setStatus(ReviewSession.STATUS_SUPERSEDED);
+        verify(session).setFailureCategory(FailureCategory.SUPERSEDED);
         verify(session)
             .setErrorMessage(
                 argThat(
                     message -> message.startsWith("Superseded: the PR head moved to d4389d2aa")));
-        verify(outcomeMetrics, never()).recordFailed();
+        verify(outcomeMetrics).recordSuperseded();
+        verify(outcomeMetrics, never()).recordFailed(any());
         assertEquals(2, lifecycleBroadcasts().size());
         verifyNoInteractions(notifier);
       }
@@ -5581,14 +5668,15 @@ class ReviewOrchestratorTest {
             .thenAnswer(
                 invocation -> {
                   Thread.currentThread().interrupt();
-                  return new GitHubPullRequestClient.PullRequestDetails(
-                      "Test PR",
-                      "",
-                      new GitHubPullRequestClient.Ref("d4389d2aa"),
-                      new GitHubPullRequestClient.Ref("base-sha"),
-                      1,
-                      1,
-                      1);
+                  return GitHubPullRequestClient.PullRequestDetails.builder()
+                      .title("Test PR")
+                      .body("")
+                      .head(new GitHubPullRequestClient.Ref("d4389d2aa"))
+                      .base(new GitHubPullRequestClient.Ref("base-sha"))
+                      .changedFiles(1)
+                      .additions(1)
+                      .deletions(1)
+                      .build();
                 });
         doAnswer(
                 invocation -> {
@@ -5606,6 +5694,78 @@ class ReviewOrchestratorTest {
         } finally {
           Thread.interrupted();
         }
+      }
+    }
+
+    @Test
+    void reopeningAPrWhoseHeadMovedWhileClosedLogsAtInfoRecordsSupersededAndReviewsTheNewHead() {
+      // #1372: PR reopened after commits landed while closed -> first delivery carries old sha,
+      // GitHub answers new sha. Logs at INFO (no ERROR), posts no failure comment, marks
+      // session/metric superseded, then the coalesced run on the new head completes cleanly.
+      try (var mockedStatic = mockStatic(ReviewSession.class);
+          var log = CapturedLog.of(ReviewOrchestrator.class);
+          var skipLog = CapturedLog.of(ReviewSkipEmitter.class)) {
+        var staleSession =
+            stubLoadReadingHead(mockedStatic, new GitHubPullRequestClient.Ref("d4389d2aa"));
+
+        assertFalse(orchestrator.review(headRequest()).isPresent());
+
+        assertTrue(log.at(Level.SEVERE).isEmpty(), "must not log ERROR: " + log.at(Level.SEVERE));
+        assertTrue(
+            skipLog.at(Level.INFO).stream()
+                .anyMatch(msg -> msg.contains("reason=HEAD_MOVED") && msg.contains("d4389d2aa")),
+            "expected HEAD_MOVED INFO log mentioning d4389d2aa, got: " + skipLog.at(Level.INFO));
+        assertEquals(
+            1L,
+            skipEmitter
+                .countsByReason(Set.of(headRequest().installationId()))
+                .get(ReviewSkipReason.HEAD_MOVED.name()));
+        verify(commentClient, never())
+            .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+        verify(staleSession).setStatus(ReviewSession.STATUS_SUPERSEDED);
+        verify(staleSession).setFailureCategory(FailureCategory.SUPERSEDED);
+        verify(outcomeMetrics).recordSuperseded();
+        verify(outcomeMetrics, never()).recordFailed(any());
+        verifyNoInteractions(notifier);
+
+        var newSession = mock(ReviewSession.class);
+        newSession.id = 2L;
+        when(newSession.getRepository()).thenReturn("owner/repo");
+        when(newSession.getPrNumber()).thenReturn(42);
+        when(newSession.getPrTitle()).thenReturn("Test PR");
+        when(newSession.getCommitSha()).thenReturn("d4389d2aa");
+        when(newSession.getTimestamp()).thenReturn(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(newSession);
+        when(prClient.compareCommits(
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+        when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
+            .thenReturn(List.of());
+        when(instructionsResolver.resolve(anyString(), anyString(), anyString(), anyLong()))
+            .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+        when(aiReviewService.review(any(ReviewSession.class), any()))
+            .thenReturn(
+                ReviewResponse.builder()
+                    .findings(List.of())
+                    .previousFindingsStatus(List.of())
+                    .build());
+
+        var newHeadRequest =
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("d4389d2aa")
+                .prTitle("Test PR")
+                .prDescription("")
+                .baseSha("base1234567")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .build();
+        assertTrue(orchestrator.review(newHeadRequest).isPresent());
+        verify(newSession).setStatus(ReviewSession.STATUS_COMPLETED);
+        verify(outcomeMetrics).recordCompleted();
       }
     }
 
@@ -5628,7 +5788,7 @@ class ReviewOrchestratorTest {
                 argThat(req -> req.body().contains("review could not be completed")));
         assertNull(skipEmitter.countsByReason(java.util.List.of(123L)).get("HEAD_MOVED"));
         verify(session).setStatus(ReviewSession.STATUS_FAILED);
-        verify(outcomeMetrics).recordFailed();
+        verify(outcomeMetrics).recordFailed(FailureCategory.INTERNAL);
         verify(notifier).reviewFailed(any(), anyString(), any());
       }
     }
@@ -5643,8 +5803,12 @@ class ReviewOrchestratorTest {
 
       doThrow(new RuntimeException("422"))
           .doReturn(
-              new GitHubReviewClient.ReviewResponse(
-                  1L, "ok", "COMMENTED", "sha", new GitHubReviewClient.ReviewResponse.User("bot")))
+              GitHubReviewClient.ReviewResponse.builder(1L)
+                  .body("ok")
+                  .state("COMMENTED")
+                  .commitId("sha")
+                  .user(new GitHubReviewClient.ReviewResponse.User("bot"))
+                  .build())
           .when(reviewClient)
           .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
 
@@ -5950,10 +6114,51 @@ class ReviewOrchestratorTest {
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.INTERNAL.wireName(), managed.getFailureCategory());
       assertEquals("boom", managed.getErrorMessage());
       verify(broadcaster).broadcast(any(SessionEventBroadcaster.SessionEvent.class));
+      verify(outcomeMetrics).recordFailed(FailureCategory.INTERNAL);
       assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
       assertEquals("boom", session.getErrorMessage());
+    }
+
+    @Test
+    void rejectedProviderKeyClassifiesSessionMetricAndNotification() {
+      var session = new ReviewSession();
+      session.id = 2L;
+      session.setRepository("owner/repo");
+      session.setPrNumber(42);
+      session.setPrTitle("Test PR");
+      session.setCommitSha("abcdefgh");
+      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      var rejection = new AiApiKeyRejectedException("The AI provider rejected the API key", null);
+
+      orchestrator.handleReviewFailure("Bearer tok", reviewRequest(), session, 0L, rejection);
+
+      assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(FailureCategory.PROVIDER_KEY_REJECTED.wireName(), session.getFailureCategory());
+      verify(outcomeMetrics).recordFailed(FailureCategory.PROVIDER_KEY_REJECTED);
+      verify(notifier).reviewFailed(eq(reviewRequest()), anyString(), eq(rejection));
+    }
+
+    @Test
+    void providerOutageAfterRetriesClassifiesProviderUnavailable() {
+      var session = new ReviewSession();
+      session.id = 3L;
+      session.setRepository("owner/repo");
+      session.setPrNumber(42);
+      session.setPrTitle("Test PR");
+      session.setCommitSha("abcdefgh");
+      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      var outage =
+          new AiReviewException("failed after 5 attempts", 5, new InternalServerException("503"));
+
+      orchestrator.handleReviewFailure("Bearer tok", reviewRequest(), session, 0L, outage);
+
+      assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(FailureCategory.PROVIDER_UNAVAILABLE.wireName(), session.getFailureCategory());
+      verify(outcomeMetrics).recordFailed(FailureCategory.PROVIDER_UNAVAILABLE);
+      verify(notifier).reviewFailed(eq(reviewRequest()), anyString(), eq(outage));
     }
 
     /** #1767: the notice names the inline comments a failed review post left on the PR. */
@@ -8100,6 +8305,38 @@ class ReviewOrchestratorTest {
       assertNull(managed.getErrorMessage());
       assertEquals(session.getDurationMs(), managed.getDurationMs());
     }
+
+    @Test
+    void aDegradedCompletedReviewRecordsCompletedDegradedAndReasons() {
+      var session = new ReviewSession();
+      session.id = 12L;
+      session.setTimestamp(java.time.Instant.now().minusSeconds(10));
+      var result =
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .truncation(
+                  ReviewResult.TruncationDetail.builder()
+                      .verification(new VerificationCoverage(2, 0))
+                      .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+                      .spendCeilingSkippedFileNames(List.of("Big.java"))
+                      .build())
+              .build();
+
+      orchestrator.applyReviewResult(session, result);
+
+      assertEquals(ReviewSession.STATUS_COMPLETED_DEGRADED, session.getStatus());
+      assertNull(session.getFailureCategory());
+      assertEquals(
+          List.of("verifier_failed_open", "summary_degraded", "token_spend_ceiling"),
+          session.getDegradedReasons());
+      verify(outcomeMetrics)
+          .recordCompletedDegraded(
+              List.of(
+                  DegradationReason.VERIFIER_FAILED_OPEN,
+                  DegradationReason.SUMMARY_DEGRADED,
+                  DegradationReason.TOKEN_SPEND_CEILING));
+      verify(outcomeMetrics, never()).recordCompleted();
+    }
   }
 
   @Nested
@@ -8112,7 +8349,7 @@ class ReviewOrchestratorTest {
       session.id = 12L;
       session.setTimestamp(java.time.Instant.now().minusSeconds(30));
 
-      orchestrator.applyReviewFailure(session, "AI request timed out");
+      orchestrator.applyReviewFailure(session, FailureCategory.AI_TIMEOUT, "AI request timed out");
 
       assertTrue(session.getDurationMs() >= 30_000L && session.getDurationMs() < 60_000L);
       var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
@@ -8120,8 +8357,10 @@ class ReviewOrchestratorTest {
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.AI_TIMEOUT.wireName(), managed.getFailureCategory());
       assertEquals("AI request timed out", managed.getErrorMessage());
       assertEquals(session.getDurationMs(), managed.getDurationMs());
+      verify(outcomeMetrics).recordFailed(FailureCategory.AI_TIMEOUT);
     }
 
     /**
@@ -8135,14 +8374,17 @@ class ReviewOrchestratorTest {
       session.id = 9L;
       session.setAiResponseJson("{\"findings\":[{\"title\":\"paid for\"}]}");
 
-      orchestrator.applyReviewFailure(session, "GitHub review rejected: 401");
+      orchestrator.applyReviewFailure(
+          session, FailureCategory.GITHUB_AUTH, "GitHub review rejected: 401");
 
       assertEquals(ReviewSession.STATUS_FAILED, session.getStatus());
+      assertEquals(FailureCategory.GITHUB_AUTH.wireName(), session.getFailureCategory());
       var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
       verify(sessionPersistence).update(eq(9L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.GITHUB_AUTH.wireName(), managed.getFailureCategory());
       assertEquals("GitHub review rejected: 401", managed.getErrorMessage());
       assertEquals(
           "{\"findings\":[{\"title\":\"paid for\"}]}",
@@ -8155,13 +8397,14 @@ class ReviewOrchestratorTest {
       var session = new ReviewSession();
       session.id = 10L;
 
-      orchestrator.applyReviewFailure(session, "context load failed");
+      orchestrator.applyReviewFailure(session, null, "context load failed");
 
       var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
       verify(sessionPersistence).update(eq(10L), updater.capture());
       var managed = new ReviewSession();
       updater.getValue().accept(managed);
       assertEquals(ReviewSession.STATUS_FAILED, managed.getStatus());
+      assertEquals(FailureCategory.INTERNAL.wireName(), managed.getFailureCategory());
       assertNull(managed.getAiResponseJson());
     }
   }
@@ -8839,8 +9082,12 @@ class ReviewOrchestratorTest {
 
     private static GitHubReviewClient.ReviewResponse priorReview(
         long id, String state, String commitSha, String login) {
-      return new GitHubReviewClient.ReviewResponse(
-          id, "", state, commitSha, new GitHubReviewClient.ReviewResponse.User(login));
+      return GitHubReviewClient.ReviewResponse.builder(id)
+          .body("")
+          .state(state)
+          .commitId(commitSha)
+          .user(new GitHubReviewClient.ReviewResponse.User(login))
+          .build();
     }
 
     private void postCleanFollowUp(List<GitHubReviewClient.ReviewResponse> priorReviews) {
@@ -8916,7 +9163,11 @@ class ReviewOrchestratorTest {
           List.of(
               priorReview(1L, "COMMENTED", "old-sha", BOT_LOGIN),
               priorReview(2L, "APPROVED", "head-sha", BOT_LOGIN),
-              new GitHubReviewClient.ReviewResponse(3L, "", "COMMENTED", "head-sha", null),
+              GitHubReviewClient.ReviewResponse.builder(3L)
+                  .body("")
+                  .state("COMMENTED")
+                  .commitId("head-sha")
+                  .build(),
               priorReview(4L, "PENDING", "head-sha", BOT_LOGIN)));
 
       verify(reviewClient, never())
@@ -9129,12 +9380,11 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.PullRequestComment(
-                        1L,
-                        null,
-                        "src/Main.java",
-                        "body",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.PullRequestComment.builder(1L)
+                        .path("src/Main.java")
+                        .body("body")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(sessionPersistence.findAllPriorAiResponseJsons(
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
@@ -9316,13 +9566,13 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.PullRequestComment(
-                        1L,
-                        null,
-                        "src/Main.java",
-                        "**🟡 MEDIUM — Dropped finding**\n\nd\n\n"
-                            + SuggestionFormatter.findingMarker(1),
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.PullRequestComment.builder(1L)
+                        .path("src/Main.java")
+                        .body(
+                            "**🟡 MEDIUM — Dropped finding**\n\nd\n\n"
+                                + SuggestionFormatter.findingMarker(1))
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(sessionPersistence.findAllPriorAiResponseJsons(
                 new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
             .thenReturn(List.of(PRIOR_FINDING_JSON));
@@ -9397,12 +9647,12 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.PullRequestComment(
-                        100L,
-                        null,
-                        "src/Main.java",
-                        "**MEDIUM — Dropped finding**\n" + SuggestionFormatter.findingMarker(1),
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))));
+                    GitHubReviewClient.PullRequestComment.builder(100L)
+                        .path("src/Main.java")
+                        .body(
+                            "**MEDIUM — Dropped finding**\n" + SuggestionFormatter.findingMarker(1))
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()));
         when(reviewThreadService.threadsByRootComment(
                 anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(Map.of(100L, new ReviewThreadService.ThreadRef("T1", false)));
@@ -9482,12 +9732,11 @@ class ReviewOrchestratorTest {
     }
 
     private static GitHubReviewClient.PullRequestComment inlineComment(long id, String body) {
-      return new GitHubReviewClient.PullRequestComment(
-          id,
-          null,
-          "src/Main.java",
-          body,
-          new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
+      return GitHubReviewClient.PullRequestComment.builder(id)
+          .path("src/Main.java")
+          .body(body)
+          .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+          .build();
     }
 
     /** As many comments as one read of a pull request's inline comments returns at most. */
@@ -9653,12 +9902,11 @@ class ReviewOrchestratorTest {
     }
 
     private GitHubReviewClient.PullRequestComment rootComment() {
-      return new GitHubReviewClient.PullRequestComment(
-          100L,
-          null,
-          "f",
-          "**CRITICAL — t**",
-          new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"));
+      return GitHubReviewClient.PullRequestComment.builder(100L)
+          .path("f")
+          .body("**CRITICAL — t**")
+          .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+          .build();
     }
 
     @Test
@@ -9947,11 +10195,12 @@ class ReviewOrchestratorTest {
       when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "add new API",
-                  "Adds a new API endpoint",
-                  headWithoutSha ? new GitHubPullRequestClient.Ref(null, "feature") : null,
-                  new GitHubPullRequestClient.Ref("basesha5678", "main")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("add new API")
+                  .body("Adds a new API endpoint")
+                  .head(headWithoutSha ? new GitHubPullRequestClient.Ref(null, "feature") : null)
+                  .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                  .build());
       // The review ends here: what it logs up to its check run is all this test reads.
       when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
           .thenThrow(new RuntimeException("no check run without a head"));
@@ -9988,11 +10237,12 @@ class ReviewOrchestratorTest {
         when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
         when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "add new API",
-                    "Adds a new API endpoint",
-                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
-                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("add new API")
+                    .body("Adds a new API endpoint")
+                    .head(new GitHubPullRequestClient.Ref("headsha1234", "feature"))
+                    .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                    .build());
         doThrow(new IllegalStateException("session store down")).when(session).setPrTitle(any());
 
         assertEquals(Optional.empty(), orchestrator.review(manualRequest("")));
@@ -10022,11 +10272,12 @@ class ReviewOrchestratorTest {
         when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
         when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "add new API",
-                    "Adds a new API endpoint",
-                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
-                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("add new API")
+                    .body("Adds a new API endpoint")
+                    .head(new GitHubPullRequestClient.Ref("headsha1234", "feature"))
+                    .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                    .build());
         when(checkRunClient.createCheckRun(
                 anyString(), anyString(), anyString(), anyString(), any()))
             .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
@@ -10092,11 +10343,12 @@ class ReviewOrchestratorTest {
         when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
         when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
             .thenReturn(
-                new GitHubPullRequestClient.PullRequestDetails(
-                    "add new API",
-                    "Adds a new API endpoint",
-                    new GitHubPullRequestClient.Ref("headsha1234", "feature"),
-                    new GitHubPullRequestClient.Ref("basesha5678", "main")));
+                GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("add new API")
+                    .body("Adds a new API endpoint")
+                    .head(new GitHubPullRequestClient.Ref("headsha1234", "feature"))
+                    .base(new GitHubPullRequestClient.Ref("basesha5678", "main"))
+                    .build());
         when(prClient.getPullRequestFiles(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(List.of());
@@ -10141,11 +10393,12 @@ class ReviewOrchestratorTest {
       when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Test PR",
-                  "",
-                  new GitHubPullRequestClient.Ref("abcdefgh", "feature"),
-                  new GitHubPullRequestClient.Ref("base1234567", "main")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Test PR")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("abcdefgh", "feature"))
+                  .base(new GitHubPullRequestClient.Ref("base1234567", "main"))
+                  .build());
       when(checkRunClient.createCheckRun(anyString(), anyString(), anyString(), anyString(), any()))
           .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
       doNothing()
@@ -10957,7 +11210,9 @@ class ReviewOrchestratorTest {
                 anyString(), anyString(), anyString(), anyString(), eq(1L), update.capture());
         assertEquals("skipped", update.getValue().conclusion());
         assertEquals(PullRequestLabelGate.CHECK_TITLE, update.getValue().output().title());
-        verify(session).setStatus(ReviewSession.STATUS_FAILED);
+        verify(session).setStatus(ReviewSession.STATUS_SKIPPED);
+        verify(outcomeMetrics).recordSkipped(null);
+        verify(outcomeMetrics, never()).recordFailed(any());
         assertTrue(ciHoldRegistry.pullRequestsAt("owner", "repo", "abcdefgh").isEmpty());
         verifyNoInteractions(notifier);
       }
@@ -11117,14 +11372,18 @@ class ReviewOrchestratorTest {
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        9L, "ghost", "COMMENTED", "abcdefgh", null),
-                    new GitHubReviewClient.ReviewResponse(
-                        10L,
-                        "lgtm",
-                        "APPROVED",
-                        "abcdefgh",
-                        new GitHubReviewClient.ReviewResponse.User("some-user"))));
+                    GitHubReviewClient.ReviewResponse.builder(9L)
+                        .body("ghost")
+                        .state("COMMENTED")
+                        .commitId("abcdefgh")
+                        .user(null)
+                        .build(),
+                    GitHubReviewClient.ReviewResponse.builder(10L)
+                        .body("lgtm")
+                        .state("APPROVED")
+                        .commitId("abcdefgh")
+                        .user(new GitHubReviewClient.ReviewResponse.User("some-user"))
+                        .build()));
 
         orchestrator.review(request());
 
@@ -11132,6 +11391,32 @@ class ReviewOrchestratorTest {
             .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
         verify(session).setStatus(ReviewSession.STATUS_COMPLETED);
         verify(session, never()).setStatus(ReviewSession.STATUS_FAILED);
+      }
+    }
+
+    @Test
+    void degradedReviewEndToEndRecordsCompletedDegradedAcrossSessionMetricAndNotifier() {
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = sessionWithPublicId();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+        stubCommonReviewMocks(buildCheck("completed", "success"));
+        when(aiReviewService.summarize(any(ReviewSession.class), any()))
+            .thenThrow(new AiReviewException("summary model unavailable", 5, null));
+
+        assertTrue(orchestrator.review(request()).isPresent());
+
+        verify(session).setStatus(ReviewSession.STATUS_COMPLETED_DEGRADED);
+        verify(session).setDegradedReasons(List.of(DegradationReason.SUMMARY_DEGRADED));
+        verify(outcomeMetrics).recordCompletedDegraded(List.of(DegradationReason.SUMMARY_DEGRADED));
+        var resultCaptor = ArgumentCaptor.forClass(ReviewResult.class);
+        verify(notifier).reviewCompleted(any(), anyString(), resultCaptor.capture(), any());
+        assertEquals(
+            ReviewTerminalOutcome.COMPLETED_DEGRADED, resultCaptor.getValue().terminalOutcome());
+        assertEquals(
+            List.of(DegradationReason.SUMMARY_DEGRADED), resultCaptor.getValue().degradedReasons());
       }
     }
 
@@ -11638,14 +11923,15 @@ class ReviewOrchestratorTest {
             .build();
 
     private static GitHubPullRequestClient.PullRequestDetails headAt(String sha) {
-      return new GitHubPullRequestClient.PullRequestDetails(
-          "Test PR",
-          "",
-          new GitHubPullRequestClient.Ref(sha),
-          new GitHubPullRequestClient.Ref("base-sha"),
-          1,
-          1,
-          1);
+      return GitHubPullRequestClient.PullRequestDetails.builder()
+          .title("Test PR")
+          .body("")
+          .head(new GitHubPullRequestClient.Ref(sha))
+          .base(new GitHubPullRequestClient.Ref("base-sha"))
+          .changedFiles(1)
+          .additions(1)
+          .deletions(1)
+          .build();
     }
 
     private static ReviewOrchestrator.ReviewRequest requestFor(String sha) {
@@ -14148,11 +14434,19 @@ class ReviewOrchestratorTest {
           .thenReturn(SUMMARY);
       when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
           .thenReturn(
-              new GitHubReviewClient.ReviewResponse(
-                  99L, "", "PENDING", "abcdefgh", null, "PRR_99"));
+              GitHubReviewClient.ReviewResponse.builder(99L)
+                  .body("")
+                  .state("PENDING")
+                  .commitId("abcdefgh")
+                  .nodeId("PRR_99")
+                  .build());
       when(reviewClient.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
           .thenReturn(
-              new GitHubReviewClient.ReviewResponse(99L, "body", "COMMENTED", "abcdefgh", null));
+              GitHubReviewClient.ReviewResponse.builder(99L)
+                  .body("body")
+                  .state("COMMENTED")
+                  .commitId("abcdefgh")
+                  .build());
       when(reviewThreadService.addPendingReviewThread(any(), any(), any(), anyInt(), any(), any()))
           .thenReturn("PRRT_1");
       lenient()
@@ -14347,17 +14641,21 @@ class ReviewOrchestratorTest {
     }
 
     private static GitHubReviewClient.ReviewResponse standingApproval() {
-      return new GitHubReviewClient.ReviewResponse(
-          7L, "", "APPROVED", "oldsha", new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+      return GitHubReviewClient.ReviewResponse.builder(7L)
+          .body("")
+          .state("APPROVED")
+          .commitId("oldsha")
+          .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+          .build();
     }
 
     private static GitHubReviewClient.ReviewResponse earlierComment() {
-      return new GitHubReviewClient.ReviewResponse(
-          8L,
-          "earlier round",
-          "COMMENTED",
-          "oldsha",
-          new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN));
+      return GitHubReviewClient.ReviewResponse.builder(8L)
+          .body("earlier round")
+          .state("COMMENTED")
+          .commitId("oldsha")
+          .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+          .build();
     }
 
     private static List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> passingChecks() {

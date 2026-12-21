@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import dev.thiagogonzaga.thrillhousebot.github.*;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
 import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
@@ -803,16 +804,37 @@ public class ReviewOrchestrator {
   /**
    * Closes out the session of a run that stood down before its first write ({@link
    * ReviewStandDown}). Nothing is posted for it, and the stand-down already handed a superseded
-   * run's findings to its replacement. Visible for tests.
+   * run's findings to its replacement. Records {@code superseded} or {@code skipped} rather than a
+   * failure (#1372). Visible for tests.
    */
   void closeStoodDownSession(ReviewSession session, PrePublishGuard.StandDown stoodDown) {
+    var superseded = stoodDown.reason() == ReviewSkipReason.HEAD_MOVED;
+    var elapsedMs = session.elapsedMs();
     try {
-      applyReviewFailure(session, stoodDown.sessionError());
+      applySessionState(
+          session,
+          s -> {
+            s.setStatus(
+                superseded ? ReviewSession.STATUS_SUPERSEDED : ReviewSession.STATUS_SKIPPED);
+            s.setFailureCategory(superseded ? FailureCategory.SUPERSEDED : null);
+            s.setDegradedReasons(List.of());
+            s.setErrorMessage(stoodDown.sessionError());
+            s.setDurationMs(elapsedMs);
+            if (session.getAiResponseJson() != null) {
+              s.setAiResponseJson(session.getAiResponseJson());
+            }
+          });
     } catch (RuntimeException persistenceError) {
       Log.warnf(
           persistenceError, "Failed to persist %s review session %d", stoodDown.kind(), session.id);
     }
-    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.failed(session));
+    if (superseded) {
+      outcomeMetrics.recordSuperseded();
+      broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.superseded(session));
+    } else {
+      outcomeMetrics.recordSkipped(null);
+      broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.skipped(session));
+    }
   }
 
   /**
@@ -826,8 +848,9 @@ public class ReviewOrchestrator {
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
     var interrupted = Thread.interrupted();
     try {
-      if (e instanceof ReviewContextLoader.StaleReviewException stale && stale.headMoved()) {
-        closeSupersededWhileLoading(auth, req, session, checkRunId, stale.currentHead());
+      var moved = ReviewContextLoader.headMovedException(e);
+      if (moved.isPresent()) {
+        closeSupersededWhileLoading(auth, req, session, checkRunId, moved.get().currentHead());
       } else {
         handleReviewFailure(auth, req, session, checkRunId, e);
       }
@@ -839,11 +862,11 @@ public class ReviewOrchestrator {
   }
 
   /**
-   * Closes out a run whose head moved while its context loaded (#1412). A push superseded it and
-   * the dispatcher already queued the review of the new head, so this is not a failure: nothing is
-   * posted, no failure is counted or notified, and the check run is concluded as skipped. The
-   * session row reads like any other superseded run's, with its elapsed time as {@code durationMs}
-   * (#1417). Visible for tests.
+   * Closes out a run whose head moved while its context loaded (#1412, #1372). A push superseded it
+   * and the dispatcher already queued the review of the new head, so this is not a failure: nothing
+   * is posted, the outcome is recorded as {@code superseded}, and the check run is concluded as
+   * skipped. The session row carries its elapsed time as {@code durationMs} (#1417). Visible for
+   * tests.
    */
   void closeSupersededWhileLoading(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, String freshHead) {
@@ -854,7 +877,9 @@ public class ReviewOrchestrator {
       applySessionState(
           session,
           s -> {
-            s.setStatus(ReviewSession.STATUS_FAILED);
+            s.setStatus(ReviewSession.STATUS_SUPERSEDED);
+            s.setFailureCategory(FailureCategory.SUPERSEDED);
+            s.setDegradedReasons(List.of());
             s.setErrorMessage(stoodDown.sessionError());
             s.setDurationMs(elapsedMs);
           });
@@ -862,7 +887,8 @@ public class ReviewOrchestrator {
       Log.warnf(
           persistenceError, "Failed to persist %s review session %d", stoodDown.kind(), session.id);
     }
-    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.failed(session));
+    outcomeMetrics.recordSuperseded();
+    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.superseded(session));
   }
 
   /**
@@ -1051,8 +1077,9 @@ public class ReviewOrchestrator {
           auth, req.owner(), req.repo(), req.prNumber(), ReviewPostException.threadsLeftIn(e));
     }
 
+    var category = FailureCategory.of(e);
     try {
-      applyReviewFailure(session, failureReason(e));
+      applyReviewFailure(session, category, failureReason(e));
     } catch (RuntimeException persistenceError) {
       Log.warnf(persistenceError, "Failed to persist failed review session %d", session.id);
     }
@@ -1084,10 +1111,14 @@ public class ReviewOrchestrator {
   /** Applies review completion fields to the in-memory session and persisted entity together. */
   void applyReviewResult(ReviewSession session, ReviewResult result) {
     var elapsedMs = session.elapsedMs();
+    var degradedReasons = result.degradedReasons();
+    var status = result.terminalOutcome().wireName();
     applySessionState(
         session,
         s -> {
-          s.setStatus(ReviewSession.STATUS_COMPLETED);
+          s.setStatus(status);
+          s.setFailureCategory((String) null);
+          s.setDegradedReasons(degradedReasons);
           // #1417: a model call that failed and was retried is counted on the row, not left as its
           // error on a review that completed.
           s.setErrorMessage(null);
@@ -1100,7 +1131,11 @@ public class ReviewOrchestrator {
             s.setAiResponseJson(session.getAiResponseJson());
           }
         });
-    outcomeMetrics.recordCompleted();
+    if (degradedReasons.isEmpty()) {
+      outcomeMetrics.recordCompleted();
+    } else {
+      outcomeMetrics.recordCompletedDegraded(degradedReasons);
+    }
   }
 
   /**
@@ -1112,22 +1147,25 @@ public class ReviewOrchestrator {
    * where the findings are still worth something was the one that discarded them. Persisting it
    * here leaves the finished work on the session and on its dashboard page instead of only in a log
    * line. It stays out of the follow-up history either way: {@code findPreviousAiResponseJson} and
-   * {@code findAllPriorAiResponseJsons} both select on {@code STATUS_COMPLETED}, so a failed round
+   * {@code findAllPriorAiResponseJsons} both select on completed statuses only, so a failed round
    * cannot make the next one treat findings it never posted as already raised.
    */
-  void applyReviewFailure(ReviewSession session, String errorMessage) {
+  void applyReviewFailure(ReviewSession session, FailureCategory category, String errorMessage) {
+    var resolvedCategory = category == null ? FailureCategory.INTERNAL : category;
     var elapsedMs = session.elapsedMs();
     applySessionState(
         session,
         s -> {
           s.setStatus(ReviewSession.STATUS_FAILED);
+          s.setFailureCategory(resolvedCategory);
+          s.setDegradedReasons(List.of());
           s.setErrorMessage(errorMessage);
           s.setDurationMs(elapsedMs);
           if (session.getAiResponseJson() != null) {
             s.setAiResponseJson(session.getAiResponseJson());
           }
         });
-    outcomeMetrics.recordFailed();
+    outcomeMetrics.recordFailed(resolvedCategory);
   }
 
   private void applySessionState(ReviewSession session, Consumer<ReviewSession> mutator) {

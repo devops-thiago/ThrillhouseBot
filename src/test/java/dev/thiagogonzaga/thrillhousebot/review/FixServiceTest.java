@@ -158,12 +158,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                "src/Foo.java",
-                "**🔴 HIGH — x should be 2**\n\nThe field is off by one.",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("**🔴 HIGH — x should be 2**\n\nThe field is off by one.")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
   }
 
   /** A head branch of the repository the bot is installed on. */
@@ -177,7 +176,13 @@ class FixServiceTest {
 
   private void prWithHead(Ref head) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", head, new Ref("basesha", "main")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head)
+                .base(new Ref("basesha", "main"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
             List.of(
@@ -780,12 +785,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                "src/Foo.java",
-                "/fix",
-                new GitHubReviewClient.ReviewResponse.User("alice")));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("/fix")
+                .user(new GitHubReviewClient.ReviewResponse.User("alice"))
+                .build());
 
     service.execute(task());
 
@@ -799,8 +803,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID, null, "src/Foo.java", "orphaned", null));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("orphaned")
+                .user(null)
+                .build());
 
     service.execute(task());
 
@@ -861,19 +868,22 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                path,
-                body,
-                new GitHubReviewClient.ReviewResponse.User(login)));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path(path)
+                .body(body)
+                .user(new GitHubReviewClient.ReviewResponse.User(login))
+                .build());
   }
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Title", "Body", head("feature-branch"), new Ref("basesha", "main")));
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head("feature-branch"))
+                .base(new Ref("basesha", "main"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
     when(prClient.getTree(any(), any(), eq("owner"), eq("repo"), eq(HEAD_SHA), eq("1")))
@@ -947,20 +957,35 @@ class FixServiceTest {
 
   @Test
   void repliesNoPrDetailsWhenThePullRequestHasNoHead() {
-    assertNoPrDetails(new PullRequestDetails("Title", "Body", null, new Ref("basesha", "main")));
+    assertNoPrDetails(
+        PullRequestDetails.builder()
+            .title("Title")
+            .body("Body")
+            .head(null)
+            .base(new Ref("basesha", "main"))
+            .build());
   }
 
   @Test
   void repliesNoPrDetailsWhenTheHeadHasNoSha() {
     assertNoPrDetails(
-        new PullRequestDetails(
-            "Title", "Body", new Ref(" ", "feature-branch"), new Ref("basesha", "main")));
+        PullRequestDetails.builder()
+            .title("Title")
+            .body("Body")
+            .head(new Ref(" ", "feature-branch"))
+            .base(new Ref("basesha", "main"))
+            .build());
   }
 
   @Test
   void repliesNoPrDetailsWhenTheHeadHasNoBranchName() {
     assertNoPrDetails(
-        new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha", "main")));
+        PullRequestDetails.builder()
+            .title("Title")
+            .body("Body")
+            .head(new Ref(HEAD_SHA))
+            .base(new Ref("basesha", "main"))
+            .build());
   }
 
   @Test
@@ -1403,12 +1428,11 @@ class FixServiceTest {
     when(reviewClient.getPullRequestComment(
             any(), any(), eq("owner"), eq("repo"), eq(ROOT_COMMENT_ID)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                ROOT_COMMENT_ID,
-                null,
-                "src/Foo.java",
-                "/fix",
-                new GitHubReviewClient.ReviewResponse.User("alice")));
+            GitHubReviewClient.PullRequestComment.builder(ROOT_COMMENT_ID)
+                .path("src/Foo.java")
+                .body("/fix")
+                .user(new GitHubReviewClient.ReviewResponse.User("alice"))
+                .build());
 
     service.execute(task());
 
@@ -1877,15 +1901,16 @@ class FixServiceTest {
     prWithFooFile();
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Title",
-                "Body",
-                head("feature-branch"),
-                new Ref("basesha", "main"),
-                1,
-                1,
-                1,
-                state));
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head("feature-branch"))
+                .base(new Ref("basesha", "main"))
+                .changedFiles(1)
+                .additions(1)
+                .deletions(1)
+                .state(state)
+                .build());
     gitDataSucceeds();
     modelEditsFoo();
 
@@ -1902,15 +1927,16 @@ class FixServiceTest {
     prWithFooFile();
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Title",
-                "Body",
-                head("feature-branch"),
-                new Ref("basesha", "main"),
-                1,
-                1,
-                1,
-                "open"));
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(head("feature-branch"))
+                .base(new Ref("basesha", "main"))
+                .changedFiles(1)
+                .additions(1)
+                .deletions(1)
+                .state("open")
+                .build());
     gitDataSucceeds();
     modelEditsFoo();
 
