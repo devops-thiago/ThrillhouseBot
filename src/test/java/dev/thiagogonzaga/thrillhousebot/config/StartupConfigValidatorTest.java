@@ -114,6 +114,7 @@ class StartupConfigValidatorTest {
     private long maxTokensPerReview = 0;
     private int autoReviewMaxConcurrentPerRepo = 4;
     private int autoReviewMaxQueuedPerRepo = 50;
+    private java.time.Duration shutdownDrainTimeout = java.time.Duration.ofSeconds(30);
     private String ciGating = "strict";
     private boolean ciContextEnabled = false;
     private int ciContextMaxChars = 4000;
@@ -215,6 +216,11 @@ class StartupConfigValidatorTest {
 
     ConfigBuilder maxTokensPerReview(long v) {
       this.maxTokensPerReview = v;
+      return this;
+    }
+
+    ConfigBuilder shutdownDrainTimeout(java.time.Duration v) {
+      this.shutdownDrainTimeout = v;
       return this;
     }
 
@@ -385,6 +391,7 @@ class StartupConfigValidatorTest {
           .when(review.autoReviewMaxConcurrentPerRepo())
           .thenReturn(autoReviewMaxConcurrentPerRepo);
       lenient().when(review.autoReviewMaxQueuedPerRepo()).thenReturn(autoReviewMaxQueuedPerRepo);
+      lenient().when(review.shutdownDrainTimeout()).thenReturn(shutdownDrainTimeout);
       lenient().when(review.ciGating()).thenReturn(ciGating);
       var ciContext = mock(ThrillhouseConfig.CiContextConfig.class);
       lenient().when(review.ciContext()).thenReturn(ciContext);
@@ -873,6 +880,22 @@ class StartupConfigValidatorTest {
     assertTrue(
         ex.getMessage().contains("thrillhousebot.review.auto-review-max-queued-per-repo"),
         ex.getMessage());
+  }
+
+  @Test
+  void failsFastWhenTheShutdownDrainTimeoutIsNotPositive() {
+    for (var drain : List.of(java.time.Duration.ZERO, java.time.Duration.ofSeconds(-5))) {
+      var ex = assertFailsValidation(new ConfigBuilder().shutdownDrainTimeout(drain).build());
+      assertTrue(ex.getMessage().contains("REVIEW_SHUTDOWN_DRAIN_TIMEOUT"), ex.getMessage());
+      assertTrue(
+          ex.getMessage().contains("thrillhousebot.review.shutdown-drain-timeout"),
+          ex.getMessage());
+    }
+  }
+
+  @Test
+  void bootsWithAPositiveShutdownDrainTimeout() {
+    new ConfigBuilder().shutdownDrainTimeout(java.time.Duration.ofSeconds(1)).build().validate();
   }
 
   @Test

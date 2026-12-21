@@ -399,6 +399,7 @@ public class ReviewOrchestrator {
     var req = request;
     var checkRunId = -1L;
     var resultSurfaced = false;
+    var interruptedAfterResult = false;
     var tracked = false;
     var heldOnCi = false;
     try {
@@ -594,6 +595,7 @@ public class ReviewOrchestrator {
       }
 
       resultSurfaced = true;
+      interruptedAfterResult = Thread.interrupted();
       final var doneReq = req;
       standDown.published(doneReq);
       final var concludedCheckRunId = checkRunId;
@@ -705,6 +707,9 @@ public class ReviewOrchestrator {
         endUnpublishedRun(auth, req, session, checkRunId, e);
       }
     } finally {
+      if (interruptedAfterResult) {
+        Thread.currentThread().interrupt();
+      }
       // Every outcome but a CI hold — a verdict with findings, a failure, a superseded run — is
       // final for this head, so a CI completion for it has nothing to revisit. A run that failed
       // before it tracked its head leaves whatever the pull request held alone.
@@ -834,15 +839,25 @@ public class ReviewOrchestrator {
 
   /**
    * Ends a run that stopped before its result reached the pull request: a head that moved while the
-   * context loaded supersedes it quietly (#1412), anything else is a failure.
+   * context loaded supersedes it quietly (#1412), anything else is a failure. Either way the
+   * interrupt flag is cleared while the end is recorded. A review the shutdown drain interrupts
+   * still has the flag set, and the GitHub calls that record its end would fail on it, leaving the
+   * check run in progress. The flag is set again afterwards so the worker sees it.
    */
   private void endUnpublishedRun(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
-    var moved = ReviewContextLoader.headMovedException(e);
-    if (moved.isPresent()) {
-      closeSupersededWhileLoading(auth, req, session, checkRunId, moved.get().currentHead());
-    } else {
-      handleReviewFailure(auth, req, session, checkRunId, e);
+    var interrupted = Thread.interrupted();
+    try {
+      var moved = ReviewContextLoader.headMovedException(e);
+      if (moved.isPresent()) {
+        closeSupersededWhileLoading(auth, req, session, checkRunId, moved.get().currentHead());
+      } else {
+        handleReviewFailure(auth, req, session, checkRunId, e);
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 
@@ -951,20 +966,58 @@ public class ReviewOrchestrator {
    * remaining work — check-run conclusion, thread resolution, labels, session completion,
    * completion broadcast — is best-effort: a failure in one step is logged and the others still
    * run, so a hiccup can't leave the session stuck IN_PROGRESS or swallow the completion broadcast.
-   * The review is already surfaced, so none of these failures should flip it to FAILED.
+   * The review is already surfaced, so none of these failures should flip it to FAILED. The
+   * interrupt flag a shutdown drain may have set is cleared while the step runs, so the GitHub
+   * calls that record the review's end do not fail on it, and set again when the step ends. A drain
+   * that interrupts while a step is in flight fails that step's call; the step then runs once more
+   * with the flag cleared, so the check run is still concluded, and the flag is set again after it.
    */
   private void runPostResultStep(ReviewRequest req, String step, Runnable action) {
+    var interrupted = Thread.interrupted();
+    try {
+      var failure = attempt(action);
+      if (failure != null && interruptedDuring(failure)) {
+        interrupted = true;
+        failure = attempt(action);
+      }
+      if (failure != null) {
+        Log.warnf(
+            failure,
+            "Review for %s/%s #%d was posted, but post-result step '%s' failed",
+            req.owner(),
+            req.repo(),
+            req.prNumber(),
+            step);
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  private static RuntimeException attempt(Runnable action) {
     try {
       action.run();
+      return null;
     } catch (RuntimeException e) {
-      Log.warnf(
-          e,
-          "Review for %s/%s #%d was posted, but post-result step '%s' failed",
-          req.owner(),
-          req.repo(),
-          req.prNumber(),
-          step);
+      return e;
     }
+  }
+
+  /**
+   * True when the shutdown drain's interrupt reached a step while it ran: the flag is set, or a
+   * blocking call that saw it cleared the flag and threw {@link InterruptedException}, which the
+   * failure carries as its cause. Reading the flag clears it, so the step can run once more.
+   */
+  static boolean interruptedDuring(Throwable failure) {
+    var flagged = Thread.interrupted();
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof InterruptedException) {
+        return true;
+      }
+    }
+    return flagged;
   }
 
   /**
