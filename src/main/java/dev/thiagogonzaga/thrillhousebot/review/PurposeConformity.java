@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Cuts the sentence of "What this PR does" that credits the change with what the PR description,
@@ -61,10 +63,22 @@ import java.util.regex.Pattern;
  *       ThrillhouseBot-test#289" holds no verb of stating after the source, so it stays whatever
  *       the section lists. So does a relative clause that restricts a concrete noun ("Adds the
  *       endpoints the issue requires"), which states what the change does; a free-relative object
- *       ("It implements what the PR description states") is the claim instead and is cut.
+ *       ("It implements what the PR description states") is the claim instead and is cut, and so is
+ *       a relative clause on a generic head from a closed list ("the features", "the requirements",
+ *       "the behaviour", "the changes", "the functionality", Portuguese "os recursos", "os
+ *       requisitos", "o comportamento", "as mudanças", "as alterações", "as funcionalidades"),
+ *       which restricts nothing (#1845).
  *   <li><b>A negated claim stays.</b> "It does not implement the features the PR description
  *       states" is true, and a negation that governs the claim leaves the sentence alone. A
- *       prepositional {@code without} or {@code instead of} does so only in the same clause.
+ *       prepositional {@code without} or {@code instead of} does so only in the same clause. So
+ *       does a claim the sentence softens itself, with "almost", "nearly", "practically",
+ *       "virtually", "mostly", "largely", "partly", "partially", "in part", "for the most part",
+ *       "quase", "praticamente", "virtualmente", "majoritariamente", "parcialmente", "em parte",
+ *       "em grande parte", "na maior parte" or "em sua maior parte" right before its "as", "like",
+ *       "como" or "conforme" ("almost as the issue asks", "quase exatamente como a issue pede"), or
+ *       before one "always" or "sempre" there. A softener of anything else keeps nothing, nor does
+ *       one after any free relative or generic-head phrase, softened or negated included ("almost
+ *       everything the issue requires, mostly as described in the PR body") (#1864).
  *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
  *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
  *       facts before the claim dangle.
@@ -77,7 +91,24 @@ import java.util.regex.Pattern;
  * besides} and {@code like}, even when the example noun has no article; a source-relative claim
  * inside those facts does not invalidate them. With {@code review.language: pt-BR}, common
  * Portuguese active and passive source claims and free-relative forms are screened too, while a
- * sentence that merely reports what a source says is kept. Free-relative claims such as "what was
+ * sentence that merely reports what a source says is kept. There "como" and "conforme" open the
+ * claim's clause like "as" when they lead straight into it ("conforme pedido na issue #N", "como a
+ * descrição do PR descreve", "como pede a issue #N", also after "tal", "bem", "assim", "exatamente"
+ * or "justamente"), and only then, so "como parâmetro" and "conforme o RFC 7231" open nothing and
+ * the article "as" is no clause break. After a verb of explaining or showing ("explica", "mostra",
+ * "documenta", "detalha", "ilustra", "demonstra", "descreve"), "como", paired or not ("exatamente
+ * como"), asks how and leads into nothing. A negation anywhere in the clause before the lead keeps
+ * the sentence, even across an "e" or "mas" that coordinates a second verb, where English cuts: a
+ * known difference, since keeping a claim is safer than posting a denial the author never wrote. A
+ * cut that would leave a lone word, "para" and one of a closed list of infinitives ("para
+ * explicar", "para cobrir"), or a preposition contraction and "forma", "jeito", "modo" or "maneira"
+ * running straight into the cut "como" ("na forma como", "desse jeito como", "da mesma forma como")
+ * drops the sentence instead; after a bare article the noun is a direct object and stands
+ * ("Implementa o modo"). A partitive before a generic head claims nothing whole and stays ("none
+ * of", "two of", "the majority of", "nearly all of the features"), unless its quantifier covers the
+ * whole list ("all of", "each of", "both of", "every one of", "the rest of") with no "not",
+ * "nearly" or "almost" before it; the same softeners, and Portuguese "quase", "nem" and "não",
+ * before "all", "todos" or "todas" keep the sentence too. Free-relative claims such as "what was
  * asked in issue #N" and "everything the issue requires" are cut. A capitalized one-letter label
  * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
  * description} name a source only immediately after {@code the} or {@code its}; otherwise the
@@ -189,6 +220,14 @@ final class PurposeConformity {
   private static final List<Pattern> PORTUGUESE_ACTIVE_PATTERNS =
       activePatterns(PORTUGUESE_SOURCES, PORTUGUESE_VERBS, PORTUGUESE_PATTERN_FLAGS);
 
+  /**
+   * A Portuguese claim with its verb before the source, "como pede a issue": read only after the
+   * "como" or "conforme" that leads into it, since without one the source may be the verb's object
+   * ("um teste que descreve a issue").
+   */
+  private static final List<Pattern> PORTUGUESE_LEAD_VERB_PATTERNS =
+      leadVerbPatterns(PORTUGUESE_SOURCES, PORTUGUESE_VERBS, PORTUGUESE_PATTERN_FLAGS);
+
   private static final List<String> ENGLISH_PARTICIPLES =
       List.of(
           "(?:said|described|stated|specified|required|requested|asked(?:" + SPACE + "for)?)",
@@ -204,7 +243,7 @@ final class PurposeConformity {
       passivePatterns(
           PORTUGUESE_SOURCES,
           PORTUGUESE_PARTICIPLES,
-          "conforme",
+          "(?:conforme|como)",
           "(?:em|na|no|pela|pelo)",
           PORTUGUESE_PATTERN_FLAGS);
 
@@ -230,8 +269,8 @@ final class PurposeConformity {
           PORTUGUESE_PATTERN_FLAGS);
 
   /**
-   * What may open the clause a claim sits in: a dash (including ASCII {@code --}), a comma, a
-   * semicolon, a colon, a parenthesis or the "as" / "like" that leads into it.
+   * What may open the clause a claim sits in, whatever word leads into the claim: a dash (including
+   * ASCII {@code --}), a comma, a semicolon, a colon, a parenthesis or "but".
    */
   private static final String OPTIONAL_SPACE = SPACE_CLASS + "*+";
 
@@ -245,8 +284,30 @@ final class PurposeConformity {
           Pattern.compile(";" + OPTIONAL_SPACE),
           Pattern.compile(":" + OPTIONAL_SPACE),
           Pattern.compile("\\(" + OPTIONAL_SPACE),
-          Pattern.compile(AFTER_SPACE + "(?:as|like)" + SPACE, Pattern.CASE_INSENSITIVE),
           Pattern.compile(AFTER_SPACE + "but" + SPACE, Pattern.CASE_INSENSITIVE));
+
+  /** In an English review, the "as" or "like" that opens a clause anywhere before the claim. */
+  private static final Pattern AS_LIKE_BREAK =
+      Pattern.compile(AFTER_SPACE + "(?:as|like)" + SPACE, Pattern.CASE_INSENSITIVE);
+
+  /** A word that leads into a claim: "as", "like", or in Portuguese "como" and "conforme". */
+  private static final Pattern LEAD_WORD =
+      Pattern.compile("(?:as|like|como|conforme)" + SPACE, Pattern.CASE_INSENSITIVE);
+
+  /**
+   * In a pt-BR review, the lead word standing right before the claim, with the word that may pair
+   * with it ("tal como", "bem como", "exatamente como"). Only there does it open the claim's
+   * clause: "como" and "conforme" have many other uses ("como parâmetro", "conforme o RFC 7231"),
+   * and "as" is also the Portuguese article ("as rotas que a issue exige").
+   */
+  private static final Pattern PORTUGUESE_LEAD =
+      Pattern.compile(
+          "(?<![\\p{L}\\p{N}_])(?:(?:tal|bem|assim|exatamente|justamente)"
+              + SPACE
+              + ")?(?:as|like|como|conforme)"
+              + SPACE
+              + "\\z",
+          Pattern.CASE_INSENSITIVE);
 
   /** What may follow a claim that closes its sentence: closing punctuation and markup only. */
   private static final Pattern CLOSING = Pattern.compile("[\\s\\p{Zs}\"'”’)\\]*_`.!?]*+");
@@ -276,6 +337,124 @@ final class PurposeConformity {
               + SPACE
               + "que)[\\s\\p{Zs}]*+\\z",
           PORTUGUESE_PATTERN_FLAGS);
+
+  /**
+   * The generic heads a restrictive relative claim closes: "the features the PR description states"
+   * restricts nothing, so it claims the change delivers what the source states, as a free relative
+   * does (#1845). A closed list of determiner and noun, so a concrete noun ("the endpoints", "the
+   * billing features", "the change") keeps the rule for restrictive relatives.
+   */
+  private static final GenericHeads GENERIC_HEADS =
+      new GenericHeads(
+          Set.of(
+              "the features",
+              "the requirements",
+              "the behaviour",
+              "the behavior",
+              "the changes",
+              "the functionality"),
+          Set.of("all"),
+          Set.of("of"),
+          Set.of("that", "which"),
+          Set.of("not", "nearly", "almost"));
+
+  /** The Portuguese generic heads, read in NFC-normalised text. */
+  private static final GenericHeads PORTUGUESE_GENERIC_HEADS =
+      new GenericHeads(
+          Set.of(
+              "os recursos",
+              "os requisitos",
+              "o comportamento",
+              "as mudanças",
+              "as alterações",
+              "as funcionalidades"),
+          Set.of("todos", "todas"),
+          Set.of(),
+          Set.of("que"),
+          Set.of("quase", "nem", "não"));
+
+  /**
+   * A softener right before the lead word of a claim, its paired word included, or before one
+   * "always" or "sempre" there: "almost as the issue asks", "quase sempre como a issue pede" admit
+   * a partial match (#1864). A closed list: the softeners of the generic heads and the
+   * partial-match adverbials that count only here. Emphasis markup may stand right around it
+   * ("**almost** as"). A single hyphen before it makes it part of a compound ("built-in part"),
+   * while a dash, "--" included, does not.
+   */
+  private static final Pattern SOFTENED_LEAD =
+      Pattern.compile(
+          "(?<![\\p{L}\\p{N}_]|(?<!-)-)[*_]{0,3}+(?:"
+              + Stream.of(
+                      GENERIC_HEADS.softeners(),
+                      PORTUGUESE_GENERIC_HEADS.softeners(),
+                      Set.of(
+                          "practically|virtually|mostly|largely|partly|partially",
+                          "praticamente|virtualmente|majoritariamente|parcialmente|em parte",
+                          "in part|for the most part|em grande parte|na maior parte|em sua maior parte"))
+                  .flatMap(Set::stream)
+                  .collect(Collectors.joining("|"))
+                  .replace(" ", SPACE)
+              + ")[*_]{0,3}+"
+              + SPACE
+              + "(?:(?:always|sempre)"
+              + SPACE
+              + ")?(?:exactly"
+              + SPACE
+              + ")?"
+              + PORTUGUESE_LEAD.pattern(),
+          Pattern.CASE_INSENSITIVE);
+
+  /**
+   * The verbs of explaining or showing after which "como" asks how ("Explica como a issue pede")
+   * and leads into no claim: "explicar", "mostrar", "documentar", "detalhar", "ilustrar",
+   * "demonstrar" and "descrever", each in its third person, infinitive and gerund.
+   */
+  private static final Set<String> PORTUGUESE_EXPLAINING_VERBS =
+      Stream.concat(
+              Stream.of("explic", "mostr", "document", "detalh", "ilustr", "demonstr")
+                  .flatMap(stem -> Stream.of("a", "am", "ar", "ando").map(stem::concat)),
+              Stream.of("descreve", "descrevem", "descrever", "descrevendo"))
+          .collect(Collectors.toUnmodifiableSet());
+
+  /** The nouns a Portuguese comparison names before its "como": "da mesma forma como". */
+  private static final Set<String> PORTUGUESE_COMPARISON_NOUNS =
+      Set.of("forma", "jeito", "modo", "maneira");
+
+  /**
+   * The preposition contractions before such a noun that make it the antecedent of the cut "como"
+   * ("na forma como", "pela forma como", "desta forma como", "da mesma forma como"). A bare article
+   * or demonstrative makes it a direct object ("Implementa o modo", "Usa essa forma"), which
+   * stands, and so does "de outra forma".
+   */
+  private static final Set<String> PORTUGUESE_COMPARISON_CONTRACTIONS =
+      Set.of(
+          "na", "no", "nas", "nos", "pela", "pelo", "pelas", "pelos", "da", "do", "das", "dos",
+          "de", "à", "ao", "desse", "dessa", "deste", "desta", "nesse", "nessa", "neste", "nesta");
+
+  /** "mesma" or "mesmo", an antecedent only after a contraction: "da mesma forma". */
+  private static final Set<String> PORTUGUESE_SAME = Set.of("mesma", "mesmo");
+
+  /**
+   * The infinitives of a purpose ("para explicar", "para cobrir") that leave facts with no object
+   * once the "como" after them is cut. A closed list: "para exportar" or "para Docker" stand.
+   */
+  private static final Set<String> PORTUGUESE_DANGLING_INFINITIVES =
+      Set.of(
+          "explicar",
+          "mostrar",
+          "documentar",
+          "detalhar",
+          "ilustrar",
+          "demonstrar",
+          "descrever",
+          "cobrir");
+
+  /** A "como", paired or not, that opens the cut clause: "como", "exatamente como". */
+  private static final Pattern PORTUGUESE_COMO_LEAD =
+      Pattern.compile(
+          "(?:(?:tal|bem|assim|exatamente|justamente)" + SPACE + ")?como\\b",
+          Pattern.CASE_INSENSITIVE);
+
   private static final Pattern PORTUGUESE_TUDO_PREFIX =
       Pattern.compile("(?i)\\btudo" + SPACE + "\\z");
 
@@ -365,7 +544,8 @@ final class PurposeConformity {
           "from",
           "the",
           "a",
-          "an");
+          "an",
+          "que");
 
   /** A negation, which governs the claim in its clause and makes the sentence true. */
   private static final Pattern NEGATION =
@@ -529,30 +709,30 @@ final class PurposeConformity {
     if (claim == null) {
       return sentence;
     }
-    var clauseStart = clauseStart(masked, claim);
-    var asAt = asIntroducing(masked, claim, clauseStart);
-    var asLeadClaim = asAt >= 0;
-    var negationStart = asLeadClaim ? clauseStart(masked, new Claim(0, asAt)) : clauseStart;
-    var claimClause =
-        masked.substring(Math.max(0, negationStart), asLeadClaim ? asAt : claim.start());
-    var negated =
-        asLeadClaim
-            ? endsWithMatch(AS_LEAD_NEGATION, claimClause)
-                || endsWithMatch(PREPOSITIONAL_NEGATION, claimClause)
-            : negates(claimClause, language);
-    if (negated) {
+    var clauseStart = clauseStart(masked, claim, language);
+    var generic =
+        hasGenericHeadClaim(masked.substring(Math.max(0, clauseStart), claim.start()), language);
+    if (generic) {
+      clauseStart = breakBefore(masked, claim.end());
+    }
+    if (claimQualified(sentence, masked, claim, clauseStart, language)) {
       return sentence;
     }
     if (clauseStart < 0) {
-      return hasFreeRelativeClaim(masked.substring(0, claim.start()), language) ? null : sentence;
+      return generic || hasFreeRelativeClaim(masked.substring(0, claim.start()), language)
+          ? null
+          : sentence;
     }
     var factsEnd = clauseStart;
-    if (hasRestrictiveNounPhrase(sentence.substring(clauseStart, claim.start()))) {
+    if (!generic
+        && hasRestrictiveNounPhrase(sentence.substring(clauseStart, claim.start()), language)) {
       factsEnd = claim.start();
     }
     factsEnd = TRAILING_BREAK.matcher(sentence.substring(0, factsEnd)).replaceFirst("").length();
     var facts = sentence.substring(0, factsEnd);
-    if (!stands(facts) || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
+    if (!stands(facts)
+        || isFragment(facts, language, runsIntoComo(masked, factsEnd, clauseStart))
+        || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
       return null;
     }
     return facts + terminal(sentence.substring(claim.end()), facts);
@@ -594,8 +774,83 @@ final class PurposeConformity {
 
   /** Whether a negation governs the clause of {@code sentence} that ends at {@code end}. */
   private static boolean negatesClauseBefore(String sentence, int end, String language) {
-    var clause = sentence.substring(Math.max(0, clauseStart(sentence, new Claim(end, end))), end);
+    var clause = sentence.substring(Math.max(0, negationScopeStart(sentence, end, language)), end);
     return negates(clause, language);
+  }
+
+  /**
+   * Whether the sentence says itself that {@code claim} is not met in full: a softener stands right
+   * before its lead word ({@link #SOFTENED_LEAD}; a code span between them is a word) and no {@link
+   * #claimsWhole whole-request claim} stands before that softener, or a negation governs it.
+   */
+  private static boolean claimQualified(
+      String sentence, String masked, Claim claim, int clauseStart, String language) {
+    var upToLead = codeSpansAsNounTokens(sentence).substring(0, leadEnd(masked, claim));
+    var softened = SOFTENED_LEAD.matcher(upToLead);
+    return (softened.find() && !claimsWhole(masked.substring(0, softened.start()), language))
+        || claimNegated(masked, claim, clauseStart, language);
+  }
+
+  /**
+   * Whether {@code text} holds a claim on a free relative or generic-head phrase, whether or not
+   * that phrase is softened or negated itself ("almost everything the issue requires").
+   */
+  private static boolean claimsWhole(String text, String language) {
+    return claims(text, language).stream()
+        .map(claim -> text.substring(0, claim.start()))
+        .anyMatch(
+            before ->
+                hasFreeRelativeClaim(before, language) || hasGenericHeadClaim(before, language));
+  }
+
+  /**
+   * Whether a negation governs {@code claim}, whose clause starts at {@code clauseStart}. In an
+   * English review a claim led by "as" or "like" is negated only by what stands right before that
+   * word; in a pt-BR review a negation anywhere in the clause before the lead governs it, even
+   * across an "e" or "mas" that coordinates a second verb (a known difference from English, which
+   * cuts there: keeping a claim is safer than posting a denial the author never wrote).
+   */
+  private static boolean claimNegated(
+      String masked, Claim claim, int clauseStart, String language) {
+    var leadAt = asIntroducing(masked, claim, clauseStart, language);
+    if (leadAt < 0) {
+      return negates(masked.substring(Math.max(0, clauseStart), claim.start()), language);
+    }
+    var clause =
+        masked.substring(Math.max(0, negationScopeStart(masked, leadAt, language)), leadAt);
+    if (ReviewLanguage.isPortuguese(language)) {
+      return negates(clause, language);
+    }
+    return endsWithMatch(AS_LEAD_NEGATION, clause) || endsWithMatch(PREPOSITIONAL_NEGATION, clause);
+  }
+
+  /**
+   * Where the clause a negation governs, ending at {@code end}, starts: a pt-BR lead word does not
+   * open it, so "Não implementa o limite como a issue pede" keeps its negation.
+   */
+  private static int negationScopeStart(String sentence, int end, String language) {
+    return ReviewLanguage.isPortuguese(language)
+        ? breakBefore(sentence, end)
+        : clauseStart(sentence, new Claim(end, end), language);
+  }
+
+  /**
+   * Whether {@code prefix} ends with a generic head ("the features", "os recursos que") that the
+   * claim after it restricts, rather than a source report.
+   */
+  private static boolean hasGenericHeadClaim(String prefix, String language) {
+    return endsWithGenericHead(prefix, GENERIC_HEADS, language)
+        || (ReviewLanguage.isPortuguese(language)
+            && endsWithGenericHead(
+                Normalizer.normalize(prefix, Normalizer.Form.NFC),
+                PORTUGUESE_GENERIC_HEADS,
+                language));
+  }
+
+  /** Whether {@code prefix} ends with one of {@code heads} that no source report governs. */
+  private static boolean endsWithGenericHead(String prefix, GenericHeads heads, String language) {
+    var start = heads.startAtEnd(prefix);
+    return start >= 0 && !sourceReportingPrefix(prefix.substring(0, start), language);
   }
 
   /** Whether {@code clause} holds a negation or contrast marker in its language. */
@@ -630,7 +885,8 @@ final class PurposeConformity {
   /** Whether {@code text} contains a conformity claim not restricting a concrete noun. */
   private static boolean hasNonRestrictiveClaim(String text, String language) {
     for (var claim : claims(text, language)) {
-      if (!hasConcreteNounPhrase(text.substring(0, claim.start()))) {
+      var before = text.substring(0, claim.start());
+      if (!hasConcreteNounPhrase(before) || hasGenericHeadClaim(before, language)) {
         return true;
       }
     }
@@ -669,6 +925,7 @@ final class PurposeConformity {
     if (ReviewLanguage.isPortuguese(language)) {
       addClaims(text, PORTUGUESE_ACTIVE_PATTERNS, found);
       addClaims(text, PORTUGUESE_PASSIVE_PATTERNS, found);
+      addClaims(text, PORTUGUESE_LEAD_VERB_PATTERNS, found);
     }
     found.sort(Comparator.comparingInt(Claim::start));
     return found;
@@ -689,6 +946,16 @@ final class PurposeConformity {
     var patterns = new ArrayList<Pattern>();
     for (var verb : verbs) {
       patterns.add(Pattern.compile("\\b" + sources + SPACE + verb + "\\b", flags));
+    }
+    return List.copyOf(patterns);
+  }
+
+  /** Compiles bounded lead-verb-source patterns, "como pede a issue", from the verb groups. */
+  private static List<Pattern> leadVerbPatterns(String sources, List<String> verbs, int flags) {
+    var patterns = new ArrayList<Pattern>();
+    for (var verb : verbs) {
+      patterns.add(
+          Pattern.compile("\\b(?:como|conforme)" + SPACE + verb + SPACE + sources + "\\b", flags));
     }
     return List.copyOf(patterns);
   }
@@ -759,11 +1026,11 @@ final class PurposeConformity {
   }
 
   /** Whether the clause tail is a connector followed by a concrete noun phrase. */
-  private static boolean hasRestrictiveNounPhrase(String text) {
+  private static boolean hasRestrictiveNounPhrase(String text, String language) {
     var phraseText = codeSpansAsNounTokens(text);
     var connector = PHRASE_WORD.matcher(phraseText);
     while (connector.find()) {
-      if (RESTRICTIVE_CONNECTORS.contains(connector.group().toLowerCase(Locale.ROOT))) {
+      if (isRestrictiveConnector(connector.group().toLowerCase(Locale.ROOT), language)) {
         var phrase = withoutLeadingArticle(phraseText.substring(connector.end()).strip());
         if (PHRASE_WORDS.matcher(phrase).matches()) {
           return true;
@@ -771,6 +1038,15 @@ final class PurposeConformity {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether {@code word} connects a restrictive noun phrase; in a pt-BR review "as" is the article
+   * ("e as rotas que a issue exige"), never the connector.
+   */
+  private static boolean isRestrictiveConnector(String word, String language) {
+    return RESTRICTIVE_CONNECTORS.contains(word)
+        && !(ReviewLanguage.isPortuguese(language) && "as".equals(word));
   }
 
   private static String codeSpansAsNounTokens(String text) {
@@ -819,24 +1095,129 @@ final class PurposeConformity {
   /**
    * Where the clause {@code claim} sits in starts, or {@code -1} when nothing opens one before it.
    * The region runs to the claim's end, so the "as" a passive claim starts with opens its own
-   * clause.
+   * clause. In a pt-BR review a lead word opens it only right before the claim ({@link
+   * #PORTUGUESE_LEAD}).
    */
-  private static int clauseStart(String sentence, Claim claim) {
+  private static int clauseStart(String sentence, Claim claim, String language) {
+    var at = breakBefore(sentence, claim.end());
+    if (ReviewLanguage.isPortuguese(language)) {
+      return Math.max(at, portugueseLead(sentence, claim));
+    }
+    var leads = AS_LIKE_BREAK.matcher(sentence).region(0, claim.end());
+    while (leads.find()) {
+      at = Math.max(at, leads.start());
+    }
+    return at;
+  }
+
+  /** Where the last punctuation or "but" break before {@code end} starts; {@code -1} if none. */
+  private static int breakBefore(String sentence, int end) {
     var at = -1;
     for (var pattern : CLAUSE_BREAKS) {
-      var breaks = pattern.matcher(sentence).region(0, claim.end());
-      while (breaks.find()) {
-        at = Math.max(at, breaks.start());
-      }
+      at = Math.max(at, lastStart(pattern, sentence, end));
+    }
+    return at;
+  }
+
+  /** Where the last match of {@code pattern} before {@code end} starts; {@code -1} if none. */
+  private static int lastStart(Pattern pattern, String text, int end) {
+    var at = -1;
+    var matches = pattern.matcher(text).region(0, end);
+    while (matches.find()) {
+      at = matches.start();
     }
     return at;
   }
 
   /**
-   * Where the "as" or "like" that introduces {@code claim} starts: the claim itself when it opens
-   * with "as", the clause break before it when that break is "as" or "like"; {@code -1} otherwise.
+   * Whether {@code facts} are no sentence though they {@link #stands stand}: a lone word
+   * ("Implementa"); in a pt-BR review, "para" and one of {@link #PORTUGUESE_DANGLING_INFINITIVES}
+   * ("… para explicar"); or, when {@code beforeComo} (the facts run straight into the cut "como"),
+   * a preposition contraction and a comparison noun, the antecedent of that "como" ("… na forma",
+   * "… da mesma forma").
    */
-  private static int asIntroducing(String sentence, Claim claim, int clauseStart) {
+  private static boolean isFragment(String facts, String language, boolean beforeComo) {
+    var nouns = Normalizer.normalize(codeSpansAsNounTokens(facts), Normalizer.Form.NFC);
+    if (GenericHeads.TAIL_WORD.matcher(nouns).results().limit(2).count() < 2) {
+      return true;
+    }
+    var words = GenericHeads.tailWords(nouns.stripTrailing());
+    var n = words.size();
+    if (!ReviewLanguage.isPortuguese(language) || n < 2) {
+      return false;
+    }
+    var last = GenericHeads.word(nouns, words.get(n - 1));
+    var before = GenericHeads.word(nouns, words.get(n - 2));
+    if ("para".equals(before) && PORTUGUESE_DANGLING_INFINITIVES.contains(last)) {
+      return true;
+    }
+    if (!beforeComo || !PORTUGUESE_COMPARISON_NOUNS.contains(last)) {
+      return false;
+    }
+    if (PORTUGUESE_SAME.contains(before)) {
+      return n > 2
+          && PORTUGUESE_COMPARISON_CONTRACTIONS.contains(
+              GenericHeads.word(nouns, words.get(n - 3)));
+    }
+    return PORTUGUESE_COMPARISON_CONTRACTIONS.contains(before);
+  }
+
+  /**
+   * Whether the facts ending at {@code factsEnd} run straight into a "como" that opens the cut
+   * clause at {@code clauseStart}, with no punctuation between: "na forma como a issue pede".
+   */
+  private static boolean runsIntoComo(String masked, int factsEnd, int clauseStart) {
+    return factsEnd <= clauseStart
+        && isUnicodeWhitespaceOnly(masked.substring(factsEnd, clauseStart))
+        && PORTUGUESE_COMO_LEAD.matcher(masked).region(clauseStart, masked.length()).lookingAt();
+  }
+
+  /**
+   * Where the lead word that opens {@code claim} starts, with the word paired with it: the claim's
+   * own first word ("conforme pedido na issue") or the word right before it ("como a issue pede");
+   * {@code -1} when neither leads into it.
+   */
+  private static int portugueseLead(String sentence, Claim claim) {
+    var end = leadEnd(sentence, claim);
+    var lead = PORTUGUESE_LEAD.matcher(sentence).region(0, end);
+    if (!lead.find() || asksHow(sentence, lead.start(), end)) {
+      return -1;
+    }
+    return lead.start();
+  }
+
+  /**
+   * Where a lead word that runs straight into {@code claim} would end: after the claim's own first
+   * word when that is one, at the claim's start otherwise.
+   */
+  private static int leadEnd(String sentence, Claim claim) {
+    var own = LEAD_WORD.matcher(sentence).region(claim.start(), claim.end());
+    return own.lookingAt() ? own.end() : claim.start();
+  }
+
+  /**
+   * Whether the lead from {@code at} to {@code end} is a "como", paired or not ("exatamente como"),
+   * that asks how after a verb of explaining.
+   */
+  private static boolean asksHow(String sentence, int at, int end) {
+    if (!sentence.substring(at, end).strip().toLowerCase(Locale.ROOT).endsWith("como")) {
+      return false;
+    }
+    var before = sentence.substring(0, at);
+    var words = GenericHeads.tailWords(before);
+    return !words.isEmpty()
+        && PORTUGUESE_EXPLAINING_VERBS.contains(GenericHeads.word(before, words.getLast()));
+  }
+
+  /**
+   * Where the lead word that introduces {@code claim} starts: in a pt-BR review, the lead that
+   * opens its clause; otherwise the claim itself when it opens with "as", the clause break before
+   * it when that break is "as" or "like"; {@code -1} otherwise.
+   */
+  private static int asIntroducing(String sentence, Claim claim, int clauseStart, String language) {
+    if (ReviewLanguage.isPortuguese(language)) {
+      return clauseStart >= 0 && clauseStart == portugueseLead(sentence, claim) ? clauseStart : -1;
+    }
     if (startsWithAsLead(sentence, claim)) {
       return claim.start();
     }
@@ -861,7 +1242,7 @@ final class PurposeConformity {
     return false;
   }
 
-  private static boolean isUnicodeWhitespaceOnly(String text) {
+  static boolean isUnicodeWhitespaceOnly(String text) {
     return text.codePoints()
         .allMatch(
             character -> Character.isWhitespace(character) || Character.isSpaceChar(character));
