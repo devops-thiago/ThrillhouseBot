@@ -969,25 +969,55 @@ public class ReviewOrchestrator {
    * The review is already surfaced, so none of these failures should flip it to FAILED. The
    * interrupt flag a shutdown drain may have set is cleared while the step runs, so the GitHub
    * calls that record the review's end do not fail on it, and set again when the step ends. A drain
-   * that interrupts during one step is therefore seen by the next step's clear, not by its calls.
+   * that interrupts while a step is in flight fails that step's call; the step then runs once more
+   * with the flag cleared, so the check run is still concluded, and the flag is set again after it.
    */
   private void runPostResultStep(ReviewRequest req, String step, Runnable action) {
     var interrupted = Thread.interrupted();
     try {
-      action.run();
-    } catch (RuntimeException e) {
-      Log.warnf(
-          e,
-          "Review for %s/%s #%d was posted, but post-result step '%s' failed",
-          req.owner(),
-          req.repo(),
-          req.prNumber(),
-          step);
+      var failure = attempt(action);
+      if (failure != null && interruptedDuring(failure)) {
+        interrupted = true;
+        failure = attempt(action);
+      }
+      if (failure != null) {
+        Log.warnf(
+            failure,
+            "Review for %s/%s #%d was posted, but post-result step '%s' failed",
+            req.owner(),
+            req.repo(),
+            req.prNumber(),
+            step);
+      }
     } finally {
       if (interrupted) {
         Thread.currentThread().interrupt();
       }
     }
+  }
+
+  private static RuntimeException attempt(Runnable action) {
+    try {
+      action.run();
+      return null;
+    } catch (RuntimeException e) {
+      return e;
+    }
+  }
+
+  /**
+   * True when the shutdown drain's interrupt reached a step while it ran: the flag is set, or a
+   * blocking call that saw it cleared the flag and threw {@link InterruptedException}, which the
+   * failure carries as its cause. Reading the flag clears it, so the step can run once more.
+   */
+  private static boolean interruptedDuring(RuntimeException failure) {
+    var flagged = Thread.interrupted();
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof InterruptedException) {
+        return true;
+      }
+    }
+    return flagged;
   }
 
   /**
