@@ -672,6 +672,19 @@ public interface ThrillhouseConfig {
     Duration ackReactionTimeout();
 
     /**
+     * Time the reviews still running at shutdown (SIGTERM) get to finish before they are
+     * interrupted. Must be positive: zero or a negative value is rejected at boot.
+     *
+     * <p>An interrupted review still records its failure: the check run is concluded as failed, the
+     * failure notice with its {@code /review} retry advice is posted and the session is marked
+     * failed. That takes up to 10 seconds more, so the platform's termination grace period needs
+     * this value plus about 10 seconds. Reviews that have not started by then are not run.
+     */
+    @WithDefault("30s")
+    @WithName("shutdown-drain-timeout")
+    Duration shutdownDrainTimeout();
+
+    /**
      * Minimum time between automatic reviews of one PR. A push inside the window is kept, the
      * latest head only, and reviewed when the window closes, unless the bot restarts first or
      * cannot keep it; a reopen or a repeated ready-for-review of the head already reviewed is
