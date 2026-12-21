@@ -337,8 +337,8 @@ Check these before you upgrade an existing installation:
   statements. A relative clause on a generic head ("the features the PR description states",
   "the requirements the issue lists", Portuguese "os recursos que a descrição do PR afirma") is
   a claim like a free relative, from a closed list of heads, so "Adds the endpoints the issue
-  requires" and a partitive such as "none of the features the issue lists" stay (#1845). In a pt-BR review `conforme` and `como` open the claim's clause when
-  they lead straight into it, including the verb-first "como pede a issue #N", while "como
+  requires" and a partitive such as "none of the features the issue lists" stay (#1845). In a
+  pt-BR review `conforme` and `como` open the claim's clause when they lead straight into it, including the verb-first "como pede a issue #N", while "como
   parâmetro" and "conforme o RFC 7231" open nothing and the article `as` is no longer read as a
   clause break. Long candidate noun phrases are scanned without recursive regex repetition. A
   capitalized one-letter label such as `module A` is not a dangling article. A cut that would leave
