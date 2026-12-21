@@ -268,9 +268,10 @@ class GitHubListingResumeTest {
     failing(2, throttled());
     failing(3, throttled());
 
+    var budget = Duration.ofSeconds(1);
     assertThrows(
         WebApplicationException.class,
-        () -> GitHubWriteBudget.within("o/r#1", Duration.ofSeconds(1), () -> listing.read(reads)));
+        () -> GitHubWriteBudget.within("o/r#1", budget, () -> listing.read(reads)));
 
     assertEquals(List.of(1, 2, 2, 3), pagesAsked(listing));
   }
