@@ -76,11 +76,6 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
-- **The forked test JVMs have explicit memory ceilings** (#1715): Surefire and Failsafe no longer
-  let the heap grow with the host's available memory; each fork defaults to a 3 GiB heap and 3 GiB
-  metaspace limit while preserving JaCoCo's injected arguments. Override both limits with
-  `-Dtest.jvm.memory.args=...` when a test run needs more room. These ceilings bound JVM-managed
-  memory, not total process RSS, and do not by themselves resolve retained Quarkus class loaders.
 - **The hourly webhook delivery-id purge no longer stops for good after a JVM error** (#1838): when
   handing a run to its executor failed with an `Error` rather than an exception (for example
   `OutOfMemoryError` while starting the thread), the purge stayed marked as running and never ran
