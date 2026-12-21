@@ -72,9 +72,10 @@ import java.util.stream.Stream;
  *       states" is true, and a negation that governs the claim leaves the sentence alone. A
  *       prepositional {@code without} or {@code instead of} does so only in the same clause. So
  *       does a claim the sentence softens itself, with "almost", "nearly", "practically",
- *       "virtually", "quase" or "praticamente" right before its "as", "like", "como" or "conforme"
- *       ("almost as the issue asks", "quase exatamente como a issue pede"), or before one "always"
- *       or "sempre" there; a softener of anything else keeps nothing (#1864).
+ *       "virtually", "mostly", "largely", "partly", "partially", "quase", "praticamente",
+ *       "parcialmente" or "em parte" right before its "as", "like", "como" or "conforme" ("almost
+ *       as the issue asks", "quase exatamente como a issue pede"), or before one "always" or
+ *       "sempre" there; a softener of anything else keeps nothing (#1864).
  *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
  *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
  *       facts before the claim dangle.
@@ -372,7 +373,8 @@ final class PurposeConformity {
   /**
    * A softener right before the lead word of a claim, its paired word included, or before one
    * "always" or "sempre" there: "almost as the issue asks", "quase sempre como a issue pede" admit
-   * a partial match (#1864). A closed list: the softeners of the generic heads and three synonyms.
+   * a partial match (#1864). A closed list: the softeners of the generic heads and the
+   * partial-match adverbs that count only here.
    */
   private static final Pattern SOFTENED_LEAD =
       Pattern.compile(
@@ -380,7 +382,9 @@ final class PurposeConformity {
               + Stream.of(
                       GENERIC_HEADS.softeners(),
                       PORTUGUESE_GENERIC_HEADS.softeners(),
-                      Set.of("practically", "virtually", "praticamente"))
+                      Set.of(
+                          "practically|virtually|mostly|largely|partly|partially",
+                          "praticamente|parcialmente|em" + SPACE + "parte"))
                   .flatMap(Set::stream)
                   .collect(Collectors.joining("|"))
               + ")"

@@ -781,7 +781,14 @@ class PurposeConformityTest {
         "en|It implements the fee practically as described in the PR body.",
         "en|It implements the fee virtually like the issue asks.",
         "en|It implements the fee almost always as the issue asks.",
-        "en|It implements the fee almost exactly as the issue asks."
+        "en|It implements the fee almost exactly as the issue asks.",
+        "en|It implements the fee mostly as the issue asks.",
+        "en|It implements the fee largely as described in the PR body.",
+        "en|It implements the fee, partly as the issue asks.",
+        "en|It implements the fee partially as the issue asks.",
+        "pt|Implementa a taxa parcialmente como a issue pede.",
+        "pt|Implementa a taxa, em parte como a issue pede.",
+        "pt|Implementa a taxa em\u00A0parte conforme pedido na issue #289."
       })
   void aSoftenerRightBeforeTheLeadKeepsTheSentence(String language, String purpose) {
     var summary = answer(purpose);
@@ -806,7 +813,12 @@ class PurposeConformityTest {
             + "|It covers nearly all the code and the fee.",
         "en|It accepts nearly `100` as the issue asks.|It accepts nearly `100`.",
         "en|It retries almost like the client the issue describes."
-            + "|It retries almost like the client."
+            + "|It retries almost like the client.",
+        "en|It implements the mostly static fee as the issue asks."
+            + "|It implements the mostly static fee.",
+        "pt|Implementa a taxa parcialmente fixa como a issue pede."
+            + "|Implementa a taxa parcialmente fixa.",
+        "pt|Implementa em parte a taxa como a issue pede.|Implementa em parte a taxa."
       })
   void aSoftenerElsewhereDoesNotKeepTheClaim(String language, String purpose, String facts) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
