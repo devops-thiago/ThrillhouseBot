@@ -25,10 +25,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -89,6 +91,8 @@ public class GitHubTokenReads {
 
   private final String apiUrl;
   private final GitHubAppConnector connector;
+  private final GitHubTokenRefresh tokenRefresh;
+  private final GitHubIdempotentRetry idempotentRetry;
   private final Map<RepositoryKey, ReadRepository> readRepositories = new ConcurrentHashMap<>();
 
   /** A repository object is bound to the client that read it, so it is kept per caller's token. */
@@ -114,8 +118,8 @@ public class GitHubTokenReads {
 
   /**
    * A listing that keeps the pages it has read, so a repeat asks only for the page that failed
-   * (#1849). One walk is one call's: handed to {@link GitHubTokenRefresh#retrying} as a whole, its
-   * attempts and its one credential swap are counted over all of its pages.
+   * (#1849). One walk is one call's, and the retry goes around all of it, so no page has attempts
+   * or a credential swap of its own.
    *
    * <p>hub4j's iterator moves on to the next page only once it has read the one it asked for, so it
    * asks for the same page again after a failure. It reads the credential for every request, so the
@@ -125,7 +129,9 @@ public class GitHubTokenReads {
     private final Opening<T> opening;
     private final Mapping<T, R> mapping;
     private final List<R> entries = new ArrayList<>();
+    private final Set<String> given = new HashSet<>();
     private OpenListing<T> listing;
+    private String lastSent;
     private int pagesRead;
 
     private PagedWalk(Opening<T> opening, Mapping<T, R> mapping) {
@@ -133,17 +139,25 @@ public class GitHubTokenReads {
       this.mapping = mapping;
     }
 
-    /** Opens the listing, or goes on with the one already open, sending {@code credential}. */
+    /**
+     * Opens the listing with {@code credential}, or goes on with the one already open. Only a
+     * credential this walk was not given before is a swap: a repeat after a wait brings back the
+     * one it had, or the caller's, which may be rejected by now. A swap replaces the credential the
+     * failed request was sent with and no other, because the client can be shared and another
+     * listing may have swapped in a newer one since.
+     */
     private void goOnWith(String credential) throws IOException {
+      var swapped = given.add(credential);
       if (listing == null) {
         listing = opening.with(credential);
-      } else {
-        listing.credential().set(credential);
+      } else if (swapped) {
+        listing.credential().compareAndSet(lastSent, credential);
       }
     }
 
     /** Whether there is another page, which asking reads. */
     private boolean hasNextPage() {
+      lastSent = listing.credential().get();
       return listing.pages().hasNext();
     }
 
@@ -157,6 +171,17 @@ public class GitHubTokenReads {
 
   @Inject
   public GitHubTokenReads(HttpClient httpClient, ThrillhouseConfig config) {
+    this(httpClient, config, GitHubTokenRefresh.SHARED, GitHubIdempotentRetry.DEFAULT);
+  }
+
+  /** The seam the tests use to record the waits instead of serving them. */
+  GitHubTokenReads(
+      HttpClient httpClient,
+      ThrillhouseConfig config,
+      GitHubTokenRefresh tokenRefresh,
+      GitHubIdempotentRetry idempotentRetry) {
+    this.tokenRefresh = tokenRefresh;
+    this.idempotentRetry = idempotentRetry;
     this.apiUrl = config.github().apiUrl();
     this.connector = new GitHubAppConnector(httpClient, config.httpRequestTimeout());
   }
@@ -233,7 +258,7 @@ public class GitHubTokenReads {
    */
   public List<InstallationRepository> installationRepositories(String auth) {
     var walk = repositoryWalk(connector);
-    return GitHubTokenRefresh.SHARED.retrying(
+    return tokenRefresh.retrying(
         "installation repositories",
         auth,
         credential -> allRepositories(credential, walk, MAX_REPOSITORY_PAGES));
@@ -285,14 +310,16 @@ public class GitHubTokenReads {
 
   /**
    * The repository's labels, healing a rejected credential once (#626), in pages of {@value
-   * #LABELS_PER_PAGE} up to {@code maxPages}. A repeat asks only for the page that failed, and the
-   * repeats are counted over the whole listing.
+   * #LABELS_PER_PAGE} up to {@code maxPages}. A repeat asks only for the page that failed. No page
+   * has attempts of its own: up to three repeats after a server error are counted over the whole
+   * listing, and each of them starts the count of throttle repeats, and the one credential swap,
+   * over.
    */
   public List<GitHubLabelClient.Label> repositoryLabels(
       String auth, String owner, String repo, int maxPages) {
     var slug = owner + "/" + repo;
     var walk = labelWalk(slug);
-    return GitHubIdempotentRetry.DEFAULT.retrying(
+    return idempotentRetry.retrying(
         "labels of " + slug, auth, credential -> labels(credential, walk, maxPages));
   }
 
@@ -326,7 +353,7 @@ public class GitHubTokenReads {
   public List<GitHubLabelClient.Label> issueLabels(
       String auth, String owner, String repo, int issueNumber) {
     var slug = owner + "/" + repo;
-    return GitHubIdempotentRetry.DEFAULT.retrying(
+    return idempotentRetry.retrying(
         "labels of " + slug + "#" + issueNumber,
         auth,
         credential -> {
@@ -392,7 +419,7 @@ public class GitHubTokenReads {
   public List<WorkflowRun> completedWorkflowRuns(
       String auth, String owner, String repo, String headSha) {
     var slug = owner + "/" + repo;
-    return GitHubIdempotentRetry.DEFAULT.retrying(
+    return idempotentRetry.retrying(
         "workflow runs of " + headSha + " on " + slug,
         auth,
         credential -> completedRuns(credential, slug, headSha));
@@ -424,7 +451,7 @@ public class GitHubTokenReads {
   public List<CommitRun> commitWorkflowRuns(
       String auth, String owner, String repo, String headSha) {
     var slug = owner + "/" + repo;
-    return GitHubIdempotentRetry.DEFAULT.retrying(
+    return idempotentRetry.retrying(
         "all workflow runs of " + headSha + " on " + slug,
         auth,
         credential -> {
@@ -474,7 +501,7 @@ public class GitHubTokenReads {
         run.getHeadSha(),
         conclusion == null ? null : conclusion.toString(),
         () ->
-            GitHubIdempotentRetry.DEFAULT.retrying(
+            idempotentRetry.retrying(
                 "artifacts of run " + run.getId() + " on " + slug,
                 auth,
                 credential -> artifacts(auth, credential, slug, run)));
@@ -516,9 +543,9 @@ public class GitHubTokenReads {
   }
 
   /** Where a download redirects to, healing a rejected credential once (#626). */
-  private static Optional<URI> downloadLocation(String operation, String auth, Download download) {
+  private Optional<URI> downloadLocation(String operation, String auth, Download download) {
     try {
-      return GitHubIdempotentRetry.DEFAULT.retrying(
+      return idempotentRetry.retrying(
           operation, auth, credential -> redirectOf(download, credential));
     } catch (WebApplicationException _) {
       return Optional.empty();
