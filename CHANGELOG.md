@@ -46,8 +46,9 @@ Check these before you upgrade an existing installation:
   `GITHUB_WRITE_RETRY_BUDGET` together with its writes. A review that GitHub's rate limit stops
   ends with a check run that says so and asks for a re-run. Reads made through the GitHub client
   library (`GitHubClientProvider`) are not repeated. A repeat of the installation repository or
-  repository label listing asks only for the page that failed, and the three repeats are counted
-  over the whole listing (#1849).
+  repository label listing asks only for the page that failed, and the three repeats are for
+  the whole listing, not for each page; in the label listing, a repeat after a server error (#1799)
+  starts that count over (#1849).
 - **`REVIEW_SHUTDOWN_DRAIN_TIMEOUT`** (#26): how long a graceful shutdown waits for running
   reviews before interrupting them (default `30s`).
 
