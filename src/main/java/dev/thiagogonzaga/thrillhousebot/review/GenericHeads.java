@@ -65,6 +65,14 @@ record GenericHeads(
   static final Pattern TAIL_WORD = Pattern.compile("[\\p{L}\\p{N}_'’-]++");
 
   /**
+   * The last word before a quantifier or leader, without the emphasis markup that may stand right
+   * around it ("**almost** "). An underscore inside a name is no markup ("is_almost").
+   */
+  private static final Pattern LAST_WORD =
+      Pattern.compile(
+          "(?<![\\p{L}\\p{N}_'’-])[*_]{0,3}+([\\p{L}\\p{N}'’-]++)[*_]{0,3}+[\\s\\p{Z}]++\\z");
+
+  /**
    * Where the generic head that ends {@code text} starts, its leader included; {@code -1} when the
    * text does not end with one. Only the last words, separated by spaces alone, are read.
    */
@@ -90,12 +98,11 @@ record GenericHeads(
 
   /**
    * Whether the word right before {@code start}, read from the whole text and not only the words
-   * the window holds, is one of {@link #softeners}.
+   * the window holds, is one of {@link #softeners}, emphasis markup around it or not.
    */
   private boolean softened(String text, int start) {
-    var before = text.substring(0, start);
-    var words = tailWords(before);
-    return !words.isEmpty() && softeners.contains(word(before, words.getLast()));
+    var last = LAST_WORD.matcher(text).region(0, start);
+    return last.find() && softeners.contains(last.group(1).toLowerCase(Locale.ROOT));
   }
 
   /**
