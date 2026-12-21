@@ -93,6 +93,18 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A carried linked-issue gap stays while its issue is linked but could not be read** (#1846): a
+  `Linked issue #N:` gap from the previous summary was dropped when reading issue #N failed that
+  round (a 404, a 410, an outage) and another linked issue was read, so an open requirement left
+  the summary because of a failed read. The issue provider now also reports every issue the pull
+  request links, read or not (`IssueTrackerProvider.links`), and the carry drops a gap only when
+  the pull request links none of the issues it names. When the linked set may be incomplete (the
+  closing references could not be read, there are more of them than one page lists, or a link is
+  past the candidate cap), every gap stays. A gap on an issue that is or may be linked but was not
+  read is not checked against issue text the round does not have; it is still checked against the
+  PR text. The closing references are now read even when the PR body's links fill the issue cap,
+  so that set is known. A gap whose issue was unlinked still leaves.
+
 - **Description vs. Implementation lists a claim once when one gap says "unX" and the other "not X"**
   (#1773): "other speakers of an accepted track unnotified" and "other speakers of an accepted track
   are not notified" were two bullets, since one side negates and the other does not. They now

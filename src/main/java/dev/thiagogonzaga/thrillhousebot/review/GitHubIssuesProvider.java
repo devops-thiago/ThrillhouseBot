@@ -84,6 +84,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
           pullRequest(number: $number) {
             headRefName
             closingIssuesReferences(first: 10) {
+              totalCount
               nodes { number repository { nameWithOwner } }
             }
           }
@@ -124,8 +125,13 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
     return ThrillhouseConfig.TicketContextConfig.GITHUB_PROVIDER;
   }
 
+  /**
+   * The issues read and the keys of every candidate, read or not (#1846). The candidates are the
+   * whole linked set only when the closing references were read and no link was left out for a cap;
+   * otherwise the set is reported as not complete.
+   */
   @Override
-  public List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit) {
+  public Links links(TicketLookup lookup, int limit) {
     GHRepository repository = null;
     try {
       repository =
@@ -138,8 +144,9 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
       Log.warnf(
           "Could not resolve repository %s/%s: %s", lookup.owner(), lookup.repo(), e.toString());
     }
+    var candidates = candidates(lookup);
     var tickets = new ArrayList<LinkedTicket>();
-    for (var candidate : candidates(lookup, limit).entrySet()) {
+    for (var candidate : candidates.numbers().entrySet()) {
       if (tickets.size() >= limit) {
         break;
       }
@@ -148,21 +155,31 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
         tickets.add(ticket);
       }
     }
-    return tickets;
+    return new Links(
+        tickets,
+        new LinkedSet(
+            candidates.numbers().keySet().stream().map(number -> "#" + number).toList(),
+            candidates.complete()));
   }
 
-  /** Candidate issue numbers, in precedence order, each with how it was linked. */
-  private Map<Integer, String> candidates(TicketLookup lookup, int limit) {
+  /**
+   * Candidate issue numbers, in precedence order, each with how it was linked, and whether they are
+   * every issue the pull request links.
+   */
+  private record Candidates(Map<Integer, String> numbers, boolean complete) {}
+
+  private Candidates candidates(TicketLookup lookup) {
     var candidates = new LinkedHashMap<Integer, String>();
+    var complete = true;
     for (int number : bodyReferences(lookup.prBody(), lookup.owner(), lookup.repo())) {
-      addCandidate(candidates, lookup, number, VIA_BODY);
+      complete &= addCandidate(candidates, lookup, number, VIA_BODY);
     }
-    if (candidates.size() >= limit) {
-      return candidates;
-    }
+    // Read even when the body's links fill the cap: they come first among the issues read, but
+    // only with the closing references is the whole linked set known (#1846).
     var links = readLinks(lookup);
+    complete &= allClosingReferencesListed(links.path("closingIssuesReferences"));
     for (int number : closingReferences(links, lookup.owner(), lookup.repo())) {
-      addCandidate(candidates, lookup, number, VIA_CLOSING_REFERENCE);
+      complete &= addCandidate(candidates, lookup, number, VIA_CLOSING_REFERENCE);
     }
     if (candidates.isEmpty() && lookup.fromBranch()) {
       var branchNumber = branchIssueNumber(links.path("headRefName").asString(""));
@@ -170,14 +187,30 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
         addCandidate(candidates, lookup, branchNumber, VIA_BRANCH);
       }
     }
-    return candidates;
+    return new Candidates(candidates, complete);
   }
 
-  private static void addCandidate(
+  /**
+   * Whether the query's answer lists every closing reference: the list is there, and the count
+   * GitHub gives is no more than the one page holds.
+   */
+  private static boolean allClosingReferencesListed(JsonNode references) {
+    var nodes = references.path("nodes");
+    var total = references.path("totalCount");
+    return nodes.isArray() && total.isInt() && total.asInt() <= nodes.size();
+  }
+
+  /** Adds a candidate; {@code false} only when a link was left out for {@link #MAX_CANDIDATES}. */
+  private static boolean addCandidate(
       Map<Integer, String> candidates, TicketLookup lookup, int number, String via) {
-    if (number > 0 && number != lookup.prNumber() && candidates.size() < MAX_CANDIDATES) {
-      candidates.putIfAbsent(number, via);
+    if (number <= 0 || number == lookup.prNumber() || candidates.containsKey(number)) {
+      return true;
     }
+    if (candidates.size() >= MAX_CANDIDATES) {
+      return false;
+    }
+    candidates.put(number, via);
+    return true;
   }
 
   /**
@@ -511,7 +544,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
           () -> {
             try (var client =
                 clientProvider.getInstallationGraphQLClient(lookup.installationId())) {
-              return links(client, lookup);
+              return queryLinks(client, lookup);
             }
           });
     } catch (InterruptedException e) {
@@ -534,7 +567,7 @@ public class GitHubIssuesProvider implements IssueTrackerProvider {
     }
   }
 
-  private static JsonNode links(DynamicGraphQLClient client, TicketLookup lookup)
+  private static JsonNode queryLinks(DynamicGraphQLClient client, TicketLookup lookup)
       throws ExecutionException, InterruptedException {
     var variables = new LinkedHashMap<String, Object>();
     variables.put("owner", lookup.owner());

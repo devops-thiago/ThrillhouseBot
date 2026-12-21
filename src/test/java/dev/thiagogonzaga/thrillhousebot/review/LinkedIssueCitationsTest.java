@@ -1278,7 +1278,7 @@ class LinkedIssueCitationsTest {
 
   @Test
   void theCarryHoldsTheSummarysBulletsToTheIssue() {
-    var carry = new DescriptionGapCarryover.Carry(List.of(), KOTLIN_228);
+    var carry = Carries.carry(List.of(), KOTLIN_228);
     var summary =
         ReviewResponse.Summary.builder()
             .descriptionGaps(

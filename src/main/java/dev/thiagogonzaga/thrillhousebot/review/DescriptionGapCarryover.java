@@ -40,6 +40,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Carries the Description vs. Implementation gaps across review rounds (#923), the way #917 carries
@@ -151,7 +152,8 @@ final class DescriptionGapCarryover {
    * The gaps carried into one round and the linked-issue section they are checked against.
    *
    * @param gaps the previous round's listed gaps still linked, oldest listing order
-   * @param linkedIssues the unfenced linked-issue section of this round, {@code ""} when none
+   * @param linkedIssues the unfenced linked-issue section of this round, {@code ""} when none, with
+   *     the keys of every issue the pull request links, read or not (#1846)
    * @param prText the PR title and description the summary call read, unfenced; {@code null} when
    *     not known, which turns the {@link DescriptionGapScreen} off
    * @param headUnchanged whether this round reviews the head the previous round reviewed
@@ -162,24 +164,22 @@ final class DescriptionGapCarryover {
    */
   record Carry(
       List<String> gaps,
-      String linkedIssues,
+      TicketContextResolver.LinkedIssues linkedIssues,
       String prText,
       boolean headUnchanged,
       String previousPrText,
       String language) {
 
-    static final Carry NONE = new Carry(List.of(), "");
-
     Carry {
       gaps = List.copyOf(gaps);
-      linkedIssues = linkedIssues == null ? "" : linkedIssues;
+      linkedIssues = linkedIssues == null ? TicketContextResolver.LinkedIssues.NONE : linkedIssues;
       language = language == null ? ReviewLanguage.ENGLISH : language;
     }
 
     /** A carry whose listing round's PR text fingerprint is known, in English. */
     Carry(
         List<String> gaps,
-        String linkedIssues,
+        TicketContextResolver.LinkedIssues linkedIssues,
         String prText,
         boolean headUnchanged,
         String previousPrText) {
@@ -191,16 +191,6 @@ final class DescriptionGapCarryover {
      */
     Carry inLanguage(String language) {
       return new Carry(gaps, linkedIssues, prText, headUnchanged, previousPrText, language);
-    }
-
-    /** A carry with no PR text to screen against, on a head that moved. */
-    Carry(List<String> gaps, String linkedIssues) {
-      this(gaps, linkedIssues, null, false);
-    }
-
-    /** A carry whose listing round's PR text is not known. */
-    Carry(List<String> gaps, String linkedIssues, String prText, boolean headUnchanged) {
-      this(gaps, linkedIssues, prText, headUnchanged, null);
     }
 
     /**
@@ -279,7 +269,7 @@ final class DescriptionGapCarryover {
           screened(
               withLinkedIssueNumbers(
                   DescriptionGapLabels.stripIssued(summary.descriptionGaps(), issued),
-                  linkedIssues));
+                  linkedIssues.section()));
       var merged = screened(merge(current, asked, resolutions(summary.addressedGaps())));
       // Nothing to change leaves the call's own summary as it came.
       return merged.equals(summary.descriptionGaps()) && summary.addressedGaps().isEmpty()
@@ -293,12 +283,17 @@ final class DescriptionGapCarryover {
      * ({@link DescriptionGapScreen#assertsNothing}, #1146) or only guess ({@link
      * DescriptionGapScreen#speculative}, #1127), then through the {@link DescriptionGapScreen},
      * less the omission gaps an edited PR text now covers; only held to the issue and rid of
-     * concessions and guesses with no PR text known.
+     * concessions and guesses with no PR text known. A {@code Linked issue} gap naming an issue
+     * that was not read this round though it is or may be linked ({@link
+     * TicketContextResolver.LinkedIssues#unread}) is not held to the issue, whose text is not there
+     * to hold it to; it still goes through every check of the PR text (#1846).
      */
     private List<String> screened(List<String> list) {
-      var claimed = Objects.requireNonNullElse(prText, "") + "\n" + linkedIssues;
+      var section = linkedIssues.section();
+      var claimed = Objects.requireNonNullElse(prText, "") + "\n" + section;
       var held =
-          LinkedIssueCitations.screenGaps(list, linkedIssues, language).stream()
+          list.stream()
+              .flatMap(gap -> heldToIssue(gap, section))
               .filter(gap -> !DescriptionGapScreen.concedesNoGap(gap))
               .filter(gap -> !DescriptionGapScreen.assertsNothing(gap))
               .filter(gap -> !DescriptionGapScreen.speculative(gap, claimed))
@@ -306,7 +301,7 @@ final class DescriptionGapCarryover {
       if (prText == null) {
         return held;
       }
-      var kept = DescriptionGapScreen.screen(held, prText, linkedIssues);
+      var kept = DescriptionGapScreen.screen(held, prText, section);
       if (!prTextChanged()) {
         return kept;
       }
@@ -314,6 +309,22 @@ final class DescriptionGapCarryover {
       var open =
           kept.stream().filter(gap -> !DescriptionGapScreen.omissionCovered(gap, source)).toList();
       return open.size() == kept.size() ? kept : open;
+    }
+
+    /** {@code gap} held to the linked issue it names, or as it is when that issue was not read. */
+    private Stream<String> heldToIssue(String gap, String section) {
+      return namesUnreadIssue(gap)
+          ? Stream.of(gap)
+          : LinkedIssueCitations.screenGaps(List.of(gap), section, language).stream();
+    }
+
+    /**
+     * Whether {@code gap} is a {@code Linked issue} gap naming an issue that is or may be linked
+     * but was not read this round, whose text cannot be checked.
+     */
+    private boolean namesUnreadIssue(String gap) {
+      return linkedIssueGap(gap) != null
+          && keyOf(gap).issues().stream().anyMatch(linkedIssues::unread);
     }
 
     /**
@@ -340,49 +351,29 @@ final class DescriptionGapCarryover {
 
   /**
    * The carry for a round: the gaps the bot's latest summary comment on the conversation lists,
-   * less the linked-issue gaps whose issue this round's linked set no longer holds.
+   * screened against {@code prText} (the PR title and description the summary call reads, unfenced;
+   * {@code null} for no screen) and held when {@code headUnchanged}, less the linked-issue gaps
+   * whose issue the pull request no longer links ({@link #stillLinked}) and those whose criterion
+   * an earlier round recorded and the issue no longer lists ({@link #stillListed}). {@code
+   * earlierRounds} are the stored rounds of the pull request; none means no gap is shown gone, so
+   * none leaves on that account.
    */
   static Carry of(
       List<GitHubCommentClient.IssueComment> conversation,
       BotIdentity botIdentity,
-      String linkedIssues) {
-    return of(conversation, botIdentity, linkedIssues, null, false);
-  }
-
-  /**
-   * The carry for a round, screened against {@code prText} (the PR title and description the
-   * summary call reads, unfenced; {@code null} for no screen) and holding its gaps when {@code
-   * headUnchanged}.
-   */
-  static Carry of(
-      List<GitHubCommentClient.IssueComment> conversation,
-      BotIdentity botIdentity,
-      String linkedIssues,
-      String prText,
-      boolean headUnchanged) {
-    return of(conversation, botIdentity, linkedIssues, prText, headUnchanged, List.of());
-  }
-
-  /**
-   * The carry for a round, less the linked-issue gaps whose criterion an earlier round recorded and
-   * the issue no longer lists ({@link #stillListed}). {@code earlierRounds} are the stored rounds
-   * of the pull request; none means no gap is shown gone, so none leaves on that account.
-   */
-  static Carry of(
-      List<GitHubCommentClient.IssueComment> conversation,
-      BotIdentity botIdentity,
-      String linkedIssues,
+      TicketContextResolver.LinkedIssues linkedIssues,
       String prText,
       boolean headUnchanged,
       List<ReviewResponse> earlierRounds) {
     var summaryComment = previousSummary(conversation, botIdentity);
     var previous = summaryComment == null ? List.<String>of() : listedGaps(summaryComment);
     if (previous.isEmpty()) {
-      return new Carry(List.of(), linkedIssues, prText, headUnchanged);
+      return new Carry(List.of(), linkedIssues, prText, headUnchanged, null);
     }
-    var linked = stillLinked(previous, TicketContextResolver.linkedKeys(linkedIssues));
+    var section = linkedIssues.section();
+    var linked = stillLinked(previous, linkedIssues);
     return new Carry(
-        stillListed(linked, linkedIssues, LinkedIssueRecords.recordedCriteria(earlierRounds)),
+        stillListed(linked, section, LinkedIssueRecords.recordedCriteria(earlierRounds)),
         linkedIssues,
         prText,
         headUnchanged,
@@ -577,17 +568,20 @@ final class DescriptionGapCarryover {
 
   /**
    * The gaps whose linked issue is still linked. A description gap names no issue and always stays;
-   * so does every gap when no linked issue was read this round ({@code keys} empty).
+   * so does every gap when no linked issue was read this round. A gap leaves only when the pull
+   * request links none of the issues it names: one whose issue is linked but could not be read this
+   * round stays, and so does every gap when the linked set is not known (#1846), since a gap kept
+   * too long is seen and answered while one dropped early hides an open requirement.
    */
-  static List<String> stillLinked(List<String> gaps, List<String> keys) {
-    if (keys.isEmpty()) {
+  static List<String> stillLinked(List<String> gaps, TicketContextResolver.LinkedIssues linked) {
+    if (TicketContextResolver.linkedKeys(linked.section()).isEmpty()) {
       return gaps;
     }
     return gaps.stream()
         .filter(
             gap -> {
               var issues = keyOf(gap).issues();
-              return issues.isEmpty() || issues.stream().anyMatch(keys::contains);
+              return issues.isEmpty() || !linked.linksNoneOf(issues);
             })
         .toList();
   }

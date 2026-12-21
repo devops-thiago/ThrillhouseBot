@@ -113,8 +113,7 @@ final class DescriptionSectionFixture {
         String prText,
         List<ReviewResponse.CriterionVerdict> verdicts) {
       var carried =
-          new DescriptionGapCarryover.Carry(
-                  DescriptionGapCarryover.listedGaps(posted), linkedIssues, prText, true)
+          Carries.carry(DescriptionGapCarryover.listedGaps(posted), linkedIssues, prText, true)
               .apply(summary(gaps, List.of()));
       // The two calls the orchestrator and the verdict builder make, not a copy of what they do.
       var response =
