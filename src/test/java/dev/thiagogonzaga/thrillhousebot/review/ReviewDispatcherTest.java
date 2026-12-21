@@ -55,6 +55,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -220,6 +221,127 @@ class ReviewDispatcherTest {
     var order = inOrder(approvalOnPush, ciHoldRevisit);
     order.verify(approvalOnPush).withdraw(push(42, "sha2"));
     order.verify(ciHoldRevisit).revisit(recheck(42, "sha1"));
+  }
+
+  @Test
+  void shouldNotStartTheQueuedReviewOnceTheExecutorIsShutDown() throws InterruptedException {
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    blockReviewUntil(started, release);
+    var first = reviewRequest("owner", "repo", 42, "sha1");
+    var queued = reviewRequest("owner", "repo", 42, "sha2");
+
+    dispatcher.dispatch(first);
+    started.await(2, TimeUnit.SECONDS);
+    assertTrue(dispatcher.dispatch(queued));
+
+    reviewExecutor.shutdown();
+    release.countDown();
+
+    verify(orchestrator, timeout(2000)).review(first);
+    awaitEmptyDispatcherState(dispatcher, 2, TimeUnit.SECONDS);
+    verify(orchestrator, never()).review(queued);
+    assertFalse(dispatcher.dispatch(reviewRequest("owner", "repo", 43, "sha3")));
+  }
+
+  @Test
+  void shouldStillRunAQueuedApprovalWithdrawalOnceTheExecutorIsShutDown()
+      throws InterruptedException {
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    blockReviewUntil(started, release);
+
+    dispatcher.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
+    started.await(2, TimeUnit.SECONDS);
+    dispatcher.dispatchApprovalWithdrawal(push(42, "sha2"));
+
+    reviewExecutor.shutdown();
+    release.countDown();
+
+    verify(approvalOnPush, timeout(2000)).withdraw(push(42, "sha2"));
+    awaitEmptyDispatcherState(dispatcher, 2, TimeUnit.SECONDS);
+  }
+
+  @Test
+  void anApprovalWithdrawalAfterAnInterruptedReviewRunsWithoutTheInterruptFlag()
+      throws InterruptedException {
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var seen = new AtomicReference<Boolean>();
+    doAnswer(
+            invocation -> {
+              started.countDown();
+              release.await(5, TimeUnit.SECONDS);
+              Thread.currentThread().interrupt();
+              return Reviews.posted(invocation);
+            })
+        .when(orchestrator)
+        .review(any(ReviewOrchestrator.ReviewRequest.class));
+    doAnswer(
+            invocation -> {
+              seen.set(Thread.currentThread().isInterrupted());
+              return null;
+            })
+        .when(approvalOnPush)
+        .withdraw(any());
+
+    dispatcher.dispatch(reviewRequest("owner", "repo", 42, "sha1"));
+    started.await(2, TimeUnit.SECONDS);
+    dispatcher.dispatchApprovalWithdrawal(push(42, "sha2"));
+
+    reviewExecutor.shutdown();
+    release.countDown();
+
+    verify(approvalOnPush, timeout(2000)).withdraw(push(42, "sha2"));
+    awaitEmptyDispatcherState(dispatcher, 2, TimeUnit.SECONDS);
+    assertEquals(Boolean.FALSE, seen.get());
+  }
+
+  @Test
+  void anApprovalWithdrawalFailedByAnInterruptInFlightRunsOnceMoreWithoutTheFlag()
+      throws InterruptedException {
+    var calls = new AtomicInteger();
+    var seenByRetry = new AtomicReference<Boolean>();
+    doAnswer(
+            invocation -> {
+              if (calls.incrementAndGet() == 1) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("the call failed on the interrupt flag");
+              }
+              seenByRetry.set(Thread.currentThread().isInterrupted());
+              return null;
+            })
+        .when(approvalOnPush)
+        .withdraw(any());
+
+    dispatcher.dispatchApprovalWithdrawal(push(42, "sha1"));
+
+    verify(approvalOnPush, timeout(2000).times(2)).withdraw(push(42, "sha1"));
+    awaitEmptyDispatcherState(dispatcher, 2, TimeUnit.SECONDS);
+    assertEquals(Boolean.FALSE, seenByRetry.get());
+  }
+
+  @Test
+  void aReviewWaitingForASlotDoesNotStartOnceTheExecutorIsShutDown() throws InterruptedException {
+    var limits = new AutoReviewSlots(1, 10);
+    var limited = limitedDispatcher(limits);
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    blockReviewUntil(started, release);
+    var first = reviewRequest("owner", "repo", 1, "sha1");
+    var waiting = reviewRequest("owner", "repo", 2, "sha2");
+
+    assertTrue(limited.dispatch(first));
+    assertTrue(started.await(2, TimeUnit.SECONDS));
+    assertTrue(limited.dispatch(waiting));
+    awaitWaiting(limits, 1);
+
+    reviewExecutor.shutdown();
+    release.countDown();
+
+    verify(orchestrator, timeout(2000)).review(first);
+    awaitEmptyDispatcherState(limited, 5, TimeUnit.SECONDS);
+    verify(orchestrator, never()).review(waiting);
   }
 
   @Test

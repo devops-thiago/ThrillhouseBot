@@ -229,7 +229,7 @@ spec:
         app: thrillhousebot
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 40
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
         runAsUser: 1001
@@ -288,18 +288,27 @@ example sets `runAsUser: 1001`, which works with both images.
 ## Restarts and shutdown
 
 Reviews run in the bot process and are not queued anywhere else. On `SIGTERM`
-the bot stops taking new work and gives running reviews up to 30 seconds to
-finish, then interrupts them.
+the HTTP listener closes first, so the readiness probe can no longer connect and
+the platform stops routing to the bot. The bot then takes no new work and gives the reviews still running up to
+`REVIEW_SHUTDOWN_DRAIN_TIMEOUT` (default `30s`) to finish. Reviews that have not
+started by then are not run.
+
+A review still running after that is interrupted, and it records its failure
+before the process exits: its check run is concluded as failed, the usual
+failure notice with its `/review` retry advice is posted and its session is
+marked failed. That takes up to 10 seconds more, so the grace period must cover
+the drain timeout plus about 10 seconds.
 
 Docker sends `SIGKILL` 10 seconds after `SIGTERM` unless told otherwise, so set
-`stop_grace_period: 40s` on the `thrillhousebot` service to use the full 30
-seconds. In Kubernetes the default `terminationGracePeriodSeconds` is 30; the
-example above sets 40.
+`stop_grace_period: 45s` on the `thrillhousebot` service to cover the default
+30-second drain and the 10 seconds of failure recording. In Kubernetes the
+default `terminationGracePeriodSeconds` is 30; the example above sets 45. Raise
+both when you raise `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`.
 
-A review that does not finish is not resumed. Depending on where it was
-stopped, it either records itself as failed and posts the usual failure notice,
-or leaves its session and its check run on GitHub in progress. A crash or a
-`SIGKILL` always leaves them in progress. On the next start the bot marks every
+A review that does not finish is not resumed. A review the drain interrupts
+records itself as failed, as described above. A crash, a `SIGKILL`, or a grace
+period too short for the recording leaves its session and its check run on
+GitHub in progress. On the next start the bot marks every
 session still in progress as failed with "Review interrupted before it finished
 (bot restart or crash)", keeping the tokens and cost it had spent, and logs how
 many it marked. The check run is not updated. Comment `/review` on the pull
