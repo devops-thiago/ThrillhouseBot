@@ -435,30 +435,6 @@ final class PurposeConformity {
   private static final Set<String> PORTUGUESE_SAME = Set.of("mesma", "mesmo");
 
   /**
-   * The quantifiers of an English partitive that cover the whole list ("all of", "each of", "the
-   * rest of"), after which a generic head is still the claim. Any other partitive ("none of", "two
-   * of", "the majority of", "a list of") may select part of it, so the sentence stays.
-   */
-  private static final Set<String> WHOLE_LIST_QUANTIFIERS =
-      Set.of(
-          "all",
-          "each",
-          "both",
-          "each one",
-          "every one",
-          "every single one",
-          "the rest",
-          "the whole",
-          "the entire set");
-
-  /**
-   * How many words the generic heads read at most: the longest whole-list quantifier, "of", the
-   * determiner and noun, and a relative pronoun ("every single one of the features that").
-   */
-  private static final int TAIL_WINDOW =
-      WHOLE_LIST_QUANTIFIERS.stream().mapToInt(q -> q.split(" ").length).max().orElse(1) + 4;
-
-  /**
    * The infinitives of a purpose ("para explicar", "para cobrir") that leave facts with no object
    * once the "como" after them is cut. A closed list: "para exportar" or "para Docker" stand.
    */
@@ -478,9 +454,6 @@ final class PurposeConformity {
       Pattern.compile(
           "(?:(?:tal|bem|assim|exatamente|justamente)" + SPACE + ")?como\\b",
           Pattern.CASE_INSENSITIVE);
-
-  /** A word, as the generic heads are read: letters, digits and the joiners a name may hold. */
-  private static final Pattern TAIL_WORD = Pattern.compile("[\\p{L}\\p{N}_'’-]++");
 
   private static final Pattern PORTUGUESE_TUDO_PREFIX =
       Pattern.compile("(?i)\\btudo" + SPACE + "\\z");
@@ -644,103 +617,6 @@ final class PurposeConformity {
 
   /** One line break of any kind, a CRLF counted once. */
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
-
-  /**
-   * A closed list of generic heads: a determiner and noun ({@code phrases}), with an optional word
-   * before them ({@code leaders}, "all the features") and an optional relative pronoun after them
-   * ({@code relatives}, "the features that"). A partitive before them ({@code partitives}, "none
-   * of", "two of", "the majority of the features") may select a part and claims nothing whole,
-   * unless its quantifier covers the whole list ({@link #WHOLE_LIST_QUANTIFIERS}: "all of", "each
-   * of", "the rest of"). One of {@code softeners} right before that quantifier or before a leader
-   * makes it partial too ("nearly all of", "almost all the features", "quase todos os recursos").
-   */
-  private record GenericHeads(
-      Set<String> phrases,
-      Set<String> leaders,
-      Set<String> partitives,
-      Set<String> relatives,
-      Set<String> softeners) {
-
-    /**
-     * Where the generic head that ends {@code text} starts, its leader included; {@code -1} when
-     * the text does not end with one. Only the last words, separated by spaces alone, are read.
-     */
-    int startAtEnd(String text) {
-      var words = tailWords(text);
-      var n = words.size();
-      if (n > 0 && relatives.contains(word(text, words.get(n - 1)))) {
-        n--;
-      }
-      if (n < 2
-          || !phrases.contains(word(text, words.get(n - 2)) + " " + word(text, words.get(n - 1)))) {
-        return -1;
-      }
-      if (n > 2 && partitives.contains(word(text, words.get(n - 3)))) {
-        return n > 3 && wholeList(text, words, n - 4) ? words.get(n - 4)[0] : -1;
-      }
-      if (n > 2 && leaders.contains(word(text, words.get(n - 3)))) {
-        var leader = words.get(n - 3)[0];
-        return softened(text, leader) ? -1 : leader;
-      }
-      return words.get(n - 2)[0];
-    }
-
-    /**
-     * Whether the word right before {@code start}, read from the whole text and not only the words
-     * the window holds, is one of {@link #softeners}.
-     */
-    private boolean softened(String text, int start) {
-      var before = text.substring(0, start);
-      var words = tailWords(before);
-      return !words.isEmpty() && softeners.contains(word(before, words.getLast()));
-    }
-
-    /**
-     * Whether the quantifier ending at {@code at} covers the whole list: one of {@link
-     * #WHOLE_LIST_QUANTIFIERS} of up to three words, not after one of {@link #softeners} ("nearly
-     * all", "almost each", "almost every single one").
-     */
-    private boolean wholeList(String text, List<int[]> words, int at) {
-      var phrase = "";
-      for (int from = at; from >= Math.max(0, at - 2); from--) {
-        var next = word(text, words.get(from));
-        phrase = phrase.isEmpty() ? next : next + " " + phrase;
-        if (WHOLE_LIST_QUANTIFIERS.contains(phrase)) {
-          return !softened(text, words.get(from)[0]);
-        }
-      }
-      return false;
-    }
-
-    static String word(String text, int[] span) {
-      return text.substring(span[0], span[1]).toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * The spans of the last {@link #TAIL_WINDOW} words of {@code text} that only spaces separate
-     * from each other and from its end; none when anything else follows the last word.
-     */
-    static List<int[]> tailWords(String text) {
-      var spans = new ArrayList<int[]>();
-      var words = TAIL_WORD.matcher(text);
-      while (words.find()) {
-        if (spans.size() == TAIL_WINDOW) {
-          spans.removeFirst();
-        }
-        spans.add(new int[] {words.start(), words.end()});
-      }
-      if (spans.isEmpty() || !isUnicodeWhitespaceOnly(text.substring(spans.getLast()[1]))) {
-        return List.of();
-      }
-      var first = spans.size() - 1;
-      while (first > 0
-          && isUnicodeWhitespaceOnly(
-              text.substring(spans.get(first - 1)[1], spans.get(first)[0]))) {
-        first--;
-      }
-      return spans.subList(first, spans.size());
-    }
-  }
 
   /** One claim and where it sits in the sentence it was read in. */
   private record Claim(int start, int end) {}
@@ -1262,7 +1138,7 @@ final class PurposeConformity {
    */
   private static boolean isFragment(String facts, String language, boolean beforeComo) {
     var nouns = Normalizer.normalize(codeSpansAsNounTokens(facts), Normalizer.Form.NFC);
-    if (TAIL_WORD.matcher(nouns).results().limit(2).count() < 2) {
+    if (GenericHeads.TAIL_WORD.matcher(nouns).results().limit(2).count() < 2) {
       return true;
     }
     var words = GenericHeads.tailWords(nouns.stripTrailing());
@@ -1366,7 +1242,7 @@ final class PurposeConformity {
     return false;
   }
 
-  private static boolean isUnicodeWhitespaceOnly(String text) {
+  static boolean isUnicodeWhitespaceOnly(String text) {
     return text.codePoints()
         .allMatch(
             character -> Character.isWhitespace(character) || Character.isSpaceChar(character));
