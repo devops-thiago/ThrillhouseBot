@@ -298,6 +298,30 @@ class ReviewDispatcherTest {
   }
 
   @Test
+  void anApprovalWithdrawalFailedByAnInterruptInFlightRunsOnceMoreWithoutTheFlag()
+      throws InterruptedException {
+    var calls = new AtomicInteger();
+    var seenByRetry = new AtomicReference<Boolean>();
+    doAnswer(
+            invocation -> {
+              if (calls.incrementAndGet() == 1) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("the call failed on the interrupt flag");
+              }
+              seenByRetry.set(Thread.currentThread().isInterrupted());
+              return null;
+            })
+        .when(approvalOnPush)
+        .withdraw(any());
+
+    dispatcher.dispatchApprovalWithdrawal(push(42, "sha1"));
+
+    verify(approvalOnPush, timeout(2000).times(2)).withdraw(push(42, "sha1"));
+    awaitEmptyDispatcherState(dispatcher, 2, TimeUnit.SECONDS);
+    assertEquals(Boolean.FALSE, seenByRetry.get());
+  }
+
+  @Test
   void aReviewWaitingForASlotDoesNotStartOnceTheExecutorIsShutDown() throws InterruptedException {
     var limits = new AutoReviewSlots(1, 10);
     var limited = limitedDispatcher(limits);

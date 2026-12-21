@@ -1010,7 +1010,7 @@ public class ReviewOrchestrator {
    * blocking call that saw it cleared the flag and threw {@link InterruptedException}, which the
    * failure carries as its cause. Reading the flag clears it, so the step can run once more.
    */
-  private static boolean interruptedDuring(RuntimeException failure) {
+  static boolean interruptedDuring(Throwable failure) {
     var flagged = Thread.interrupted();
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof InterruptedException) {

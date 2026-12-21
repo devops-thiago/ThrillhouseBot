@@ -1037,8 +1037,22 @@ public final class ReviewDispatcher {
     return failure;
   }
 
-  /** One attempt: {@code null} when it concluded the withdrawal, else what stopped it. */
+  /**
+   * One attempt: {@code null} when it concluded the withdrawal, else what stopped it. A failure the
+   * shutdown drain's interrupt caused, because it landed while the call was in flight, is tried
+   * once more with the flag cleared, so it does not fall into the in-memory retries a stopping
+   * process loses. The flag is set again after, for the worker's own end.
+   */
   private Throwable attempt(ApprovalOnPush.Push push) {
+    var failure = tryWithdraw(push);
+    if (failure != null && ReviewOrchestrator.interruptedDuring(failure)) {
+      failure = tryWithdraw(push);
+      Thread.currentThread().interrupt();
+    }
+    return failure;
+  }
+
+  private Throwable tryWithdraw(ApprovalOnPush.Push push) {
     try {
       approvalOnPush.withdraw(push);
       return null;

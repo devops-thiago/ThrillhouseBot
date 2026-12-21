@@ -356,10 +356,13 @@ same diff.
   the webhook's trace: the review outlives the delivery's 200 by minutes. Links stop at
   `MAX_LINKED_TRIGGERS`; `thrillhouse.review.requests` counts every request the run serves.
 - **The review executor is drained on `ShutdownEvent`, not in its disposer** (`ReviewExecutorDrain`).
-  Quarkus runs the shutdown tasks in reverse registration order, and the event is registered after
-  the database and the GitHub clients, so the drain runs while they are still open. The
-  `@Disposes` method of `ReviewExecutorProducer` runs last, after they have closed, and only calls
-  `shutdownNow()`. Keep the drain on the event: an interrupted review has to record its failure
+  Quarkus 4 fires `ShutdownEvent` from the stop of the `io.quarkus.arc.startup-event` service, which
+  starts after every `ServiceStartBuildItem` service and so stops before them, and it calls
+  `Arc.shutdown()`, which destroys the CDI beans (the GitHub clients, the datasource), from the stop
+  of `io.quarkus.arc.shutdown-gateway`, declared before the startup-event service and so stopped
+  after it (`LifecycleEventsBuildStep`, `ArcRecorder.performShutdown`). The drain therefore runs
+  while they are still open. The `@Disposes` method of `ReviewExecutorProducer` runs when the beans
+  are destroyed, after the drain, and only calls `shutdownNow()`. Keep the drain on the event: an interrupted review has to record its failure
   (`ReviewOrchestrator.endUnpublishedRun` clears the interrupt flag for that, failure and
   superseded run alike, since the GitHub calls would otherwise fail on it). `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` is the wait before the
   interrupt; the interrupted reviews get `ReviewExecutorDrain.FAILURE_RECORDING_WINDOW` more. Once

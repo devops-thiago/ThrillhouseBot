@@ -28,8 +28,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Drains the review executor on shutdown while the database and the GitHub clients are still open,
  * so a review the drain interrupts can record its failure: the check run, the failure notice and
- * the session. Quarkus closes those beans in shutdown tasks that run after {@link ShutdownEvent}
- * observers, and the executor's disposer runs last of all.
+ * the session. Quarkus 4 fires {@link ShutdownEvent} before it shuts the ArC container down, and
+ * that shutdown is what destroys those beans and runs the executor's disposer.
  *
  * <p>The drain waits {@code thrillhousebot.review.shutdown-drain-timeout} for the reviews in
  * flight, then interrupts them and gives them {@link #FAILURE_RECORDING_WINDOW} to finish
