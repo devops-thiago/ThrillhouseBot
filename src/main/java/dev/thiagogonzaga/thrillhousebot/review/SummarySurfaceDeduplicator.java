@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -140,6 +141,9 @@ final class SummarySurfaceDeduplicator {
    */
   private static final List<String> PREFIXED_ENDINGS = List.of("ed", "able", "ible");
 
+  /** How many content words before an "un" word and its plain word name what they are said of. */
+  private static final int SUBJECT_WORDS = 2;
+
   /**
    * A negation contracted onto its auxiliary, with the irregular stems of "can't", "won't",
    * "shan't" and "ain't" folded in. Content words are split on non-alphanumeric runs, which would
@@ -157,8 +161,10 @@ final class SummarySurfaceDeduplicator {
    * finding's description, which is long prose where the overlap coefficient would happily fire on
    * two different observations that merely discuss the same code (#639). The word set and phrase
    * set are derived once here and reused across every comparison the claim takes part in (#678).
-   * {@code forms} are the lowercased words exactly as written, which {@link #contradicts} reads to
-   * tell an "un" word from the plain word it negates (#1773).
+   * {@code forms} are those content words exactly as written, lowercased and in the same order, so
+   * {@code forms.get(i)} is the word {@code words.get(i)} stems. {@link #contradicts} reads them to
+   * tell an "un" word from the plain word it negates (#1773). A stop word or a negator is no form,
+   * so "units" is never read as "un" plus the stop word "its".
    */
   record Claim(
       List<String> words,
@@ -166,9 +172,9 @@ final class SummarySurfaceDeduplicator {
       boolean phraseOnly,
       Set<String> wordSet,
       Set<String> phrases,
-      Set<String> forms) {
+      List<String> forms) {
 
-    Claim(List<String> words, boolean negated, boolean phraseOnly, Set<String> forms) {
+    Claim(List<String> words, boolean negated, boolean phraseOnly, List<String> forms) {
       this(
           words,
           negated,
@@ -179,7 +185,7 @@ final class SummarySurfaceDeduplicator {
     }
 
     /** A claim judged on both arms — a bullet, a walkthrough clause, or a finding title. */
-    Claim(List<String> words, boolean negated, Set<String> forms) {
+    Claim(List<String> words, boolean negated, List<String> forms) {
       this(words, negated, false, forms);
     }
   }
@@ -422,6 +428,7 @@ final class SummarySurfaceDeduplicator {
   private static Claim gapClaim(Claim gap) {
     var all = gap.words();
     var words = new ArrayList<String>(all.size());
+    var forms = new ArrayList<String>(all.size());
     var phrases = new HashSet<String>();
     var segment = new ArrayList<String>();
     var i = 0;
@@ -437,11 +444,12 @@ final class SummarySurfaceDeduplicator {
       } else {
         segment.add(all.get(i));
         words.add(all.get(i));
+        forms.add(gap.forms().get(i));
         i++;
       }
     }
     phrases.addAll(phrases(segment));
-    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases, gap.forms());
+    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases, forms);
   }
 
   /**
@@ -534,8 +542,10 @@ final class SummarySurfaceDeduplicator {
    * <p>The negated side must write the plain word itself, not only another inflection of it, so
    * "stay unnotified" against "never notifies" finds no base, and so does "units" against "its unit
    * is not". The "un" word must also read as a participle or adjective, so "unions" against "ions
-   * are not" finds none either. A pair this does not clear stays a contradiction, which keeps both
-   * copies, the safe direction.
+   * are not" finds none either. The "un" word and the plain word must also follow the same words
+   * ({@link #sameSubject}): "guest accounts are unlocked" is no restatement of "staff accounts are
+   * not locked". A pair this does not clear stays a contradiction, which keeps both copies, the
+   * safe direction.
    */
   private static boolean statesTheNegationWithAPrefix(Claim plain, Claim negated) {
     var prefixed =
@@ -551,7 +561,28 @@ final class SummarySurfaceDeduplicator {
             .allMatch(
                 form ->
                     !writesThePlainWord(plain, negated, form)
-                        && !negated.wordSet().contains(stem(form)));
+                        && !negated.wordSet().contains(stem(form))
+                        && sameSubject(plain, negated, form));
+  }
+
+  /**
+   * True when the "un" word and the plain word it stands for follow the same {@value
+   * #SUBJECT_WORDS} content words on both sides, at every place each is written as it is, so a verb
+   * both sides share ("notifies") is not one of the places. "Other speakers of an accepted track
+   * unnotified" and "other speakers of an accepted track are not notified" say it of one subject;
+   * "guest accounts are unlocked" and "staff accounts are not locked" say it of two, and the pair
+   * is no restatement even though every other word lines up.
+   */
+  private static boolean sameSubject(Claim plain, Claim negated, String prefixedForm) {
+    var before = precedingWords(plain, prefixedForm);
+    return !before.isEmpty() && before.equals(precedingWords(negated, withoutPrefix(prefixedForm)));
+  }
+
+  private static Set<List<String>> precedingWords(Claim claim, String writtenWord) {
+    return IntStream.range(0, claim.forms().size())
+        .filter(at -> claim.forms().get(at).equals(writtenWord))
+        .mapToObj(at -> claim.words().subList(Math.max(0, at - SUBJECT_WORDS), at))
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   private static boolean writesThePlainWord(Claim plain, Claim negated, String prefixedForm) {
@@ -609,23 +640,23 @@ final class SummarySurfaceDeduplicator {
   /** {@link #claim(String)} with {@code stopwords} as the function words its content words drop. */
   static Claim claim(String text, Set<String> stopwords) {
     if (text == null) {
-      return new Claim(List.of(), false, Set.of());
+      return new Claim(List.of(), false, List.of());
     }
     var words = new ArrayList<String>();
-    var forms = new HashSet<String>();
+    var forms = new ArrayList<String>();
     var negated = false;
     var expanded = CONTRACTED_NEGATION.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(" not ");
     for (String word : expanded.split("[^a-z0-9]+")) {
-      forms.add(word);
       if (NEGATIONS.contains(word)) {
         negated = true;
       } else if (word.length() > 1
           && !stopwords.contains(word)
           && !Character.isDigit(word.charAt(0))) {
         words.add(stem(word));
+        forms.add(word);
       }
     }
-    return new Claim(words, negated, Set.copyOf(forms));
+    return new Claim(words, negated, forms);
   }
 
   /**

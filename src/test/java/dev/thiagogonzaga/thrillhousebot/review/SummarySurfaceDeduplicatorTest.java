@@ -359,6 +359,14 @@ class SummarySurfaceDeduplicatorTest {
         arguments(
             "Guest accounts are unlocked after logout",
             "Logout does not unlock guest accounts; guest accounts are locked after logout"),
+        // The verb both sides write is the claim itself, and the "not" negates another object.
+        arguments(
+            "The job locks staff accounts and leaves guest accounts unlocked",
+            "The job locks guest accounts but not staff accounts"),
+        // Every other word lines up, but the "un" word and the "not" word are said of other nouns.
+        arguments(
+            "Cleanup locks accounts and leaves guest accounts unlocked",
+            "Cleanup locks accounts; accounts are not locked"),
         // "units" starts with "un" and is no prefixed word, and "its" is no word the not negates.
         arguments("Units are registered over HTTP", "Its unit is not registered over HTTP"));
   }

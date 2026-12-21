@@ -92,13 +92,14 @@ Check these before you upgrade an existing installation:
 ### Fixed
 
 - **Description vs. Implementation lists a claim once when one gap says "unX" and the other "not X"**
-  (#1773): "other speakers stay unnotified" and "other speakers are not notified" were two bullets,
-  since one side negates and the other does not. They now collapse when the "not" side writes the
-  plain word itself, the "un" side never writes it (in any inflection the "not" side lacks), the
-  "not" side never writes the "un" word, and the "un" word is a participle or adjective; a pair with both forms on one side, such as
-  "staff accounts are locked and guest accounts are unlocked" against "staff accounts are not
-  locked", or "the job locks staff accounts, leaving guest accounts unlocked" against "staff
-  accounts are not locked by the job", stays two claims.
+  (#1773): "other speakers of an accepted track unnotified" and "other speakers of an accepted track
+  are not notified" were two bullets, since one side negates and the other does not. They now
+  collapse when the "not" side writes the plain word itself and never the "un" word, the plain side
+  never writes the plain word or an inflection of it the "not" side lacks, the "un" word is a
+  participle or adjective, and the "un" word and the plain word follow the same two content words.
+  A pair that fails any of these, such as "staff accounts are locked and guest accounts are
+  unlocked" against "staff accounts are not locked", or "guest accounts are unlocked" against "staff
+  accounts are not locked", stays two claims.
 - **A comment mixing `resolved` and `declined` directives no longer clears the declined findings**
   (#1725): `FollowUpAnalyzer.ConversationDirectives` now partitions a PR conversation comment
   across both `resolved` and `declined` directives so each `declined` directive matches only its own
