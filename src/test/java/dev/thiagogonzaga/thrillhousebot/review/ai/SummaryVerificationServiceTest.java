@@ -33,10 +33,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
 import java.io.IOException;
@@ -81,15 +81,14 @@ class SummaryVerificationServiceTest {
       """;
 
   private static final ReviewResponse.Finding FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/BillingJob.kt",
-          1,
-          "No billing_runs row is written",
-          "The job totals usage but never records a run.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/BillingJob.kt")
+          .line(1)
+          .title("No billing_runs row is written")
+          .description("The job totals usage but never records a run.")
+          .build();
 
   private final SummaryVerifier verifier = mock(SummaryVerifier.class);
   private final ThrillhouseConfig config = mock(ThrillhouseConfig.class);
@@ -114,7 +113,7 @@ class SummaryVerificationServiceTest {
     return new SummaryVerificationService(
         verifier,
         config,
-        new ObjectMapper(),
+        TestMappers.strict(),
         ledger,
         TestResponseCaps.defaults(),
         new TokenCounter());

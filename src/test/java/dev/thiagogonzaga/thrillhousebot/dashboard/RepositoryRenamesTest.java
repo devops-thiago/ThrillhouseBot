@@ -61,22 +61,22 @@ class RepositoryRenamesTest extends ReviewSessionTestSupport {
     tx.begin();
     ReviewSession.create(SCOPE, "owner/old", 1, "PR", "sha").persist();
     ReviewSession.create(new RepoScope(905L, 71L), "owner/other", 1, "PR", "sha").persist();
-    em.createNativeQuery(
+    em.createNativeStatement(
             "insert into pausedpr (id, prnumber, repository, installationid, repositoryid)"
                 + " values (nextval('pausedpr_seq'), 1, 'owner/old', 905, 70)")
-        .executeUpdate();
-    em.createNativeQuery(
+        .execute();
+    em.createNativeStatement(
             "insert into finding_feedback (id, createdat, githubcommentid, prnumber, reactorlogin,"
                 + " repository, signal, source, installationid, repositoryid) values"
                 + " (nextval('finding_feedback_seq'), current_timestamp, 1, 1, 'u', 'owner/old',"
                 + " 'useful', 'reaction', 905, 70)")
-        .executeUpdate();
-    em.createNativeQuery(
+        .execute();
+    em.createNativeStatement(
             "insert into review_learning (id, active, author, createdat, dedupkey, installationid,"
                 + " repositoryid, kind, repository, sourceprnumber, sourceurl, text) values"
                 + " (nextval('review_learning_seq'), true, 'm', current_timestamp, 'k', 905, 70,"
                 + " 'convention', 'owner/old', 1, 'u', 't')")
-        .executeUpdate();
+        .execute();
     tx.commit();
 
     changes.fire(

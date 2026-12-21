@@ -132,12 +132,29 @@ class StoredRoundChangesTest {
   void onlyFilesWithABlobShaAreListedAtTheHead() {
     var files =
         List.of(
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                FILE, "modified", 1, 1, 2, "", null, "sha-a"),
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                OTHER, "modified", 1, 1, 2, ""),
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                null, "modified", 1, 1, 2, "", null, "sha-c"));
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(FILE)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("sha-a")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(OTHER)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(null)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("sha-c")
+                .build());
 
     assertEquals(Map.of(FILE, "sha-a"), FindingStates.headBlobs(files));
   }
@@ -167,7 +184,14 @@ class StoredRoundChangesTest {
   private static final String PATCH = "@@ -5,2 +5,2 @@\n context();\n-old();\n+new();\n";
 
   private static ReviewResponse.Finding finding(String quote) {
-    return new ReviewResponse.Finding("high", FILE, 6, "Title", "d", quote, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .file(FILE)
+        .line(6)
+        .title("Title")
+        .description("d")
+        .suggestionOld(quote)
+        .build();
   }
 
   private static DiffLineResolver resolver(String key, RaisedAnchor anchor) {

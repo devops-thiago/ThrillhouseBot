@@ -51,13 +51,13 @@ public class SeenDeliveries implements PanacheRepositoryBase<SeenDelivery, Strin
     delete("deliveryId = ?1 and expiresAt <= ?2", deliveryId, now);
     var inserted =
         getEntityManager()
-            .createNativeQuery(
+            .createNativeStatement(
                 "INSERT INTO webhook_delivery (deliveryid, seenat, expiresat)"
                     + " VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING")
             .setParameter(1, deliveryId)
             .setParameter(2, now)
             .setParameter(3, expiresAt)
-            .executeUpdate();
+            .execute();
     return inserted == 1;
   }
 

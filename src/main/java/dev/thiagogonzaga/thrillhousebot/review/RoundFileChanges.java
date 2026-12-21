@@ -104,7 +104,31 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
    * @param paths the paths that differ, a renamed file under both its names
    * @param patches each listed file's patch by its current name, for the files GitHub gave one
    */
-  private record Changed(Set<String> paths, Map<String, String> patches) {}
+  private record Changed(Set<String> paths, Map<String, String> patches) {
+
+    /**
+     * What {@code files} list; a pure rename moves the content without changing it, so it is
+     * skipped.
+     */
+    static Changed of(List<GitHubPullRequestClient.FileDiff> files) {
+      var changed = new HashSet<String>();
+      var patches = new HashMap<String, String>();
+      for (var file : files.stream().filter(diff -> !pureRename(diff)).toList()) {
+        changed.add(file.filename());
+        if (file.previousFilename() != null) {
+          changed.add(file.previousFilename());
+        }
+        if (file.patch() != null && !file.patch().isBlank()) {
+          patches.put(file.filename(), file.patch());
+        }
+      }
+      return new Changed(changed, patches);
+    }
+
+    private static boolean pureRename(GitHubPullRequestClient.FileDiff file) {
+      return "renamed".equals(file.status()) && file.changes() == 0;
+    }
+  }
 
   /**
    * The prior rounds a review read.
@@ -203,22 +227,7 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
       if (comparison.files().size() >= MAX_LISTED_FILES) {
         return Optional.empty();
       }
-      var changed = new HashSet<String>();
-      var patches = new HashMap<String, String>();
-      for (var file : comparison.files()) {
-        if ("renamed".equals(file.status()) && file.changes() == 0) {
-          // A pure rename moves the content without changing it.
-          continue;
-        }
-        changed.add(file.filename());
-        if (file.previousFilename() != null) {
-          changed.add(file.previousFilename());
-        }
-        if (file.patch() != null && !file.patch().isBlank()) {
-          patches.put(file.filename(), file.patch());
-        }
-      }
-      return Optional.of(new Changed(changed, patches));
+      return Optional.of(Changed.of(comparison.files()));
     } catch (RuntimeException e) {
       Log.warnf(
           "Could not compare %s with the head; file changes since that round are unknown: %s",

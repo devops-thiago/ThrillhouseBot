@@ -28,6 +28,7 @@ import jakarta.ws.rs.core.Response;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,10 +37,6 @@ import java.util.Set;
 @Produces(MediaType.APPLICATION_JSON)
 @ApplicationScoped
 public class DashboardResource {
-
-  // Review status constants
-  private static final String STATUS_COMPLETED = "completed";
-  private static final String STATUS_FAILED = "failed";
 
   /** Upper bound for the {@code size} query parameter on /sessions. */
   static final int MAX_PAGE_SIZE = 100;
@@ -75,30 +72,43 @@ public class DashboardResource {
     return fromInScopeSince(scopeWhere)
         + " AND s."
         + FIELD_STATUS
-        + " = '"
-        + STATUS_COMPLETED
-        + "'";
+        + " IN ('"
+        + ReviewSession.STATUS_COMPLETED
+        + "', '"
+        + ReviewSession.STATUS_COMPLETED_DEGRADED
+        + "')";
   }
 
-  private static String costsByModel(String scopeWhere) {
-    return "SELECT s.model as model, COUNT(s) as "
-        + KEY_COUNT
-        + ", SUM(s.cost) as "
-        + KEY_COST
-        + ", SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens "
-        + fromCompletedSince(scopeWhere)
-        + " GROUP BY s.model ORDER BY SUM(s.cost) DESC";
-  }
+  /** The by-model columns of {@code /costs}, and the sum its rows are ordered by. */
+  private static final String COST_COLUMNS =
+      "SUM(s.cost) as "
+          + KEY_COST
+          + ", SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens";
 
-  private static String tokensByModel(String scopeWhere) {
+  private static final String COST_ORDER = "SUM(s.cost)";
+
+  /** The by-model columns of {@code /tokens}, and the sum its rows are ordered by. */
+  private static final String TOKEN_COLUMNS =
+      "SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens, "
+          + "SUM(s.inputTokens + s.outputTokens) as "
+          + KEY_TOTAL_TOKENS;
+
+  private static final String TOKEN_ORDER = "SUM(s.inputTokens + s.outputTokens)";
+
+  /**
+   * The completed sessions since {@code :since} in the caller's scope, one row per model: its
+   * count, then {@code columns}, the rows ordered by {@code order} descending.
+   */
+  private static String byModel(String columns, String order, String scopeWhere) {
     return "SELECT s.model as model, COUNT(s) as "
         + KEY_COUNT
-        + ", SUM(s.inputTokens) as inputTokens, SUM(s.outputTokens) as outputTokens, "
-        + "SUM(s.inputTokens + s.outputTokens) as "
-        + KEY_TOTAL_TOKENS
+        + ", "
+        + columns
         + " "
         + fromCompletedSince(scopeWhere)
-        + " GROUP BY s.model ORDER BY SUM(s.inputTokens + s.outputTokens) DESC";
+        + " GROUP BY s.model ORDER BY "
+        + order
+        + " DESC";
   }
 
   private static String summaryTotalCost(String scopeWhere) {
@@ -274,6 +284,8 @@ public class DashboardResource {
     detail.put("mediumFindings", session.getMediumFindings());
     detail.put("lowFindings", session.getLowFindings());
     detail.put(FIELD_STATUS, session.getStatus());
+    detail.put("failureCategory", session.getFailureCategory());
+    detail.put("degradedReasons", session.getDegradedReasons());
     detail.put("errorMessage", session.getErrorMessage());
     detail.put("aiResponseJson", session.getAiResponseJson());
     return detail;
@@ -297,28 +309,14 @@ public class DashboardResource {
           default -> Instant.now().minus(30, ChronoUnit.DAYS);
         });
 
-    var params = new HashMap<String, Object>();
-    params.put(PARAM_SINCE, since);
-    var where = scope(sessionToken, installation).where("s", params);
-    List<Map<String, Object>> rows =
-        reviewSessionRepository.find(costsByModel(where), params).project(Map.class).list();
+    var rows = rowsByModel(sessionToken, installation, since, COST_COLUMNS, COST_ORDER);
 
     var totalCost =
         rows.stream()
             .mapToDouble(r -> ((Number) r.getOrDefault(KEY_COST, 0.0)).doubleValue())
             .sum();
 
-    return Response.ok(
-            Map.of(
-                PARAM_PERIOD,
-                period,
-                KEY_SINCE,
-                since.toString(),
-                KEY_TOTAL_COST,
-                totalCost,
-                "byModel",
-                rows))
-        .build();
+    return byModelResponse(period, since, KEY_TOTAL_COST, totalCost, rows);
   }
 
   @GET
@@ -338,25 +336,39 @@ public class DashboardResource {
           default -> Instant.now().minus(30, ChronoUnit.DAYS);
         });
 
-    var params = new HashMap<String, Object>();
-    params.put(PARAM_SINCE, since);
-    var where = scope(sessionToken, installation).where("s", params);
-    List<Map<String, Object>> rows =
-        reviewSessionRepository.find(tokensByModel(where), params).project(Map.class).list();
+    var rows = rowsByModel(sessionToken, installation, since, TOKEN_COLUMNS, TOKEN_ORDER);
 
     var totalTokens =
         rows.stream()
             .mapToLong(r -> ((Number) r.getOrDefault(KEY_TOTAL_TOKENS, 0L)).longValue())
             .sum();
 
+    return byModelResponse(period, since, KEY_TOTAL_TOKENS, totalTokens, rows);
+  }
+
+  /** The {@link #byModel} rows of the caller's sessions since {@code since}. */
+  private List<Map<String, Object>> rowsByModel(
+      String sessionToken, Long installation, Instant since, String columns, String order) {
+    var params = new HashMap<String, Object>();
+    params.put(PARAM_SINCE, since);
+    var where = scope(sessionToken, installation).where("s", params);
+    return reviewSessionRepository
+        .find(byModel(columns, order, where), params)
+        .project(Map.class)
+        .list();
+  }
+
+  /** The answer of {@code /costs} and {@code /tokens}: the period, its start, a total, the rows. */
+  private static Response byModelResponse(
+      String period, Instant since, String totalKey, Object total, List<Map<String, Object>> rows) {
     return Response.ok(
             Map.of(
                 PARAM_PERIOD,
                 period,
                 KEY_SINCE,
                 since.toString(),
-                KEY_TOTAL_TOKENS,
-                totalTokens,
+                totalKey,
+                total,
                 "byModel",
                 rows))
         .build();
@@ -485,9 +497,22 @@ public class DashboardResource {
     params.put(PARAM_SINCE, since);
     var where = scope.where("s", params);
 
-    var totalReviews = countInScopeSince(null, since, scope);
-    var completedReviews = countInScopeSince(STATUS_COMPLETED, since, scope);
-    var failedReviews = countInScopeSince(STATUS_FAILED, since, scope);
+    List<Map<String, Object>> statusRows =
+        reviewSessionRepository
+            .find(
+                "SELECT s.status as status, COUNT(s) as cnt "
+                    + fromInScopeSince(where)
+                    + " GROUP BY s.status",
+                params)
+            .project(Map.class)
+            .list();
+    var statusCounts = extractStatusCounts(statusRows);
+    var totalReviews = statusCounts.total();
+    var degradedReviews = statusCounts.count(ReviewSession.STATUS_COMPLETED_DEGRADED);
+    var completedReviews = statusCounts.count(ReviewSession.STATUS_COMPLETED) + degradedReviews;
+    var failedReviews = statusCounts.count(ReviewSession.STATUS_FAILED);
+    var supersededReviews = statusCounts.count(ReviewSession.STATUS_SUPERSEDED);
+    var skippedReviews = statusCounts.count(ReviewSession.STATUS_SKIPPED);
 
     var costRow =
         reviewSessionRepository
@@ -501,6 +526,7 @@ public class DashboardResource {
             .find(
                 "SELECT s.model as model, COUNT(s) as cnt "
                     + fromInScopeSince(where)
+                    + " AND s.model IS NOT NULL"
                     + " GROUP BY s.model"
                     + " ORDER BY COUNT(s) DESC",
                 params)
@@ -508,38 +534,41 @@ public class DashboardResource {
             .firstResult();
     String topModel = extractTopModel(modelRow);
 
-    return Response.ok(
-            Map.of(
-                "totalReviews",
-                totalReviews,
-                "completedReviews",
-                completedReviews,
-                "failedReviews",
-                failedReviews,
-                KEY_TOTAL_COST,
-                totalCost,
-                "topModel",
-                topModel,
-                "skippedReviewsByReason",
-                // Skip counters carry no repository, so a login sees them only for installations
-                // whose installation-wide views it may see: the account itself, or an
-                // organization member (#1221).
-                reviewSkipEmitter.countsByReason(scope.installationWideIds()),
-                KEY_SINCE,
-                since.toString()))
-        .build();
+    var summary = new LinkedHashMap<String, Object>();
+    summary.put("totalReviews", totalReviews);
+    summary.put("completedReviews", completedReviews);
+    summary.put("degradedReviews", degradedReviews);
+    summary.put("failedReviews", failedReviews);
+    summary.put("supersededReviews", supersededReviews);
+    summary.put("skippedReviews", skippedReviews);
+    summary.put(KEY_TOTAL_COST, totalCost);
+    summary.put("topModel", topModel);
+    // Skip counters carry no repository, so a login sees them only for installations
+    // whose installation-wide views it may see: the account itself, or an
+    // organization member (#1221).
+    summary.put(
+        "skippedReviewsByReason", reviewSkipEmitter.countsByReason(scope.installationWideIds()));
+    summary.put(KEY_SINCE, since.toString());
+    return Response.ok(summary).build();
   }
 
-  /** Sessions since {@code since} in the caller's scope, optionally of one status only. */
-  private long countInScopeSince(String status, Instant since, RepositoryScope scope) {
-    var params = new HashMap<String, Object>();
-    params.put(PARAM_SINCE, since);
-    var where = FIELD_TIMESTAMP + " > :since AND " + scope.where(null, params);
-    if (status != null) {
-      where += " AND " + FIELD_STATUS + " = :" + FIELD_STATUS;
-      params.put(FIELD_STATUS, status);
+  record StatusCounts(long total, Map<String, Long> byStatus) {
+    long count(String status) {
+      return byStatus.getOrDefault(status, 0L);
     }
-    return nullSafeCount(reviewSessionRepository.count(where, params));
+  }
+
+  static StatusCounts extractStatusCounts(List<? extends Map<?, ?>> rows) {
+    long total = 0L;
+    var byStatus = new HashMap<String, Long>();
+    for (var row : rows) {
+      long count = row.get("cnt") instanceof Number number ? number.longValue() : 0L;
+      total += count;
+      if (row.get(FIELD_STATUS) instanceof String status) {
+        byStatus.merge(status, count, Long::sum);
+      }
+    }
+    return new StatusCounts(total, byStatus);
   }
 
   static String extractTopModel(Map<?, ?> modelRow) {

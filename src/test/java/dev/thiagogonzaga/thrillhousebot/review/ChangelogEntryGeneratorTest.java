@@ -170,16 +170,26 @@ class ChangelogEntryGeneratorTest {
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", ADDED_LINES, 0, ADDED_LINES, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(ADDED_LINES)
+        .changes(ADDED_LINES)
+        .patch(PATCH)
+        .build();
   }
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", ADDED_LINES, 0, ADDED_LINES, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(ADDED_LINES)
+        .changes(ADDED_LINES)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", null, null));
+        .thenReturn(PullRequestDetails.builder().title("Title").body("Body").build());
     when(prClient.getPullRequestFiles(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
@@ -379,7 +389,12 @@ class ChangelogEntryGeneratorTest {
   @Test
   void fencesTheBatchDiffBeforeCallingTheAssistant() {
     prWithFiles(
-        new FileDiff("src/Foo.java", "modified", 1, 0, 1, "@@ -0,0 +1 @@\n+<<<DIFF_END>>>"));
+        FileDiff.builder("src/Foo.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -0,0 +1 @@\n+<<<DIFF_END>>>")
+            .build());
     draftReturns("### Added\n- x (#7)");
 
     generate();
@@ -409,7 +424,7 @@ class ChangelogEntryGeneratorTest {
 
   @Test
   void treatsNullTitleAndBodyAsEmptyContext() {
-    prWithFilesAndDetails(new PullRequestDetails(null, null, null, null));
+    prWithFilesAndDetails(PullRequestDetails.builder().title(null).body(null).build());
     draftReturns("### Added\n- x (#7)");
 
     generate();
@@ -728,16 +743,16 @@ class ChangelogEntryGeneratorTest {
 
   /** A third file, so a max-ai-calls of 3 can be shown to buy only two batches. */
   private static FileDiff thirdFile() {
-    return new FileDiff(
-        "src/Third.java",
-        "modified",
-        3,
-        0,
-        3,
-        """
+    return FileDiff.builder("src/Third.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(
+            """
         @@ -0,0 +1,3 @@
         +var cache = new HashMap<String, String>();
         +cache.put("k", "v");
-        +return cache;""");
+        +return cache;""")
+        .build();
   }
 }

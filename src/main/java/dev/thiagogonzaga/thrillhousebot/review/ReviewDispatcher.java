@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import io.opentelemetry.api.OpenTelemetry;
@@ -986,8 +987,19 @@ public final class ReviewDispatcher {
     }
   }
 
-  /** Makes the attempts of one run; {@code null} when one concluded, else the last failure. */
+  /**
+   * Makes the attempts of one run; {@code null} when one concluded, else the last failure. They
+   * share one retry ledger (#1799), so a listing GitHub keeps failing cannot hold the pull
+   * request's slot for every attempt's backoff; the dismissals inside rejoin it.
+   */
   private Throwable runWithdrawal(ApprovalOnPush.Push push) {
+    return GitHubWriteBudget.within(
+        push.owner() + "/" + push.repo() + " #" + push.prNumber(),
+        withdrawalTiming.retryBudget(),
+        () -> attempts(push));
+  }
+
+  private Throwable attempts(ApprovalOnPush.Push push) {
     var failure = attempt(push);
     for (var delay : WITHDRAWAL_RETRY_DELAYS) {
       // A failure the withdrawal did not expect is not one that a moment's wait clears.

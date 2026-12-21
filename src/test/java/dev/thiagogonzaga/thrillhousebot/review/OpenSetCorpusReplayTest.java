@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -43,6 +42,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Replays the newest review round of four ThrillhouseBot-test pull requests (#292, #298, #303,
@@ -78,7 +79,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class OpenSetCorpusReplayTest {
 
   private static final Path CORPUS = Path.of("src/test/resources/followup/corpus");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -122,12 +123,12 @@ class OpenSetCorpusReplayTest {
     var rounds = new ArrayList<ReviewResponse>();
     var heads = new TreeSet<String>();
     for (var round : root.get("rounds")) {
-      heads.add(round.get("head").asText());
+      heads.add(round.get("head").asString());
       var findings = new ArrayList<ReviewResponse.Finding>();
       for (var finding : round.get("findings")) {
         findings.add(MAPPER.treeToValue(finding, ReviewResponse.Finding.class));
       }
-      rounds.add(new ReviewResponse(findings, List.of(), null));
+      rounds.add(ReviewResponse.builder().findings(findings).build());
     }
     assertEquals(1, heads.size(), "every round reviewed one head");
     var threads = new ArrayList<PostedThread>();
@@ -142,9 +143,9 @@ class OpenSetCorpusReplayTest {
     var thread =
         new PostedThread(
             node.get("id").asLong(),
-            node.get("path").asText(),
-            node.get("title").asText(),
-            node.get("marker").asText(),
+            node.get("path").asString(),
+            node.get("title").asString(),
+            node.get("marker").asString(),
             node.get("round").asInt());
     var position = SuggestionFormatter.parseFindingMarker(thread.marker()).orElseThrow();
     var finding = rounds.get(thread.round()).findings().get(position - 1);
@@ -172,13 +173,11 @@ class OpenSetCorpusReplayTest {
         .filter(thread -> thread.round() < round)
         .map(
             thread ->
-                new GitHubReviewClient.PullRequestComment(
-                    thread.id(),
-                    null,
-                    thread.path(),
-                    "**" + thread.title() + "**\n\n" + thread.marker(),
-                    BOT_USER,
-                    null))
+                GitHubReviewClient.PullRequestComment.builder(thread.id())
+                    .path(thread.path())
+                    .body("**" + thread.title() + "**\n\n" + thread.marker())
+                    .user(BOT_USER)
+                    .build())
         .toList();
   }
 
@@ -191,7 +190,8 @@ class OpenSetCorpusReplayTest {
     priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
     raised.forEach(f -> paths.add(f.file()));
     var files = new ArrayList<FileDiff>();
-    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, null)));
+    paths.forEach(
+        path -> files.add(FileDiff.builder(path).status("added").additions(1).changes(1).build()));
     DiffLineResolver.RoundChanges unchanged = (round, path) -> FileChange.UNCHANGED;
     return ReviewContextLoader.ReviewContext.builder(
             files,
@@ -211,12 +211,12 @@ class OpenSetCorpusReplayTest {
    * Runs the newest round of {@code pullRequest} over the rounds before it: the status screen, the
    * open-thread guard and the verdict, as the pipeline runs them, then each surface's text.
    */
-  private Replayed replayNewestRound(PullRequest pullRequest) throws IOException {
+  private Replayed replayNewestRound(PullRequest pullRequest) {
     return replayRound(pullRequest, pullRequest.rounds().size() - 1);
   }
 
   /** As {@link #replayNewestRound}, for the round at {@code newest} over the rounds before it. */
-  private Replayed replayRound(PullRequest pullRequest, int newest) throws IOException {
+  private Replayed replayRound(PullRequest pullRequest, int newest) {
     return replayRound(pullRequest, newest, BlockingStrictness.BALANCED, true);
   }
 
@@ -225,8 +225,7 @@ class OpenSetCorpusReplayTest {
    * the prompt lists as unresolved ({@code reports}) or saying nothing about any of them.
    */
   private Replayed replayRound(
-      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports)
-      throws IOException {
+      PullRequest pullRequest, int newest, BlockingStrictness mode, boolean reports) {
     var verdict = verdict(pullRequest, keptRounds(pullRequest, newest), mode, reports);
     var result = verdict.result();
     return new Replayed(
@@ -263,7 +262,7 @@ class OpenSetCorpusReplayTest {
               "still there",
               SuggestionFormatter.findingKey(listed.file(), listed.line(), listed.title())));
     }
-    var raw = new ReviewResponse(raised, statuses, null);
+    var raw = ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -280,8 +279,7 @@ class OpenSetCorpusReplayTest {
   }
 
   /** The entries of the summary's manifest line for {@code result}, as the publisher writes it. */
-  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode)
-      throws IOException {
+  private static List<Entry> manifest(ReviewResult result, BlockingStrictness mode) {
     var line =
         FindingsManifest.render(
             PrSummaryGenerator.currentState(PromptLabelScrubber.scrub(result), mode));
@@ -290,8 +288,8 @@ class OpenSetCorpusReplayTest {
     for (var node : MAPPER.readTree(array)) {
       entries.add(
           new Entry(
-              node.get("key").asText(),
-              node.get("file").asText(),
+              node.get("key").asString(),
+              node.get("file").asString(),
               node.get("line").asInt(),
               node.get("thread").asBoolean(),
               node.get("carried").asBoolean()));
@@ -611,15 +609,14 @@ class OpenSetCorpusReplayTest {
     var limit = finding(pullRequest, "go/manifest.go", 49, "maxManifestRecords size limit");
     var pagination = finding(pullRequest, "go/manifest.go", 26, "Manifest fetch reads only page 1");
     var raised =
-        new ReviewResponse.Finding(
-            limit.risk(),
-            pagination.confidence(),
-            pagination.file(),
-            pagination.line(),
-            pagination.title(),
-            pagination.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(limit.risk())
+            .confidence(pagination.confidence())
+            .file(pagination.file())
+            .line(pagination.line())
+            .title(pagination.title())
+            .description(pagination.description())
+            .build();
     // The round that raised it is the third; the size-limit thread is the second round's.
     var round = 3;
     assertTrue(pullRequest.rounds().get(round).findings().contains(pagination));
@@ -628,7 +625,7 @@ class OpenSetCorpusReplayTest {
 
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
-            new ReviewResponse(List.of(raised), List.of(), null),
+            ReviewResponse.builder().findings(List.of(raised)).build(),
             priorRounds,
             ctx.inlineComments(),
             ctx.lineResolver(),
@@ -663,16 +660,17 @@ class OpenSetCorpusReplayTest {
   }
 
   private static ReviewResponse.Finding cooldown(String risk, String suggestionOld, String title) {
-    return new ReviewResponse.Finding(
-        risk,
-        "high",
-        "rust/src/main.rs",
-        29,
-        title,
-        "The diff shows the cooldown literal 300 passed to Ingester::new while threshold and poll"
-            + " interval come from Config, so it is not tunable as the PR's other settings are.",
-        suggestionOld,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file("rust/src/main.rs")
+        .line(29)
+        .title(title)
+        .description(
+            "The diff shows the cooldown literal 300 passed to Ingester::new while threshold and poll"
+                + " interval come from Config, so it is not tunable as the PR's other settings are.")
+        .suggestionOld(suggestionOld)
+        .build();
   }
 
   /**
@@ -728,7 +726,7 @@ class OpenSetCorpusReplayTest {
   void pr296sReplayListsTheCooldownFindingAsNewBesideTheOpenWebhookThread() throws IOException {
     var pullRequest = load(296);
     var rounds = new ArrayList<>(pullRequest.rounds());
-    rounds.add(new ReviewResponse(List.of(cooldown("medium", null)), List.of(), null));
+    rounds.add(ReviewResponse.builder().findings(List.of(cooldown("medium", null))).build());
 
     var replayed = replayRound(new PullRequest(rounds, pullRequest.threads()), rounds.size() - 1);
 
@@ -756,35 +754,37 @@ class OpenSetCorpusReplayTest {
     var webhook = finding(pullRequest, "rust/src/main.rs", 27, "Alerts are hardwired");
     var prior = quoted ? quoting(webhook, SINK_LINE) : webhook;
     var reworded =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            "rust/src/main.rs",
-            29,
-            "On-call webhook URL is a placeholder literal with no setting to configure it",
-            "main.rs builds the on-call WebhookSink with the literal URL"
-                + " \"https://oncall.example.net/hook\", a reserved example domain no real on-call"
-                + " service answers. Config::from_env() offers no webhook setting and"
-                + " docs/CONFIG-RUST.md documents none, so an operator has no way to point alerts"
-                + " at the real endpoint. Add a RAIL_WEBHOOK_URL variable in rust/src/config.rs,"
-                + " use it here, and document it.",
-            quoted ? INGESTER_LINE : null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file("rust/src/main.rs")
+            .line(29)
+            .title("On-call webhook URL is a placeholder literal with no setting to configure it")
+            .description(
+                "main.rs builds the on-call WebhookSink with the literal URL"
+                    + " \"https://oncall.example.net/hook\", a reserved example domain no real on-call"
+                    + " service answers. Config::from_env() offers no webhook setting and"
+                    + " docs/CONFIG-RUST.md documents none, so an operator has no way to point alerts"
+                    + " at the real endpoint. Add a RAIL_WEBHOOK_URL variable in rust/src/config.rs,"
+                    + " use it here, and document it.")
+            .suggestionOld(quoted ? INGESTER_LINE : null)
+            .build();
     assertTrue(FollowUpAnalyzer.isRepeat(reworded, prior));
     assertEquals(List.of(), guardedBesideThread(pullRequest, prior, reworded).findings());
 
     var cooldown = cooldown("medium", quoted ? INGESTER_LINE : null);
     var cooldownAgain =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            "rust/src/main.rs",
-            31,
-            "Alert cooldown is a fixed 300-second literal the operator cannot tune",
-            "The cooldown literal 300 is passed to Ingester::new while threshold and poll interval"
-                + " come from Config, so it is not tunable as the other settings are.",
-            quoted ? "        cfg.poll_interval," : null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file("rust/src/main.rs")
+            .line(31)
+            .title("Alert cooldown is a fixed 300-second literal the operator cannot tune")
+            .description(
+                "The cooldown literal 300 is passed to Ingester::new while threshold and poll interval"
+                    + " come from Config, so it is not tunable as the other settings are.")
+            .suggestionOld(quoted ? "        cfg.poll_interval," : null)
+            .build();
     assertTrue(FollowUpAnalyzer.isRepeat(cooldownAgain, cooldown));
     assertTrue(FollowUpAnalyzer.duplicatesOpenThread(cooldownAgain, cooldown));
   }
@@ -814,11 +814,23 @@ class OpenSetCorpusReplayTest {
             + " environment variable is never consulted by the service at startup.";
     for (var risk : List.of("medium", "low")) {
       var open =
-          new ReviewResponse.Finding(
-              risk, "high", "src/app.rs", 40, without, description, null, null);
+          ReviewResponse.Finding.builder()
+              .risk(risk)
+              .confidence("high")
+              .file("src/app.rs")
+              .line(40)
+              .title(without)
+              .description(description)
+              .build();
       var again =
-          new ReviewResponse.Finding(
-              risk, "high", "src/app.rs", 42, withValue, description, null, null);
+          ReviewResponse.Finding.builder()
+              .risk(risk)
+              .confidence("high")
+              .file("src/app.rs")
+              .line(42)
+              .title(withValue)
+              .description(description)
+              .build();
       assertTrue(FollowUpAnalyzer.isRepeat(again, open), risk + " " + withValue);
       assertTrue(FollowUpAnalyzer.isRepeat(open, again), risk + " " + without);
       assertTrue(FollowUpAnalyzer.duplicatesOpenThread(again, open), risk + " " + withValue);
@@ -842,16 +854,16 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var raised =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            webhook.file(),
-            29,
-            "Alerts are hardwired to a placeholder webhook domain on port 443 and cannot be"
-                + " configured",
-            webhook.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(webhook.file())
+            .line(29)
+            .title(
+                "Alerts are hardwired to a placeholder webhook domain on port 443 and cannot be"
+                    + " configured")
+            .description(webhook.description())
+            .build();
 
     var kept = keptAfterAReplyAndAfterAClear(webhook, thread.id(), thread.marker(), raised);
 
@@ -869,25 +881,24 @@ class OpenSetCorpusReplayTest {
   void aShortRewordedCopyIsStillARepeatByItsTokens(String risk) {
     var file = "src/stats.py";
     var open =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            file,
-            10,
-            "Unused variable count",
-            "The variable count is assigned but it is never read anywhere in this function.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(file)
+            .line(10)
+            .title("Unused variable count")
+            .description(
+                "The variable count is assigned but it is never read anywhere in this function.")
+            .build();
     var again =
-        new ReviewResponse.Finding(
-            risk,
-            "high",
-            file,
-            15,
-            "Variable count is never read",
-            "count is assigned here but it is never used afterwards.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(file)
+            .line(15)
+            .title("Variable count is never read")
+            .description("count is assigned here but it is never used afterwards.")
+            .build();
     assertEquals(0.0, FindingDeduplicator.contentWordOverlap(again, open), "too few to measure");
     assertTrue(FollowUpAnalyzer.isRepeat(again, open));
     assertTrue(FollowUpAnalyzer.duplicatesOpenThread(again, open));
@@ -932,8 +943,14 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var raised =
-        new ReviewResponse.Finding(
-            risk, "high", webhook.file(), 29, title, description, null, null);
+        ReviewResponse.Finding.builder()
+            .risk(risk)
+            .confidence("high")
+            .file(webhook.file())
+            .line(29)
+            .title(title)
+            .description(description)
+            .build();
     assertFalse(FollowUpAnalyzer.isRepeat(raised, webhook));
     assertEquals(List.of(raised), guardedBesideThread(pullRequest, webhook, raised).findings());
 
@@ -951,16 +968,16 @@ class OpenSetCorpusReplayTest {
   void aShortFindingWithJustEnoughContentWordsCanStillReadAsTheLongOne() throws IOException {
     var webhook = finding(load(296), "rust/src/main.rs", 27, "Alerts are hardwired");
     var raised =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            webhook.file(),
-            29,
-            "Cooldown hardcoded",
-            "The cooldown is a literal 300 and it is not read from the config as the others are,"
-                + " so operators lose it.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(webhook.file())
+            .line(29)
+            .title("Cooldown hardcoded")
+            .description(
+                "The cooldown is a literal 300 and it is not read from the config as the others are,"
+                    + " so operators lose it.")
+            .build();
 
     assertTrue(
         FindingDeduplicator.contentWordOverlap(raised, webhook)
@@ -977,12 +994,20 @@ class OpenSetCorpusReplayTest {
       ReviewResponse.Finding prior, long threadId, String marker, ReviewResponse.Finding raised) {
     var file = prior.file();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            threadId, null, file, "**" + prior.title() + "**\n\n" + marker, BOT_USER, null);
+        GitHubReviewClient.PullRequestComment.builder(threadId)
+            .path(file)
+            .body("**" + prior.title() + "**\n\n" + marker)
+            .user(BOT_USER)
+            .build();
     var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            9001L, threadId, file, "This is intended.", maintainer, "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(9001L)
+            .inReplyToId(threadId)
+            .path(file)
+            .body("This is intended.")
+            .user(maintainer)
+            .authorAssociation("OWNER")
+            .build();
     var clear =
         IssueComments.of(
             9002L,
@@ -990,8 +1015,8 @@ class OpenSetCorpusReplayTest {
             maintainer,
             "OWNER",
             "2026-11-20T00:00:00Z");
-    var priorRounds = List.of(new ReviewResponse(List.of(prior), List.of(), null));
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var priorRounds = List.of(ReviewResponse.builder().findings(List.of(prior)).build());
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
     var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
     var afterReply =
         new FollowUpAnalyzer(MAPPER)
@@ -1015,15 +1040,16 @@ class OpenSetCorpusReplayTest {
   }
 
   private static ReviewResponse.Finding quoting(ReviewResponse.Finding finding, String line) {
-    return new ReviewResponse.Finding(
-        finding.risk(),
-        finding.confidence(),
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        line,
-        finding.suggestionNew());
+    return ReviewResponse.Finding.builder()
+        .risk(finding.risk())
+        .confidence(finding.confidence())
+        .file(finding.file())
+        .line(finding.line())
+        .title(finding.title())
+        .description(finding.description())
+        .suggestionOld(line)
+        .suggestionNew(finding.suggestionNew())
+        .build();
   }
 
   /** What the open-thread guard keeps of {@code raised} with {@code prior} open on its thread. */
@@ -1035,17 +1061,15 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            thread.id(),
-            null,
-            prior.file(),
-            "**" + thread.title() + "**\n\n" + thread.marker(),
-            BOT_USER,
-            null);
-    var priorRounds = List.of(new ReviewResponse(List.of(prior), List.of(), null));
+        GitHubReviewClient.PullRequestComment.builder(thread.id())
+            .path(prior.file())
+            .body("**" + thread.title() + "**\n\n" + thread.marker())
+            .user(BOT_USER)
+            .build();
+    var priorRounds = List.of(ReviewResponse.builder().findings(List.of(prior)).build());
     var ctx = context(priorRounds, List.of(raised), List.of(root));
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
-        new ReviewResponse(List.of(raised), List.of(), null),
+        ReviewResponse.builder().findings(List.of(raised)).build(),
         priorRounds,
         List.of(root),
         ctx.lineResolver(),
@@ -1107,13 +1131,13 @@ class OpenSetCorpusReplayTest {
       var ctx = context(priorRounds, raised, threadsOf(pullRequest, kept));
       var guarded =
           FollowUpAnalyzer.withoutOpenThreadDuplicates(
-              new ReviewResponse(raised, List.of(), null),
+              ReviewResponse.builder().findings(raised).build(),
               priorRounds,
               ctx.inlineComments(),
               ctx.lineResolver(),
               Map.of(),
               BOT);
-      kept.add(new ReviewResponse(guarded.findings(), List.of(), null));
+      kept.add(ReviewResponse.builder().findings(guarded.findings()).build());
     }
     return kept;
   }
@@ -1128,13 +1152,11 @@ class OpenSetCorpusReplayTest {
               .anyMatch(
                   f -> OpenSetInvariants.key(f.file(), f.line(), f.title()).equals(thread.key()))) {
         comments.add(
-            new GitHubReviewClient.PullRequestComment(
-                thread.id(),
-                null,
-                thread.path(),
-                "**" + thread.title() + "**\n\n" + thread.marker(),
-                BOT_USER,
-                null));
+            GitHubReviewClient.PullRequestComment.builder(thread.id())
+                .path(thread.path())
+                .body("**" + thread.title() + "**\n\n" + thread.marker())
+                .user(BOT_USER)
+                .build());
       }
     }
     return comments;
@@ -1156,19 +1178,19 @@ class OpenSetCorpusReplayTest {
         pullRequest.threads().stream().filter(t -> t.key().equals("9d3adb89")).findFirst();
     var comments = new ArrayList<>(threadsBefore(pullRequest, round));
     comments.add(
-        new GitHubReviewClient.PullRequestComment(
-            9001L,
-            limitThread.orElseThrow().id(),
-            "go/manifest.go",
-            "The limit is enforced upstream by the booking service.",
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "OWNER"));
+        GitHubReviewClient.PullRequestComment.builder(9001L)
+            .inReplyToId(limitThread.orElseThrow().id())
+            .path("go/manifest.go")
+            .body("The limit is enforced upstream by the booking service.")
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("OWNER")
+            .build());
     var ctx = context(priorRounds, List.of(pagination), comments);
 
     var kept =
         new FollowUpAnalyzer(MAPPER)
             .dropRepliedDuplicates(
-                new ReviewResponse(List.of(pagination), List.of(), null),
+                ReviewResponse.builder().findings(List.of(pagination)).build(),
                 ctx.priorAiResponseJsons(),
                 ctx.inlineComments(),
                 BOT,
@@ -1180,15 +1202,16 @@ class OpenSetCorpusReplayTest {
 
   private static ReviewResponse.Finding regraded(
       ReviewResponse.Finding finding, String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        finding.file(),
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        finding.suggestionOld(),
-        finding.suggestionNew());
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(finding.file())
+        .line(finding.line())
+        .title(finding.title())
+        .description(finding.description())
+        .suggestionOld(finding.suggestionOld())
+        .suggestionNew(finding.suggestionNew())
+        .build();
   }
 
   /**
@@ -1236,17 +1259,20 @@ class OpenSetCorpusReplayTest {
             .findFirst()
             .orElseThrow();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            thread.id(),
-            null,
-            file,
-            "**" + thread.title() + "**\n\n" + thread.marker(),
-            BOT_USER,
-            null);
+        GitHubReviewClient.PullRequestComment.builder(thread.id())
+            .path(file)
+            .body("**" + thread.title() + "**\n\n" + thread.marker())
+            .user(BOT_USER)
+            .build();
     var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            9001L, thread.id(), file, "This is intended.", maintainer, "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(9001L)
+            .inReplyToId(thread.id())
+            .path(file)
+            .body("This is intended.")
+            .user(maintainer)
+            .authorAssociation("OWNER")
+            .build();
     var clear =
         IssueComments.of(
             9002L,
@@ -1257,9 +1283,10 @@ class OpenSetCorpusReplayTest {
     for (var risk : List.of("high", "critical")) {
       // Both at the same blocking grade: a copy rated above the open thread is posted anyway.
       var priorRounds =
-          List.of(new ReviewResponse(List.of(regraded(earlier, risk, "high")), List.of(), null));
+          List.of(
+              ReviewResponse.builder().findings(List.of(regraded(earlier, risk, "high"))).build());
       var raised = regraded(later, risk, "high");
-      var response = new ReviewResponse(List.of(raised), List.of(), null);
+      var response = ReviewResponse.builder().findings(List.of(raised)).build();
       var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
 
       var guarded =

@@ -56,7 +56,7 @@ class StandInCostTest {
     for (int run = 0; run < 2; run++) {
       var resolver = new DiffLineResolver(Map.of(file, patch));
       long start = System.nanoTime();
-      scan.withoutStandInSecrets(new ReviewResponse(findings, List.of(), null), resolver);
+      scan.withoutStandInSecrets(ReviewResponse.builder().findings(findings).build(), resolver);
       fastest = Math.min(fastest, (System.nanoTime() - start) / 1_000_000);
     }
     return fastest;
@@ -71,15 +71,14 @@ class StandInCostTest {
     lines.addAll(Collections.nCopies(400, filler));
     var text = patch(lines);
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "Dockerfile",
-            1,
-            "Hardcoded API token is baked into the image",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("Dockerfile")
+            .line(1)
+            .title("Hardcoded API token is baked into the image")
+            .description("d")
+            .build();
     long one = fastestMs("Dockerfile", text, List.of(finding));
     long twenty = fastestMs("Dockerfile", text, Collections.nCopies(20, finding));
 
@@ -121,34 +120,32 @@ class StandInCostTest {
   }
 
   private static ReviewResponse.Finding onTheArgument() {
-    return new ReviewResponse.Finding(
-        "high",
-        "medium",
-        "Dockerfile",
-        2,
-        "API token build argument is baked into the image",
-        "d",
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file("Dockerfile")
+        .line(2)
+        .title("API token build argument is baked into the image")
+        .description("d")
+        .build();
   }
 
   private static ReviewResponse.Finding onTheCopy() {
-    return new ReviewResponse.Finding(
-        "high",
-        "medium",
-        "Dockerfile",
-        3,
-        "Hardcoded API token is baked into the image",
-        "d",
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file("Dockerfile")
+        .line(3)
+        .title("Hardcoded API token is baked into the image")
+        .description("d")
+        .build();
   }
 
   /** Screens {@code findings} on a Dockerfile of {@code lines}, all on one resolver. */
   private static void screen(List<String> lines, List<ReviewResponse.Finding> findings) {
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(findings, List.of(), null),
+            ReviewResponse.builder().findings(findings).build(),
             new DiffLineResolver(Map.of("Dockerfile", patch(lines))));
   }
 
@@ -194,20 +191,19 @@ class StandInCostTest {
       lines.add("          echo " + WORDS);
     }
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            ".github/workflows/ci.yml",
-            3,
-            "API token secret is exported to every step",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(".github/workflows/ci.yml")
+            .line(3)
+            .title("API token secret is exported to every step")
+            .description("d")
+            .build();
     long before = StandInFile.CHARACTERS_JUDGED.get();
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(Collections.nCopies(30, finding), List.of(), null),
+            ReviewResponse.builder().findings(Collections.nCopies(30, finding)).build(),
             new DiffLineResolver(Map.of(".github/workflows/ci.yml", patch(lines))));
 
     long judged = StandInFile.CHARACTERS_JUDGED.get() - before;
@@ -252,15 +248,15 @@ class StandInCostTest {
     lines.add("ENV API_TOKEN=${A0}");
     lines.addAll(Collections.nCopies(1000, "RUN echo " + "x ".repeat(450)));
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "Dockerfile",
-            2,
-            "Hardcoded API token is baked into the image",
-            "d",
-            quote.toString(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("Dockerfile")
+            .line(2)
+            .title("Hardcoded API token is baked into the image")
+            .description("d")
+            .suggestionOld(quote.toString())
+            .build();
     return fastestMs("Dockerfile", patch(lines), List.of(finding));
   }
 
@@ -273,20 +269,19 @@ class StandInCostTest {
       lines.add("ENV KEY" + i + "_TOKEN=${API_TOKEN}");
     }
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "Dockerfile",
-            2,
-            "API token passed as a build arg is baked into the image",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("Dockerfile")
+            .line(2)
+            .title("API token passed as a build arg is baked into the image")
+            .description("d")
+            .build();
     long before = StandInLines.NAMES_WEIGHED.get();
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of("Dockerfile", patch(lines))));
 
     long weighed = StandInLines.NAMES_WEIGHED.get() - before;
@@ -307,20 +302,20 @@ class StandInCostTest {
     lines.add("ENV API_TOKEN=${A0}");
     lines.addAll(Collections.nCopies(1000, "RUN echo build"));
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "Dockerfile",
-            2,
-            "Hardcoded API token is baked into the image",
-            "d",
-            quote.toString(),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("Dockerfile")
+            .line(2)
+            .title("Hardcoded API token is baked into the image")
+            .description("d")
+            .suggestionOld(quote.toString())
+            .build();
     long before = StandInLines.STAGE_LINES_VISITED.get();
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of("Dockerfile", patch(lines))));
 
     long visited = StandInLines.STAGE_LINES_VISITED.get() - before;
@@ -331,10 +326,18 @@ class StandInCostTest {
 
   /** Screens one finding on {@code line} of {@code file}, whose lines are {@code lines}. */
   private static void screen(String file, List<String> lines, int line, String title) {
-    var finding = new ReviewResponse.Finding("high", "medium", file, line, title, "d", null, null);
+    var finding =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(file)
+            .line(line)
+            .title(title)
+            .description("d")
+            .build();
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of(file, patch(lines))));
   }
 
@@ -393,20 +396,20 @@ class StandInCostTest {
     lines.add("  API_TOKEN: ${{ secrets.API_TOKEN }}");
     var file = ".github/workflows/ci.yml";
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            file,
-            1,
-            "API token secret is exported to every job",
-            "d",
-            String.join("\n", lines),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(file)
+            .line(1)
+            .title("API token secret is exported to every job")
+            .description("d")
+            .suggestionOld(String.join("\n", lines))
+            .build();
     long before = StandInLines.YAML_LINES_VISITED.get();
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of(file, patch(lines))));
 
     long visited = StandInLines.YAML_LINES_VISITED.get() - before;
@@ -426,20 +429,20 @@ class StandInCostTest {
     }
     var file = ".github/workflows/ci.yml";
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            file,
-            1,
-            "API token secret is exported to every job",
-            "d",
-            String.join("\n", lines),
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file(file)
+            .line(1)
+            .title("API token secret is exported to every job")
+            .description("d")
+            .suggestionOld(String.join("\n", lines))
+            .build();
     long before = StandInLines.YAML_LINES_VISITED.get();
 
     new SecurityScan(true, true, 3.5, List.of())
         .withoutStandInSecrets(
-            new ReviewResponse(List.of(finding), List.of(), null),
+            ReviewResponse.builder().findings(List.of(finding)).build(),
             new DiffLineResolver(Map.of(file, patch(lines))));
 
     long visited = StandInLines.YAML_LINES_VISITED.get() - before;

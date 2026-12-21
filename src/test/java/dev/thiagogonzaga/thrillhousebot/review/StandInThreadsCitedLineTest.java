@@ -126,15 +126,15 @@ class StandInThreadsCitedLineTest {
     lines[11] = written;
     System.arraycopy(ANGULAR_LINES, 11, lines, 12, ANGULAR_LINES.length - 11);
     var raised =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            ANGULAR,
-            10,
-            "Hardcoded API token is baked into the image",
-            "The ENV line writes the credential out.",
-            written,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(ANGULAR)
+            .line(10)
+            .title("Hardcoded API token is baked into the image")
+            .description("The ENV line writes the credential out.")
+            .suggestionOld(written)
+            .build();
     for (var model : MODELS) {
       var pullRequest = new PullRequest().adds(ANGULAR, lines).carried(raised, earlierRound);
       pullRequest.changes = (round, path) -> FileChange.CHANGED;
@@ -275,15 +275,16 @@ class StandInThreadsCitedLineTest {
             + " WORKDIR /srv\n"
             + " EXPOSE 80\n";
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "Dockerfile",
-            2,
-            "Hardcoded API token was committed and is still exposed in the branch history",
-            "The token was written out in the Dockerfile; the secret stays readable in history.",
-            written,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Dockerfile")
+            .line(2)
+            .title("Hardcoded API token was committed and is still exposed in the branch history")
+            .description(
+                "The token was written out in the Dockerfile; the secret stays readable in history.")
+            .suggestionOld(written)
+            .build();
     for (var model : MODELS) {
       var pullRequest =
           new PullRequest().patched("Dockerfile", patch).carried(finding, earlierRound);
@@ -352,15 +353,15 @@ class StandInThreadsCitedLineTest {
     patch.append('-').append(written).append('\n').append("+ENV LOG_LEVEL=debug\n");
     patch.append(" WORKDIR /srv\n").append(" USER app\n").append(" EXPOSE 80\n");
     var finding =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "Dockerfile",
-            3,
-            "Hardcoded API token is baked into the image",
-            "The ENV line writes the credential out.",
-            written,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Dockerfile")
+            .line(3)
+            .title("Hardcoded API token is baked into the image")
+            .description("The ENV line writes the credential out.")
+            .suggestionOld(written)
+            .build();
     for (var model : MODELS) {
       var pullRequest =
           new PullRequest().patched("Dockerfile", patch.toString()).carried(finding, earlierRound);

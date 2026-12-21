@@ -33,9 +33,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -52,6 +51,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.JsonNode;
 
 /**
  * #1433 review: the manifest's {@code thread} follows the rules the review posts by, so a consumer
@@ -148,7 +148,7 @@ class FindingsManifestThreadTest {
     var matcher = LINE.matcher(body.getValue().body());
     assertTrue(matcher.find(), body.getValue().body());
     var byLine = new HashMap<Integer, Boolean>();
-    for (JsonNode entry : new ObjectMapper().readTree(matcher.group(1))) {
+    for (JsonNode entry : TestMappers.strict().readTree(matcher.group(1))) {
       byLine.put(entry.get("line").asInt(), entry.get("thread").asBoolean());
     }
     return byLine;
@@ -171,13 +171,11 @@ class FindingsManifestThreadTest {
                     finding(RiskLevel.HIGH, Confidence.HIGH, "src/Gone.java", 10))),
             changed,
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    900L,
-                    null,
-                    "src/Gone.java",
-                    "**HIGH — T9**\n\nd",
-                    new GitHubReviewClient.ReviewResponse.User("thrillhousebot"),
-                    null)));
+                GitHubReviewClient.PullRequestComment.builder(900L)
+                    .path("src/Gone.java")
+                    .body("**HIGH — T9**\n\nd")
+                    .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+                    .build()));
 
     assertEquals(
         Map.of(1, false, 2, true, 3, false, 4, true, 5, false, 9, true, 10, false),
@@ -252,7 +250,7 @@ class FindingsManifestThreadTest {
 
     assertFalse(known.contains("threadRead"), known);
     assertEquals(known.replace("}]", ",\"threadRead\":false}]"), unknown);
-    var entry = new ObjectMapper().readTree(unknown).get(0);
+    var entry = TestMappers.strict().readTree(unknown).get(0);
     assertTrue(entry.get("thread").isBoolean(), unknown);
     assertFalse(entry.get("thread").asBoolean(), unknown);
     assertFalse(entry.get("threadRead").asBoolean(), unknown);
@@ -267,7 +265,7 @@ class FindingsManifestThreadTest {
       entries = matcher.group(1);
     }
     var byLine = new HashMap<Integer, Boolean>();
-    for (JsonNode entry : new ObjectMapper().readTree(entries)) {
+    for (JsonNode entry : TestMappers.strict().readTree(entries)) {
       byLine.put(entry.get("line").asInt(), entry.get("thread").asBoolean());
     }
     return byLine;
@@ -525,8 +523,8 @@ class FindingsManifestThreadTest {
 
   private static List<String> keysOf(String entries) throws Exception {
     var keys = new ArrayList<String>();
-    for (JsonNode entry : new ObjectMapper().readTree(entries)) {
-      keys.add(entry.get("key").asText());
+    for (JsonNode entry : TestMappers.strict().readTree(entries)) {
+      keys.add(entry.get("key").asString());
     }
     return keys;
   }
@@ -732,8 +730,9 @@ class FindingsManifestThreadTest {
     var result = followUpOnTheChangedFile();
     var reposted = SUMMARY_ID + 1;
     summaryOnThePullRequest(PrSummaryGenerator.SUMMARY_MARKER + "\nolder");
+    // A refusal, such as the 404 of a comment deleted since it was read; a 5xx posts nothing new.
     when(commentClient.updateComment(any(), any(), any(), any(), eq(SUMMARY_ID), any()))
-        .thenThrow(new WebApplicationException(502));
+        .thenThrow(new WebApplicationException(404));
     when(commentClient.createComment(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(new GitHubCommentClient.CommentResponse(reposted, "u"));
     publish(result, resolver);
@@ -756,6 +755,28 @@ class FindingsManifestThreadTest {
     post(threeOnTheChangedFile(), resolver);
 
     verify(commentClient, never()).updateComment(any(), any(), any(), any(), anyLong(), any());
+  }
+
+  /**
+   * #1799: an edit of the summary that GitHub fails with a 5xx leaves the round holding no summary
+   * comment, so the manifest of a comment this round did not write is not corrected either.
+   */
+  @Test
+  void aSummaryEditGitHubFailedLeavesNoCommentForTheManifestToCorrect() {
+    var resolver = new DiffLineResolver(Map.of("src/A.java", LONG_PATCH));
+    publishedSummary(threeOnTheChangedFile(), resolver);
+    summaryOnThePullRequest(PrSummaryGenerator.SUMMARY_MARKER + "\nolder");
+    var followUp = followUpOnTheChangedFile();
+    when(commentClient.updateComment(any(), any(), any(), any(), anyLong(), any()))
+        .thenThrow(new WebApplicationException(503));
+    assertThrows(WebApplicationException.class, () -> publish(followUp, resolver));
+    refuseTheFindingOn(2);
+
+    post(followUp, resolver);
+
+    // One edit, the summary's, which failed; none by the manifest, and no second summary.
+    verify(commentClient, times(1)).updateComment(any(), any(), any(), any(), anyLong(), any());
+    verify(commentClient, times(1)).createComment(any(), any(), any(), any(), anyInt(), any());
   }
 
   @Test
@@ -785,7 +806,12 @@ class FindingsManifestThreadTest {
     when(reviewConfig.batchedInlineReviewEnabled()).thenReturn(true);
     when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(
-            new GitHubReviewClient.ReviewResponse(99L, "", "PENDING", "sha", null, "PRR_node"));
+            GitHubReviewClient.ReviewResponse.builder(99L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .nodeId("PRR_node")
+                .build());
     when(threadService.addPendingReviewThread(any(), any(), any(), anyInt(), any(), any()))
         .thenReturn("PRRT_1");
     when(reviewClient.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))

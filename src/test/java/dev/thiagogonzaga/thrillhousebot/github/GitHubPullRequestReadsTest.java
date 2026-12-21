@@ -110,8 +110,16 @@ class GitHubPullRequestReadsTest {
     var pr = reads.getPullRequest(AUTH, JSON, "o", "r", 7);
 
     assertEquals(
-        new PullRequestDetails(
-            "T", "B", new Ref("h1", "feature"), new Ref("b1", "main"), 27, 975, 196, "open"),
+        PullRequestDetails.builder()
+            .title("T")
+            .body("B")
+            .head(new Ref("h1", "feature"))
+            .base(new Ref("b1", "main"))
+            .changedFiles(27)
+            .additions(975)
+            .deletions(196)
+            .state("open")
+            .build(),
         pr);
     assertEquals(List.of("GET " + ROOT, "GET " + ROOT + "/pulls/7"), sent());
   }
@@ -182,8 +190,16 @@ class GitHubPullRequestReadsTest {
 
     assertEquals(
         List.of(
-            new FileDiff("new.java", "renamed", 2, 1, 3, "@@", "old.java", "s1"),
-            new FileDiff("b.bin", "added", 0, 0, 0, null)),
+            FileDiff.builder("new.java")
+                .status("renamed")
+                .additions(2)
+                .deletions(1)
+                .changes(3)
+                .patch("@@")
+                .previousFilename("old.java")
+                .sha("s1")
+                .build(),
+            FileDiff.builder("b.bin").status("added").build()),
         files);
     assertEquals("GET " + second, sent().getLast());
   }
@@ -223,7 +239,16 @@ class GitHubPullRequestReadsTest {
     assertEquals("ahead", comparison.status());
     assertEquals(2, comparison.totalCommits());
     assertEquals(
-        List.of(new FileDiff("new.java", "renamed", 1, 2, 3, "@@", "old.java", "s1")),
+        List.of(
+            FileDiff.builder("new.java")
+                .status("renamed")
+                .additions(1)
+                .deletions(2)
+                .changes(3)
+                .patch("@@")
+                .previousFilename("old.java")
+                .sha("s1")
+                .build()),
         comparison.files());
   }
 
@@ -297,6 +322,54 @@ class GitHubPullRequestReadsTest {
     assertEquals(FRESH, stub.received().getLast().authorization());
   }
 
+  /**
+   * #1799: a 5xx reaches the retry through hub4j with its status, so the head re-read rides out a
+   * gateway that answered once with no healthy upstream.
+   */
+  @Test
+  void aPullRequestReadAGatewayFailedOnceIsRepeated() {
+    var pull = json(200, PULL_BODY);
+    var unavailable = json(503, "", "Retry-After", "0");
+    var attempts = new java.util.concurrent.atomic.AtomicInteger();
+    stub.on(
+        "GET " + ROOT + "/pulls/7",
+        exchange -> {
+          // The first request draws the failure; each one after it is answered.
+          var answer = attempts.incrementAndGet() == 1 ? unavailable : pull;
+          answer.to(exchange);
+        });
+
+    assertEquals("T", reads.getPullRequest(AUTH, JSON, "o", "r", 7).title());
+    assertEquals(2, attempts.get());
+  }
+
+  @Test
+  void theLabelsOfAPullRequestAreReadAgainAfterAGatewayFailure() {
+    var issue = json(200, "{\"number\":42,\"labels\":[{\"name\":\"java\",\"color\":\"0f0\"}]}");
+    var badGateway = json(502, "", "Retry-After", "0");
+    var attempts = new java.util.concurrent.atomic.AtomicInteger();
+    stub.on(
+        "GET " + ROOT + "/issues/42",
+        exchange -> {
+          // The first request draws the failure; each one after it is answered.
+          var answer = attempts.incrementAndGet() == 1 ? badGateway : issue;
+          answer.to(exchange);
+        });
+
+    assertEquals(
+        List.of(new GitHubLabelClient.Label("java", null, "0f0")),
+        tokenReads.issueLabels(AUTH, "o", "r", 42));
+    assertEquals(2, attempts.get());
+  }
+
+  @Test
+  void aReadGitHubRefusesWithA404IsOneRequest() {
+    assertThrows(
+        ClientWebApplicationException.class, () -> reads.getPullRequest(AUTH, JSON, "o", "r", 8));
+
+    assertEquals(1, sent().stream().filter(line -> line.endsWith("/pulls/8")).count());
+  }
+
   @Test
   void aMissingFileIsARefusalWithItsStatus() {
     var failure =
@@ -310,7 +383,10 @@ class GitHubPullRequestReadsTest {
   /** #1499: only a 404 says the path is free; {@code /fix} abandons a created file on this. */
   @Test
   void aFileGitHubCouldNotServeIsARefusalWithItsStatusNotAMissingFile() {
-    stub.on("GET " + ROOT + "/contents/new.txt", json(503, "{\"message\":\"Unavailable\"}"));
+    // Retry-After: 0 keeps the repeats of the 503 (#1799) instant; the refusal still ends it.
+    stub.on(
+        "GET " + ROOT + "/contents/new.txt",
+        json(503, "{\"message\":\"Unavailable\"}", "Retry-After", "0"));
 
     var failure =
         assertThrows(

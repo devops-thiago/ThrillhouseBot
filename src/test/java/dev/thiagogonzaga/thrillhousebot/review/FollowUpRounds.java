@@ -15,7 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A pull request reviewed round after round, each round fed what the round before it left: the
@@ -47,7 +48,7 @@ final class FollowUpRounds {
 
   static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
   private static final GitHubReviewClient.ReviewResponse.User MAINTAINER =
@@ -114,7 +115,14 @@ final class FollowUpRounds {
 
   static ReviewResponse.Finding finding(
       String risk, String confidence, String file, int line, String title, String description) {
-    return new ReviewResponse.Finding(risk, confidence, file, line, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   static String key(ReviewResponse.Finding finding) {
@@ -123,7 +131,7 @@ final class FollowUpRounds {
 
   /** A round already stored, with a thread for each of its findings rated for one. */
   void alreadyStored(List<ReviewResponse.Finding> findings) {
-    alreadyStored(new ReviewResponse(findings, List.of(), null));
+    alreadyStored(ReviewResponse.builder().findings(findings).build());
   }
 
   /** A round stored as given, as an earlier release wrote it. */
@@ -138,13 +146,13 @@ final class FollowUpRounds {
     for (var i = 0; comments.size() < total; i++) {
       var root = roots.get(i % roots.size());
       comments.add(
-          new GitHubReviewClient.PullRequestComment(
-              nextId++,
-              root.id(),
-              root.path(),
-              body,
-              new GitHubReviewClient.ReviewResponse.User("contributor"),
-              "NONE"));
+          GitHubReviewClient.PullRequestComment.builder(nextId++)
+              .inReplyToId(root.id())
+              .path(root.path())
+              .body(body)
+              .user(new GitHubReviewClient.ReviewResponse.User("contributor"))
+              .authorAssociation("NONE")
+              .build());
     }
   }
 
@@ -164,7 +172,15 @@ final class FollowUpRounds {
           }
         });
     var files = new ArrayList<FileDiff>();
-    paths.forEach(path -> files.add(new FileDiff(path, "added", 1, 0, 1, shown.get(path))));
+    paths.forEach(
+        path ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("added")
+                    .additions(1)
+                    .changes(1)
+                    .patch(shown.get(path))
+                    .build()));
     var rounds = stored.size();
     DiffLineResolver.RoundChanges unchanged =
         (round, path) ->
@@ -190,7 +206,7 @@ final class FollowUpRounds {
   ReviewResponse guarded(
       ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.Finding> raised) {
     if (stored.isEmpty()) {
-      return new ReviewResponse(raised, List.of(), null);
+      return ReviewResponse.builder().findings(raised).build();
     }
     var lineResolver = ctx.lineResolver();
     var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT, prText);
@@ -202,7 +218,10 @@ final class FollowUpRounds {
     }
     var screened =
         FollowUpAnalyzer.screenModelStatuses(
-            new ReviewResponse(raised, answer.apply(statuses), null),
+            ReviewResponse.builder()
+                .findings(raised)
+                .previousFindingsStatus(answer.apply(statuses))
+                .build(),
             ctx,
             lineResolver,
             BOT,
@@ -288,19 +307,18 @@ final class FollowUpRounds {
       var finding = kept.get(i);
       if (Finding.fromAiResponse(finding).postsInline() && gitHubAccepts.test(finding)) {
         comments.add(
-            new GitHubReviewClient.PullRequestComment(
-                nextId++,
-                null,
-                finding.file(),
-                "**"
-                    + finding.title()
-                    + "**\n\n"
-                    + finding.description()
-                    + "\n\n"
-                    + SuggestionFormatter.findingMarker(
-                        i + 1, finding.file(), finding.line(), finding.title()),
-                BOT_USER,
-                null));
+            GitHubReviewClient.PullRequestComment.builder(nextId++)
+                .path(finding.file())
+                .body(
+                    "**"
+                        + finding.title()
+                        + "**\n\n"
+                        + finding.description()
+                        + "\n\n"
+                        + SuggestionFormatter.findingMarker(
+                            i + 1, finding.file(), finding.line(), finding.title()))
+                .user(BOT_USER)
+                .build());
       }
     }
   }
@@ -324,8 +342,13 @@ final class FollowUpRounds {
             .findFirst()
             .orElseThrow();
     comments.add(
-        new GitHubReviewClient.PullRequestComment(
-            nextId++, root.id(), finding.file(), body, MAINTAINER, "OWNER"));
+        GitHubReviewClient.PullRequestComment.builder(nextId++)
+            .inReplyToId(root.id())
+            .path(finding.file())
+            .body(body)
+            .user(MAINTAINER)
+            .authorAssociation("OWNER")
+            .build());
   }
 
   /** A maintainer's comment on the pull request conversation. */

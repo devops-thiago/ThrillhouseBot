@@ -55,16 +55,17 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
         repo,
         repository -> {
           var pr = repository.getPullRequest(pullNumber);
-          return new PullRequestDetails(
-              pr.getTitle(),
-              pr.getBody(),
-              ref(pr.getHead()),
-              ref(pr.getBase()),
-              pr.getChangedFiles(),
-              pr.getAdditions(),
-              pr.getDeletions(),
-              pr.getState().name().toLowerCase(Locale.ROOT),
-              pr.isDraft());
+          return PullRequestDetails.builder()
+              .title(pr.getTitle())
+              .body(pr.getBody())
+              .head(ref(pr.getHead()))
+              .base(ref(pr.getBase()))
+              .changedFiles(pr.getChangedFiles())
+              .additions(pr.getAdditions())
+              .deletions(pr.getDeletions())
+              .state(pr.getState().name().toLowerCase(Locale.ROOT))
+              .draft(pr.isDraft())
+              .build();
         });
   }
 
@@ -86,15 +87,15 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
           for (var page = 0; page < MAX_FILE_PAGES && pages.hasNext(); page++) {
             for (var file : pages.nextPage()) {
               files.add(
-                  new FileDiff(
-                      file.getFilename(),
-                      file.getStatus(),
-                      file.getAdditions(),
-                      file.getDeletions(),
-                      file.getChanges(),
-                      file.getPatch(),
-                      file.getPreviousFilename(),
-                      file.getSha()));
+                  FileDiff.builder(file.getFilename())
+                      .status(file.getStatus())
+                      .additions(file.getAdditions())
+                      .deletions(file.getDeletions())
+                      .changes(file.getChanges())
+                      .patch(file.getPatch())
+                      .previousFilename(file.getPreviousFilename())
+                      .sha(file.getSha())
+                      .build());
             }
           }
           return files;
@@ -178,14 +179,14 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
   }
 
   private static FileDiff file(GHCommit.File file) {
-    return new FileDiff(
-        file.getFileName(),
-        file.getStatus(),
-        file.getLinesAdded(),
-        file.getLinesDeleted(),
-        file.getLinesChanged(),
-        file.getPatch(),
-        file.getPreviousFilename(),
-        file.getSha());
+    return FileDiff.builder(file.getFileName())
+        .status(file.getStatus())
+        .additions(file.getLinesAdded())
+        .deletions(file.getLinesDeleted())
+        .changes(file.getLinesChanged())
+        .patch(file.getPatch())
+        .previousFilename(file.getPreviousFilename())
+        .sha(file.getSha())
+        .build();
   }
 }

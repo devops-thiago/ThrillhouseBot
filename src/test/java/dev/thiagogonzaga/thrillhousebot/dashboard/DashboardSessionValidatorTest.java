@@ -16,31 +16,67 @@
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+/**
+ * The validator is what a dashboard session may read, and whether it is still open (#23). Whether
+ * it is open is the store's {@code isLive}, memory only; an unknown session reads as no scope
+ * without asking GitHub, and a live entry is recorded only through {@code trackLive}.
+ */
 class DashboardSessionValidatorTest {
-
-  private final AtomicReference<Instant> now =
-      new AtomicReference<>(Instant.parse("2026-06-09T12:00:00Z"));
 
   private DashboardSessionStore sessionStore;
   private DashboardAccessChecker accessChecker;
   private DashboardSessionValidator validator;
 
+  private final Map<String, DashboardSessionStore.DashboardSession> sessions = new HashMap<>();
+  private final AtomicLong ids = new AtomicLong();
+
   @BeforeEach
   void setUp() {
-    sessionStore = new DashboardSessionStore(now::get);
+    sessionStore = mock(DashboardSessionStore.class);
     accessChecker = mock(DashboardAccessChecker.class);
     when(accessChecker.resolve(anyString(), anyString()))
         .thenReturn(allowed(TestScopes.readable(false, "owner/repo")));
+    when(sessionStore.createSession(any(), any(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              var id = "session-" + ids.incrementAndGet();
+              sessions.put(
+                  id,
+                  new DashboardSessionStore.DashboardSession(
+                      inv.getArgument(0),
+                      inv.getArgument(1),
+                      inv.getArgument(2, String.class) == null
+                          ? ""
+                          : inv.getArgument(2, String.class),
+                      inv.getArgument(3, String.class),
+                      java.time.Instant.now().plus(DashboardSessionStore.SESSION_TTL)));
+              return id;
+            });
+    when(sessionStore.findSession(any()))
+        .thenAnswer(inv -> Optional.ofNullable(sessions.get(inv.getArgument(0, String.class))));
+    when(sessionStore.isLive(any()))
+        .thenAnswer(inv -> sessions.containsKey(inv.getArgument(0, String.class)));
+    when(sessionStore.trackLive(any()))
+        .thenAnswer(inv -> sessions.containsKey(inv.getArgument(0, String.class)));
+    doAnswer(
+            inv -> {
+              sessions.remove(inv.getArgument(0, String.class));
+              return null;
+            })
+        .when(sessionStore)
+        .invalidate(any());
     validator = new DashboardSessionValidator(sessionStore, accessChecker);
   }
 
@@ -63,14 +99,6 @@ class DashboardSessionValidatorTest {
     assertTrue(validator.resolveLogin(null).isEmpty());
     assertTrue(validator.resolveLogin("   ").isEmpty());
     assertFalse(validator.isValidSession(null));
-  }
-
-  @Test
-  void shouldRejectExpiredSession() {
-    var sessionId = sessionStore.createSession("octocat", "gho_secret", "https://a.co", "Octocat");
-    now.set(now.get().plus(DashboardSessionStore.SESSION_TTL).plusMillis(1));
-
-    assertTrue(validator.resolveLogin(sessionId).isEmpty());
   }
 
   @Test
@@ -102,20 +130,35 @@ class DashboardSessionValidatorTest {
   @Test
   void shouldGiveAnUnknownSessionAnEmptyScopeWithoutDelegating() {
     assertSame(RepositoryScope.NONE, validator.repositoryScope("unknown"));
+    assertEquals(
+        Optional.of(RepositoryScope.NONE),
+        validator.refreshedScope("unknown"),
+        "an unknown session is no scope, not a keep-the-last-scope");
     verify(accessChecker, never()).resolve(anyString(), anyString());
   }
 
+  /**
+   * A token GitHub rejects is ended through the store's one place for it, never a bare invalidate,
+   * and every path answers the rejection. The mocked endRejected leaves the row in place, as a
+   * failed delete would, so each check meets the rejection again and refuses it again.
+   */
   @Test
-  void aTokenGitHubRejectsEndsTheSession() {
+  void aTokenGitHubRejectsIsEndedThroughEndRejectedOnEveryPath() {
     var sessionId = sessionStore.createSession("octocat", "gho_revoked", "https://a.co", "Octocat");
     when(accessChecker.resolve("octocat", "gho_revoked"))
         .thenReturn(
             new DashboardAccessChecker.Resolution(
                 DashboardAccessChecker.AccessDecision.TOKEN_REJECTED, RepositoryScope.NONE));
 
-    assertFalse(validator.isValidSession(sessionId));
-    assertFalse(validator.isSessionOpen(sessionId));
+    assertEquals(
+        Optional.of(RepositoryScope.NONE),
+        validator.refreshedScope(sessionId),
+        "the access re-check reads a dead scope and closes the socket");
+    assertTrue(validator.resolveLogin(sessionId).isEmpty(), "REST answers 401");
     assertSame(RepositoryScope.NONE, validator.repositoryScope(sessionId));
+
+    verify(sessionStore, times(3)).endRejected(sessionId);
+    verify(sessionStore, never()).invalidate(any());
   }
 
   @Test
@@ -141,18 +184,37 @@ class DashboardSessionValidatorTest {
     assertEquals(Optional.of(RepositoryScope.NONE), validator.refreshedScope("unknown"));
   }
 
-  private static DashboardAccessChecker.Resolution allowed(RepositoryScope scope) {
-    return new DashboardAccessChecker.Resolution(
-        DashboardAccessChecker.AccessDecision.ALLOWED, scope);
-  }
-
+  /**
+   * Whether a session is open is the store's memory-only answer, so no event ever asks GitHub or
+   * the database; the REST and handshake calls are the ones that do.
+   */
   @Test
-  void shouldReportWhetherASessionIsStillOpenWithoutAnAccessCheck() {
+  void shouldReportWhetherASessionIsStillOpenFromTheStoreOnly() {
     var sessionId = sessionStore.createSession("octocat", "gho_secret", "https://a.co", "Octocat");
 
     assertTrue(validator.isSessionOpen(sessionId));
+    verify(sessionStore).isLive(sessionId);
+    verify(accessChecker, never()).resolve(anyString(), anyString());
+    verify(sessionStore, never()).findSession(any());
+
     sessionStore.invalidate(sessionId);
     assertFalse(validator.isSessionOpen(sessionId));
-    verifyNoInteractions(accessChecker);
+    verify(sessionStore, never()).findSession(any());
+  }
+
+  /** A socket's handshake records the session as live through the same store call. */
+  @Test
+  void trackLiveIsTheStoreAnswerForAHandshake() {
+    var sessionId = sessionStore.createSession("octocat", "gho_secret", "https://a.co", "Octocat");
+
+    assertTrue(validator.trackLive(sessionId));
+    assertFalse(validator.trackLive("never-created"));
+    verify(sessionStore).trackLive(sessionId);
+    verify(sessionStore).trackLive("never-created");
+  }
+
+  private static DashboardAccessChecker.Resolution allowed(RepositoryScope scope) {
+    return new DashboardAccessChecker.Resolution(
+        DashboardAccessChecker.AccessDecision.ALLOWED, scope);
   }
 }

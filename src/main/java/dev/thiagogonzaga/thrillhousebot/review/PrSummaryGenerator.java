@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -62,11 +63,20 @@ public class PrSummaryGenerator {
 
   private final boolean deepLinksEnabled;
 
+  /**
+   * The parts of the summary that each have their own switch: the walkthrough diagram, the large-PR
+   * note and the merge-risk section.
+   */
+  private record OptionalSections(
+      boolean diagramEnabled, LargePrNudge largePrNudge, MergeRiskSection mergeRisk) {}
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
-        config.review().diagram().enabled(),
-        LargePrNudge.from(config.review().largePrNudge()),
+        new OptionalSections(
+            config.review().diagram().enabled(),
+            LargePrNudge.from(config.review().largePrNudge()),
+            MergeRiskSection.from(config.review().mergeRisk())),
         SummaryLayout.from(config.review().summaryCollapse()),
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
@@ -77,8 +87,7 @@ public class PrSummaryGenerator {
             config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
         BrandChrome.from(config),
-        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled(),
-        MergeRiskSection.from(config.review().mergeRisk()));
+        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled());
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -91,14 +100,12 @@ public class PrSummaryGenerator {
    */
   PrSummaryGenerator(boolean diagramEnabled, MergeRiskSection mergeRisk) {
     this(
-        diagramEnabled,
-        LargePrNudge.DISABLED,
+        new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk),
         new SummaryLayout(true, Set.of(), 0),
         new SummaryRibbon(true, false),
         BotIdentity.from(null),
         BrandChrome.PLAIN,
-        false,
-        mergeRisk);
+        false);
   }
 
   /** Visible for tests: pins the diagram switch and the large-PR nudge policy together. */
@@ -169,32 +176,28 @@ public class PrSummaryGenerator {
       BrandChrome brand,
       boolean deepLinksEnabled) {
     this(
-        diagramEnabled,
-        largePrNudge,
+        new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED),
         layout,
         ribbon,
         BotIdentity.from(null),
         brand,
-        deepLinksEnabled,
-        MergeRiskSection.DISABLED);
+        deepLinksEnabled);
   }
 
   private PrSummaryGenerator(
-      boolean diagramEnabled,
-      LargePrNudge largePrNudge,
+      OptionalSections sections,
       SummaryLayout layout,
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
       BrandChrome brand,
-      boolean deepLinksEnabled,
-      MergeRiskSection mergeRisk) {
-    this.diagramEnabled = diagramEnabled;
-    this.largePrNudge = largePrNudge;
+      boolean deepLinksEnabled) {
+    this.diagramEnabled = sections.diagramEnabled();
+    this.largePrNudge = sections.largePrNudge();
     this.layout = layout;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
-    this.mergeRisk = mergeRisk;
+    this.mergeRisk = sections.mergeRisk();
     this.deepLinksEnabled = deepLinksEnabled;
   }
 
@@ -664,7 +667,7 @@ public class PrSummaryGenerator {
   }
 
   /**
-   * Optional provenance and navigation inputs for the summary footer (#1452), paired with the
+   * Optional provenance, navigation and language inputs for the summary (#1452), paired with the
    * description sources so {@link #generate(SummaryRequest, SummaryInputs)} stays within the
    * 7-parameter limit.
    *
@@ -672,24 +675,50 @@ public class PrSummaryGenerator {
    * @param sessionUrl public dashboard URL for the review session, or {@code null} / blank when
    *     unavailable
    * @param commitSha reviewed head commit SHA, or {@code null} / blank when unavailable
+   * @param reviewLanguage configured language for the review and summary prose
+   * @param purposePaths all changed paths, including files omitted from the rendered rows
    */
   public record SummaryInputs(
       DescriptionSources descriptionSources,
       String sessionUrl,
       String commitSha,
-      String ciSentences) {
+      String ciSentences,
+      String reviewLanguage,
+      List<String> purposePaths) {
 
     public static final SummaryInputs NONE =
-        new SummaryInputs(DescriptionSources.NONE, null, null, "");
+        new SummaryInputs(
+            DescriptionSources.NONE, null, null, "", ReviewLanguage.ENGLISH, List.of());
 
     public SummaryInputs {
       descriptionSources = Objects.requireNonNullElse(descriptionSources, DescriptionSources.NONE);
       ciSentences = Objects.requireNonNullElse(ciSentences, "");
+      reviewLanguage = Objects.requireNonNullElse(reviewLanguage, ReviewLanguage.ENGLISH);
+      purposePaths = purposePaths == null ? List.of() : List.copyOf(purposePaths);
+    }
+
+    /** Inputs with a configured prose language but no separate changed-path listing. */
+    public SummaryInputs(
+        DescriptionSources descriptionSources,
+        String sessionUrl,
+        String commitSha,
+        String ciSentences,
+        String reviewLanguage) {
+      this(descriptionSources, sessionUrl, commitSha, ciSentences, reviewLanguage, List.of());
+    }
+
+    /** Inputs without an explicit review language keep the default English behavior. */
+    public SummaryInputs(
+        DescriptionSources descriptionSources,
+        String sessionUrl,
+        String commitSha,
+        String ciSentences) {
+      this(descriptionSources, sessionUrl, commitSha, ciSentences, ReviewLanguage.ENGLISH);
     }
 
     /** Inputs carrying only footer deep links, with no description sources. */
     public SummaryInputs(String sessionUrl, String commitSha) {
-      this(DescriptionSources.NONE, sessionUrl, commitSha, "");
+      this(DescriptionSources.NONE, sessionUrl, commitSha, "", ReviewLanguage.ENGLISH);
     }
   }
 
@@ -749,7 +778,6 @@ public class PrSummaryGenerator {
             result.findings(),
             sources::echoedBy);
 
-    appendPrPurpose(sb, aiSummary, ciSentences);
     // #1093: every criterion of the one linked issue the round states unmet gets its own line; a
     // line pointing at a finding takes the place of that finding's bullet.
     // #1200: a criterion the review of the diff judged met leaves the list, carried or not.
@@ -778,6 +806,17 @@ public class PrSummaryGenerator {
         descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
             .filter(f -> !criteria.pointed().contains(f))
             .toList();
+    var purposePaths =
+        effectiveInputs.purposePaths().isEmpty()
+            ? changedPaths(changedFiles)
+            : effectiveInputs.purposePaths();
+    var screened =
+        PurposeConformity.screen(
+            aiSummary,
+            !split.unmet().isEmpty() || !gapFindings.isEmpty(),
+            purposePaths,
+            effectiveInputs.reviewLanguage());
+    appendPrPurpose(sb, screened, ciSentences);
     sb.insert(
         underHeading,
         ribbon.render(
@@ -787,7 +826,7 @@ public class PrSummaryGenerator {
                 split.unmet().size() + gapFindings.size(),
                 changedFiles,
                 largePrNudge.overThreshold(filesChanged, additions, deletions),
-                aiSummary == null ? null : aiSummary.prPurpose(),
+                screened == null ? null : screened.prPurpose(),
                 new SummaryRibbon.DiffSize(
                     filesChanged, Math.max(0, additions) + Math.max(0, deletions)))));
     appendDescriptionGaps(sb, split.unmet(), gapFindings, criteria.records());
@@ -1472,6 +1511,11 @@ public class PrSummaryGenerator {
     }
     sb.append("### What this PR does\n");
     sb.append(paragraph).append("\n\n");
+  }
+
+  /** The paths of {@code changedFiles}; none when the caller had no list of them to render. */
+  static List<String> changedPaths(List<ChangedFile> changedFiles) {
+    return changedFiles == null ? List.of() : changedFiles.stream().map(ChangedFile::path).toList();
   }
 
   /**

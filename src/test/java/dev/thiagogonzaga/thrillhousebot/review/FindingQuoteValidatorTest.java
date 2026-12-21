@@ -50,20 +50,29 @@ class FindingQuoteValidatorTest {
       """;
 
   private static ReviewResponse.Finding finding(String suggestionOld) {
-    return new ReviewResponse.Finding(
-        "critical", "high", "src/Main.java", 2, "Title", "Description", suggestionOld, "fixed");
+    return ReviewResponse.Finding.builder()
+        .risk("critical")
+        .confidence("high")
+        .file("src/Main.java")
+        .line(2)
+        .title("Title")
+        .description("Description")
+        .suggestionOld(suggestionOld)
+        .suggestionNew("fixed")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .critical(findings.length)
-            .overallAssessment("assessment")
-            .prPurpose("purpose")
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .critical(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .build())
+        .build();
   }
 
   /**
@@ -207,8 +216,16 @@ class FindingQuoteValidatorTest {
       """;
 
   private static ReviewResponse.Finding findingOn(String file, String suggestionOld) {
-    return new ReviewResponse.Finding(
-        "critical", "high", file, 2, "Title", "Description", suggestionOld, "fixed");
+    return ReviewResponse.Finding.builder()
+        .risk("critical")
+        .confidence("high")
+        .file(file)
+        .line(2)
+        .title("Title")
+        .description("Description")
+        .suggestionOld(suggestionOld)
+        .suggestionNew("fixed")
+        .build();
   }
 
   /**
@@ -300,7 +317,8 @@ class FindingQuoteValidatorTest {
 
   @Test
   void survivesNullSummary() {
-    var response = new ReviewResponse(List.of(finding("not in the diff at all")), List.of(), null);
+    var response =
+        ReviewResponse.builder().findings(List.of(finding("not in the diff at all"))).build();
 
     var result = validator.validate(response, DIFF);
 
@@ -326,15 +344,16 @@ class FindingQuoteValidatorTest {
         ```
         """;
     var finding =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            "src/Test.java",
-            12,
-            "Title",
-            "Description",
-            "assertEquals(1, val);",
-            "assertEquals(2, val);");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("src/Test.java")
+            .line(12)
+            .title("Title")
+            .description("Description")
+            .suggestionOld("assertEquals(1, val);")
+            .suggestionNew("assertEquals(2, val);")
+            .build();
     var response = response(finding);
 
     var result = validator.validate(response, diff);
@@ -395,15 +414,16 @@ class FindingQuoteValidatorTest {
   @MethodSource("uniquelySelectedDuplicateQuotes")
   void uniqueQuoteAmongDuplicatesIsKept(String diff, int line) {
     var finding =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            "src/Test.java",
-            line,
-            "Title",
-            "Description",
-            "assertEquals(1, val);",
-            "assertEquals(2, val);");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("src/Test.java")
+            .line(line)
+            .title("Title")
+            .description("Description")
+            .suggestionOld("assertEquals(1, val);")
+            .suggestionNew("assertEquals(2, val);")
+            .build();
 
     var result = validator.validate(response(finding), diff);
 
@@ -429,8 +449,16 @@ class FindingQuoteValidatorTest {
         """;
     var quote = "stepOne();\nstepTwo();";
     var finding =
-        new ReviewResponse.Finding(
-            "critical", "high", "src/Test.java", 11, "Title", "Description", quote, "replacement");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("src/Test.java")
+            .line(11)
+            .title("Title")
+            .description("Description")
+            .suggestionOld(quote)
+            .suggestionNew("replacement")
+            .build();
     var response = response(finding);
 
     var result = validator.validate(response, diff);
@@ -455,8 +483,16 @@ class FindingQuoteValidatorTest {
         """;
     var quote = "addedOne();\naddedTwo();";
     var finding =
-        new ReviewResponse.Finding(
-            "critical", "high", "src/New.java", 2, "Title", "Description", quote, "replacement");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("src/New.java")
+            .line(2)
+            .title("Title")
+            .description("Description")
+            .suggestionOld(quote)
+            .suggestionNew("replacement")
+            .build();
 
     var result = validator.validate(response(finding), diff);
 
@@ -487,15 +523,16 @@ class FindingQuoteValidatorTest {
         ```
         """;
     var finding =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            "src/Unknown.java",
-            11,
-            "Title",
-            "Description",
-            "doThing();",
-            "doThingElse();");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("src/Unknown.java")
+            .line(11)
+            .title("Title")
+            .description("Description")
+            .suggestionOld("doThing();")
+            .suggestionNew("doThingElse();")
+            .build();
     var response = response(finding);
 
     var result = validator.validate(response, diff);
@@ -520,15 +557,16 @@ class FindingQuoteValidatorTest {
         ```
         """;
     var finding =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            "src/Test.java",
-            1,
-            "Title",
-            "Description",
-            "doThing();",
-            "doThingElse();");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("src/Test.java")
+            .line(1)
+            .title("Title")
+            .description("Description")
+            .suggestionOld("doThing();")
+            .suggestionNew("doThingElse();")
+            .build();
     var response = response(finding);
 
     var result = validator.validate(response, diff);
@@ -560,15 +598,16 @@ class FindingQuoteValidatorTest {
       "return repos.stream().filter(r -> r.owner().equals(accountOwner)).toList();";
 
   private static ReviewResponse.Finding describedFinding(String suggestionOld, String description) {
-    return new ReviewResponse.Finding(
-        "medium",
-        "high",
-        "DashboardAccessChecker.java",
-        221,
-        "Potential NullPointerException when accountOwner is null",
-        description,
-        suggestionOld,
-        "fixed");
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file("DashboardAccessChecker.java")
+        .line(221)
+        .title("Potential NullPointerException when accountOwner is null")
+        .description(description)
+        .suggestionOld(suggestionOld)
+        .suggestionNew("fixed")
+        .build();
   }
 
   /**
@@ -661,15 +700,15 @@ class FindingQuoteValidatorTest {
     // Absent from the diff, and the fix the finding proposes: its suggestion holds the run uncut.
     var proposed =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "high",
-                "DashboardAccessChecker.java",
-                221,
-                "Title",
-                "Use `r.owner().matches(\"c" + marks + "\")` instead.",
-                null,
-                "return r.owner().matches(\"c" + marks + "\");"));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("DashboardAccessChecker.java")
+                .line(221)
+                .title("Title")
+                .description("Use `r.owner().matches(\"c" + marks + "\")` instead.")
+                .suggestionNew("return r.owner().matches(\"c" + marks + "\");")
+                .build());
 
     assertSame(present, validator.validate(present, diff));
     assertSame(wrapped, validator.validate(wrapped, diff));
@@ -764,15 +803,17 @@ class FindingQuoteValidatorTest {
   @Test
   void keepsFindingWhenDescriptionCitesPresentChainWithLiteralParenArgument() {
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "src/Router.java",
-            4,
-            "Title",
-            "It registers via `handlers.put(label(\")\"), fallback).register()` at startup.",
-            "handlers.put(label(\")\"), fallback).register();",
-            "fixed");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("src/Router.java")
+            .line(4)
+            .title("Title")
+            .description(
+                "It registers via `handlers.put(label(\")\"), fallback).register()` at startup.")
+            .suggestionOld("handlers.put(label(\")\"), fallback).register();")
+            .suggestionNew("fixed")
+            .build();
     var response = response(finding);
 
     assertSame(response, validator.validate(response, LITERAL_DIFF));
@@ -796,15 +837,16 @@ class FindingQuoteValidatorTest {
   void keepsFindingWhenDescriptionRestatesItsSuggestionNew(String descriptionTemplate) {
     var fix = "Optional.ofNullable(accountOwner).map(Owner::name).orElse(null)";
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "DashboardAccessChecker.java",
-            221,
-            "Potential NullPointerException when accountOwner is null",
-            descriptionTemplate.formatted(fix),
-            MATCHED_OLD,
-            fix);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("DashboardAccessChecker.java")
+            .line(221)
+            .title("Potential NullPointerException when accountOwner is null")
+            .description(descriptionTemplate.formatted(fix))
+            .suggestionOld(MATCHED_OLD)
+            .suggestionNew(fix)
+            .build();
     var response = response(finding);
 
     assertSame(response, validator.validate(response, DESCRIPTION_DIFF));
@@ -859,15 +901,17 @@ class FindingQuoteValidatorTest {
   @Test
   void keepsFindingWhenPresentChainIsAlsoRestatedInSuggestionNew() {
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "DashboardAccessChecker.java",
-            221,
-            "Potential NullPointerException when accountOwner is null",
-            "`r.owner().equals(accountOwner)` is case-sensitive; `cfg.opts().get()` set the owner.",
-            MATCHED_OLD,
-            "r != null && r.owner().equals(accountOwner)");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("DashboardAccessChecker.java")
+            .line(221)
+            .title("Potential NullPointerException when accountOwner is null")
+            .description(
+                "`r.owner().equals(accountOwner)` is case-sensitive; `cfg.opts().get()` set the owner.")
+            .suggestionOld(MATCHED_OLD)
+            .suggestionNew("r != null && r.owner().equals(accountOwner)")
+            .build();
     var response = response(finding);
 
     assertSame(response, validator.validate(response, DESCRIPTION_DIFF));
@@ -881,15 +925,15 @@ class FindingQuoteValidatorTest {
   @Test
   void demotesPhantomCitationWhenFindingHasNoSuggestionNew() {
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "DashboardAccessChecker.java",
-            221,
-            "Potential NullPointerException when accountOwner is null",
-            "It dereferences `dashboardConfig.accountOwner().orElse(null)` unguarded.",
-            MATCHED_OLD,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("DashboardAccessChecker.java")
+            .line(221)
+            .title("Potential NullPointerException when accountOwner is null")
+            .description("It dereferences `dashboardConfig.accountOwner().orElse(null)` unguarded.")
+            .suggestionOld(MATCHED_OLD)
+            .build();
     var response = response(finding);
 
     var result = validator.validate(response, DESCRIPTION_DIFF);
@@ -920,15 +964,17 @@ class FindingQuoteValidatorTest {
         ```
         """;
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "Wrap.java",
-            4,
-            "Title",
-            "The result of `obj.method().chain(null)` is dereferenced without a guard.",
-            "int unrelated = 1;",
-            "fixed");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("Wrap.java")
+            .line(4)
+            .title("Title")
+            .description(
+                "The result of `obj.method().chain(null)` is dereferenced without a guard.")
+            .suggestionOld("int unrelated = 1;")
+            .suggestionNew("fixed")
+            .build();
     var response = response(finding);
 
     assertSame(response, validator.validate(response, diff));
@@ -954,15 +1000,16 @@ class FindingQuoteValidatorTest {
         ```
         """;
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "Config.java",
-            2,
-            "Title",
-            "The expression `config.value().orElse(\u00A0null)` can return null here.",
-            "return config.value().orElse(null);",
-            "fixed");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("Config.java")
+            .line(2)
+            .title("Title")
+            .description("The expression `config.value().orElse(\u00A0null)` can return null here.")
+            .suggestionOld("return config.value().orElse(null);")
+            .suggestionNew("fixed")
+            .build();
     var response = response(finding);
 
     assertSame(response, validator.validate(response, diff));
@@ -989,15 +1036,16 @@ class FindingQuoteValidatorTest {
         ```
         """;
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "Cache.java",
-            2,
-            "Title",
-            "The entry from `cache.put(\"a b\")` is overwritten on the next call.",
-            "int unrelated = 1;",
-            "fixed");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("Cache.java")
+            .line(2)
+            .title("Title")
+            .description("The entry from `cache.put(\"a b\")` is overwritten on the next call.")
+            .suggestionOld("int unrelated = 1;")
+            .suggestionNew("fixed")
+            .build();
     var response = response(finding);
 
     assertSame(response, validator.validate(response, diff));
@@ -1023,15 +1071,16 @@ class FindingQuoteValidatorTest {
         ```
         """;
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "Foo.java",
-            3,
-            "Title",
-            "The value `config.value().orElse(null)` can be null here.",
-            "int unrelated = 1;",
-            "fixed");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("Foo.java")
+            .line(3)
+            .title("Title")
+            .description("The value `config.value().orElse(null)` can be null here.")
+            .suggestionOld("int unrelated = 1;")
+            .suggestionNew("fixed")
+            .build();
     var response = response(finding);
 
     assertSame(response, validator.validate(response, diff));

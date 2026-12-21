@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
@@ -128,18 +129,38 @@ final class ModelStatusScreen {
     this.prText = DescriptionClaims.text(prText);
   }
 
+  /**
+   * The screen for a review round: the prior findings listed as {@link
+   * FollowUpAnalyzer#priorListing(ReviewContextLoader.ReviewContext, java.util.function.Supplier,
+   * BotIdentity, String)} lists them, judged against {@code lineResolver} and the round's renames.
+   *
+   * @param prText the PR title and description the review call was given, unfenced
+   */
+  static ModelStatusScreen forRound(
+      ReviewContextLoader.ReviewContext ctx,
+      DiffLineResolver lineResolver,
+      BotIdentity botIdentity,
+      String prText) {
+    return new ModelStatusScreen(
+        FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, botIdentity, prText),
+        lineResolver,
+        VerdictBuilder.renameTargets(ctx.files()),
+        prText);
+  }
+
   /** {@code response} with its statuses screened; the same instance when nothing changed. */
   ReviewResponse screen(ReviewResponse response) {
     var screened = screen(response.previousFindingsStatus());
     if (screened.equals(response.previousFindingsStatus())) {
       return response;
     }
-    return new ReviewResponse(
-        response.findings(),
-        screened,
-        response.summary(),
-        response.closedEarlierRound(),
-        response.linkedIssueCriteria());
+    return ReviewResponse.builder()
+        .findings(response.findings())
+        .previousFindingsStatus(screened)
+        .summary(response.summary())
+        .closedEarlierRound(response.closedEarlierRound())
+        .linkedIssueCriteria(response.linkedIssueCriteria())
+        .build();
   }
 
   /**

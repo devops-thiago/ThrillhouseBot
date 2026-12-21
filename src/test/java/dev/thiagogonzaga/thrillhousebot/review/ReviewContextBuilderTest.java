@@ -41,7 +41,12 @@ class ReviewContextBuilderTest {
   private static final Supplier<DiffLineResolver> RESOLVER = () -> new DiffLineResolver(Map.of());
 
   private static FileDiff file(String name) {
-    return new FileDiff(name, "modified", 1, 0, 1, "@@ -1 +1 @@\n+int x = 1;");
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -1 +1 @@\n+int x = 1;")
+        .build();
   }
 
   @Test
@@ -113,15 +118,28 @@ class ReviewContextBuilderTest {
             "base",
             2,
             List.of(
-                new GitHubReviewClient.ReviewResponse(1, "body", "COMMENTED", "sha", user, "n")),
+                GitHubReviewClient.ReviewResponse.builder(1)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(user)
+                    .nodeId("n")
+                    .build()),
             List.of("{}"),
-            List.of(new ReviewResponse(List.of(), List.of(), null)),
+            List.of(ReviewResponse.builder().build()),
             false,
             true,
             "{}",
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    2, null, "a.java", "reply", user, "MEMBER", 1, 1, "sha")),
+                GitHubReviewClient.PullRequestComment.builder(2)
+                    .path("a.java")
+                    .body("reply")
+                    .user(user)
+                    .authorAssociation("MEMBER")
+                    .line(1)
+                    .originalLine(1)
+                    .originalCommitId("sha")
+                    .build()),
             "1. A finding",
             new InstructionsResolver.ResolvedInstructions("Follow style.", ".github/bot.md"),
             new PathScopedInstructions(
@@ -199,7 +217,7 @@ class ReviewContextBuilderTest {
     var original =
         ReviewContext.builder(List.of(file("a.java")), RESOLVER).repoSettings(settings).build();
 
-    var translated = original.withReviewLanguage("pt-BR");
+    var translated = ReviewContexts.inLanguage(original, "pt-BR");
 
     assertEquals("pt-BR", translated.reviewLanguage());
     assertEquals(

@@ -22,7 +22,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
@@ -31,6 +30,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
  * #626: a read issued late in a long review still carries the token resolved at the review's start,
@@ -65,8 +65,12 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt());
     var details =
-        new GitHubPullRequestClient.PullRequestDetails(
-            "t", "b", new GitHubPullRequestClient.Ref("s"), new GitHubPullRequestClient.Ref("m"));
+        GitHubPullRequestClient.PullRequestDetails.builder()
+            .title("t")
+            .body("b")
+            .head(new GitHubPullRequestClient.Ref("s"))
+            .base(new GitHubPullRequestClient.Ref("m"))
+            .build();
     when(client.getPullRequestOnce(DEAD, "json", "o", "r", 7)).thenThrow(badCredentials());
     when(client.getPullRequestOnce(FRESH, "json", "o", "r", 7)).thenReturn(details);
 
@@ -93,8 +97,12 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .getPullRequest(anyString(), anyString(), anyString(), anyString(), anyInt());
     var details =
-        new GitHubPullRequestClient.PullRequestDetails(
-            "t", "b", new GitHubPullRequestClient.Ref("s"), new GitHubPullRequestClient.Ref("m"));
+        GitHubPullRequestClient.PullRequestDetails.builder()
+            .title("t")
+            .body("b")
+            .head(new GitHubPullRequestClient.Ref("s"))
+            .base(new GitHubPullRequestClient.Ref("m"))
+            .build();
     when(client.getPullRequestOnce(FRESH, "json", "o", "r", 7)).thenReturn(details);
 
     assertSame(details, client.getPullRequest(FRESH, "json", "o", "r", 7));
@@ -127,7 +135,14 @@ class GitHubReadTokenRefreshTest {
     doCallRealMethod()
         .when(client)
         .getPullRequestFiles(anyString(), anyString(), anyString(), anyString(), anyInt());
-    var files = List.of(new GitHubPullRequestClient.FileDiff("f", "added", 1, 0, 1, "@@"));
+    var files =
+        List.of(
+            GitHubPullRequestClient.FileDiff.builder("f")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("@@")
+                .build());
     when(client.getPullRequestFilesOnce(DEAD, "json", "o", "r", 7)).thenThrow(badCredentials());
     when(client.getPullRequestFilesOnce(FRESH, "json", "o", "r", 7)).thenReturn(files);
 
@@ -280,7 +295,7 @@ class GitHubReadTokenRefreshTest {
         .when(client)
         .listReviewsPage(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
-    var reviews = List.of(new GitHubReviewClient.ReviewResponse(1L, null, null, null, null));
+    var reviews = List.of(GitHubReviewClient.ReviewResponse.builder(1L).build());
     when(client.listReviewsPageOnce(DEAD, "json", "o", "r", 7, 100, 1)).thenThrow(badCredentials());
     when(client.listReviewsPageOnce(FRESH, "json", "o", "r", 7, 100, 1)).thenReturn(reviews);
 

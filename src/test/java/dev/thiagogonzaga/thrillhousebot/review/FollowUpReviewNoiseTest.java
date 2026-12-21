@@ -46,8 +46,13 @@ import org.mockito.ArgumentCaptor;
 /** #1117: one outcome notification carries optional follow-up counts and closure identity. */
 class FollowUpReviewNoiseTest {
   private static final ReviewResponse.Finding CLOSED =
-      new ReviewResponse.Finding(
-          "medium", "src/Closed.java", 12, "Closed null-check bug", "details", null, null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .file("src/Closed.java")
+          .line(12)
+          .title("Closed null-check bug")
+          .description("details")
+          .build();
   private static final Finding NEW =
       new Finding(
           RiskLevel.MEDIUM,

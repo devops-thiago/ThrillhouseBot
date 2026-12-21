@@ -14,8 +14,8 @@ security limits. To report a vulnerability, see
   Diffs, titles, descriptions, comments, linked issues and CI logs are passed to
   the model as text.
 - Credentials (`GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `AI_API_KEY`,
-  `GITHUB_CLIENT_SECRET`, `NOTIFICATIONS_WEBHOOK_SECRET`) are read from the
-  environment. They are not stored in the database and are not written to logs.
+  `GITHUB_CLIENT_SECRET`, `DASHBOARD_SESSION_KEY`, `NOTIFICATIONS_WEBHOOK_SECRET`) are read from
+  the environment. They are not stored in the database and are not written to logs.
 - Outbound connections to GitHub, the model endpoint and the notification
   webhook use HTTPS by default, with the JDK's certificate and hostname
   verification. A GitHub address that is not `https` stops the start. The
@@ -58,8 +58,23 @@ security limits. To report a vulnerability, see
   cookie cross it in the clear. Keep that link on one host or a private
   network. Dashboard session cookies are marked `Secure`, so the browser must
   reach the dashboard over HTTPS either way.
-- OAuth sessions and some review state live in memory in a single process (see
-  Known limitations in the README). A restart signs dashboard users out.
+- Dashboard sessions and the WebSocket tickets that open live sockets are stored in
+  PostgreSQL. A session row holds the SHA-256 of the opaque session id, the GitHub token
+  AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, the login, avatar URL and display name in
+  clear, and the creation and expiry times; a ticket row holds the SHA-256 of the ticket and the
+  session id inside it, encrypted the same way, with its expiry. The key is required at boot while
+  dashboard OAuth login is enabled, and rotating it signs users out at their next request. Rotate
+  it on every replica together, in one step: a replica that holds a different key reads the
+  sessions encrypted with the other key as signed out, so users bounce between replicas until
+  every replica holds the same key. If the database was down during a logout, the session row
+  stays valid until it expires and the GitHub token is not revoked; the browser no longer holds
+  the cookie, so the signed-in user on that browser cannot use it. A live connection already open
+  for that session, such as another tab, keeps receiving events once the database answers, until
+  the session expires or that tab reloads. The 30-second WebSocket
+  ticket and the 8-hour session expiry are judged by the clock of the replica that reads the
+  row, so replicas need synchronized clocks (NTP): a replica whose clock runs ahead refuses
+  tickets minted elsewhere. Some review state still
+  lives in memory in a single process (see Known limitations in the README).
 - The bot's approval of an earlier commit can stay after a push. It stays
   when the bot did not receive the push event (the bot was down, or the
   delivery failed and was not redelivered); when the repository's account was
@@ -138,6 +153,7 @@ Assets:
   can write reviews, comments, check runs and labels on installed repositories.
   A token minted for work on one repository reaches that repository only.
 - The model API key, which costs money to use.
+- The signed-in users' GitHub tokens (stored encrypted in PostgreSQL).
 - The webhook secret, the OAuth client secret and dashboard session tokens.
 - Review history and cost data in PostgreSQL.
 - Private source code in the diffs the bot reads.
@@ -164,7 +180,7 @@ Attackers considered:
 | Bot to model endpoint | Prompts with untrusted PR text out, model text in | Untrusted text fenced in the prompt, model output parsed as data and verified before posting |
 | Browser to dashboard | OAuth login, session cookie, API calls | HTTPS from the bot's own certificate or from the proxy in front of it, GitHub OAuth with a `state` check, per-request access checks |
 | Bot to notification webhook | Review outcome payload | HTTPS required by default, optional HMAC signature |
-| Bot to PostgreSQL | Review sessions, feedback, learnings, finding state, webhook delivery ids | Hibernate with bound parameters, credentials from the environment |
+| Bot to PostgreSQL | Review sessions, feedback, learnings, finding state, webhook delivery ids, dashboard login sessions | Hibernate with bound parameters, credentials from the environment; a login row holds the SHA-256 of its session id, its GitHub token AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, and the login's profile fields in clear |
 
 ## Secure design principles
 
@@ -194,7 +210,7 @@ Reviews, commands, replies and reactions run on an installation token minted
 for the one repository they concern (`github/GitHubAuthClient`), so a leaked
 token does not open the installation's other repositories. Two paths still use
 installation-wide tokens: the dashboard backfill, which lists an installation's
-repositories, and the GitHub App extension's own client, used to read
+repositories and looks up the commits its stored sessions reviewed, and the GitHub App extension's own client, used to read
 repository settings and instructions, check permissions, read linked issues
 and decide dashboard access.
 
@@ -209,7 +225,16 @@ an event from an installation on any other account is ignored before any work,
 so a public App installed by a stranger never spends the operator's budget. The dashboard refuses a login it
 has never been able to check with GitHub, keeps a known login's last answer for
 at most 30 minutes while GitHub is unreachable, and ends the session when GitHub
-rejects its token.
+rejects its token. Access is refused on every path that saw the rejection: REST
+answers 401, and the live socket closes at its access re-check (every 25
+seconds). On the same replica, the session's other sockets stop receiving events
+at once and are closed at their next access re-check. If the session row cannot be deleted at that moment, it stays until a
+later check of that session deletes it, or until it expires and is purged; there
+is no automatic retry. Another replica learns of the rejection only when its own
+cached answer from GitHub expires: within 5 minutes, or, while that replica
+cannot reach GitHub, it keeps serving the last answer for up to 30 minutes after
+GitHub gave it, plus up to one minute until it asks again, so 31 minutes at most.
+That is the same bound as for detecting a revoked token at all.
 Organization membership is granted only on GitHub's explicit answer. Optional context and outgoing
 notifications are off until enabled, and a manual `/review` needs write access
 to the repository (`webhook/ManualReviewAuthorizer`). That check runs before the
@@ -288,7 +313,7 @@ manager and rotated with a restart, without rebuilding.
 | Prompt injection from PR content | All model-visible external text is wrapped in fences built from a per-call random value and labelled as untrusted data; findings go through a second verification call. The agent-prompt block (`REVIEW_AGENT_PROMPT_ENABLED`, on by default) repeats model text derived from the PR; treat it as untrusted input to any agent it is pasted into | `review/PromptTemplateEscaper`, AGENTS.md "Untrusted data" |
 | Log injection (CWE-117) and secrets in logs (CWE-532) | Model and GitHub text is flattened with `LogSafe.oneLine`, enforced by `LogSafeInvariantTest`; the security scan never repeats a matched secret, and a notification URL is logged as scheme, host and port only | `LogSafe`, `review/SecurityScan`, `notification/` |
 | CSRF on login (CWE-352) | Random OAuth `state` in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, checked on callback | `dashboard/AuthResource` |
-| Guessable session IDs (CWE-330) | 256-bit IDs from `SecureRandom`, 8-hour expiry | `dashboard/DashboardSessionStore` |
+| Guessable session IDs (CWE-330) | 256-bit IDs from `SecureRandom`, 8-hour expiry. Rows are keyed by the SHA-256 of the ID; a pending WebSocket ticket holds the ID encrypted with `DASHBOARD_SESSION_KEY` until it is redeemed or purged, so a database dump alone cannot be replayed as a cookie, and the GitHub token a session holds is AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, bound to the row's own hash | `dashboard/DashboardSessionStore`, `dashboard/SessionCipher` |
 | SQL injection (CWE-89) | Panache and JPQL queries with bound parameters only | `dashboard/`, `review/FindingFeedbackService` |
 | Improper certificate validation (CWE-295) | No custom `TrustManager`, `HostnameVerifier` or trust-all setting; the JDK and Vert.x defaults verify certificates and host names | `config/HttpClientProducer`, `application.properties` |
 | Slow or failing parsers on hostile text (CWE-1333, CWE-400) | The patterns run on a pull request's description and added lines read a bounded stretch of text forward from each place they can start, and an added line over 1,000 characters is not scanned for parser-like code. A word boundary also reads backward over a run of combining marks, so the text is bounded where it comes in: a review holds the pull request's title and description with each such run cut to 30 marks, and CI output and linked-issue text are cut the same way where they are cleaned. Comment and review bodies are cut the same way where they are read from GitHub or from a webhook, and so is the prose of a model's answer once it is parsed, including an answer stored by an earlier round. A finding's file path and suggested code are kept as written, since they are matched against the diff line by line. Ignore and path-scope globs from a repository's settings are matched without backtracking, in time proportional to the glob's length times the path's, and a glob over 500 characters is dropped. A hunk header whose line number fits no `int` opens no hunk instead of failing the review. The screens that look in the model's findings and description gaps for quoted passages, URLs and file names read a run of letters, digits, quotes or punctuation once rather than again from each of its characters; that covers the linked-issue criteria's quoted passages and a quoted word's inflected endings. A finding's redacted anchor line is matched against a line piece by piece, each piece reading only the part of the line it can sit in: a line of any number of redacted values is read once, and one anchor line makes one line be read at most 64 times over and one piece more (two pieces more for an anchor whose marker is read in both of its counts), after which the line is given up and the finding is held as present, not read as gone. That bound is per anchor line and per line read. A search tries the anchor's first line on every line of the file's patch, and on the head file's lines when the patch does not hold the anchor, so one search costs up to that bound for each of those lines; a finding's anchor can hold several lines and is searched for in more than one place in a round. GitHub's repository limits put a single file's diff at 20,000 lines or 500 KB; that figure is from its repository-limits page and is not stated for the REST API's `patch` field. A file name is written into the diff text on one line, so a name holding line breaks cannot write a section header, a fence or a line of code there. Added lines read for risky infrastructure settings, parser-like code and documented configuration keys, and a reply read for a not-useful signal, are matched on a copy cut the same way; no line is skipped for it | `review/HeuristicCodeDetector`, `review/BugFixContextResolver`, `review/LinearGlob`, `review/PatchIndex`, `review/QuotedPassages`, `review/PathMentions`, `review/DescriptionGapScreen`, `review/RedactedAnchor`, `CombiningMarks`, `review/ReviewOrchestrator`, `review/CiFailureContextResolver` |

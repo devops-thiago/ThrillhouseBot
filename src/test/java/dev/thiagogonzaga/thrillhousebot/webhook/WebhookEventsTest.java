@@ -20,12 +20,13 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.AllowedAccounts;
 import dev.thiagogonzaga.thrillhousebot.github.InstallationChange;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.github.RetryBudgets;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ApprovalOnPush;
 import dev.thiagogonzaga.thrillhousebot.review.AutoReviewRateLimiter;
@@ -63,6 +64,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.databind.ObjectMapper;
 
 class WebhookEventsTest {
 
@@ -108,7 +110,7 @@ class WebhookEventsTest {
 
   @Mock private ThrillhouseConfig.FixConfig fixConfig;
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   /** A non-null delivery id; the mocked deduplicator reports it unseen unless a test overrides. */
   private static final String DELIVERY = "00000000-0000-0000-0000-000000000001";
@@ -1308,6 +1310,30 @@ class WebhookEventsTest {
   private WebhookEvents excludingDependencies() {
     return newEvents(
         new ReviewTriggerFilter(false, List.of(), List.of("dependencies"), List.of(), List.of()));
+  }
+
+  /**
+   * #1799: the observers run on the thread that took the delivery, so a read made there keeps its
+   * one attempt on a 5xx instead of waiting a backoff out on that thread. The scope ends with the
+   * delivery.
+   */
+  @Test
+  void aReadOnTheDeliveryThreadDoesNotWaitToRepeatAServerError() {
+    var allowed = new ArrayList<Boolean>();
+    when(labelGate.currentLabels(12345L, "owner", "repo", 1012))
+        .thenAnswer(
+            _ -> {
+              allowed.add(RetryBudgets.serverErrorWaitsAllowed());
+              return Optional.of(List.of("java"));
+            });
+    var body =
+        buildPullRequestPayload("opened", 1012, "owner/repo", "sha1012", "main")
+            .getBytes(StandardCharsets.UTF_8);
+
+    excludingDependencies().routeEvent("pull_request", event("pull_request", DELIVERY, body));
+
+    assertEquals(List.of(false), allowed);
+    assertTrue(RetryBudgets.serverErrorWaitsAllowed());
   }
 
   @Test

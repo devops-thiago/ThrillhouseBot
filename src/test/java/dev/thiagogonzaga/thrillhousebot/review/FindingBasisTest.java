@@ -56,7 +56,14 @@ class FindingBasisTest {
   }
 
   private static ReviewResponse.Finding raised() {
-    return new ReviewResponse.Finding("low", "high", "src/A.java", 10, "Title", "desc", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("low")
+        .confidence("high")
+        .file("src/A.java")
+        .line(10)
+        .title("Title")
+        .description("desc")
+        .build();
   }
 
   private String render(FindingBasis from, Finding finding) {
@@ -521,7 +528,14 @@ class FindingBasisTest {
 
   @Test
   void theDiscardingBasisKeepsNothingAndAFindingWithNoFileIsSkipped() {
-    var nowhere = new ReviewResponse.Finding("low", "high", null, 1, "Title", "d", null, null);
+    var nowhere =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .line(1)
+            .title("Title")
+            .description("d")
+            .build();
 
     FindingBasis.DISCARD.recordOutcome(raised(), "kept by the second pass");
     FindingBasis.DISCARD.shapedByLearning(raised(), 1);

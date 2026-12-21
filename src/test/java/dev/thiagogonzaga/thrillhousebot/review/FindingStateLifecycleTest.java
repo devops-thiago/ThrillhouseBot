@@ -92,15 +92,13 @@ class FindingStateLifecycleTest {
   }
 
   private static GitHubPullRequestClient.PullRequestDetails details(String state) {
-    return new GitHubPullRequestClient.PullRequestDetails(
-        "t",
-        "b",
-        new GitHubPullRequestClient.Ref("h"),
-        new GitHubPullRequestClient.Ref("b"),
-        0,
-        0,
-        0,
-        state);
+    return GitHubPullRequestClient.PullRequestDetails.builder()
+        .title("t")
+        .body("b")
+        .head(new GitHubPullRequestClient.Ref("h"))
+        .base(new GitHubPullRequestClient.Ref("b"))
+        .state(state)
+        .build();
   }
 
   @Test
@@ -123,8 +121,14 @@ class FindingStateLifecycleTest {
     store(SCOPE, PR, "aaaa0002");
     var unchanged =
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "src/A.java", "modified", 1, 1, 2, "", null, "blob"));
+            GitHubPullRequestClient.FileDiff.builder("src/A.java")
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("blob")
+                .build());
 
     var changes =
         states.roundChanges(
@@ -441,15 +445,14 @@ class FindingStateLifecycleTest {
     when(ctx.files())
         .thenReturn(
             List.of(
-                new GitHubPullRequestClient.FileDiff(
-                    "src/A.java",
-                    "modified",
-                    1,
-                    1,
-                    2,
-                    "@@ -1 +1 @@\n-a();\n+b();",
-                    null,
-                    "blob-h")));
+                GitHubPullRequestClient.FileDiff.builder("src/A.java")
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch("@@ -1 +1 @@\n-a();\n+b();")
+                    .sha("blob-h")
+                    .build()));
     when(ctx.lineResolver())
         .thenReturn(new DiffLineResolver(Map.of("src/A.java", "@@ -1 +1 @@\n-a();\n+b();")));
     when(ctx.inlineComments()).thenReturn(List.of());
@@ -470,8 +473,14 @@ class FindingStateLifecycleTest {
 
     var previous =
         List.of(
-            new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
-                "medium", "src/A.java", 1, "B is wrong", "d", "b();", null));
+            dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding.builder()
+                .risk("medium")
+                .file("src/A.java")
+                .line(1)
+                .title("B is wrong")
+                .description("d")
+                .suggestionOld("b();")
+                .build());
     var holds =
         result(List.of(), List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "n")));
     var round2 = states.prepare(request("head2"), context(previous), holds);

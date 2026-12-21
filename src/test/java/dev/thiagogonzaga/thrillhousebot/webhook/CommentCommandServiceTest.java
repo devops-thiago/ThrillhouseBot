@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -50,6 +49,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 class CommentCommandServiceTest {
 
@@ -633,7 +633,8 @@ class CommentCommandServiceTest {
     var botRoot2 = comment(102L, null, "thrillhousebot[bot]");
     var botReply = comment(101L, 100L, "thrillhousebot[bot]");
     var humanRoot = comment(200L, null, "octocat");
-    var authorless = new PullRequestComment(300L, null, "src/Foo.java", "body", null);
+    var authorless =
+        PullRequestComment.builder(300L).path("src/Foo.java").body("body").user(null).build();
     when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(botRoot, botRoot2, botReply, humanRoot, authorless));
     when(reviewThreadService.threadsByRootComment(any(), eq("owner"), eq("repo"), eq(7)))
@@ -1119,7 +1120,11 @@ class CommentCommandServiceTest {
   }
 
   private static PullRequestComment comment(long id, Long inReplyToId, String login) {
-    return new PullRequestComment(
-        id, inReplyToId, "src/Foo.java", "body", new ReviewResponse.User(login));
+    return PullRequestComment.builder(id)
+        .inReplyToId(inReplyToId)
+        .path("src/Foo.java")
+        .body("body")
+        .user(new ReviewResponse.User(login))
+        .build();
   }
 }

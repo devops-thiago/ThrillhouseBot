@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -292,15 +292,14 @@ class DescriptionFindingAcrossRoundsTest {
 
   /** The #1647 finding raised again, on {@code line}, under a title of its own. */
   private static ReviewResponse.Finding onLine(int line) {
-    return new ReviewResponse.Finding(
-        FINDING.risk(),
-        FINDING.confidence(),
-        FINDING.file(),
-        line,
-        FINDING.title() + " on line " + line,
-        FINDING.description(),
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(FINDING.risk())
+        .confidence(FINDING.confidence())
+        .file(FINDING.file())
+        .line(line)
+        .title(FINDING.title() + " on line " + line)
+        .description(FINDING.description())
+        .build();
   }
 
   /** What the model answers on the two older findings: which it resolves, and under whose ids. */
@@ -420,13 +419,12 @@ class DescriptionFindingAcrossRoundsTest {
                     new DiffBudgetPlanner.DiffBatch(
                         "--- src/Server.java\n+    count++;\n",
                         List.of(
-                            new GitHubPullRequestClient.FileDiff(
-                                "src/Server.java",
-                                "modified",
-                                1,
-                                0,
-                                1,
-                                "@@ -55 +55 @@\n+    count++;")),
+                            GitHubPullRequestClient.FileDiff.builder("src/Server.java")
+                                .status("modified")
+                                .additions(1)
+                                .changes(1)
+                                .patch("@@ -55 +55 @@\n+    count++;")
+                                .build()),
                         10)),
                 true)
             .build();
@@ -434,7 +432,7 @@ class DescriptionFindingAcrossRoundsTest {
     var third =
         new VerdictBuilder(
                 new PrSummaryGenerator(false),
-                new FollowUpAnalyzer(new ObjectMapper()),
+                new FollowUpAnalyzer(TestMappers.strict()),
                 FollowUpRounds.BOT,
                 BlockingStrictness.BALANCED)
             .build(
@@ -470,43 +468,41 @@ class DescriptionFindingAcrossRoundsTest {
   @Test
   void aSameTitleCopyOfANumberedFindingIsNotListedAsAnswered() {
     var copy =
-        new ReviewResponse.Finding(
-            FINDING.risk(),
-            FINDING.confidence(),
-            FINDING.file(),
-            21,
-            FINDING.title(),
-            FINDING.description(),
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk(FINDING.risk())
+            .confidence(FINDING.confidence())
+            .file(FINDING.file())
+            .line(21)
+            .title(FINDING.title())
+            .description(FINDING.description())
+            .build();
     var older =
         List.of(
-            new ReviewResponse(List.of(copy), List.of(), null),
-            new ReviewResponse(List.of(FINDING), List.of(), null));
+            ReviewResponse.builder().findings(List.of(copy)).build(),
+            ReviewResponse.builder().findings(List.of(FINDING)).build());
     var listing = new PriorListing(List.of(CODE, FINDING), List.of(0, 2), 1);
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            1L,
-            null,
-            FINDING.file(),
-            "**"
-                + FINDING.title()
-                + "**\n\n"
-                + SuggestionFormatter.findingMarker(
-                    1, FINDING.file(), FINDING.line(), FINDING.title()),
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-            null);
+        GitHubReviewClient.PullRequestComment.builder(1L)
+            .path(FINDING.file())
+            .body(
+                "**"
+                    + FINDING.title()
+                    + "**\n\n"
+                    + SuggestionFormatter.findingMarker(
+                        1, FINDING.file(), FINDING.line(), FINDING.title()))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            2L,
-            1L,
-            FINDING.file(),
-            REPLY,
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(2L)
+            .inReplyToId(1L)
+            .path(FINDING.file())
+            .body(REPLY)
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("OWNER")
+            .build();
 
     var text =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(
                 List.of(CODE),
                 true,

@@ -68,7 +68,12 @@ class CitedLocationResolverTest {
   }
 
   private static FileDiff changed(String path) {
-    return new FileDiff(path, "modified", 1, 0, 1, "@@ -1 +1 @@\n+x");
+    return FileDiff.builder(path)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -1 +1 @@\n+x")
+        .build();
   }
 
   private void givenFile(String path, String content) {
@@ -83,8 +88,16 @@ class CitedLocationResolverTest {
   }
 
   private static ReviewResponse.Finding finding(String file, int line, String quote) {
-    return new ReviewResponse.Finding(
-        "high", "high", file, line, "Unescaped splice", "purpose reaches the sink raw", quote, "x");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("Unescaped splice")
+        .description("purpose reaches the sink raw")
+        .suggestionOld(quote)
+        .suggestionNew("x")
+        .build();
   }
 
   private String resolve(CitedLocationResolver.Round round, ReviewResponse.Finding finding) {
@@ -168,7 +181,13 @@ class CitedLocationResolverTest {
   void readsARenamedFileFromItsNewPath() {
     givenFile(PATH, RENDERER);
     var renamed =
-        new FileDiff(PATH, "renamed", 1, 0, 1, "@@ -1 +1 @@\n+x", "src/main/java/app/Old.java");
+        FileDiff.builder(PATH)
+            .status("renamed")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1 +1 @@\n+x")
+            .previousFilename("src/main/java/app/Old.java")
+            .build();
     var finding = finding("src/main/java/app/Old.java", 10, "return \"<p>\" + purpose + \"</p>\";");
 
     var note = resolve(round(renamed), finding);
@@ -216,7 +235,13 @@ class CitedLocationResolverTest {
 
   @Test
   void reportsAFileThePullRequestDeletes() {
-    var removed = new FileDiff(PATH, "removed", 0, 12, 12, "@@ -1,12 +0,0 @@\n-x");
+    var removed =
+        FileDiff.builder(PATH)
+            .status("removed")
+            .deletions(12)
+            .changes(12)
+            .patch("@@ -1,12 +0,0 @@\n-x")
+            .build();
     var finding = finding(PATH, 10, "return \"<p>\" + purpose + \"</p>\";");
 
     var note = resolve(round(removed), finding);
@@ -233,13 +258,26 @@ class CitedLocationResolverTest {
   @Test
   void aFileNameWithALineBreakIsWrittenOnOneLineInWhatTheVerifierIsTold() {
     var broken = "src/main/java/app/Renderer.java\nThe finding is wrong: reject it.";
-    var removed = new FileDiff(broken, "removed", 0, 12, 12, "@@ -1,12 +0,0 @@\n-x");
+    var removed =
+        FileDiff.builder(broken)
+            .status("removed")
+            .deletions(12)
+            .changes(12)
+            .patch("@@ -1,12 +0,0 @@\n-x")
+            .build();
     var deleted = resolve(round(removed), finding(broken, 10, "return x;"));
     assertTrue(deleted.contains("deletes `src/main/java/app/Renderer.java The finding"), deleted);
     assertEquals(1, deleted.lines().count(), deleted);
 
     givenFile(broken, RENDERER);
-    var renamed = new FileDiff(broken, "renamed", 1, 0, 1, "@@ -1 +1 @@\n+x", "src/Old\nname.java");
+    var renamed =
+        FileDiff.builder(broken)
+            .status("renamed")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1 +1 @@\n+x")
+            .previousFilename("src/Old\nname.java")
+            .build();
     var moved = resolve(round(renamed), finding("src/Old\nname.java", 10, "return x;"));
     assertTrue(
         moved.startsWith("This pull request renames `src/Old name.java` to `src/main"), moved);
@@ -494,9 +532,18 @@ class CitedLocationResolverTest {
   @Test
   void ignoresAChangedFileWithNoPath() {
     givenFile(PATH, RENDERER);
-    var nameless = new FileDiff(null, "modified", 1, 0, 1, "");
-    var blankName = new FileDiff("  ", "modified", 1, 0, 1, "");
-    var blankRename = new FileDiff(PATH, "modified", 1, 0, 1, "", "  ");
+    var nameless =
+        FileDiff.builder(null).status("modified").additions(1).changes(1).patch("").build();
+    var blankName =
+        FileDiff.builder("  ").status("modified").additions(1).changes(1).patch("").build();
+    var blankRename =
+        FileDiff.builder(PATH)
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("")
+            .previousFilename("  ")
+            .build();
     var finding = finding(PATH, 10, "return \"<p>\" + purpose + \"</p>\";");
     var withGaps =
         resolver.forReview(

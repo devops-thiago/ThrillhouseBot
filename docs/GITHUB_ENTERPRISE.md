@@ -80,6 +80,16 @@ an `https` address with no user name or password, the rule the bot applies to
 `.env`. It does the same for an option it does not know and for one given
 without a value, so a mistyped `--github-url` is not dropped silently.
 
+The script also writes a new random `DASHBOARD_SESSION_KEY`, which dashboard
+sign-in needs, and writes `GITHUB_BOT_LOGINS=<slug>[bot]` whenever the converted
+app's `slug` differs from the defaults (`thrillhousebot`, `thrillhouse-bot`),
+refusing a malformed `slug` without writing `.env`. `--host` sets
+`DASHBOARD_URL` and accepts a bare host name or an explicit `https://` address
+(plain `http://` is accepted only for loopback hosts `localhost`, `127.0.0.1`
+and `[::1]`, which also default to `http://` when given without a scheme). The
+script overwrites an existing `.env`, so running it again on a
+bot in use rotates the key and signs every dashboard user out.
+
 ## What each credential is for
 
 | Setting | Used for | Needed |
@@ -87,6 +97,7 @@ without a value, so a mistyped `--github-url` is not dropped silently.
 | `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY` | The calls the bot makes as the app. The private key also keys the hidden marker a secret-scan finding carries | Always |
 | `GITHUB_WEBHOOK_SECRET` | Checking the signature of each delivery | Always |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Dashboard sign-in only: starting it, exchanging the code and revoking the token at sign-out | Only for the dashboard |
+| `DASHBOARD_SESSION_KEY` | Encrypting, in the database, the GitHub token each dashboard sign-in holds | Only for the dashboard |
 
 Leave both client settings unset to run without the dashboard. Reviews and
 commands do not use them.
@@ -109,8 +120,11 @@ with your enterprise administrator.
 ## Tell the bot its login
 
 App names are unique across a GitHub, so on `github.com` your app will probably
-not get the slug the bot expects by default. The slug is the last part of the
-app's public page address, shown in its settings.
+not get the slug the bot expects by default. If you generated `.env` with
+`scripts/GenEnv.java`, it already wrote `GITHUB_BOT_LOGINS=<slug>[bot]` for a
+non-default slug — edit that existing line rather than adding a second one. If
+you created `.env` by hand, add it using the slug from the app's public page
+address in its settings:
 
 ```bash
 GITHUB_BOT_LOGINS=<slug>[bot]

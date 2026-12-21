@@ -27,7 +27,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -106,7 +106,15 @@ final class BotNameReplies {
       new Finding(RiskLevel.MEDIUM, Confidence.LOW, FILE, 3, "Check me", "d", null, null);
 
   private static final List<ReviewResponse.Finding> EARLIER =
-      List.of(new ReviewResponse.Finding("high", "high", FILE, 5, "Old leak", "d", null, null));
+      List.of(
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file(FILE)
+              .line(5)
+              .title("Old leak")
+              .description("d")
+              .build());
 
   private static final ReviewLearningService.LearningView LEARNING =
       new ReviewLearningService.LearningView(
@@ -189,7 +197,7 @@ final class BotNameReplies {
                 1L, new ReviewThreadService.ThreadRef("T1", false),
                 2L, new ReviewThreadService.ThreadRef("T2", false)));
     when(commands.threads().resolve(any(), eq("T1"))).thenReturn(true);
-    var refusal = new ObjectMapper().createArrayNode();
+    var refusal = TestMappers.strict().createArrayNode();
     refusal.addObject().put("message", "Resource not accessible by integration");
     when(commands.threads().resolve(any(), eq("T2")))
         .thenReturn(false)
@@ -338,6 +346,8 @@ final class BotNameReplies {
         MaintainerReplyService.clearDirectiveUnauthorizedAck(identity),
         MaintainerReplyService.declineDirectiveNoLocatorAck(identity),
         MaintainerReplyService.declineDirectiveUnauthorizedAck(identity),
+        MaintainerReplyService.mixedDirectiveNoLocatorAck(identity),
+        MaintainerReplyService.mixedDirectiveUnauthorizedAck(identity),
         ReviewPublisher.clearedThreadReply(identity),
         FollowUpAnalyzer.conversationClearedNote(identity),
         FollowUpAnalyzer.conversationDeclinedNote(identity),
@@ -486,7 +496,12 @@ final class BotNameReplies {
     var batched = mock(GitHubReviewClient.class);
     when(batched.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(
-            new GitHubReviewClient.ReviewResponse(9L, "", "PENDING", "sha2", null, "PRR_9"));
+            GitHubReviewClient.ReviewResponse.builder(9L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha2")
+                .nodeId("PRR_9")
+                .build());
     when(batched.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
         .thenThrow(new WebApplicationException(422));
     var threads = mock(ReviewThreadService.class);
@@ -556,22 +571,23 @@ final class BotNameReplies {
 
   /** A thread's root comment by {@code login}, which names a finding. */
   private static GitHubReviewClient.PullRequestComment threadRoot(long id, String login) {
-    return new GitHubReviewClient.PullRequestComment(
-        id,
-        null,
-        FILE,
-        "**🔴 HIGH — Unchecked cast**\n\nThe cast can fail.",
-        new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .path(FILE)
+        .body("**🔴 HIGH — Unchecked cast**\n\nThe cast can fail.")
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** An open pull request whose head branch is in {@code headRepository}. */
   private static GitHubPullRequestClient.PullRequestDetails pullRequest(String headRepository) {
-    return new GitHubPullRequestClient.PullRequestDetails(
-        "Title",
-        "Body",
-        new GitHubPullRequestClient.Ref(
-            "sha2", "feature", new GitHubPullRequestClient.RefRepo(headRepository)),
-        new GitHubPullRequestClient.Ref("sha1", "main"));
+    return GitHubPullRequestClient.PullRequestDetails.builder()
+        .title("Title")
+        .body("Body")
+        .head(
+            new GitHubPullRequestClient.Ref(
+                "sha2", "feature", new GitHubPullRequestClient.RefRepo(headRepository)))
+        .base(new GitHubPullRequestClient.Ref("sha1", "main"))
+        .build();
   }
 
   private static ReviewPublisher.PostReviewRequest request(
@@ -587,8 +603,12 @@ final class BotNameReplies {
   }
 
   private static GitHubReviewClient.ReviewResponse approval(long id, String sha, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", "APPROVED", sha, new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state("APPROVED")
+        .commitId(sha)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** A publisher for {@code identity} that opens at most {@code maxComments} inline threads. */

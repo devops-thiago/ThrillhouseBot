@@ -19,6 +19,7 @@ import static dev.thiagogonzaga.thrillhousebot.review.ai.AiResults.aiOk;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -27,8 +28,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -161,9 +162,8 @@ class PurposeLeadTest {
         ReviewSession.create(TestScopes.scope("owner/repo"), "owner/repo", 1, "Round 20", "sha");
     session.id = 42L;
     when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
-    when(aiReviewService.review(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
+    when(aiReviewService.review(any(), any())).thenReturn(ReviewResponse.builder().build());
     when(findingVerification.verify(anyLong(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(1));
     when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
@@ -290,7 +290,7 @@ class PurposeLeadTest {
     var partial =
         "{\"findings\":[],\"summary\":{\"total_findings\":0,\"critical\":0,\"high\":0,"
             + "\"medium\":0,\"low\":0,\"overall_assessment\":\"Solid.\",\"pr_purpose\":"
-            + new ObjectMapper().writeValueAsString(PURPOSE_293)
+            + TestMappers.strict().writeValueAsString(PURPOSE_293)
             + ",\"description_gaps\":[]},\"previous_findings_status\":[{\"id\":7";
     when(aiReviewService.summarize(any(), any()))
         .thenThrow(new AiResponseTruncatedException("finish_reason=length", partial, true));
@@ -443,6 +443,30 @@ class PurposeLeadTest {
     assertEquals(purpose, english.prPurpose());
   }
 
+  /**
+   * The renderer screens the purpose it renders and holds the changed files as paths, so the lead
+   * is computed from those (#1629).
+   */
+  @Test
+  void aLeadCanBeComputedFromTheChangedFilesPaths() {
+    var answer = answer("It adds a cache.");
+
+    assertEquals(
+        "This pull request changes files under src/. It adds a cache.",
+        PurposeLead.openedFromPaths(answer, true, List.of("src/a.c")).prPurpose());
+    assertEquals(
+        "This pull request changes files under src/.\n\n- It drops a flag.",
+        PurposeLead.openedFromPaths(answer("- It drops a flag."), true, List.of("src/a.c"))
+            .prPurpose());
+    assertEquals(
+        PurposeLead.GENERIC + " It adds a cache.",
+        PurposeLead.openedFromPaths(answer, true, List.of()).prPurpose());
+    assertSame(answer, PurposeLead.openedFromPaths(answer, false, List.of("src/a.c")));
+    assertNull(PurposeLead.openedFromPaths(null, true, List.of("src/a.c")));
+    var blank = answer(" ");
+    assertSame(blank, PurposeLead.openedFromPaths(blank, true, List.of("src/a.c")));
+  }
+
   /** The lines {@link PurposeLead} logs during a test. */
   private CapturedLog pipelineLog;
 
@@ -454,7 +478,7 @@ class PurposeLeadTest {
   private ReviewResponse.Summary summaryAfter(
       ReviewResponse.Summary answer, ReviewContextLoader.ReviewContext ctx, boolean checked) {
     when(aiReviewService.summarize(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), answer));
+        .thenReturn(ReviewResponse.builder().summary(answer).build());
     var verification = checked ? checkOn() : SummaryVerificationService.disabled();
     return pipeline(verification)
         .run(session, inputs(), ctx, plan(), new DiffLineResolver(Map.of()), ReviewEvidence.NONE)
@@ -471,7 +495,7 @@ class PurposeLeadTest {
     return new SummaryVerificationService(
         verifier,
         config,
-        new ObjectMapper(),
+        TestMappers.strict(),
         tokenLedger,
         TestResponseCaps.defaults(),
         new TokenCounter());
@@ -487,7 +511,7 @@ class PurposeLeadTest {
     var followUp = mock(FollowUpAnalyzer.class);
     when(followUp.dropRepliedDuplicates(any(), any(), any(), any(), any(), any()))
         .thenAnswer(inv -> inv.getArgument(0));
-    return new FindingPipeline(
+    return FindingPipelines.of(
         aiReviewService,
         FindingScreens.of(
             quoteValidator,
@@ -499,12 +523,12 @@ class PurposeLeadTest {
             new TokenCounter()),
         deduplicator,
         followUp,
-        new ObjectMapper(),
+        TestMappers.strict(),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         budgetPlanner,
         new TokenCounter(),
         tokenLedger,
-        new TruncatedResponseSalvager(new ObjectMapper()),
+        new TruncatedResponseSalvager(TestMappers.strict()),
         ReviewDimensionRouter.disabled(),
         SecurityScan.disabled(),
         verification,
@@ -522,7 +546,13 @@ class PurposeLeadTest {
   }
 
   private static DiffBudgetPlanner.BudgetPlan plan() {
-    var file = new FileDiff("zig/src/main.zig", "modified", 3, 0, 3, "@@ -1 +1 @@\n+x\n");
+    var file =
+        FileDiff.builder("zig/src/main.zig")
+            .status("modified")
+            .additions(3)
+            .changes(3)
+            .patch("@@ -1 +1 @@\n+x\n")
+            .build();
     return DiffBudgetPlanner.BudgetPlan.builder(
             List.of(new DiffBudgetPlanner.DiffBatch("### zig/src/main.zig\n", List.of(file), 10)),
             true)
@@ -531,7 +561,14 @@ class PurposeLeadTest {
 
   private static List<FileDiff> files(String... paths) {
     return Stream.of(paths)
-        .map(path -> new FileDiff(path, "added", 5, 0, 5, "@@ -0,0 +1 @@\n+x\n"))
+        .map(
+            path ->
+                FileDiff.builder(path)
+                    .status("added")
+                    .additions(5)
+                    .changes(5)
+                    .patch("@@ -0,0 +1 @@\n+x\n")
+                    .build())
         .toList();
   }
 
@@ -543,7 +580,7 @@ class PurposeLeadTest {
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {
-    return new ReviewResponse(List.of(), List.of(), summary);
+    return ReviewResponse.builder().summary(summary).build();
   }
 
   /** A context over {@code files}; {@code sameHead} when the previous round reviewed this head. */
@@ -574,14 +611,14 @@ class PurposeLeadTest {
     var builder =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
-            new FollowUpAnalyzer(new ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             FollowUpRounds.BOT,
             BlockingStrictness.BALANCED);
     var ctx = new FollowUpRounds(BlockingStrictness.BALANCED).context(List.of());
     return builder
         .build(
             ctx,
-            new ReviewResponse(List.of(), List.of(), summary),
+            ReviewResponse.builder().summary(summary).build(),
             new CiStatusEvaluator.CiEvaluation(List.of(), false),
             plan(),
             "",

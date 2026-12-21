@@ -58,14 +58,27 @@ class PostReviewRequestBuilderTest {
         RESULT,
         RESOLVER,
         true,
-        List.of(new ReviewResponse.Finding("high", "f", 1, "t", "d", null, null)),
+        List.of(
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .file("f")
+                .line(1)
+                .title("t")
+                .description("d")
+                .build()),
         "delta",
-        List.of(new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha", null)),
+        List.of(
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body("")
+                .state("APPROVED")
+                .commitId("sha")
+                .build()),
         BASIS,
         true,
         InlineComments.UNREAD,
         PROVENANCE,
-        false);
+        false,
+        true);
   }
 
   @Test
@@ -89,7 +102,8 @@ class PostReviewRequestBuilderTest {
             false,
             InlineComments.NONE,
             InlineFindingThreads.NO_PROVENANCE,
-            true),
+            true,
+            false),
         built);
   }
 

@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -45,15 +45,15 @@ class FollowUpAnalyzerLearningsTest {
   static final String NESTED_TITLE = "renderThread misses deeper nested replies";
 
   static final ReviewResponse.Finding NESTED =
-      new ReviewResponse.Finding(
-          "medium",
-          "medium",
-          NESTED_FILE,
-          156,
-          NESTED_TITLE,
-          "renderThread only renders direct replies to the root; a reply to a reply is dropped.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("medium")
+          .file(NESTED_FILE)
+          .line(156)
+          .title(NESTED_TITLE)
+          .description(
+              "renderThread only renders direct replies to the root; a reply to a reply is dropped.")
+          .build();
 
   static final String FLAT_THREADS =
       "Not changing this — GitHub PR review threads are flat: every reply's in_reply_to_id is the"
@@ -68,16 +68,16 @@ class FollowUpAnalyzerLearningsTest {
       "Race condition in pause() can cause a UniqueConstraint violation under concurrent webhooks";
 
   static final ReviewResponse.Finding RACE =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          PAUSE_FILE,
-          60,
-          RACE_TITLE,
-          "pause() checks for an existing PausedPr and then inserts one; two deliveries can both"
-              + " pass the check before either inserts.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(PAUSE_FILE)
+          .line(60)
+          .title(RACE_TITLE)
+          .description(
+              "pause() checks for an existing PausedPr and then inserts one; two deliveries can both"
+                  + " pass the check before either inserts.")
+          .build();
 
   static final String ASYNC_AFTER_ACK =
       "Not changed — pause() is only ever called from the /pause command path, which runs"
@@ -99,12 +99,17 @@ class FollowUpAnalyzerLearningsTest {
       +    executor.execute(() -> execute(ctx));
       """;
 
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyTo, String path, String body, String author, String association) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, inReplyTo, path, body, new GitHubReviewClient.ReviewResponse.User(author), association);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyTo)
+        .path(path)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(author))
+        .authorAssociation(association)
+        .build();
   }
 
   /** A bot thread on {@code finding} with the given maintainer replies. */
@@ -234,7 +239,12 @@ class FollowUpAnalyzerLearningsTest {
     comments.add(comment(503L, 500L, NESTED_FILE, "  ", "maintainer", "MEMBER"));
     comments.add(comment(505L, 500L, NESTED_FILE, null, "maintainer", "MEMBER"));
     comments.add(
-        new GitHubReviewClient.PullRequestComment(504L, 500L, NESTED_FILE, FLAT_THREADS, null));
+        GitHubReviewClient.PullRequestComment.builder(504L)
+            .inReplyToId(500L)
+            .path(NESTED_FILE)
+            .body(FLAT_THREADS)
+            .user(null)
+            .build());
 
     var surviving =
         analyzer.survivingDeclines(
@@ -285,7 +295,7 @@ class FollowUpAnalyzerLearningsTest {
   @Test
   void aConversationDirectiveNamingAnotherFindingIsNotItsReason() {
     var other = "@thrillhousebot declined `" + PAUSE_FILE + ":60` — " + RACE_TITLE + "\n\nNo.";
-    var titleless = new ReviewResponse.Finding("low", NESTED_FILE, 3, null, null, null, null);
+    var titleless = ReviewResponse.Finding.builder().risk("low").file(NESTED_FILE).line(3).build();
 
     assertTrue(
         analyzer
@@ -319,8 +329,14 @@ class FollowUpAnalyzerLearningsTest {
 
   @Test
   void aJustifiedWithNoMaintainerTextBehindItIsNotRemembered() {
-    var noAnchor = new ReviewResponse.Finding("low", null, 3, null, null, null, null);
-    var noFile = new ReviewResponse.Finding("low", null, 3, NESTED_TITLE, "d", null, null);
+    var noAnchor = ReviewResponse.Finding.builder().risk("low").line(3).build();
+    var noFile =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .line(3)
+            .title(NESTED_TITLE)
+            .description("d")
+            .build();
 
     assertTrue(
         analyzer
@@ -349,7 +365,7 @@ class FollowUpAnalyzerLearningsTest {
   @Test
   void nothingIsRememberedWhenTheRecheckDidNotRun() {
     var comments = thread(NESTED, 500L, FLAT_THREADS);
-    var recheckOff = new FollowUpAnalyzer(new ObjectMapper(), false);
+    var recheckOff = new FollowUpAnalyzer(TestMappers.strict(), false);
 
     assertTrue(
         recheckOff
@@ -465,15 +481,15 @@ class FollowUpAnalyzerLearningsTest {
   @Test
   void aRaceDescribedWithoutConcurrencyWordsIsStillNotRemembered() {
     var doubleInsert =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            PAUSE_FILE,
-            60,
-            "pause() double-inserts PausedPr and violates the unique constraint on redelivery",
-            "Two deliveries both pass the existence check.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(PAUSE_FILE)
+            .line(60)
+            .title(
+                "pause() double-inserts PausedPr and violates the unique constraint on redelivery")
+            .description("Two deliveries both pass the existence check.")
+            .build();
 
     var surviving =
         analyzer.survivingDeclines(

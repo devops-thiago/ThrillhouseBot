@@ -124,11 +124,12 @@ final class DeclineLearningGuard {
       }
     }
     return changed
-        ? new ReviewResponse(
-            kept,
-            response.previousFindingsStatus(),
-            FindingVerificationService.recount(response.summary(), kept),
-            response.closedEarlierRound())
+        ? ReviewResponse.builder()
+            .findings(kept)
+            .previousFindingsStatus(response.previousFindingsStatus())
+            .summary(FindingVerificationService.recount(response.summary(), kept))
+            .closedEarlierRound(response.closedEarlierRound())
+            .build()
         : response;
   }
 
@@ -177,15 +178,13 @@ final class DeclineLearningGuard {
       return false;
     if (!statesSupportedPolicy(learning.text())) return false;
     return SeverityCalibrator.isMutableExternalReference(
-        new ReviewResponse.Finding(
-            learning.findingRisk(),
-            "low",
-            learning.path(),
-            0,
-            learning.findingTitle(),
-            "",
-            null,
-            null));
+        ReviewResponse.Finding.builder()
+            .risk(learning.findingRisk())
+            .confidence("low")
+            .file(learning.path())
+            .title(learning.findingTitle())
+            .description("")
+            .build());
   }
 
   /** Whole recognized forms only: a prefix cannot establish an unknown qualifier or premise. */

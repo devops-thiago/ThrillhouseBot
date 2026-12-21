@@ -64,10 +64,11 @@ public class FindingDeduplicator {
       }
       merged.add(merge(cluster));
     }
-    return new ReviewResponse(
-        merged,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), merged));
+    return ReviewResponse.builder()
+        .findings(merged)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), merged))
+        .build();
   }
 
   private static List<List<ReviewResponse.Finding>> cluster(List<ReviewResponse.Finding> findings) {
@@ -143,8 +144,9 @@ public class FindingDeduplicator {
    * has fewer than {@link #MIN_CONTENT_TOKENS} content words, too few to measure.
    */
   static double contentWordOverlap(ReviewResponse.Finding a, ReviewResponse.Finding b) {
-    Set<String> wordsA = contentWords(a);
-    Set<String> wordsB = contentWords(b);
+    var stopwords = stopwordsFor(a, b);
+    Set<String> wordsA = contentWords(a, stopwords);
+    Set<String> wordsB = contentWords(b, stopwords);
     return measurable(wordsA, wordsB) ? coefficient(wordsA, wordsB) : 0.0;
   }
 
@@ -165,25 +167,50 @@ public class FindingDeduplicator {
    *       (71 content words). Kept, it is a second finding, which can be seen and answered.
    * </ul>
    *
-   * <p>The stop words are English only. A finding written in Portuguese ({@code review.language:
-   * pt-BR}) keeps its function words ("que", "com", "como", "para") as content words, so two
-   * different Portuguese findings that share their phrasing still read as one.
+   * <p>The English stop words only pick the arm: how many content words a side has under them
+   * routes a pair to the content-word arm or the token arm, as before #1774, so a Portuguese
+   * finding that loses its function words to the Portuguese list is not sent into the raw token
+   * overlap, which counts those words again. Inside the content-word arm a pair is measured with
+   * the stop words of its language and needs {@link #MIN_CONTENT_TOKENS} content words on each side
+   * under them, the rule {@link #contentWordOverlap} applies too, so that a pair left with too few
+   * of them is kept, and two different findings that share only their phrasing are not one claim.
    */
   static boolean sharesContent(ReviewResponse.Finding a, ReviewResponse.Finding b) {
-    Set<String> wordsA = contentWords(a);
-    Set<String> wordsB = contentWords(b);
-    var enoughA = wordsA.size() >= MIN_CONTENT_TOKENS;
-    var enoughB = wordsB.size() >= MIN_CONTENT_TOKENS;
+    var enoughA =
+        contentWords(a, SummarySurfaceDeduplicator.STOPWORDS).size() >= MIN_CONTENT_TOKENS;
+    var enoughB =
+        contentWords(b, SummarySurfaceDeduplicator.STOPWORDS).size() >= MIN_CONTENT_TOKENS;
     if (enoughA != enoughB) {
       return false;
     }
-    return enoughA
-        ? coefficient(wordsA, wordsB) >= CONTENT_WORD_OVERLAP_THRESHOLD
-        : contentOverlap(a, b) >= CONTENT_OVERLAP_THRESHOLD;
+    if (!enoughA) {
+      return contentOverlap(a, b) >= CONTENT_OVERLAP_THRESHOLD;
+    }
+    var stopwords = stopwordsFor(a, b);
+    Set<String> wordsA = contentWords(a, stopwords);
+    Set<String> wordsB = contentWords(b, stopwords);
+    return measurable(wordsA, wordsB)
+        && coefficient(wordsA, wordsB) >= CONTENT_WORD_OVERLAP_THRESHOLD;
   }
 
-  private static Set<String> contentWords(ReviewResponse.Finding f) {
-    return SummarySurfaceDeduplicator.claim(combinedText(f)).wordSet();
+  /**
+   * The stop words a pair of findings is measured with: the Portuguese ones too when either reads
+   * as Portuguese. Each finding is told by {@link ProseLanguage} on its own text, since the review
+   * language does not reach these static comparisons; a pair of English findings is measured as
+   * before.
+   */
+  private static Set<String> stopwordsFor(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    return isPortuguese(a) || isPortuguese(b)
+        ? SummarySurfaceDeduplicator.PORTUGUESE_STOPWORDS
+        : SummarySurfaceDeduplicator.STOPWORDS;
+  }
+
+  private static boolean isPortuguese(ReviewResponse.Finding f) {
+    return ProseLanguage.of(combinedText(f)) == ProseLanguage.PORTUGUESE;
+  }
+
+  private static Set<String> contentWords(ReviewResponse.Finding f, Set<String> stopwords) {
+    return SummarySurfaceDeduplicator.claim(combinedText(f), stopwords).wordSet();
   }
 
   private static boolean measurable(Set<String> words, Set<String> otherWords) {

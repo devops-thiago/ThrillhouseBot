@@ -15,7 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.HeaderParam;
@@ -25,6 +24,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.util.Map;
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Minimal GitHub GraphQL access for the operations the REST API does not expose — resolving review
@@ -42,13 +42,24 @@ public interface GitHubGraphQLClient {
   JsonNode executeOnce(@HeaderParam("Authorization") String auth, GraphQLRequest request);
 
   /**
-   * Runs a GraphQL operation, minting a fresh installation token and repeating the call once when
-   * GitHub rejects the credential (#626). Thread resolution runs at the very end of a review —
-   * exactly where a token read at its start has expired — and a 401 is decided before the operation
-   * runs, so repeating it can neither resolve a thread twice nor skip one.
+   * Runs a GraphQL query, or a mutation that sets a state, minting a fresh installation token and
+   * repeating the call once when GitHub rejects the credential (#626). Thread resolution runs at
+   * the very end of a review — exactly where a token read at its start has expired — and a 401 is
+   * decided before the operation runs, so repeating it can neither resolve a thread twice nor skip
+   * one.
+   *
+   * <p>It is also repeated on a 502, 503, 504 or a 500 with no body ({@link GitHubIdempotentRetry},
+   * #1799), which may have run the operation, so the caller decides whether that is safe; the one
+   * endpoint serves queries and mutations alike. A query is. So is {@code resolveReviewThread}: it
+   * sets a state, so a repeat after a first attempt that landed sets the same state again and
+   * creates nothing; the caller reads the answer's {@code isResolved} either way. A mutation that
+   * creates content, such as {@code addPullRequestReviewThread}, must not come through here: it
+   * runs {@link #executeOnce} inside {@link GitHubWriteRetry#call(String, String,
+   * java.util.function.Function)}, which does not repeat a 5xx. {@code minimizeComment} runs inside
+   * {@link GitHubWriteRetry#callIdempotent}, for its throttle backoff and pacing.
    */
   default JsonNode execute(String auth, GraphQLRequest request) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "GraphQL operation", auth, credential -> executeOnce(credential, request));
   }
 

@@ -291,9 +291,13 @@ class GitHubAppConnectorTest {
 
   @Test
   void anAddressThatIsNotAUriIsReported() throws IOException {
-    var github = github(stub.url() + "/with space", TIMEOUT);
+    // hub4j refuses such an address before it calls a connector, so the connector is called here.
+    var request = mock(GitHubConnectorRequest.class);
+    when(request.url())
+        .thenReturn(BoundedGitHubConnectorTest.notAUri(stub.url() + "/with space/app"));
+    var connector = new GitHubAppConnector(httpClient, TIMEOUT);
 
-    var failure = assertThrows(ProcessingException.class, github::getApp);
+    var failure = assertThrows(ProcessingException.class, () -> connector.send(request));
 
     assertEquals("GitHub App request failed: invalid request URL", failure.getMessage());
   }

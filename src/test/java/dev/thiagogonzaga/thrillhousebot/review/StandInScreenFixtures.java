@@ -52,7 +52,12 @@ final class StandInScreenFixtures {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 
   /** A file the pull request adds, each line ending in {@code eol} before its line feed. */
@@ -61,7 +66,12 @@ final class StandInScreenFixtures {
     for (var line : lines) {
       sb.append('+').append(line).append(eol).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 
   /**
@@ -71,8 +81,15 @@ final class StandInScreenFixtures {
 
   static ReviewResponse.Finding finding(
       String file, int line, String title, String description, String suggestionOld) {
-    return new ReviewResponse.Finding(
-        "high", "medium", file, line, title, description, suggestionOld, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .suggestionOld(suggestionOld)
+        .build();
   }
 
   static DiffLineResolver resolver(FileDiff... files) {
@@ -87,7 +104,7 @@ final class StandInScreenFixtures {
     for (var scan : SCANS) {
       var screened =
           scan.withoutStandInSecrets(
-              new ReviewResponse(List.of(finding), List.of(), null), resolver(files));
+              ReviewResponse.builder().findings(List.of(finding)).build(), resolver(files));
       assertTrue(screened.findings().isEmpty(), finding.title() + " was kept");
     }
   }
@@ -96,7 +113,7 @@ final class StandInScreenFixtures {
     for (var scan : SCANS) {
       var screened =
           scan.withoutStandInSecrets(
-              new ReviewResponse(List.of(finding), List.of(), null), resolver(files));
+              ReviewResponse.builder().findings(List.of(finding)).build(), resolver(files));
       assertEquals(List.of(finding), screened.findings(), finding.title() + " was dropped");
     }
   }
@@ -107,7 +124,7 @@ final class StandInScreenFixtures {
     for (var scan : SCANS) {
       verdicts.add(
           scan.withoutStandInSecrets(
-                  new ReviewResponse(List.of(finding), List.of(), null), resolvers.get())
+                  ReviewResponse.builder().findings(List.of(finding)).build(), resolvers.get())
               .findings()
               .isEmpty());
     }

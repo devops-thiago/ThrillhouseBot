@@ -457,6 +457,7 @@ public class VerdictBuilder {
                 .build()
             : ReviewResult.TruncationDetail.builder()
                 .patchlessFileNames(plan.patchlessFiles())
+                .summaryDegradation(plan.summaryDegradation())
                 .verification(verificationCoverage)
                 .build();
     var omitted =
@@ -601,7 +602,11 @@ public class VerdictBuilder {
         FollowUpAnalyzer.withoutReplaced(
             ctx.previousFindingsList(), effectiveStatuses, replaced, replacedNow);
     var effectiveResponse =
-        new ReviewResponse(aiResponse.findings(), effectiveStatuses, aiResponse.summary());
+        ReviewResponse.builder()
+            .findings(aiResponse.findings())
+            .previousFindingsStatus(effectiveStatuses)
+            .summary(aiResponse.summary())
+            .build();
     // Lazily resolve the shared DiffLineResolver only when the backstop runs — first reviews and
     // other no-context paths never pay for a patch re-parse here (FindingPipeline / postReview
     // still share the same memoized supplier when they need it).
@@ -688,7 +693,9 @@ public class VerdictBuilder {
                     .build(),
                 inputs.sessionUrl(),
                 inputs.commitSha(),
-                ""),
+                "",
+                ctx.reviewLanguage(),
+                ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList()),
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()),
                 checkRunSettings.blockingStrictness())),
@@ -1409,7 +1416,7 @@ public class VerdictBuilder {
             summaryInputs.openPrevious(),
             summaryInputs.checkRunSettings().blockingStrictness());
     var outstanding = open.listed();
-    ReviewState state =
+    var state =
         ReviewState.fromFindings(
             outstanding, summaryInputs.checkRunSettings().blockingStrictness());
     // #645: count the outstanding findings whose severity cleared the mode's bar but whose
@@ -1460,7 +1467,9 @@ public class VerdictBuilder {
             prSummaryInputs.descriptionSources(),
             prSummaryInputs.sessionUrl(),
             prSummaryInputs.commitSha(),
-            overview.ciSentences());
+            overview.ciSentences(),
+            prSummaryInputs.reviewLanguage(),
+            prSummaryInputs.purposePaths());
     var summaryRound =
         ReviewResult.builder(
                 tally.findings(),

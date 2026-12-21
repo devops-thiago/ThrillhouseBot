@@ -30,10 +30,13 @@ import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
@@ -412,6 +415,267 @@ class DescriptionGapCarryoverTest {
       assertEquals(List.of(TTL_GAP), DescriptionGapCarryover.stillLinked(gaps, List.of("#200")));
       assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, List.of("#113")));
       assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, List.of()));
+    }
+  }
+
+  /**
+   * A carried {@code Linked issue #N:} gap leaves once its issue no longer lists the criterion, but
+   * only when an earlier round recorded that criterion for the issue (#1781). Anything else stays.
+   */
+  @Nested
+  class ACriterionTheIssueNoLongerLists {
+
+    private static final String CAP_CRITERION =
+        "at most 8 open listings per seller per event, with a clear rejection";
+
+    private static final String TTL_CRITERION = "expire listings past a configurable TTL";
+
+    private static final String TTL_LINKED =
+        "Linked issue #113: expire listings past a configurable TTL"
+            + " — no changed file reads the setting.";
+
+    private static final String TTL_BLANK =
+        "Linked issue: expire listings past a configurable TTL — no changed file reads it.";
+
+    private static final String TTL_GAP =
+        "The description says the TTL is configurable, but it is a module constant.";
+
+    private static final String TTL_ONLY =
+        """
+        Issues this pull request is linked to: #113
+
+        ### Issue #113: Resale marketplace
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] expire listings past a configurable TTL
+        """;
+
+    private static ReviewResponse round(String issue, String... criteria) {
+      var verdicts =
+          Arrays.stream(criteria)
+              .map(
+                  criterion ->
+                      new ReviewResponse.CriterionVerdict(
+                          criterion, "unmet", "no check", issue, "7a88113"))
+              .toList();
+      return ReviewResponse.builder().linkedIssueCriteria(verdicts).build();
+    }
+
+    private static List<String> carried(
+        String linkedIssues, List<ReviewResponse> earlier, String... gaps) {
+      var body =
+          "## 🤖 ThrillhouseBot PR Summary\n\n### ⚠️ Description vs. Implementation\n"
+              + "The PR description or its linked issue does not fully match the change:\n"
+              + Stream.of(gaps).map(gap -> "- " + gap).collect(Collectors.joining("\n"))
+              + "\n";
+      return DescriptionGapCarryover.of(
+              List.of(summaryComment(body)), BOT, linkedIssues, null, true, earlier)
+          .gaps();
+    }
+
+    @Test
+    void aGapOnACriterionARoundRecordedAndTheIssueDroppedLeaves() {
+      var earlier = List.of(round("#113", CAP_CRITERION, TTL_CRITERION));
+
+      assertEquals(
+          List.of(TTL_LINKED, TTL_GAP), carried(TTL_ONLY, earlier, CAP_GAP, TTL_LINKED, TTL_GAP));
+      assertEquals(List.of(TTL_GAP), carried(TTL_ONLY, earlier, CAP_GAP, TTL_GAP));
+    }
+
+    @Test
+    void aRoundStoredThroughOfRoundIsTheRecordTheDropReads() {
+      var answered =
+          List.of(
+              new ReviewResponse.CriterionVerdict(CAP_CRITERION, "unmet", "no check", null, null),
+              new ReviewResponse.CriterionVerdict(TTL_CRITERION, "unmet", "no check", null, null));
+      var stored = LinkedIssueRecords.ofRound(answered, LINKED_113, "7a88113");
+      var earlier = List.of(ReviewResponse.builder().linkedIssueCriteria(stored).build());
+
+      assertEquals(
+          TicketContextResolver.linkedKeys(LINKED_113),
+          List.copyOf(LinkedIssueRecords.recordedCriteria(earlier).keySet()));
+      assertEquals(List.of(TTL_GAP), carried(TTL_ONLY, earlier, CAP_GAP, TTL_GAP));
+    }
+
+    @Test
+    void anIssueNumberCitedAfterTheColonDoesNotMakeTheGapAboutManyIssues() {
+      var earlier = List.of(round("#113", CAP_CRITERION, TTL_CRITERION));
+      var citing =
+          "Linked issue #113: at most 8 open listings per seller per event, with a clear rejection"
+              + " — the description says #299 is unchanged and the shape moves to #1773.";
+
+      assertEquals(List.of(TTL_GAP), carried(TTL_ONLY, earlier, citing, TTL_GAP));
+    }
+
+    @Test
+    void aGapNamingNoIssueIsAboutTheOnlyIssueRead() {
+      var earlier = List.of(round("#113", CAP_CRITERION, TTL_CRITERION));
+      var blankCap =
+          "Linked issue: at most 8 open listings per seller per event with a clear rejection"
+              + " — no file implements this cap.";
+
+      assertEquals(List.of(TTL_BLANK), carried(TTL_ONLY, earlier, blankCap, TTL_BLANK));
+      assertEquals(List.of(blankCap), carried(LINKED_TWO, List.of(round("#120", "x")), blankCap));
+    }
+
+    @Test
+    void aGapStaysWhenNoRoundRecordedItsCriterion() {
+      var gaps = new String[] {CAP_GAP, TTL_LINKED, TTL_BLANK};
+      var expected = List.of(CAP_GAP, TTL_LINKED, TTL_BLANK);
+
+      assertEquals(expected, carried(TTL_ONLY, List.of(), gaps));
+      assertEquals(expected, carried(TTL_ONLY, List.of(round("#200", CAP_CRITERION)), gaps));
+      var unkeyed =
+          ReviewResponse.builder()
+              .linkedIssueCriteria(
+                  List.of(new ReviewResponse.CriterionVerdict(CAP_CRITERION, "unmet", "no check")))
+              .build();
+      assertEquals(expected, carried(TTL_ONLY, List.of(unkeyed), gaps));
+      var unnamed =
+          ReviewResponse.builder()
+              .linkedIssueCriteria(
+                  List.of(
+                      new ReviewResponse.CriterionVerdict(null, "unmet", "no check", "#113", "a")))
+              .build();
+      assertEquals(expected, carried(TTL_ONLY, List.of(unnamed), gaps));
+    }
+
+    @Test
+    void aGapTakenFromTheIssueBodyStays() {
+      var fromProposedSolution =
+          "Linked issue #113: inline finding header should include an optional compact confidence"
+              + " pill when confidence is below HIGH — the header has no pill.";
+
+      assertEquals(
+          List.of(fromProposedSolution),
+          carried(TTL_ONLY, List.of(round("#113", TTL_CRITERION)), fromProposedSolution));
+    }
+
+    @Test
+    void aParaphraseOfAListedCriterionStays() {
+      var issue =
+          """
+          Issues this pull request is linked to: #113
+
+          ### Issue #113: Export
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] The exporter writes CSV files with a UTF-8 byte order mark
+          """;
+      var gap = "Linked issue #113: CSV export lacks a BOM — the exporter writes none.";
+
+      assertEquals(
+          List.of(gap),
+          carried(
+              issue,
+              List.of(round("#113", "The exporter writes CSV files with a UTF-8 byte order mark")),
+              gap));
+    }
+
+    @Test
+    void aGapNamingTwoIssuesStaysWheneverOneOfThemCannotBeShownGone() {
+      var gap =
+          "Linked issue #120 or #122: reject request bodies over the limit with 413"
+              + " — no handler does.";
+      var oneEmpty =
+          """
+          Issues this pull request is linked to: #120, #122
+
+          ### Issue #120: Upload limits
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] refuse archives larger than 64 MiB when unpacking
+          ### Issue #122: Archive size
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria: none marked in the issue (no task list and no "Acceptance criteria"
+          section); its requirements, if any, are in the body.
+          """;
+      var oneUnread =
+          """
+          Issues this pull request is linked to: #120
+
+          ### Issue #120: Upload limits
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] refuse archives larger than 64 MiB when unpacking
+          """;
+      var earlier = List.of(round("#120", "reject request bodies over the limit with 413"));
+
+      assertEquals(List.of(gap), carried(oneEmpty, earlier, gap));
+      assertEquals(List.of(gap), carried(oneUnread, earlier, gap));
+    }
+
+    @Test
+    void aGapOnAnIssueWithNoCriteriaListedStays() {
+      var noCriteria =
+          "Issues this pull request is linked to: #113\n\n"
+              + "### Issue #113: Resale marketplace\n"
+              + "Linked by: a closing keyword in the PR body\n"
+              + TicketContextResolver.NO_CRITERIA
+              + "\n";
+
+      assertEquals(
+          List.of(CAP_GAP), carried(noCriteria, List.of(round("#113", CAP_CRITERION)), CAP_GAP));
+    }
+
+    @Test
+    void aGapStaysWhenTheSectionCutItsCriteriaList() {
+      var criteria =
+          IntStream.rangeClosed(1, 23)
+              .mapToObj(n -> "criterion number " + n + " of the issue")
+              .toList();
+      var shown =
+          criteria.stream().limit(20).map(c -> "- [ ] " + c).collect(Collectors.joining("\n"));
+      var cut =
+          "Issues this pull request is linked to: #113\n\n"
+              + "### Issue #113: Resale marketplace\n"
+              + "Linked by: a closing keyword in the PR body\n"
+              + TicketContextResolver.CRITERIA_HEADING
+              + "\n"
+              + shown
+              + "\n- (3 more not shown)\n";
+      var gap = "Linked issue #113: criterion number 23 of the issue — nothing implements it.";
+
+      assertEquals(
+          List.of(gap), carried(cut, List.of(round("#113", criteria.toArray(String[]::new))), gap));
+    }
+
+    @Test
+    void aGapStaysWhenTheWholeSectionWasTruncated() {
+      var truncated = TTL_ONLY + TicketContextResolver.TRUNCATION_NOTE + "\n";
+
+      assertEquals(
+          List.of(CAP_GAP),
+          carried(truncated, List.of(round("#113", CAP_CRITERION, TTL_CRITERION)), CAP_GAP));
+    }
+
+    @Test
+    void aGapInAnotherLanguageThanTheIssueStays() {
+      var issue =
+          """
+          Issues this pull request is linked to: #113
+
+          ### Issue #113: Alerts
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] Sellers are told by email
+          """;
+      var gap = "Linked issue #113: o vendedor recebe aviso por e-mail — nenhum arquivo envia.";
+
+      assertEquals(
+          List.of(gap), carried(issue, List.of(round("#113", "Sellers are told by email")), gap));
+    }
+
+    @Test
+    void aGapWithNoLinkedIssueSectionOrNoRecordStaysAsItIs() {
+      var gaps = List.of(CAP_GAP, TTL_LINKED, TTL_GAP);
+      var recorded = Map.of("#113", List.of(CAP_CRITERION));
+
+      assertEquals(gaps, DescriptionGapCarryover.stillListed(gaps, "", recorded));
+      assertEquals(gaps, DescriptionGapCarryover.stillListed(gaps, null, recorded));
+      assertEquals(gaps, DescriptionGapCarryover.stillListed(gaps, TTL_ONLY, Map.of()));
+      var unread = List.of("Linked issue #200: expire listings past a TTL — not implemented.");
+      assertEquals(unread, DescriptionGapCarryover.stillListed(unread, TTL_ONLY, recorded));
     }
   }
 

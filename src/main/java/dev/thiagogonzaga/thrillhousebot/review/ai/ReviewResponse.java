@@ -31,13 +31,15 @@ public record ReviewResponse(
     // The findings of rounds older than the effective previous one that this round closed (their
     // code left the diff, or a maintainer cleared them), recorded so a later round does not close
     // and name them again (#1066). Never written by the model: ReviewResponseParser drops the field
-    // from every answer, every lane rebuilds the response through the three-argument constructor
-    // before it is persisted, and the orchestrator sets it only after the verdict.
+    // from every answer, the two steps that persist a response (SummaryCall.persistWithSummary and
+    // PromptLabelScrubber.scrub) rebuild it through builder() without naming it, and the
+    // orchestrator sets it only after the verdict. The steps before them that name it carry on
+    // what the response they were handed had (StoredRoundRecordsTest lists them).
     @JsonProperty("closed_earlier_round") List<Finding> closedEarlierRound,
     // What the review calls judged of each acceptance criterion of the linked issue (#1200). On a
     // call's answer: its verdicts as the model wrote them, read by ReviewResponseParser on its
     // own, leniently, and taken by FindingPipeline as soon as the call returns; the steps that
-    // rebuild the response through the shorter constructors drop them. On a stored round: the
+    // rebuild the response through builder() without naming them drop them. On a stored round: the
     // verdicts that name a criterion of the one linked issue, under the issue's key and the
     // criterion as the issue listed it, set by ReviewOrchestrator (LinkedIssueRecords.ofRound)
     // and read back by later rounds.
@@ -57,40 +59,98 @@ public record ReviewResponse(
     linkedIssueCriteria = List.copyOf(Summary.withoutNulls(linkedIssueCriteria));
   }
 
-  /** A response that closed no earlier round's finding: every model answer and rebuilt round. */
-  public ReviewResponse(
-      List<Finding> findings, List<PreviousFindingStatus> previousFindingsStatus, Summary summary) {
-    this(findings, previousFindingsStatus, summary, List.of());
+  /**
+   * Starts a response with nothing in it: no findings, no statuses, no summary, and none of the
+   * three records of a stored round ({@code closedEarlierRound}, {@code linkedIssueCriteria},
+   * {@code heldForUnreadableRound}). {@code findings} and {@code closedEarlierRound} share a type,
+   * so none is an argument here and each is set by name.
+   *
+   * <p>This is how a step rebuilds a response: it names what it keeps, and what it does not name is
+   * dropped. The lanes rely on that for the three records, which the model must never write. A step
+   * that keeps one names it; a copy that keeps them all is one of the {@code with} methods below or
+   * {@link #asRecorded}.
+   */
+  public static Builder builder() {
+    return new Builder();
   }
 
-  /** A response with no criterion verdicts, which a rebuild through this constructor drops. */
-  public ReviewResponse(
-      List<Finding> findings,
-      List<PreviousFindingStatus> previousFindingsStatus,
-      Summary summary,
-      List<Finding> closedEarlierRound) {
-    this(findings, previousFindingsStatus, summary, closedEarlierRound, List.of());
+  /**
+   * A builder holding every component of this response, for the copies below. It is private so that
+   * no step outside this record can rebuild a response and carry on, without naming it, a record
+   * the rebuild dropped before. A component added to the record must be added here too, or a copy
+   * carries its default.
+   */
+  private Builder toBuilder() {
+    return new Builder()
+        .findings(findings)
+        .previousFindingsStatus(previousFindingsStatus)
+        .summary(summary)
+        .closedEarlierRound(closedEarlierRound)
+        .linkedIssueCriteria(linkedIssueCriteria)
+        .heldForUnreadableRound(heldForUnreadableRound);
   }
 
-  /** A response of a round that was not held for an unreadable earlier round. */
-  public ReviewResponse(
-      List<Finding> findings,
-      List<PreviousFindingStatus> previousFindingsStatus,
-      Summary summary,
-      List<Finding> closedEarlierRound,
-      List<CriterionVerdict> linkedIssueCriteria) {
-    this(findings, previousFindingsStatus, summary, closedEarlierRound, linkedIssueCriteria, false);
+  /**
+   * Builds a {@link ReviewResponse} by component name; see {@link ReviewResponse#builder}. Each
+   * list is copied when it is set, as the record copies it, so a later change to the caller's list
+   * does not reach the builder.
+   */
+  public static final class Builder {
+    private List<Finding> findings = List.of();
+    private List<PreviousFindingStatus> previousFindingsStatus = List.of();
+    private Summary summary;
+    private List<Finding> closedEarlierRound = List.of();
+    private List<CriterionVerdict> linkedIssueCriteria = List.of();
+    private boolean heldForUnreadableRound;
+
+    private Builder() {}
+
+    public Builder findings(List<Finding> findings) {
+      this.findings = List.copyOf(findings != null ? findings : List.of());
+      return this;
+    }
+
+    public Builder previousFindingsStatus(List<PreviousFindingStatus> previousFindingsStatus) {
+      this.previousFindingsStatus =
+          List.copyOf(previousFindingsStatus != null ? previousFindingsStatus : List.of());
+      return this;
+    }
+
+    public Builder summary(Summary summary) {
+      this.summary = summary;
+      return this;
+    }
+
+    public Builder closedEarlierRound(List<Finding> closedEarlierRound) {
+      this.closedEarlierRound =
+          List.copyOf(closedEarlierRound != null ? closedEarlierRound : List.of());
+      return this;
+    }
+
+    public Builder linkedIssueCriteria(List<CriterionVerdict> linkedIssueCriteria) {
+      this.linkedIssueCriteria = List.copyOf(Summary.withoutNulls(linkedIssueCriteria));
+      return this;
+    }
+
+    public Builder heldForUnreadableRound(boolean heldForUnreadableRound) {
+      this.heldForUnreadableRound = heldForUnreadableRound;
+      return this;
+    }
+
+    public ReviewResponse build() {
+      return new ReviewResponse(
+          findings,
+          previousFindingsStatus,
+          summary,
+          closedEarlierRound,
+          linkedIssueCriteria,
+          heldForUnreadableRound);
+    }
   }
 
   /** This response recording {@code closed} as the earlier rounds' findings it closed. */
   public ReviewResponse withClosedEarlierRound(List<Finding> closed) {
-    return new ReviewResponse(
-        findings,
-        previousFindingsStatus,
-        summary,
-        closed,
-        linkedIssueCriteria,
-        heldForUnreadableRound);
+    return toBuilder().closedEarlierRound(closed).build();
   }
 
   /**
@@ -100,30 +160,21 @@ public record ReviewResponse(
    */
   public ReviewResponse asRecorded(
       List<PreviousFindingStatus> statuses, List<Finding> closed, boolean heldForUnreadableRound) {
-    return new ReviewResponse(
-        findings, statuses, summary, closed, linkedIssueCriteria, heldForUnreadableRound);
+    return toBuilder()
+        .previousFindingsStatus(statuses)
+        .closedEarlierRound(closed)
+        .heldForUnreadableRound(heldForUnreadableRound)
+        .build();
   }
 
   /** This response with {@code replaced} as its findings; every other field is kept. */
   public ReviewResponse withFindings(List<Finding> replaced) {
-    return new ReviewResponse(
-        replaced,
-        previousFindingsStatus,
-        summary,
-        closedEarlierRound,
-        linkedIssueCriteria,
-        heldForUnreadableRound);
+    return toBuilder().findings(replaced).build();
   }
 
   /** This response carrying {@code verdicts} as its criterion verdicts. */
   public ReviewResponse withLinkedIssueCriteria(List<CriterionVerdict> verdicts) {
-    return new ReviewResponse(
-        findings,
-        previousFindingsStatus,
-        summary,
-        closedEarlierRound,
-        verdicts,
-        heldForUnreadableRound);
+    return toBuilder().linkedIssueCriteria(verdicts).build();
   }
 
   /**
@@ -185,19 +236,6 @@ public record ReviewResponse(
       @JsonProperty("suggestion_new") String suggestionNew,
       @JsonIgnore String carriedId) {
 
-    /** A finding of this review's own: one no superseded review handed over. */
-    public Finding(
-        String risk,
-        String confidence,
-        String file,
-        int line,
-        String title,
-        String description,
-        String suggestionOld,
-        String suggestionNew) {
-      this(risk, confidence, file, line, title, description, suggestionOld, suggestionNew, null);
-    }
-
     /**
      * The title and the description are prose that word-boundary patterns read, so their runs of
      * combining marks are cut here ({@link CombiningMarks}), on every path that builds a finding: a
@@ -211,16 +249,106 @@ public record ReviewResponse(
       description = CombiningMarks.bounded(description);
     }
 
-    /** Convenience constructor for callers that predate the confidence field. */
-    public Finding(
-        String risk,
-        String file,
-        int line,
-        String title,
-        String description,
-        String suggestionOld,
-        String suggestionNew) {
-      this(risk, null, file, line, title, description, suggestionOld, suggestionNew);
+    /**
+     * Starts a finding of this review's own with nothing set: no risk, confidence, file, title,
+     * description or suggestion, line 0, and no carried record, so it is one no superseded review
+     * handed over. Seven of the nine components are strings, with the risk beside the confidence,
+     * the title beside the description and the two suggestion fields together, so none is an
+     * argument here and each is set by name.
+     */
+    public static Builder builder() {
+      return new Builder();
+    }
+
+    /**
+     * A builder holding every component of this finding, the carried record included, for a copy
+     * that changes some of them. A component added to the record must be added here too, or a copy
+     * carries its default.
+     */
+    public Builder toBuilder() {
+      return new Builder()
+          .risk(risk)
+          .confidence(confidence)
+          .file(file)
+          .line(line)
+          .title(title)
+          .description(description)
+          .suggestionOld(suggestionOld)
+          .suggestionNew(suggestionNew)
+          .carriedId(carriedId);
+    }
+
+    /** Builds a {@link Finding} by component name; see {@link Finding#builder}. */
+    public static final class Builder {
+      private String risk;
+      private String confidence;
+      private String file;
+      private int line;
+      private String title;
+      private String description;
+      private String suggestionOld;
+      private String suggestionNew;
+      private String carriedId;
+
+      private Builder() {}
+
+      public Builder risk(String risk) {
+        this.risk = risk;
+        return this;
+      }
+
+      public Builder confidence(String confidence) {
+        this.confidence = confidence;
+        return this;
+      }
+
+      public Builder file(String file) {
+        this.file = file;
+        return this;
+      }
+
+      public Builder line(int line) {
+        this.line = line;
+        return this;
+      }
+
+      public Builder title(String title) {
+        this.title = title;
+        return this;
+      }
+
+      public Builder description(String description) {
+        this.description = description;
+        return this;
+      }
+
+      public Builder suggestionOld(String suggestionOld) {
+        this.suggestionOld = suggestionOld;
+        return this;
+      }
+
+      public Builder suggestionNew(String suggestionNew) {
+        this.suggestionNew = suggestionNew;
+        return this;
+      }
+
+      public Builder carriedId(String carriedId) {
+        this.carriedId = carriedId;
+        return this;
+      }
+
+      public Finding build() {
+        return new Finding(
+            risk,
+            confidence,
+            file,
+            line,
+            title,
+            description,
+            suggestionOld,
+            suggestionNew,
+            carriedId);
+      }
     }
 
     /**
@@ -236,22 +364,21 @@ public record ReviewResponse(
         String description,
         String suggestionOld,
         String suggestionNew) {
-      return new Finding(
-          risk,
-          confidence,
-          file,
-          line,
-          title,
-          description,
-          suggestionOld,
-          suggestionNew,
-          carriedId);
+      return toBuilder()
+          .risk(risk)
+          .confidence(confidence)
+          .file(file)
+          .line(line)
+          .title(title)
+          .description(description)
+          .suggestionOld(suggestionOld)
+          .suggestionNew(suggestionNew)
+          .build();
     }
 
     /** This finding as the carried record {@code id}, or as no carried record for {@code null}. */
     public Finding carriedAs(String id) {
-      return new Finding(
-          risk, confidence, file, line, title, description, suggestionOld, suggestionNew, id);
+      return toBuilder().carriedId(id).build();
     }
 
     @Override

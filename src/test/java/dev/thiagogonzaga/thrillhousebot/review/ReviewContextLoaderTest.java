@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -191,13 +191,13 @@ class ReviewContextLoaderTest {
     void shouldFormatSingleFileWithPatch() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/main/Foo.java",
-                  "modified",
-                  5,
-                  3,
-                  8,
-                  "@@ -1,3 +1,5 @@\n unchanged\n+added line\n+another line"));
+              GitHubPullRequestClient.FileDiff.builder("src/main/Foo.java")
+                  .status("modified")
+                  .additions(5)
+                  .deletions(3)
+                  .changes(8)
+                  .patch("@@ -1,3 +1,5 @@\n unchanged\n+added line\n+another line")
+                  .build());
 
       var result = diffFormatter.buildDiffString(files);
 
@@ -211,7 +211,9 @@ class ReviewContextLoaderTest {
     void shouldFormatSingleFileWithoutPatch() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff("binary-file.png", "modified", 0, 0, 0, null));
+              GitHubPullRequestClient.FileDiff.builder("binary-file.png")
+                  .status("modified")
+                  .build());
 
       var result = diffFormatter.buildDiffString(files);
 
@@ -223,9 +225,25 @@ class ReviewContextLoaderTest {
     void shouldAccumulateTotalsAcrossMultipleFiles() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff("a.java", "modified", 10, 2, 12, "@@ patch a"),
-              new GitHubPullRequestClient.FileDiff("b.java", "added", 25, 0, 25, "@@ patch b"),
-              new GitHubPullRequestClient.FileDiff("c.java", "modified", 3, 5, 8, null));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(10)
+                  .deletions(2)
+                  .changes(12)
+                  .patch("@@ patch a")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("added")
+                  .additions(25)
+                  .changes(25)
+                  .patch("@@ patch b")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("c.java")
+                  .status("modified")
+                  .additions(3)
+                  .deletions(5)
+                  .changes(8)
+                  .build());
 
       var result = diffFormatter.buildDiffString(files);
 
@@ -239,8 +257,10 @@ class ReviewContextLoaderTest {
     void shouldHandleFilesWithZeroChanges() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "renamed-only.txt", "renamed", 0, 0, 0, null, "old-name.txt"));
+              GitHubPullRequestClient.FileDiff.builder("renamed-only.txt")
+                  .status("renamed")
+                  .previousFilename("old-name.txt")
+                  .build());
 
       var result = diffFormatter.buildDiffString(files);
 
@@ -326,8 +346,13 @@ class ReviewContextLoaderTest {
           new GitHubPullRequestClient.CompareResponse(
               2,
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/Bar.java", "modified", 3, 1, 4, "@@ -1 +1,3 @@\n-old\n+new\n+extra")));
+                  GitHubPullRequestClient.FileDiff.builder("src/Bar.java")
+                      .status("modified")
+                      .additions(3)
+                      .deletions(1)
+                      .changes(4)
+                      .patch("@@ -1 +1,3 @@\n-old\n+new\n+extra")
+                      .build()));
       when(prClient.compareCommits(
               any(), any(), eq("owner"), eq("repo"), eq("abcdefgh"), eq("hijklmn")))
           .thenReturn(comparison);
@@ -350,9 +375,14 @@ class ReviewContextLoaderTest {
           new GitHubPullRequestClient.CompareResponse(
               1,
               List.of(
-                  new GitHubPullRequestClient.FileDiff("binary.bin", "modified", 0, 0, 0, null),
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/Text.java", "modified", 1, 1, 2, "@@ patch")));
+                  GitHubPullRequestClient.FileDiff.builder("binary.bin").status("modified").build(),
+                  GitHubPullRequestClient.FileDiff.builder("src/Text.java")
+                      .status("modified")
+                      .additions(1)
+                      .deletions(1)
+                      .changes(2)
+                      .patch("@@ patch")
+                      .build()));
       when(prClient.compareCommits(
               any(), any(), eq("owner"), eq("repo"), eq("abcdefgh"), eq("hijklmn")))
           .thenReturn(comparison);
@@ -403,24 +433,33 @@ class ReviewContextLoaderTest {
           .thenReturn(files);
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  2,
-                  10,
-                  3));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(2)
+                  .additions(10)
+                  .deletions(3)
+                  .build());
       when(prClient.compareCommits(
               any(), any(), eq("owner"), eq("repo"), eq("basesha1"), eq("headsha1")))
           .thenReturn(
               new GitHubPullRequestClient.CompareResponse(
                   1,
                   List.of(
-                      new GitHubPullRequestClient.FileDiff(
-                          "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"),
-                      new GitHubPullRequestClient.FileDiff(
-                          "b.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+b"))));
+                      GitHubPullRequestClient.FileDiff.builder("a.java")
+                          .status("modified")
+                          .additions(1)
+                          .changes(1)
+                          .patch("@@ -1 +1 @@\n+a")
+                          .build(),
+                      GitHubPullRequestClient.FileDiff.builder("b.java")
+                          .status("modified")
+                          .additions(1)
+                          .changes(1)
+                          .patch("@@ -1 +1 @@\n+b")
+                          .build())));
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(List.of());
       when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
@@ -439,9 +478,24 @@ class ReviewContextLoaderTest {
       var manyLines = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10";
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff("a.java", "modified", 5, 0, 5, manyLines),
-              new GitHubPullRequestClient.FileDiff("b.java", "modified", 5, 0, 5, manyLines),
-              new GitHubPullRequestClient.FileDiff("c.java", "modified", 5, 0, 5, manyLines));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(5)
+                  .changes(5)
+                  .patch(manyLines)
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("b.java")
+                  .status("modified")
+                  .additions(5)
+                  .changes(5)
+                  .patch(manyLines)
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("c.java")
+                  .status("modified")
+                  .additions(5)
+                  .changes(5)
+                  .patch(manyLines)
+                  .build());
       stubCommonLoadDeps(files);
       var session =
           ReviewSession.create(
@@ -466,8 +520,12 @@ class ReviewContextLoaderTest {
       when(activeModel.maxInputTokens()).thenReturn(0);
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x"));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+x")
+                  .build());
       stubCommonLoadDeps(files);
       var session =
           ReviewSession.create(
@@ -489,8 +547,12 @@ class ReviewContextLoaderTest {
       when(activeModel.maxInputTokens()).thenReturn(0);
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x"));
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+x")
+                  .build());
       stubCommonLoadDeps(files);
       var session =
           ReviewSession.create(
@@ -513,10 +575,18 @@ class ReviewContextLoaderTest {
     void perRepoIgnorePatternsNarrowTheReviewableFileSet() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"),
-              new GitHubPullRequestClient.FileDiff(
-                  "docs/generated/api.md", "modified", 90, 0, 90, "@@ -1 +1 @@\n+gen"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("docs/generated/api.md")
+                  .status("modified")
+                  .additions(90)
+                  .changes(90)
+                  .patch("@@ -1 +1 @@\n+gen")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -546,10 +616,18 @@ class ReviewContextLoaderTest {
     void recordsOnlyDeclaredIgnoreGlobsThatMatchNothingInTheRepository() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"),
-              new GitHubPullRequestClient.FileDiff(
-                  "docs/generated/api.md", "modified", 90, 0, 90, "@@ -1 +1 @@\n+gen"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("docs/generated/api.md")
+                  .status("modified")
+                  .additions(90)
+                  .changes(90)
+                  .patch("@@ -1 +1 @@\n+gen")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -587,8 +665,12 @@ class ReviewContextLoaderTest {
     void makesNoTreeCallWhenEveryDeclaredGlobMatchedInThePullRequest() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "docs/generated/api.md", "modified", 90, 0, 90, "@@ -1 +1 @@\n+gen"));
+              GitHubPullRequestClient.FileDiff.builder("docs/generated/api.md")
+                  .status("modified")
+                  .additions(90)
+                  .changes(90)
+                  .patch("@@ -1 +1 @@\n+gen")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -609,8 +691,12 @@ class ReviewContextLoaderTest {
     void omitsUnmatchedGlobsWhenLeftoverGlobMatchesInRepositoryTree() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -641,8 +727,12 @@ class ReviewContextLoaderTest {
     void omitsUnmatchedGlobsWhenRepositoryTreeCannotBeReadOrIsTruncated() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -678,8 +768,12 @@ class ReviewContextLoaderTest {
     void reportsAnUncompilableLeftoverGlobWithoutReadingTheTree() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -703,8 +797,12 @@ class ReviewContextLoaderTest {
     void reportsAnUncompilableGlobWhenTheTreeIsUnreadableOrTruncated() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -821,8 +919,12 @@ class ReviewContextLoaderTest {
     private void givenLeftoverGlobReview() {
       stubCommonLoadDeps(
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a")));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build()));
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
               new RepoSettings(List.of("paymnets/**"), List.of(), ".github/thrillhousebot.yml"));
@@ -849,8 +951,12 @@ class ReviewContextLoaderTest {
     void recordsNoUnmatchedGlobsForARepositoryThatDeclaredNone() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(RepoSettings.EMPTY);
@@ -873,12 +979,20 @@ class ReviewContextLoaderTest {
     @Test
     void configKeyResolutionSeesOnlyFilesThatSurvivedTheIgnoreFilter() {
       var ignoredDoc =
-          new GitHubPullRequestClient.FileDiff(
-              "docs/generated/api.md", "modified", 1, 0, 1, "@@ -1 +1 @@\n+`IGNORED_DOC_KEY`");
+          GitHubPullRequestClient.FileDiff.builder("docs/generated/api.md")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+`IGNORED_DOC_KEY`")
+              .build();
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"),
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build(),
               ignoredDoc);
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
@@ -916,10 +1030,18 @@ class ReviewContextLoaderTest {
     void repoWithNoDeclaredPatternsKeepsEveryFileTheGlobalListAllows() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"),
-              new GitHubPullRequestClient.FileDiff(
-                  "docs/generated/api.md", "modified", 90, 0, 90, "@@ -1 +1 @@\n+gen"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("docs/generated/api.md")
+                  .status("modified")
+                  .additions(90)
+                  .changes(90)
+                  .patch("@@ -1 +1 @@\n+gen")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(RepoSettings.EMPTY);
@@ -938,8 +1060,12 @@ class ReviewContextLoaderTest {
     void aFailingRepoSettingsResolverFallsBackToTheGlobalListInsteadOfFailingTheReview() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "src/App.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("src/App.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenThrow(new IllegalStateException("boom"));
@@ -964,12 +1090,24 @@ class ReviewContextLoaderTest {
     void resolvesPathScopedRulesOnceAgainstTheReviewableFiles() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"),
-              new GitHubPullRequestClient.FileDiff(
-                  "web/Landing.tsx", "modified", 1, 0, 1, "@@ -1 +1 @@\n+b"),
-              new GitHubPullRequestClient.FileDiff(
-                  "payments/generated/Api.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+c"));
+              GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("web/Landing.tsx")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+b")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("payments/generated/Api.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+c")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(
@@ -1001,8 +1139,12 @@ class ReviewContextLoaderTest {
     void repoWithNoDeclaredScopesCarriesNoPathScopedRules() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
           .thenReturn(RepoSettings.EMPTY);
@@ -1024,12 +1166,20 @@ class ReviewContextLoaderTest {
     @Test
     void patchCoverageIsResolvedFromTheOneSettingsReadAndReachesTheContext() {
       var ignored =
-          new GitHubPullRequestClient.FileDiff(
-              "payments/generated/Api.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+c");
+          GitHubPullRequestClient.FileDiff.builder("payments/generated/Api.java")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("@@ -1 +1 @@\n+c")
+              .build();
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"),
+              GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build(),
               ignored);
       stubCommonLoadDeps(files);
       var settings =
@@ -1064,8 +1214,12 @@ class ReviewContextLoaderTest {
     void invalidRepoCheckFailOnFallsBackToDeploymentAndLogsOneLineSafeValue() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       var settings =
           new RepoSettings(
@@ -1101,8 +1255,12 @@ class ReviewContextLoaderTest {
     void aRefusedCoverageArtifactReachesTheContextForTheSummaryToDisclose() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       var settings =
           new RepoSettings(List.of(), List.of(), "coverage-report", ".github/thrillhousebot.yml");
@@ -1125,8 +1283,12 @@ class ReviewContextLoaderTest {
     void carriesConfiguredReviewLanguageFromRepoSettings() {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+a"));
+              GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+a")
+                  .build());
       stubCommonLoadDeps(files);
       var settings =
           new RepoSettings(List.of(), List.of(), "", null, ".github/thrillhousebot.yml", "pt-BR");
@@ -1173,11 +1335,12 @@ class ReviewContextLoaderTest {
     void currentHeadShaReturnsTheFreshHead() {
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref("fresh-sha"),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("fresh-sha"))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       assertEquals(java.util.Optional.of("fresh-sha"), loader.currentHeadSha("auth", request()));
     }
@@ -1189,14 +1352,19 @@ class ReviewContextLoaderTest {
           .thenThrow(new RuntimeException("GitHub unavailable"))
           .thenReturn(null)
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title", "", null, new GitHubPullRequestClient.Ref("base-sha")))
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(null)
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build())
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref(""),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref(""))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       for (var ignored = 0; ignored < 4; ignored++) {
         assertTrue(loader.currentHeadSha("auth", request()).isEmpty());
@@ -1209,11 +1377,12 @@ class ReviewContextLoaderTest {
           .thenReturn(List.of());
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref("new-sha"),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("new-sha"))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       var error =
           assertThrows(
@@ -1243,13 +1412,18 @@ class ReviewContextLoaderTest {
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
               null,
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title", "", null, new GitHubPullRequestClient.Ref("base-sha")),
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref(null),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(null)
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build(),
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref(null))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       for (var ignored = 0; ignored < 3; ignored++) {
         var error =
@@ -1266,11 +1440,12 @@ class ReviewContextLoaderTest {
           .thenReturn(List.of());
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "",
-                  new GitHubPullRequestClient.Ref("current-sha"),
-                  new GitHubPullRequestClient.Ref("base-sha")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("")
+                  .head(new GitHubPullRequestClient.Ref("current-sha"))
+                  .base(new GitHubPullRequestClient.Ref("base-sha"))
+                  .build());
 
       var error =
           assertThrows(
@@ -1302,8 +1477,16 @@ class ReviewContextLoaderTest {
   class SupersededRunCarryover {
 
     private static final ReviewResponse.Finding CARRIED =
-        new ReviewResponse.Finding(
-            "high", "high", "src/Main.java", 10, "Carried finding", "d", "guard(x)", "guard(x, y)");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Carried finding")
+            .description("d")
+            .suggestionOld("guard(x)")
+            .suggestionNew("guard(x, y)")
+            .build();
 
     private static final String POSTED_ROUND_JSON =
         """
@@ -1322,7 +1505,7 @@ class ReviewContextLoaderTest {
           projectStackResolver,
           diffFormatter,
           labeler,
-          new FollowUpAnalyzer(new ObjectMapper()),
+          new FollowUpAnalyzer(TestMappers.strict()),
           new BugFixContextResolver(commentClient),
           configKeyContextResolver,
           patchCoverageResolver,
@@ -1351,18 +1534,22 @@ class ReviewContextLoaderTest {
       when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      "src/Main.java", "modified", 1, 0, 1, "@@ -10 +10 @@\n+guard(x)")));
+                  GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch("@@ -10 +10 @@\n+guard(x)")
+                      .build()));
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  1,
-                  1,
-                  0));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .build());
       when(prClient.compareCommits(
               any(), any(), eq("owner"), eq("repo"), eq("basesha1"), eq("headsha1")))
           .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
@@ -1551,13 +1738,11 @@ class ReviewContextLoaderTest {
     /** The bot's thread for the older round's finding at {@code id}. */
     private static GitHubReviewClient.PullRequestComment olderThread(
         long commentId, int id, String file, int line, String title) {
-      return new GitHubReviewClient.PullRequestComment(
-          commentId,
-          null,
-          file,
-          "**" + title + "**\n\n" + SuggestionFormatter.findingMarker(id, file, line, title),
-          new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN),
-          null);
+      return GitHubReviewClient.PullRequestComment.builder(commentId)
+          .path(file)
+          .body("**" + title + "**\n\n" + SuggestionFormatter.findingMarker(id, file, line, title))
+          .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+          .build();
     }
 
     @Test
@@ -1571,8 +1756,12 @@ class ReviewContextLoaderTest {
               new GitHubPullRequestClient.CompareResponse(
                   1,
                   List.of(
-                      new GitHubPullRequestClient.FileDiff(
-                          "src/Main.java", "modified", 1, 0, 1, "@@ -10 +10 @@\n+guard(x)")),
+                      GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                          .status("modified")
+                          .additions(1)
+                          .changes(1)
+                          .patch("@@ -10 +10 @@\n+guard(x)")
+                          .build()),
                   "ahead"));
       when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
@@ -1607,9 +1796,9 @@ class ReviewContextLoaderTest {
     void anOlderDescriptionFindingWhoseQuoteTheDescriptionDroppedIsNumbered(boolean replied)
         throws Exception {
       var olderRound =
-          new ObjectMapper()
+          TestMappers.strict()
               .writeValueAsString(
-                  new ReviewResponse(List.of(Pr1647Fixture.FINDING), List.of(), null));
+                  ReviewResponse.builder().findings(List.of(Pr1647Fixture.FINDING)).build());
       stubLoad(List.of(POSTED_ROUND_JSON, olderRound));
       when(sessionPersistence.findAllPriorCommitShas(any(), eq(1), anyLong()))
           .thenReturn(List.of("midsha1", "oldsha1"));
@@ -1619,20 +1808,24 @@ class ReviewContextLoaderTest {
               new GitHubPullRequestClient.CompareResponse(
                   1,
                   List.of(
-                      new GitHubPullRequestClient.FileDiff(
-                          "src/Main.java", "modified", 1, 0, 1, "@@ -10 +10 @@\n+guard(x)")),
+                      GitHubPullRequestClient.FileDiff.builder("src/Main.java")
+                          .status("modified")
+                          .additions(1)
+                          .changes(1)
+                          .patch("@@ -10 +10 @@\n+guard(x)")
+                          .build()),
                   "ahead"));
       var thread = new ArrayList<GitHubReviewClient.PullRequestComment>();
       thread.add(olderThread(1L, 1, "pom.xml", 20, Pr1647Fixture.TITLE));
       if (replied) {
         thread.add(
-            new GitHubReviewClient.PullRequestComment(
-                2L,
-                1L,
-                "pom.xml",
-                Pr1647Fixture.REPLY,
-                new GitHubReviewClient.ReviewResponse.User("maintainer"),
-                "OWNER"));
+            GitHubReviewClient.PullRequestComment.builder(2L)
+                .inReplyToId(1L)
+                .path("pom.xml")
+                .body(Pr1647Fixture.REPLY)
+                .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+                .authorAssociation("OWNER")
+                .build());
       }
       when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(thread);
@@ -1701,7 +1894,13 @@ class ReviewContextLoaderTest {
     void shouldReturnFilesOnSuccess() {
       var expected =
           List.of(
-              new GitHubPullRequestClient.FileDiff("README.md", "modified", 2, 1, 3, "@@ patch"));
+              GitHubPullRequestClient.FileDiff.builder("README.md")
+                  .status("modified")
+                  .additions(2)
+                  .deletions(1)
+                  .changes(3)
+                  .patch("@@ patch")
+                  .build());
       when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(expected);
 
@@ -1769,12 +1968,12 @@ class ReviewContextLoaderTest {
     void shouldReturnReviewsOnSuccess() {
       var expected =
           List.of(
-              new GitHubReviewClient.ReviewResponse(
-                  1L,
-                  "Looks good",
-                  "APPROVED",
-                  "abc123",
-                  new GitHubReviewClient.ReviewResponse.User("some-user")));
+              GitHubReviewClient.ReviewResponse.builder(1L)
+                  .body("Looks good")
+                  .state("APPROVED")
+                  .commitId("abc123")
+                  .user(new GitHubReviewClient.ReviewResponse.User("some-user"))
+                  .build());
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(10)))
           .thenReturn(expected);
 
@@ -1804,11 +2003,12 @@ class ReviewContextLoaderTest {
     void shouldFetchPrDetailsWhenShaIsBlank() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "add new API",
-                  "Adds a new API endpoint",
-                  new GitHubPullRequestClient.Ref("headsha1234"),
-                  new GitHubPullRequestClient.Ref("basesha5678")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("add new API")
+                  .body("Adds a new API endpoint")
+                  .head(new GitHubPullRequestClient.Ref("headsha1234"))
+                  .base(new GitHubPullRequestClient.Ref("basesha5678"))
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", manualRequest(""));
 
@@ -1844,11 +2044,12 @@ class ReviewContextLoaderTest {
     void aReviewThatCarriesNoDescriptionReadsItAndKeepsTheHeadItNames() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "new title",
-                  "Adds a new API endpoint",
-                  new GitHubPullRequestClient.Ref("movedhead99"),
-                  new GitHubPullRequestClient.Ref("basesha5678", "release")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("new title")
+                  .body("Adds a new API endpoint")
+                  .head(new GitHubPullRequestClient.Ref("movedhead99"))
+                  .base(new GitHubPullRequestClient.Ref("basesha5678", "release"))
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest("heldhead11"));
 
@@ -1870,11 +2071,12 @@ class ReviewContextLoaderTest {
     void aReviewThatCarriesNoDescriptionAndNoHeadReadsBoth() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "new title",
-                  null,
-                  new GitHubPullRequestClient.Ref("headsha1234"),
-                  new GitHubPullRequestClient.Ref("basesha5678")));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("new title")
+                  .body(null)
+                  .head(new GitHubPullRequestClient.Ref("headsha1234"))
+                  .base(new GitHubPullRequestClient.Ref("basesha5678"))
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", heldRequest(" "));
 
@@ -1885,7 +2087,13 @@ class ReviewContextLoaderTest {
     @Test
     void shouldTolerateMissingRefsInPrDetails() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(7)))
-          .thenReturn(new GitHubPullRequestClient.PullRequestDetails(null, null, null, null));
+          .thenReturn(
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title(null)
+                  .body(null)
+                  .head(null)
+                  .base(null)
+                  .build());
 
       var resolved = loader.resolveMissingPrDetails("Bearer tok", manualRequest(null));
 
@@ -1903,14 +2111,15 @@ class ReviewContextLoaderTest {
     void returnsGitHubAuthoritativeTotalsFromThePullRequest() {
       when(prClient.getPullRequest(anyString(), anyString(), eq("owner"), eq("repo"), eq(46)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "add API",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha"),
-                  new GitHubPullRequestClient.Ref("basesha"),
-                  27,
-                  975,
-                  196));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("add API")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha"))
+                  .base(new GitHubPullRequestClient.Ref("basesha"))
+                  .changedFiles(27)
+                  .additions(975)
+                  .deletions(196)
+                  .build());
 
       var totals = loader.fetchPrTotals("Bearer tok", "owner", "repo", 46);
 
@@ -1947,8 +2156,11 @@ class ReviewContextLoaderTest {
     @Test
     void shouldReturnCommentsFromClient() {
       var comment =
-          new GitHubReviewClient.PullRequestComment(
-              1L, null, "f", "body", new GitHubReviewClient.ReviewResponse.User("u"));
+          GitHubReviewClient.PullRequestComment.builder(1L)
+              .path("f")
+              .body("body")
+              .user(new GitHubReviewClient.ReviewResponse.User("u"))
+              .build();
       when(reviewClient.listPullRequestComments(
               anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(List.of(comment));
@@ -1962,8 +2174,11 @@ class ReviewContextLoaderTest {
     @Test
     void aReadThatReachedTheClientsLimitIsNotComplete() {
       var comment =
-          new GitHubReviewClient.PullRequestComment(
-              1L, null, "f", "body", new GitHubReviewClient.ReviewResponse.User("u"));
+          GitHubReviewClient.PullRequestComment.builder(1L)
+              .path("f")
+              .body("body")
+              .user(new GitHubReviewClient.ReviewResponse.User("u"))
+              .build();
       var atTheLimit = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS, comment);
       var below = Collections.nCopies(ReviewContextLoader.MAX_INLINE_COMMENTS - 1, comment);
       when(reviewClient.listPullRequestComments(
@@ -2189,7 +2404,13 @@ class ReviewContextLoaderTest {
     @Test
     void shouldResolveAtThePrHeadShaWithTheReviewsIgnoreGlobs() {
       var files =
-          List.of(new GitHubPullRequestClient.FileDiff("README.md", "modified", 1, 0, 1, ""));
+          List.of(
+              GitHubPullRequestClient.FileDiff.builder("README.md")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("")
+                  .build());
       when(configKeyContextResolver.resolve("auth", "owner", "repo", "headsha", files, GLOBS))
           .thenReturn("### definitions");
 
@@ -2232,14 +2453,14 @@ class ReviewContextLoaderTest {
           .thenReturn(files);
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  1,
-                  1,
-                  0));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .build());
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(List.of());
       when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
@@ -2258,8 +2479,12 @@ class ReviewContextLoaderTest {
     void lineResolverIsBuiltOnceAndSharedAcrossAccesses() {
       stubLoad(
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x")),
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+x")
+                  .build()),
           List.of());
       var session =
           ReviewSession.create(
@@ -2282,8 +2507,12 @@ class ReviewContextLoaderTest {
     void lineResolverReadsAChangedFileAtTheReviewedHead() {
       stubLoad(
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x")),
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+x")
+                  .build()),
           List.of());
       var encoded =
           java.util.Base64.getEncoder()
@@ -2308,8 +2537,12 @@ class ReviewContextLoaderTest {
     void lineResolverIsNotBuiltWhenNeverAccessed() {
       stubLoad(
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x")),
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+x")
+                  .build()),
           List.of());
       var session =
           ReviewSession.create(
@@ -2338,17 +2571,34 @@ class ReviewContextLoaderTest {
           """;
       var parsed =
           List.of(
-              new ReviewResponse(
-                  List.of(
-                      new ReviewResponse.Finding(
-                          "medium", "high", "a.java", 1, "T", "d", "o", "n")),
-                  List.of(),
-                  null),
-              new ReviewResponse(
-                  List.of(
-                      new ReviewResponse.Finding("low", "high", "b.java", 2, "U", "d", "o", "n")),
-                  List.of(),
-                  null));
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("medium")
+                              .confidence("high")
+                              .file("a.java")
+                              .line(1)
+                              .title("T")
+                              .description("d")
+                              .suggestionOld("o")
+                              .suggestionNew("n")
+                              .build()))
+                  .build(),
+              ReviewResponse.builder()
+                  .findings(
+                      List.of(
+                          ReviewResponse.Finding.builder()
+                              .risk("low")
+                              .confidence("high")
+                              .file("b.java")
+                              .line(2)
+                              .title("U")
+                              .description("d")
+                              .suggestionOld("o")
+                              .suggestionNew("n")
+                              .build()))
+                  .build());
       when(followUpAnalyzer.parsePreviousResponses(List.of(priorJson, olderJson)))
           .thenReturn(parsed);
       when(followUpAnalyzer.buildPreviousFindingsContext(
@@ -2362,8 +2612,12 @@ class ReviewContextLoaderTest {
           .thenReturn("ctx");
       stubLoad(
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  "a.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x")),
+              GitHubPullRequestClient.FileDiff.builder("a.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1 +1 @@\n+x")
+                  .build()),
           List.of(priorJson, olderJson));
       var session =
           ReviewSession.create(
@@ -2468,7 +2722,7 @@ class ReviewContextLoaderTest {
           projectStackResolver,
           diffFormatter,
           labeler,
-          new FollowUpAnalyzer(new ObjectMapper()),
+          new FollowUpAnalyzer(TestMappers.strict()),
           new BugFixContextResolver(commentClient),
           configKeyContextResolver,
           patchCoverageResolver,
@@ -2485,27 +2739,31 @@ class ReviewContextLoaderTest {
       when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
               List.of(
-                  new GitHubPullRequestClient.FileDiff(
-                      CARRIED_FILE, "modified", 1, 0, 1, "@@ -166 +166 @@\n+" + CARRIED_ANCHOR)));
+                  GitHubPullRequestClient.FileDiff.builder(CARRIED_FILE)
+                      .status("modified")
+                      .additions(1)
+                      .changes(1)
+                      .patch("@@ -166 +166 @@\n+" + CARRIED_ANCHOR)
+                      .build()));
       when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
-              new GitHubPullRequestClient.PullRequestDetails(
-                  "Title",
-                  "body",
-                  new GitHubPullRequestClient.Ref("headsha1"),
-                  new GitHubPullRequestClient.Ref("basesha1"),
-                  1,
-                  1,
-                  0));
+              GitHubPullRequestClient.PullRequestDetails.builder()
+                  .title("Title")
+                  .body("body")
+                  .head(new GitHubPullRequestClient.Ref("headsha1"))
+                  .base(new GitHubPullRequestClient.Ref("basesha1"))
+                  .changedFiles(1)
+                  .additions(1)
+                  .build());
       when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(
               List.of(
-                  new GitHubReviewClient.ReviewResponse(
-                      1L,
-                      ReviewResult.unresolvedPreviousMessage(1),
-                      "COMMENTED",
-                      "abc",
-                      new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
+                  GitHubReviewClient.ReviewResponse.builder(1L)
+                      .body(ReviewResult.unresolvedPreviousMessage(1))
+                      .state("COMMENTED")
+                      .commitId("abc")
+                      .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                      .build()));
       when(commentClient.listComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
           .thenReturn(List.of());
       when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
@@ -2540,13 +2798,13 @@ class ReviewContextLoaderTest {
 
     private static GitHubReviewClient.PullRequestComment threadComment(
         long id, Long inReplyTo, String body, String login, String association) {
-      return new GitHubReviewClient.PullRequestComment(
-          id,
-          inReplyTo,
-          CARRIED_FILE,
-          body,
-          new GitHubReviewClient.ReviewResponse.User(login),
-          association);
+      return GitHubReviewClient.PullRequestComment.builder(id)
+          .inReplyToId(inReplyTo)
+          .path(CARRIED_FILE)
+          .body(body)
+          .user(new GitHubReviewClient.ReviewResponse.User(login))
+          .authorAssociation(association)
+          .build();
     }
 
     @Test
@@ -2656,7 +2914,7 @@ class ReviewContextLoaderTest {
      */
     @Test
     void carriedFindingsKeepTheIdsTheirOwnRoundGaveThem() {
-      var analyzer = new FollowUpAnalyzer(new ObjectMapper());
+      var analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
       var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_TWO_FINDINGS_JSON));
       var previous = ctx.previousFindingsList();

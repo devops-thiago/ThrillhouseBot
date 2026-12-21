@@ -80,22 +80,34 @@ class ReadBackPathFormTest {
 
   @Test
   void aConversationCommentNamingThePathLineAndTitleNamesTheFinding() {
-    var naming =
-        FollowUpAnalyzer.CommentNaming.of(
-            read("@thrillhousebot resolved " + PATH + ":5 — " + TITLE));
+    var resolved =
+        FollowUpAnalyzer.ConversationDirectives.of(
+            read("@thrillhousebot resolved " + PATH + ":5 — " + TITLE), BOT);
 
-    assertTrue(naming.names(PATH, 5, TITLE));
-    assertTrue(naming.namesPathAndLine(PATH, 5, TITLE));
-    assertFalse(naming.names(PATH, 50, TITLE));
-    assertFalse(naming.namesPathAndLine("src/Other.java", 5, TITLE));
+    assertTrue(resolved.clears(PATH, 5, TITLE));
+    assertTrue(resolved.namesPathAndLine(PATH, 5, TITLE));
+    assertFalse(resolved.clears(PATH, 50, TITLE));
+    assertFalse(resolved.namesPathAndLine("src/Other.java", 5, TITLE));
+
+    var declined =
+        FollowUpAnalyzer.ConversationDirectives.of(
+            read("@thrillhousebot declined " + PATH + ":5 — " + TITLE + "\nBy design."), BOT);
+    assertTrue(declined.declines(PATH, 5, TITLE));
+    assertFalse(declined.declines(PATH, 50, TITLE));
   }
 
   /** The clear directive on the conversation drops the cleared finding raised again. */
   @Test
   void aConversationClearDirectiveCoversTheFindingRaisedAgain() {
     var prior =
-        new ReviewResponse.Finding(
-            "medium", "high", PATH, 5, TITLE, "Entries are kept after a write.", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(PATH)
+            .line(5)
+            .title(TITLE)
+            .description("Entries are kept after a write.")
+            .build();
     var cleared =
         List.of(
             IssueComments.of(
@@ -107,10 +119,10 @@ class ReadBackPathFormTest {
 
     var kept =
         FollowUpAnalyzer.withoutConversationCleared(
-            new ReviewResponse(List.of(prior), List.of(), null),
+            ReviewResponse.builder().findings(List.of(prior)).build(),
             List.of(
-                new ReviewResponse(List.of(), List.of(), null),
-                new ReviewResponse(List.of(prior), List.of(), null)),
+                ReviewResponse.builder().build(),
+                ReviewResponse.builder().findings(List.of(prior)).build()),
             List.of(Instant.parse("2026-01-03T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z")),
             cleared,
             new DiffLineResolver(

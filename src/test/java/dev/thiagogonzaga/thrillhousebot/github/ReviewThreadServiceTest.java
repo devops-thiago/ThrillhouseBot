@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,13 +32,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 class ReviewThreadServiceTest {
 
   @Mock private GitHubGraphQLClient graphQLClient;
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   private final List<Duration> waits = new ArrayList<>();
 
@@ -52,7 +53,7 @@ class ReviewThreadServiceTest {
             graphQLClient, new GitHubWriteRetry(waits::add, () -> Instant.EPOCH));
   }
 
-  private void stubResponse(String json) throws JsonProcessingException {
+  private void stubResponse(String json) throws JacksonException {
     when(graphQLClient.execute(anyString(), any())).thenReturn(mapper.readTree(json));
   }
 
@@ -280,6 +281,29 @@ class ReviewThreadServiceTest {
     var refusal = assertThrows(GitHubGraphQLException.class, () -> service.resolve("auth", "T1"));
 
     assertFalse(refusal.isNotPermitted());
+  }
+
+  /**
+   * #1799: {@code addPullRequestReviewThread} creates a thread, and a 503 does not say it did not:
+   * the mutation keeps its one attempt on a server error, as every content-creating write does.
+   */
+  @Test
+  void aPendingThreadAGatewayFailedIsNotRepeated() {
+    var outage = new WebApplicationException(503);
+    when(graphQLClient.executeOnce(anyString(), any())).thenThrow(outage);
+
+    var comment =
+        new GitHubReviewClient.CreatePullRequestCommentRequest(
+            "sha", "body", "src/A.java", 12, "RIGHT", 10, "RIGHT");
+
+    var thrown =
+        assertThrows(
+            WebApplicationException.class,
+            () -> service.addPendingReviewThread("auth", "owner", "repo", 7, "PRR_9", comment));
+
+    assertSame(outage, thrown);
+    verify(graphQLClient, times(1)).executeOnce(anyString(), any());
+    assertEquals(List.of(), waits);
   }
 
   // #1434: a batched round attaches each thread to its pending review through GraphQL.

@@ -17,10 +17,14 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.exporter.prometheus.PrometheusMetricReader;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
+import io.opentelemetry.sdk.metrics.data.LongPointData;
+import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader;
 import io.prometheus.metrics.expositionformats.PrometheusTextFormatWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -114,6 +118,35 @@ class ReviewSkipEmitterTest {
           List.of("repository", "acme", "globex", "unreleased-product", "payroll", "internal")) {
         assertFalse(text.contains(leaked), leaked + " in:\n" + text);
       }
+    }
+  }
+
+  @Test
+  void budgetAndRateWindowSkipsRecordBudgetSkippedOutcomeOnReviewsTotal() {
+    var reader = InMemoryMetricReader.create();
+    try (var meterProvider = SdkMeterProvider.builder().registerMetricReader(reader).build();
+        var sdk = OpenTelemetrySdk.builder().setMeterProvider(meterProvider).build()) {
+      var budgetEmitter = new ReviewSkipEmitter(sdk, new ReviewOutcomeMetrics(sdk));
+
+      budgetEmitter.recordSkip(ReviewSkipReason.RATE_LIMITED, 1L, "acme", "app", 10, "window");
+      budgetEmitter.recordSkip(
+          ReviewSkipReason.REPOSITORY_QUEUE_FULL, 1L, "acme", "app", 11, "queue");
+      budgetEmitter.recordSkip(ReviewSkipReason.DRAFT, 1L, "acme", "app", 12, "draft");
+      budgetEmitter.recordSkip(ReviewSkipReason.HEAD_MOVED, 1L, "acme", "app", 13, "head");
+
+      var outcomeKey = AttributeKey.stringKey("outcome");
+      var categoryKey = AttributeKey.stringKey("category");
+      var count =
+          reader.collectAllMetrics().stream()
+              .filter(m -> m.getName().equals("thrillhouse.reviews.total"))
+              .flatMap(m -> m.getLongSumData().getPoints().stream())
+              .filter(
+                  p ->
+                      "skipped".equals(p.getAttributes().get(outcomeKey))
+                          && "budget_skipped".equals(p.getAttributes().get(categoryKey)))
+              .mapToLong(LongPointData::getValue)
+              .sum();
+      assertEquals(2L, count);
     }
   }
 }

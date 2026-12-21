@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * A previous finding's status from the content of its file (#1319): unchanged since the round that
@@ -48,7 +49,7 @@ class ContentStatusTest {
   private static final FollowUpAnalyzer.Threads RATED =
       new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final String FILE = "src/A.java";
   private static final String OTHER = "src/B.java";
@@ -65,19 +66,28 @@ class ContentStatusTest {
   private static final String REMOVED = "@@ -5,1 +5,1 @@\n-doThing(input);\n+other();";
 
   private static final ReviewResponse.Finding GUARD =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          FILE,
-          5,
-          "Input is passed on without a null guard",
-          "doThing receives input unchecked.",
-          "doThing(input);",
-          "requireNonNull(input, \"input\");\ndoThing(input);");
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file(FILE)
+          .line(5)
+          .title("Input is passed on without a null guard")
+          .description("doThing receives input unchecked.")
+          .suggestionOld("doThing(input);")
+          .suggestionNew("requireNonNull(input, \"input\");\ndoThing(input);")
+          .build();
 
   private static final ReviewResponse.Finding ELSEWHERE =
-      new ReviewResponse.Finding(
-          "low", "high", OTHER, 2, "Log line has a typo", "d", "log(\"teh\");", "log(\"the\");");
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file(OTHER)
+          .line(2)
+          .title("Log line has a typo")
+          .description("d")
+          .suggestionOld("log(\"teh\");")
+          .suggestionNew("log(\"the\");")
+          .build();
 
   private static DiffLineResolver diff(String patch, FileChange change) {
     return new DiffLineResolver(
@@ -175,27 +185,43 @@ class ContentStatusTest {
   @Test
   void theListingNumbersOlderOpenFindingsOnChangedFilesThatNoMaintainerAnswered() {
     var answered =
-        new ReviewResponse.Finding("high", "high", FILE, 40, "Answered one", "d", "x();", null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(FILE)
+            .line(40)
+            .title("Answered one")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
     var unchanged =
-        new ReviewResponse.Finding("high", "high", "src/C.java", 3, "Unchanged one", "d", "", null);
-    var older = new ReviewResponse(List.of(GUARD, answered, unchanged), List.of(), null);
-    var effective = new ReviewResponse(List.of(ELSEWHERE), List.of(), null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/C.java")
+            .line(3)
+            .title("Unchanged one")
+            .description("d")
+            .suggestionOld("")
+            .build();
+    var older = ReviewResponse.builder().findings(List.of(GUARD, answered, unchanged)).build();
+    var effective = ReviewResponse.builder().findings(List.of(ELSEWHERE)).build();
     var root =
-        new GitHubReviewClient.PullRequestComment(
-            9L,
-            null,
-            FILE,
-            "**Answered one**\n\n" + SuggestionFormatter.findingMarker(2, FILE, 40, "Answered one"),
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-            null);
+        GitHubReviewClient.PullRequestComment.builder(9L)
+            .path(FILE)
+            .body(
+                "**Answered one**\n\n"
+                    + SuggestionFormatter.findingMarker(2, FILE, 40, "Answered one"))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
     var reply =
-        new GitHubReviewClient.PullRequestComment(
-            10L,
-            9L,
-            FILE,
-            "This is intended.",
-            new GitHubReviewClient.ReviewResponse.User("maintainer"),
-            "OWNER");
+        GitHubReviewClient.PullRequestComment.builder(10L)
+            .inReplyToId(9L)
+            .path(FILE)
+            .body("This is intended.")
+            .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+            .authorAssociation("OWNER")
+            .build();
     var diff =
         new DiffLineResolver(
             Map.of(FILE, ANCHOR_KEPT),
@@ -231,12 +257,20 @@ class ContentStatusTest {
   @Test
   void theListingNumbersAnOlderDescriptionFindingLast() {
     var unknownChange =
-        new ReviewResponse.Finding("medium", "high", "src/C.java", 7, "Unknown", "d", "z();", null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("src/C.java")
+            .line(7)
+            .title("Unknown")
+            .description("d")
+            .suggestionOld("z();")
+            .build();
     var description = Pr1647Fixture.FINDING;
     var rounds =
         List.of(
-            new ReviewResponse(List.of(ELSEWHERE), List.of(), null),
-            new ReviewResponse(List.of(GUARD, description, unknownChange), List.of(), null));
+            ReviewResponse.builder().findings(List.of(ELSEWHERE)).build(),
+            ReviewResponse.builder().findings(List.of(GUARD, description, unknownChange)).build());
     var diff =
         new DiffLineResolver(
             Map.of(FILE, ANCHOR_KEPT, "pom.xml", Pr1647Fixture.POM_PATCH),
@@ -279,8 +313,8 @@ class ContentStatusTest {
 
   private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(MAPPER);
 
-  private String round(ReviewResponse.Finding... findings) throws IOException {
-    return MAPPER.writeValueAsString(new ReviewResponse(List.of(findings), List.of(), null));
+  private String round(ReviewResponse.Finding... findings) {
+    return MAPPER.writeValueAsString(ReviewResponse.builder().findings(List.of(findings)).build());
   }
 
   private static ReviewResponse.PreviousFindingStatus unresolved(int id) {
@@ -288,7 +322,7 @@ class ContentStatusTest {
   }
 
   @Test
-  void aFindingOnAnUnchangedFileIsNeverSupersededWhateverItsAnchorReads() throws IOException {
+  void aFindingOnAnUnchangedFileIsNeverSupersededWhateverItsAnchorReads() {
     // #1318's shape: the anchor does not match the patch, the file is byte-identical, another file
     // changed.
     var statuses = List.of(unresolved(1));
@@ -305,7 +339,7 @@ class ContentStatusTest {
   }
 
   @Test
-  void aFindingWhoseCodeLeftWhileItsReplacementLandedIsResolvedNotSuperseded() throws IOException {
+  void aFindingWhoseCodeLeftWhileItsReplacementLandedIsResolvedNotSuperseded() {
     var replaced = diff(REPLACED, FileChange.CHANGED);
     var removed = diff(REMOVED, FileChange.CHANGED);
 
@@ -331,9 +365,25 @@ class ContentStatusTest {
 
   @Test
   void aReplacementNeedsALongEnoughLineInAFileTheDiffStillChanges() {
-    var shortFix = new ReviewResponse.Finding("low", FILE, 5, "t", "d", "x();", "}");
+    var shortFix =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .file(FILE)
+            .line(5)
+            .title("t")
+            .description("d")
+            .suggestionOld("x();")
+            .suggestionNew("}")
+            .build();
     var noFile =
-        new ReviewResponse.Finding("low", null, 5, "t", "d", "x();", GUARD.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .line(5)
+            .title("t")
+            .description("d")
+            .suggestionOld("x();")
+            .suggestionNew(GUARD.suggestionNew())
+            .build();
     var replaced = diff(REPLACED, FileChange.CHANGED);
 
     assertFalse(FollowUpAnalyzer.replacementLanded(shortFix, replaced, Map.of()));
@@ -348,8 +398,8 @@ class ContentStatusTest {
 
   private List<FollowUpAnalyzer.HeldPrevious> backstop(
       DiffLineResolver diff, List<ReviewResponse.PreviousFindingStatus> statuses) {
-    var older = new ReviewResponse(List.of(GUARD), List.of(), null);
-    var effective = new ReviewResponse(List.of(ELSEWHERE), List.of(), null);
+    var older = ReviewResponse.builder().findings(List.of(GUARD)).build();
+    var effective = ReviewResponse.builder().findings(List.of(ELSEWHERE)).build();
     return analyzer.heldPreviousFindings(
         List.of(effective, older),
         statuses,
@@ -437,41 +487,58 @@ class ContentStatusTest {
   @Test
   void twoFindingsQuotingTheSameMovedCodeAreOneDefectWhenTheirTitlesAgree() {
     var first =
-        new ReviewResponse.Finding(
-            "medium",
-            FILE,
-            20,
-            "Cache grows unbounded: entries never evicted",
-            "d",
-            "cache.put(key, value, expiresAt);",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .file(FILE)
+            .line(20)
+            .title("Cache grows unbounded: entries never evicted")
+            .description("d")
+            .suggestionOld("cache.put(key, value, expiresAt);")
+            .build();
     var moved =
-        new ReviewResponse.Finding(
-            "medium",
-            FILE,
-            31,
-            "Expired values leak from the cache",
-            "d",
-            "cache.put(key, value, expiresAt);\nreturn value;",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .file(FILE)
+            .line(31)
+            .title("Expired values leak from the cache")
+            .description("d")
+            .suggestionOld("cache.put(key, value, expiresAt);\nreturn value;")
+            .build();
     var otherDefect =
-        new ReviewResponse.Finding(
-            "medium",
-            FILE,
-            31,
-            "Value is returned before logging",
-            "d",
-            "cache.put(key, value, expiresAt);",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .file(FILE)
+            .line(31)
+            .title("Value is returned before logging")
+            .description("d")
+            .suggestionOld("cache.put(key, value, expiresAt);")
+            .build();
     var shortAnchor =
-        new ReviewResponse.Finding(
-            "medium", FILE, 31, "Expired values leak from the cache", "d", "x();", null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .file(FILE)
+            .line(31)
+            .title("Expired values leak from the cache")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
     var shortFirst =
-        new ReviewResponse.Finding(
-            "medium", FILE, 20, "Cache grows unbounded: entries never evicted", "d", "x();", null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .file(FILE)
+            .line(20)
+            .title("Cache grows unbounded: entries never evicted")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
     var noAnchor =
-        new ReviewResponse.Finding(
-            "medium", FILE, 31, "Expired values leak from the cache", "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .file(FILE)
+            .line(31)
+            .title("Expired values leak from the cache")
+            .description("d")
+            .build();
 
     assertTrue(DefectIdentity.sameDefect(moved, first));
     assertFalse(DefectIdentity.sameDefect(otherDefect, first));
@@ -483,14 +550,13 @@ class ContentStatusTest {
   void sitesAreTheLongCodeNamesAFindingNames() {
     var finding =
         Finding.fromAiResponse(
-            new ReviewResponse.Finding(
-                "low",
-                FILE,
-                1,
-                "RepoSettingsResolver re-reads getRepository",
-                "fetchAndParse and getFileContent in a loop; a Foo and x.y.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .file(FILE)
+                .line(1)
+                .title("RepoSettingsResolver re-reads getRepository")
+                .description("fetchAndParse and getFileContent in a loop; a Foo and x.y.")
+                .build());
 
     assertEquals(
         Set.of("reposettingsresolver", "getrepository", "fetchandparse", "getfilecontent"),
@@ -513,45 +579,51 @@ class ContentStatusTest {
   @Test
   void aThreadThatReplacedAnEarlierDoubleCheckItemStaysCountedOnAnUnchangedFile() {
     var crlfItem =
-        new ReviewResponse.Finding(
-            "low",
-            "low",
-            READING,
-            19,
-            "CRLF-terminated lines are counted as skipped: grams field keeps a trailing \\r",
-            "The grams field is trimmed of spaces only, so a CRLF line keeps its \\r and parseFloat"
-                + " rejects it as BadWeight.",
-            "",
-            "");
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file(READING)
+            .line(19)
+            .title("CRLF-terminated lines are counted as skipped: grams field keeps a trailing \\r")
+            .description(
+                "The grams field is trimmed of spaces only, so a CRLF line keeps its \\r and parseFloat"
+                    + " rejects it as BadWeight.")
+            .suggestionOld("")
+            .suggestionNew("")
+            .build();
     var crlfThread =
-        new ReviewResponse.Finding(
-            "low",
-            "medium",
-            READING,
-            19,
-            "CRLF-terminated input is rejected as BadWeight and silently counted as skipped",
-            "The grams field's trim set is spaces only: std.mem.trim(u8, grams_text, \" \") leaves"
-                + " \"10.0\\r\", which std.fmt.parseFloat does not accept, so a CRLF sample returns"
-                + " error.BadWeight and is counted in skipped.",
-            "",
-            "    const grams = std.fmt.parseFloat(f64, std.mem.trim(u8, grams_text, \" \\r\\t\"))"
-                + " catch return error.BadWeight;");
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("medium")
+            .file(READING)
+            .line(19)
+            .title("CRLF-terminated input is rejected as BadWeight and silently counted as skipped")
+            .description(
+                "The grams field's trim set is spaces only: std.mem.trim(u8, grams_text, \" \") leaves"
+                    + " \"10.0\\r\", which std.fmt.parseFloat does not accept, so a CRLF sample returns"
+                    + " error.BadWeight and is counted in skipped.")
+            .suggestionOld("")
+            .suggestionNew(
+                "    const grams = std.fmt.parseFloat(f64, std.mem.trim(u8, grams_text, \" \\r\\t\"))"
+                    + " catch return error.BadWeight;")
+            .build();
     var dockerfile =
-        new ReviewResponse.Finding(
-            "high",
-            "medium",
-            "zig/Dockerfile",
-            13,
-            "BEEHIVE_DB_PATH points at /data, which no build or runtime step creates",
-            "d",
-            "",
-            "");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("zig/Dockerfile")
+            .line(13)
+            .title("BEEHIVE_DB_PATH points at /data, which no build or runtime step creates")
+            .description("d")
+            .suggestionOld("")
+            .suggestionNew("")
+            .build();
     // Newest first: round 6 (the effective round), round 5, round 2.
     var priors =
         List.of(
-            new ReviewResponse(List.of(dockerfile), List.of(), null),
-            new ReviewResponse(List.of(crlfThread), List.of(), null),
-            new ReviewResponse(List.of(crlfItem), List.of(), null));
+            ReviewResponse.builder().findings(List.of(dockerfile)).build(),
+            ReviewResponse.builder().findings(List.of(crlfThread)).build(),
+            ReviewResponse.builder().findings(List.of(crlfItem)).build());
     var diff =
         new DiffLineResolver(
             Map.of(),
@@ -587,13 +659,14 @@ class ContentStatusTest {
     // loader, so their content overlap passed the threshold and the later round's CLINIC_IDS
     // finding was counted once as the REFRESH_INTERVAL one.
     var clinicIds =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            CONFIG_DOC,
-            8,
-            "VET_BOARD_CLINIC_IDS docs omit that the value is comma-separated",
-            """
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file(CONFIG_DOC)
+            .line(8)
+            .title("VET_BOARD_CLINIC_IDS docs omit that the value is comma-separated")
+            .description(
+                """
             The table row `| `VET_BOARD_CLINIC_IDS` | Clinics whose reminders are shown on the \
             board. | none |` never states how multiple clinics are separated. The loader's \
             definition in angular/src/app/config.ts is `const clinicIds = \
@@ -601,29 +674,37 @@ class ContentStatusTest {
             comma-split and trimmed. An operator setting several clinics has to guess the \
             separator, and a space-separated list silently yields wrong or single-clinic \
             behavior after trimming because each wrong entry is kept only if non-empty. State \
-            the separator in the description column.""",
-            "| `VET_BOARD_CLINIC_IDS` | Clinics whose reminders are shown on the board. | none |",
-            "| `VET_BOARD_CLINIC_IDS` | Comma-separated clinic ids whose reminders are shown on"
-                + " the board. | none |");
+            the separator in the description column.""")
+            .suggestionOld(
+                "| `VET_BOARD_CLINIC_IDS` | Clinics whose reminders are shown on the board. | none |")
+            .suggestionNew(
+                "| `VET_BOARD_CLINIC_IDS` | Comma-separated clinic ids whose reminders are shown on"
+                    + " the board. | none |")
+            .build();
     var refreshInterval =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            CONFIG_DOC,
-            10,
-            "VET_BOARD_REFRESH_INTERVAL documented with an empty default, but the code defaults"
-                + " to 60000",
-            """
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file(CONFIG_DOC)
+            .line(10)
+            .title(
+                "VET_BOARD_REFRESH_INTERVAL documented with an empty default, but the code defaults"
+                    + " to 60000")
+            .description(
+                """
             The documented row is `| VET_BOARD_REFRESH_INTERVAL | How often the board reloads \
             the feed. | |`: the Default column is blank. The definition in \
             angular/src/app/config.ts establishes both the default and the unit: `const \
             DEFAULT_REFRESH_MS = 60000;` applied via `refreshIntervalMs: \
             toPositiveInt(env['VET_BOARD_REFRESH_INTERVAL'], DEFAULT_REFRESH_MS),` (and \
             non-positive or non-numeric values silently fall back to it). The documentation \
-            also never states the value is a duration in milliseconds.""",
-            "| `VET_BOARD_REFRESH_INTERVAL` | How often the board reloads the feed. | |",
-            "| `VET_BOARD_REFRESH_INTERVAL` | How often the board reloads the feed, in"
-                + " milliseconds. | 60000 |");
+            also never states the value is a duration in milliseconds.""")
+            .suggestionOld(
+                "| `VET_BOARD_REFRESH_INTERVAL` | How often the board reloads the feed. | |")
+            .suggestionNew(
+                "| `VET_BOARD_REFRESH_INTERVAL` | How often the board reloads the feed, in"
+                    + " milliseconds. | 60000 |")
+            .build();
 
     assertTrue(
         FindingDeduplicator.contentOverlap(clinicIds, refreshInterval)
@@ -636,11 +717,25 @@ class ContentStatusTest {
   @Test
   void titlesWhoseDefectClassesConflictAreTwoFindings() {
     var race =
-        new ReviewResponse.Finding(
-            "high", FILE, 10, "Race condition on the shared counter", "d", "", "");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file(FILE)
+            .line(10)
+            .title("Race condition on the shared counter")
+            .description("d")
+            .suggestionOld("")
+            .suggestionNew("")
+            .build();
     var leak =
-        new ReviewResponse.Finding(
-            "high", FILE, 10, "Memory leak in the shared counter", "d", "", "");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file(FILE)
+            .line(10)
+            .title("Memory leak in the shared counter")
+            .description("d")
+            .suggestionOld("")
+            .suggestionNew("")
+            .build();
     assertTrue(DefectIdentity.classesConflict(race.title(), leak.title()));
     assertFalse(FollowUpAnalyzer.isSameFinding(race, leak));
   }

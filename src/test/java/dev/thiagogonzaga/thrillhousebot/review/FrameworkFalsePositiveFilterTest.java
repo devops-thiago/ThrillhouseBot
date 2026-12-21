@@ -62,7 +62,14 @@ class FrameworkFalsePositiveFilterTest {
       """;
 
   private static ReviewResponse.Finding finding(String file, String title, String description) {
-    return new ReviewResponse.Finding("medium", "medium", file, 12, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("medium")
+        .file(file)
+        .line(12)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse.Finding noArgClaim(String title) {
@@ -73,15 +80,16 @@ class FrameworkFalsePositiveFilterTest {
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .medium(findings.length)
-            .overallAssessment("assessment")
-            .prPurpose("purpose")
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .medium(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .build())
+        .build();
   }
 
   @ParameterizedTest

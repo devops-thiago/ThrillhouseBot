@@ -35,20 +35,29 @@ class VerifierRejectionMemoryTest {
   }
 
   private static ReviewResponse.Finding finding(String file, int line, String title) {
-    return new ReviewResponse.Finding(
-        "critical", "high", file, line, title, "description of the claim", "old", "new");
+    return ReviewResponse.Finding.builder()
+        .risk("critical")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description of the claim")
+        .suggestionOld("old")
+        .suggestionNew("new")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        ReviewResponse.Summary.builder()
-            .totalFindings(findings.length)
-            .critical(findings.length)
-            .overallAssessment("assessment")
-            .prPurpose("purpose")
-            .build());
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .critical(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .build())
+        .build();
   }
 
   private static List<String> titlesOf(ReviewResponse response) {
@@ -93,18 +102,18 @@ class VerifierRejectionMemoryTest {
   void recallsARejectionRaisedAgainAtABlockingGradeInOtherWords() {
     var file = "src/server.js";
     var rejected =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            file,
-            32,
-            "req.body is dereferenced without a null check in createUser",
-            "createUser reads req.body.user.id on line 32 with no check that req.body exists. A"
-                + " POST with no JSON body, or with a content type the body parser skips, leaves"
-                + " req.body undefined and the handler throws a TypeError, which Express turns"
-                + " into a 500.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(file)
+            .line(32)
+            .title("req.body is dereferenced without a null check in createUser")
+            .description(
+                "createUser reads req.body.user.id on line 32 with no check that req.body exists. A"
+                    + " POST with no JSON body, or with a content type the body parser skips, leaves"
+                    + " req.body undefined and the handler throws a TypeError, which Express turns"
+                    + " into a 500.")
+            .build();
     var titles =
         List.of(
             "Missing body validation lets an empty POST throw a TypeError",
@@ -122,8 +131,14 @@ class VerifierRejectionMemoryTest {
     for (var risk : List.of("high", "critical")) {
       for (var k = 0; k < titles.size(); k++) {
         var again =
-            new ReviewResponse.Finding(
-                risk, "high", file, 44 + 6 * k, titles.get(k), descriptions.get(k), null, null);
+            ReviewResponse.Finding.builder()
+                .risk(risk)
+                .confidence("high")
+                .file(file)
+                .line(44 + 6 * k)
+                .title(titles.get(k))
+                .description(descriptions.get(k))
+                .build();
         var next = memory.withoutRejectionsOnThisHead(session("2659f683"), response(again));
 
         assertEquals(List.of(), titlesOf(next), risk + " " + titles.get(k));
@@ -196,8 +211,16 @@ class VerifierRejectionMemoryTest {
     // Verification lowers risk and confidence and keeps the location and title, so the difference
     // the memory is taken on must not read a downgrade as a rejection.
     var downgraded =
-        new ReviewResponse.Finding(
-            "medium", "low", "src/A.cs", 3, "Confirmed", "description of the claim", "old", "new");
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("src/A.cs")
+            .line(3)
+            .title("Confirmed")
+            .description("description of the claim")
+            .suggestionOld("old")
+            .suggestionNew("new")
+            .build();
     memory.remember(session("2659f683"), List.of(kept), List.of(downgraded));
 
     assertEquals(0, memory.size(), "a round that rejected nothing remembers nothing");

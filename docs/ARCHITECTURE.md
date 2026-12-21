@@ -788,13 +788,21 @@ The following state lives in memory, per process, and is lost on restart:
 | Findings handed over by a superseded run (`SupersededFindingsCarryover`) | The next round finds them again from the diff. |
 | Verifier rejections per head (`VerifierRejectionMemory`) | A rejected finding can go through the verifier again. |
 | The auto-review window | An early push can be reviewed. (Webhook delivery ids are also kept in `webhook_delivery`, so a redelivery is still dropped after a restart.) |
-| Dashboard login sessions (8 h) | Users log in again. |
 | Caches: installation tokens, instructions file, repository settings, project stack, dashboard access | Read again from GitHub. |
+
+Dashboard login sessions are not in this table anymore: they are stored in PostgreSQL
+(`dashboard_session` and `dashboard_socket_ticket`, #23), so a restart keeps logins and a request or
+socket can land on any replica sharing the database. Every REST lookup reads the database, so a
+logout on any replica ends access at once. The live WebSocket connections are the memory side: each
+replica re-checks the sessions of the connections opened on it against the database every 5 s, in
+batched queries (500 sessions each) off the event path, so a logout on another replica stops live events there within
+about 5 s. If the database cannot be read for 30 s, live events stop until it answers, and the
+events sent in between are not replayed — reload the page.
 
 The summary comment is found by its marker each round, not by an id held in memory, so a restart
 does not lose it. On startup `InterruptedSessionReconciler` marks every session still
 `in_progress` as failed. Most of this state is per process, so the bot is designed to run as a
-single replica; only webhook delivery dedup works across instances.
+single replica; webhook delivery dedup and dashboard login sessions work across instances.
 
 ## Persistence
 
@@ -806,6 +814,8 @@ single replica; only webhook delivery dedup works across instances.
 | `ReviewLearning` | `review_learning` | Review learnings, scoped to installation and repository. A retracted row stays, with `active` cleared. |
 | `FindingState` | `finding_state` | Each finding of a pull request and its status across rounds. See [Stored finding state](#stored-finding-state). |
 | `SeenDelivery` | `webhook_delivery` | Webhook delivery ids seen within `WEBHOOK_DEDUP_TTL`, so a redelivery after a restart or on another instance is dropped. Only the id and two times; expired rows are purged hourly. |
+| `DashboardSessionRow` | `dashboard_session` | One dashboard OAuth login (#23): keyed by the SHA-256 of the session id, with the login's GitHub token AES-256-GCM encrypted under `DASHBOARD_SESSION_KEY`, profile fields and expiry. A restart keeps logins and every replica on the database reads the same rows; expired rows are purged every 15 minutes. |
+| `DashboardSocketTicketRow` | `dashboard_socket_ticket` | One single-use WebSocket ticket (#23, #1223): keyed by the SHA-256 of the ticket, holding the session id encrypted under `DASHBOARD_SESSION_KEY`. Redeemed at most once, across replicas. |
 
 Production uses PostgreSQL (`DATABASE_URL`); dev mode and the tests use in-memory H2 in PostgreSQL
 mode. Flyway runs the scripts in `src/main/resources/db/migration` at boot, and Hibernate only
@@ -817,11 +827,16 @@ webhook payload (#1220), and reads match both (`RepoScope`). A renamed repositor
 a same-named repository under another installation, or one deleted and re-created, never matches
 them. Rows stored
 before v0.9.0 lack those ids. At startup, `ScopeBackfill` matches each `owner/repo` to the App's
-installations and their repositories, following GitHub's redirect for a renamed one. It fills only
-rows stored after the matched repository was created, since older ones belong to a deleted
-repository of the same name. A row it cannot match keeps a null
-scope and is never read, except a pause, which is still honored and lifted by its exact name so
-that a pause a maintainer asked for is not silently dropped. The two startup maintenance passes,
+installations and their repositories, following GitHub's redirect for a renamed one. It considers
+only rows stored after the matched repository was created, since older ones belong to a deleted
+repository of the same name. A rename or a transfer keeps the creation date, so that alone does
+not tell the repository from a deleted one whose name it took: a review session is filled only
+when the commit it reviewed is found in the matched repository (`ScopeBackfillCommits`, at most
+100 lookups per start, stopping early on a throttle or repeated failures and starting none after a
+minute), and feedback and learnings only when every session of their pull request stored before
+them was filled for that repository. A row it cannot match keeps a null scope and is never read,
+except a pause, which is still honored and lifted by its exact name so that a pause a maintainer
+asked for is not silently dropped. The two startup maintenance passes,
 `InterruptedSessionReconciler` and `SessionCostBackfill`, read every session by design.
 
 ## Dashboard and notifications
@@ -938,7 +953,7 @@ to the repository it is installed on, and so is a closed or merged one. With the
 | `review/ai/` | The LangChain4j layer: AI service interfaces and prompts, streaming and retries, response parsing and salvage, the verifier, the token ledger and the call gate | `AiReviewService`, `PrReviewer`, `PrSummarizer`, `FindingVerifier`, `FindingVerificationService`, `ReviewResponseParser`, `ReplyAssistant`, `ModelCallGate`, `ReviewTokenLedger`, `FixGenerator` |
 | `github/` | GitHub REST and GraphQL clients, hub4j reads and their bounded transport, Git Data writes (blobs, trees, commits and refs, used only by `/fix`), app auth, write pacing and retry, web links, the instructions file and repository settings | `GitHubAuthClient`, `GitHubReviewClient`, `GitHubCheckRunClient`, `GitHubTokenReads`, `GitHubAppConnector`, `GitHubWritePacer`, `GitHubWriteRetry`, `GitHubUrls`, `InstructionsResolver`, `RepoSettingsResolver`, `ReviewLanguage`, `ReviewThreadService`, `GitHubGitDataClient` |
 | `observability/` | Metrics export and the OpenTelemetry resource | `PrometheusMetricsResource`, `ReviewOutcomeMetrics`, `ServiceInstanceResource` |
-| `dashboard/` | OAuth sessions, per-repository access, the WebSocket broadcaster, review session persistence, dashboard REST, session links and the install page's host | `AuthResource`, `DashboardResource`, `DashboardAccessChecker`, `SessionEventBroadcaster`, `SessionLinkResource`, `InstallResource`, `ReviewSession`, `ReviewSessionPersistence`, `InterruptedSessionReconciler` |
+| `dashboard/` | OAuth sessions (stored in PostgreSQL, #23), per-repository access, the WebSocket broadcaster, review session persistence, dashboard REST, session links and the install page's host | `AuthResource`, `DashboardResource`, `DashboardAccessChecker`, `DashboardSessionStore`, `DashboardSessionValidator`, `DashboardSessionPurge`, `SessionEventBroadcaster`, `SessionLinkResource`, `InstallResource`, `ReviewSession`, `ReviewSessionPersistence`, `InterruptedSessionReconciler` |
 | `notification/` | The opt-in outgoing review-outcome webhook | `ReviewNotifier`, `NotificationSettings`, `NotificationPayloads`, `WebhookDelivery` |
 | `config/` | Typed configuration, startup validation, GitHub address derivation, outbound time limits, the review executor, the HTTP client, model settings, bot identity | `ThrillhouseConfig`, `StartupConfigValidator`, `GitHubAddressInterceptor`, `BoundedHttpClient`, `BoundedCall`, `ReviewExecutorProducer`, `ActiveModelSettings`, `BotIdentity` |
 | `frontend/` | The Next.js dashboard, built to a static export and served by Quarkus | — |

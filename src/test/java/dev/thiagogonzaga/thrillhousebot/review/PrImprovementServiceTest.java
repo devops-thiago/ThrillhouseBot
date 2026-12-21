@@ -21,7 +21,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -88,7 +88,7 @@ class PrImprovementServiceTest {
 
   private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
   private final SuggestionFormatter suggestionFormatter = new SuggestionFormatter();
-  private final ImprovementParser parser = new ImprovementParser(new ObjectMapper());
+  private final ImprovementParser parser = new ImprovementParser(TestMappers.strict());
 
   private PrImprovementService service;
 
@@ -146,17 +146,33 @@ class PrImprovementServiceTest {
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", 4, 0, 4, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(4)
+        .changes(4)
+        .patch(PATCH)
+        .build();
   }
 
   private static FileDiff indentedFoo() {
-    return new FileDiff("src/Foo.java", "modified", 2, 0, 2, INDENTED_PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(2)
+        .changes(2)
+        .patch(INDENTED_PATCH)
+        .build();
   }
 
   private void assistantReturns(String json) {
@@ -480,7 +496,13 @@ class PrImprovementServiceTest {
     // An inline comment needs a commit to anchor to; without one the improvements must still be
     // delivered rather than silently dropped.
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref("  "), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref("  "))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(foo()));
     assistantReturns(
@@ -504,7 +526,13 @@ class PrImprovementServiceTest {
   void fallsBackToCopyPasteWhenThePrDetailsCarryNoHeadRef() {
     // A PR payload can arrive with a null head ref; that must degrade, not NPE.
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", null, new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(null)
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(foo()));
     assistantReturns(
@@ -686,7 +714,12 @@ class PrImprovementServiceTest {
       +log.info("done");""";
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", 3, 0, 3, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   /**
@@ -806,7 +839,13 @@ class PrImprovementServiceTest {
     // Room for the small file only: the large one cannot be clipped into any batch, so it is
     // omitted by the plan — and the disclosure must now come from that, not from the line cap.
     budgetWithDiffRoom(30);
-    var big = new FileDiff("src/Huge.java", "modified", 400, 0, 400, hugePatch());
+    var big =
+        FileDiff.builder("src/Huge.java")
+            .status("modified")
+            .additions(400)
+            .changes(400)
+            .patch(hugePatch())
+            .build();
     prWithFiles(otherFile(), big);
     assistantReturns("{\"improvements\":[]}");
 
@@ -901,7 +940,12 @@ class PrImprovementServiceTest {
       +Thread.sleep(backoffMillis);""";
 
   private static FileDiff lateFile() {
-    return new FileDiff("src/Late.java", "modified", 2, 0, 2, LATE_PATCH);
+    return FileDiff.builder("src/Late.java")
+        .status("modified")
+        .additions(2)
+        .changes(2)
+        .patch(LATE_PATCH)
+        .build();
   }
 
   private static final String LATE_IMPROVEMENT =

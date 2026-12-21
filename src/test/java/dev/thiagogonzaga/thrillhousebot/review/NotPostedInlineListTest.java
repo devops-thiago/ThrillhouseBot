@@ -27,7 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -372,7 +372,7 @@ class NotPostedInlineListTest {
   void theBulletRendersAsTheSameParagraphWhateverDescriptionFollows() throws IOException {
     List<RenderedBullet> cases;
     try (var in = getClass().getResourceAsStream("UnthreadedBulletRendered.json")) {
-      cases = new ObjectMapper().readerForListOf(RenderedBullet.class).readValue(in);
+      cases = TestMappers.strict().readerForListOf(RenderedBullet.class).readValue(in);
     }
     assertTrue(cases.size() > 20, "cases: " + cases.size());
     for (var c : cases) {
@@ -500,15 +500,15 @@ class NotPostedInlineListTest {
   void theListSurvivesBeingReadBackAsPreviousFindings() {
     var body = postedBody(false, DELTA, doubleCheck("Quoted:\n\n  call();"));
     var prior =
-        new GitHubReviewClient.ReviewResponse(
-            1L,
-            body,
-            "COMMENTED",
-            "sha",
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot"));
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body(body)
+            .state("COMMENTED")
+            .commitId("sha")
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+            .build();
 
     var context =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(List.of(prior), BotIdentity.of("thrillhousebot"));
 
     assertEquals(

@@ -314,10 +314,10 @@ public record ReviewResult(
    * covered (#623): like the summary degradation it is not a file-coverage gap — the verifier fails
    * open by design, so every finding posts either way — but a finding set the audit never (or only
    * partially) screened must say so instead of reading exactly like a verified one. The file
-   * classes and the summary degradation are all empty on the legacy line-cap path, where only a
-   * count is known — the rendered copy then falls back to the numeric clause — but {@code
-   * verification} is carried on that lane too: the legacy uncapped single call verifies its
-   * findings like any other, so its disclosure does not depend on the plan being budgeted.
+   * classes are all empty on the legacy line-cap path, where only a count is known — the rendered
+   * copy then falls back to the numeric clause — but {@code summaryDegradation} (#1372) and {@code
+   * verification} are carried on that lane too: the legacy uncapped single call summarizes and
+   * verifies like any other, so neither disclosure depends on the plan being budgeted.
    */
   @RegisterForReflection
   public record TruncationDetail(
@@ -694,6 +694,26 @@ public record ReviewResult(
    */
   public long resolvedPreviousCount() {
     return previousCount("resolved");
+  }
+
+  /**
+   * How many previous findings this round closed as justified: the {@code justified} statuses of
+   * the effective previous round's findings, each about one open finding (#1410). The approval
+   * backstop's standing declines are left out: it recomputes them every round for a finding a
+   * maintainer declined in an older round, so counting them would repeat one decline on every push
+   * with no name under it ({@link ClosedFindingNames#closures} names none of them). Not a fix and
+   * not a supersede, so the delta counts it on a line of its own and resolved, superseded,
+   * justified and still open add up to the findings carried in less the declined ones, as the
+   * delta's javadoc states.
+   */
+  public long justifiedPreviousCount() {
+    return previousStatuses.stream()
+        .filter(
+            s ->
+                s.id() >= 1
+                    && !s.fromEarlierRound()
+                    && ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(s.status()))
+        .count();
   }
 
   /**
@@ -1477,6 +1497,27 @@ public record ReviewResult(
 
   public int totalFindings() {
     return findings.size();
+  }
+
+  /** Stable degradation reasons derived from {@link #truncation()} in canonical order (#1372). */
+  public List<DegradationReason> degradedReasons() {
+    return DegradationReason.of(truncation);
+  }
+
+  /** Whether this completed review suffered any disclosed degradation (#1372). */
+  public boolean isDegraded() {
+    return !degradedReasons().isEmpty();
+  }
+
+  /**
+   * Stable terminal outcome for this completed result: {@link
+   * ReviewTerminalOutcome#COMPLETED_DEGRADED} when {@link #isDegraded()}, otherwise {@link
+   * ReviewTerminalOutcome#COMPLETED}.
+   */
+  public ReviewTerminalOutcome terminalOutcome() {
+    return isDegraded()
+        ? ReviewTerminalOutcome.COMPLETED_DEGRADED
+        : ReviewTerminalOutcome.COMPLETED;
   }
 
   /**

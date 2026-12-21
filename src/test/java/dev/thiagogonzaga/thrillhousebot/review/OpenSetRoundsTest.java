@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -146,7 +146,7 @@ class OpenSetRoundsTest {
             (round, path) -> DiffLineResolver.FileChange.UNCHANGED);
     for (var k : order) {
       var copy = wording(k, lines, risk);
-      var response = new ReviewResponse(List.of(copy), List.of(), null);
+      var response = ReviewResponse.builder().findings(List.of(copy)).build();
       var guarded =
           kept.isEmpty()
               ? response
@@ -155,16 +155,15 @@ class OpenSetRoundsTest {
       kept.add(guarded);
       if (!guarded.findings().isEmpty()) {
         threads.add(
-            new GitHubReviewClient.PullRequestComment(
-                1000L + threads.size(),
-                null,
-                SERVER,
-                "**"
-                    + copy.title()
-                    + "**\n\n"
-                    + SuggestionFormatter.findingMarker(1, SERVER, copy.line(), copy.title()),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-                null));
+            GitHubReviewClient.PullRequestComment.builder(1000L + threads.size())
+                .path(SERVER)
+                .body(
+                    "**"
+                        + copy.title()
+                        + "**\n\n"
+                        + SuggestionFormatter.findingMarker(1, SERVER, copy.line(), copy.title()))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
       }
     }
     return threads.size();
@@ -390,7 +389,7 @@ class OpenSetRoundsTest {
     var capped =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
-            new FollowUpAnalyzer(new ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             FollowUpRounds.BOT,
             config);
     var copy =
@@ -525,12 +524,13 @@ class OpenSetRoundsTest {
     var blocker = graded("high", "high");
     var again = graded("low", "high");
     var threads = new FollowUpAnalyzer.Threads(List.of(), FollowUpRounds.BOT, f -> false);
-    var raised = new ReviewResponse(List.of(blocker), List.of(), null);
+    var raised = ReviewResponse.builder().findings(List.of(blocker)).build();
     var resolved = List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"));
-    var closed = new ReviewResponse(List.of(), resolved, null);
-    var raisedAgain = new ReviewResponse(List.of(again), List.of(), null);
-    var closedAndRaisedAgain = new ReviewResponse(List.of(again), resolved, null);
-    var other = new ReviewResponse(List.of(OTHER), List.of(), null);
+    var closed = ReviewResponse.builder().previousFindingsStatus(resolved).build();
+    var raisedAgain = ReviewResponse.builder().findings(List.of(again)).build();
+    var closedAndRaisedAgain =
+        ReviewResponse.builder().findings(List.of(again)).previousFindingsStatus(resolved).build();
+    var other = ReviewResponse.builder().findings(List.of(OTHER)).build();
     var recordedClosedAndRaisedAgain = raisedAgain.withClosedEarlierRound(List.of(blocker));
 
     assertTrue(
@@ -550,7 +550,7 @@ class OpenSetRoundsTest {
         FollowUpAnalyzer.listedAsEarlierCopy(List.of(raisedAgain, raised), threads).get(again));
     assertTrue(FollowUpAnalyzer.listedAsEarlierCopy(null, threads).isEmpty());
     // A copy that blocks wherever the earlier one does is the one listed.
-    var worse = new ReviewResponse(List.of(graded("critical", "high")), List.of(), null);
+    var worse = ReviewResponse.builder().findings(List.of(graded("critical", "high"))).build();
     assertTrue(FollowUpAnalyzer.listedAsEarlierCopy(List.of(worse, raised), threads).isEmpty());
   }
 
@@ -662,8 +662,8 @@ class OpenSetRoundsTest {
     var listedAs =
         FollowUpAnalyzer.listedAsEarlierCopy(
             List.of(
-                new ReviewResponse(List.of(again), List.of(), null),
-                new ReviewResponse(List.of(first), List.of(), null)),
+                ReviewResponse.builder().findings(List.of(again)).build(),
+                ReviewResponse.builder().findings(List.of(first)).build()),
             threads);
 
     assertEquals(earlier ? first : null, listedAs.get(again));

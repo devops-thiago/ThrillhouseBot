@@ -98,6 +98,26 @@ class StandInThreadsCloseTest {
     }
   }
 
+  /** #1806: ThrillhouseBot-test#306's title says the value is persistent, not persisted. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aFindingOnABareBuildArgumentSayingTheValueIsPersistentIsClosed(boolean earlierRound) {
+    var persistent =
+        ReviewResponse.Finding.builder()
+            .risk(RAIL_TOKEN.risk())
+            .confidence(RAIL_TOKEN.confidence())
+            .file(RUST)
+            .line(8)
+            .title("Build-arg token is promoted to a persistent ENV in the runtime image")
+            .description(RAIL_TOKEN.description())
+            .build();
+    for (var model : MODELS) {
+      var pullRequest = new PullRequest().adds(RUST, RUST_LINES).carried(persistent, earlierRound);
+
+      assertClosed(pullRequest, pullRequest.next(model), persistent, earlierRound);
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void aFindingOnAJobLevelEnvBlockOfOnlyASecretsReferenceIsClosed(boolean earlierRound) {
@@ -129,7 +149,7 @@ class StandInThreadsCloseTest {
     var asNew =
         SecurityScan.disabled()
             .withoutStandInSecrets(
-                new ReviewResponse(List.of(UNEXPANDED), List.of(), null),
+                ReviewResponse.builder().findings(List.of(UNEXPANDED)).build(),
                 new DiffLineResolver(Map.of(NODE_CI, added(NODE_CI_LINES))));
     assertEquals(List.of(UNEXPANDED), asNew.findings());
 
@@ -146,15 +166,14 @@ class StandInThreadsCloseTest {
   void aFindingOnALineHoldingAWrittenOutValueStaysOpen(boolean earlierRound) {
     var lines = withLine(ANGULAR_LINES, 10, "ENV VET_BOARD_API_TOKEN=" + fake.genericSecret(32));
     var hardcoded =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            ANGULAR,
-            10,
-            "Hardcoded API token is baked into the image",
-            "The ENV line writes the credential out.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file(ANGULAR)
+            .line(10)
+            .title("Hardcoded API token is baked into the image")
+            .description("The ENV line writes the credential out.")
+            .build();
 
     for (var model : MODELS) {
       var pullRequest = new PullRequest().adds(ANGULAR, lines).carried(hardcoded, earlierRound);

@@ -21,8 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import dev.thiagogonzaga.thrillhousebot.github.CommentVisibilityService;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Text the bot did not write comes in with its runs of combining marks cut, so that no pattern with
@@ -46,7 +48,7 @@ import org.junit.jupiter.api.Test;
  */
 class UntrustedTextBoundTest {
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
 
   /** A run a word boundary would step back over: longer than is kept, written as JSON escapes. */
   private static final String ESCAPED_RUN = "a" + "\\u0301".repeat(200) + " end";
@@ -161,11 +163,19 @@ class UntrustedTextBoundTest {
   void textWithNoLongRunAndAbsentTextAreKeptAsTheyAre() {
     var stacked = "e" + "́".repeat(CombiningMarks.MAX_RUN) + " and x́ý";
     var finding =
-        new ReviewResponse.Finding("high", "a.java", 1, stacked, stacked, stacked, stacked);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("a.java")
+            .line(1)
+            .title(stacked)
+            .description(stacked)
+            .suggestionOld(stacked)
+            .suggestionNew(stacked)
+            .build();
     assertEquals(stacked, finding.title());
     assertEquals(stacked, finding.description());
 
-    var empty = new ReviewResponse.Finding("high", null, 1, null, null, null, null);
+    var empty = ReviewResponse.Finding.builder().risk("high").line(1).build();
     assertNull(empty.title());
     assertNull(empty.description());
     assertNull(new ReviewResponse.PreviousFindingStatus(1, "resolved", null).note());
@@ -212,12 +222,7 @@ class UntrustedTextBoundTest {
   @Test
   void commentsAndReviewsReadFromGitHubComeInCut() throws Exception {
     var body = "{\"id\":7,\"body\":\"%1$s\",\"path\":\"%1$s\"}".formatted(ESCAPED_RUN);
-    var lenient =
-        MAPPER
-            .copy()
-            .configure(
-                com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
-                false);
+    var lenient = JsonMappers.create();
 
     assertEquals(CUT, lenient.readValue(body, GitHubCommentClient.IssueComment.class).body());
     var inline = lenient.readValue(body, GitHubReviewClient.PullRequestComment.class);
@@ -230,10 +235,13 @@ class UntrustedTextBoundTest {
             GitHubPullRequestClient.PullRequestDetails.class);
     assertEquals(CUT, details.title());
     assertEquals(CUT, details.body());
-    assertNull(new GitHubPullRequestClient.PullRequestDetails(null, null, null, null).body());
+    assertNull(
+        GitHubPullRequestClient.PullRequestDetails.builder().title(null).body(null).build().body());
     assertNull(IssueComments.of(null, null).body());
-    assertNull(new GitHubReviewClient.PullRequestComment(1, null, "a", null, null).body());
-    assertNull(new GitHubReviewClient.ReviewResponse(1, null, "COMMENTED", null, null).body());
+    assertNull(
+        GitHubReviewClient.PullRequestComment.builder(1).path("a").body(null).build().body());
+    assertNull(
+        GitHubReviewClient.ReviewResponse.builder(1).body(null).state("COMMENTED").build().body());
   }
 
   /** Thirty marks, the longest run kept, {@code times} over with {@code between} after each. */
@@ -344,14 +352,14 @@ class UntrustedTextBoundTest {
   @Test
   void aConversationCommentComesInCutAndKeepsTheTextGitHubHolds() throws Exception {
     var json =
-        new ObjectMapper()
+        TestMappers.strict()
             .writeValueAsString(Map.of("id", 7, "body", RUN, "rawBody", "set by the JSON"));
 
-    var comment = new ObjectMapper().readValue(json, GitHubCommentClient.IssueComment.class);
+    var comment = TestMappers.strict().readValue(json, GitHubCommentClient.IssueComment.class);
 
     assertEquals(CUT, comment.body());
     assertEquals(RUN, comment.rawBody());
-    assertFalse(new ObjectMapper().writeValueAsString(comment).contains("rawBody"));
+    assertFalse(TestMappers.strict().writeValueAsString(comment).contains("rawBody"));
   }
 
   /**

@@ -66,7 +66,15 @@ final class Pr1647Fixture {
       "        <project.build.outputTimestamp>2026-12-08T16:09:40Z</project.build.outputTimestamp>";
 
   static final ReviewResponse.Finding FINDING =
-      new ReviewResponse.Finding("low", "high", "pom.xml", 20, TITLE, DESCRIPTION, LINE_20, null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file("pom.xml")
+          .line(20)
+          .title(TITLE)
+          .description(DESCRIPTION)
+          .suggestionOld(LINE_20)
+          .build();
 
   /** The key the finding's thread marker carries. */
   static final String KEY = "fe330283";

@@ -282,7 +282,15 @@ class BlockingRepeatIdentityTest {
 
   private static ReviewResponse.Finding quoting(
       String file, int line, String title, String description, String quoted) {
-    return new ReviewResponse.Finding("high", "high", file, line, title, description, quoted, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .suggestionOld(quoted)
+        .build();
   }
 
   /**

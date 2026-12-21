@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import dev.thiagogonzaga.thrillhousebot.github.*;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
 import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
@@ -28,10 +29,12 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededExcepti
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.review.ai.Throwables;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.WebApplicationException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -360,6 +363,16 @@ public class ReviewOrchestrator {
    */
   @ActivateRequestContext
   public Optional<String> review(ReviewRequest request) {
+    // #1799: one ledger for the whole round. The reads that repeat a server error, the summary
+    // write and the review's publication all wait on it, so a round GitHub keeps failing gives up
+    // once the budget is spent instead of holding the pull request's slot for every call's backoff.
+    return GitHubWriteBudget.within(
+        request.owner() + "/" + request.repo() + " #" + request.prNumber(),
+        config.github().writeRetryBudget(),
+        () -> reviewRound(request));
+  }
+
+  private Optional<String> reviewRound(ReviewRequest request) {
     var startedAt = Instant.now();
     // A request queued without a head, such as a /review, names none until it is read below
     // (#1768): the line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
@@ -389,21 +402,9 @@ public class ReviewOrchestrator {
     var tracked = false;
     var heldOnCi = false;
     try {
-      var resolved = contextLoader.resolveMissingPrDetails(auth, request);
-      req = resolved;
-      if (resolved != request) {
-        applySessionState(
-            session,
-            s -> {
-              s.setPrTitle(resolved.prTitle());
-              s.setCommitSha(resolved.commitSha());
-            });
-      }
-      if (!namesHead && namesCommit(resolved.commitSha())) {
-        Log.infof(
-            "Reviewing %s/%s #%d at its head %s",
-            resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
-      }
+      req = contextLoader.resolveMissingPrDetails(auth, request);
+      // Assigned first: a session write that fails below still reports the head and title read.
+      recordResolved(session, request, req, namesHead);
       // Tracked before the CI gate is read (#825): CI that completes during the model call
       // completes after that read, and its event must still find this pull request so a recheck
       // can be queued behind this run.
@@ -584,6 +585,7 @@ public class ReviewOrchestrator {
                                     .provenance(finding, linkedIssues, ctx.reviewLanguage())
                             : finding -> "")
                     .priorReviewsRead(ctx.priorReviewsRead())
+                    .summaryNotUpdated(summary.writeFailed())
                     .build());
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
@@ -714,6 +716,28 @@ public class ReviewOrchestrator {
   }
 
   /**
+   * Keeps on the session the title and head a request that named none was given ({@link
+   * ReviewContextLoader#resolveMissingPrDetails}), and logs a head read for a request that named
+   * none.
+   */
+  private void recordResolved(
+      ReviewSession session, ReviewRequest request, ReviewRequest resolved, boolean namesHead) {
+    if (resolved != request) {
+      applySessionState(
+          session,
+          s -> {
+            s.setPrTitle(resolved.prTitle());
+            s.setCommitSha(resolved.commitSha());
+          });
+    }
+    if (!namesHead && namesCommit(resolved.commitSha())) {
+      Log.infof(
+          "Reviewing %s/%s #%d at its head %s",
+          resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
+    }
+  }
+
+  /**
    * The head a posted review was of. A request that names no head has had one read by the time its
    * review is posted, blank at worst, so the head is never null.
    */
@@ -775,16 +799,37 @@ public class ReviewOrchestrator {
   /**
    * Closes out the session of a run that stood down before its first write ({@link
    * ReviewStandDown}). Nothing is posted for it, and the stand-down already handed a superseded
-   * run's findings to its replacement. Visible for tests.
+   * run's findings to its replacement. Records {@code superseded} or {@code skipped} rather than a
+   * failure (#1372). Visible for tests.
    */
   void closeStoodDownSession(ReviewSession session, PrePublishGuard.StandDown stoodDown) {
+    var superseded = stoodDown.reason() == ReviewSkipReason.HEAD_MOVED;
+    var elapsedMs = session.elapsedMs();
     try {
-      applyReviewFailure(session, stoodDown.sessionError());
+      applySessionState(
+          session,
+          s -> {
+            s.setStatus(
+                superseded ? ReviewSession.STATUS_SUPERSEDED : ReviewSession.STATUS_SKIPPED);
+            s.setFailureCategory(superseded ? FailureCategory.SUPERSEDED : null);
+            s.setDegradedReasons(List.of());
+            s.setErrorMessage(stoodDown.sessionError());
+            s.setDurationMs(elapsedMs);
+            if (session.getAiResponseJson() != null) {
+              s.setAiResponseJson(session.getAiResponseJson());
+            }
+          });
     } catch (RuntimeException persistenceError) {
       Log.warnf(
           persistenceError, "Failed to persist %s review session %d", stoodDown.kind(), session.id);
     }
-    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.failed(session));
+    if (superseded) {
+      outcomeMetrics.recordSuperseded();
+      broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.superseded(session));
+    } else {
+      outcomeMetrics.recordSkipped(null);
+      broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.skipped(session));
+    }
   }
 
   /**
@@ -793,19 +838,20 @@ public class ReviewOrchestrator {
    */
   private void endUnpublishedRun(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
-    if (e instanceof ReviewContextLoader.StaleReviewException stale && stale.headMoved()) {
-      closeSupersededWhileLoading(auth, req, session, checkRunId, stale.currentHead());
+    var moved = ReviewContextLoader.headMovedException(e);
+    if (moved.isPresent()) {
+      closeSupersededWhileLoading(auth, req, session, checkRunId, moved.get().currentHead());
     } else {
       handleReviewFailure(auth, req, session, checkRunId, e);
     }
   }
 
   /**
-   * Closes out a run whose head moved while its context loaded (#1412). A push superseded it and
-   * the dispatcher already queued the review of the new head, so this is not a failure: nothing is
-   * posted, no failure is counted or notified, and the check run is concluded as skipped. The
-   * session row reads like any other superseded run's, with its elapsed time as {@code durationMs}
-   * (#1417). Visible for tests.
+   * Closes out a run whose head moved while its context loaded (#1412, #1372). A push superseded it
+   * and the dispatcher already queued the review of the new head, so this is not a failure: nothing
+   * is posted, the outcome is recorded as {@code superseded}, and the check run is concluded as
+   * skipped. The session row carries its elapsed time as {@code durationMs} (#1417). Visible for
+   * tests.
    */
   void closeSupersededWhileLoading(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, String freshHead) {
@@ -816,7 +862,9 @@ public class ReviewOrchestrator {
       applySessionState(
           session,
           s -> {
-            s.setStatus(ReviewSession.STATUS_FAILED);
+            s.setStatus(ReviewSession.STATUS_SUPERSEDED);
+            s.setFailureCategory(FailureCategory.SUPERSEDED);
+            s.setDegradedReasons(List.of());
             s.setErrorMessage(stoodDown.sessionError());
             s.setDurationMs(elapsedMs);
           });
@@ -824,7 +872,8 @@ public class ReviewOrchestrator {
       Log.warnf(
           persistenceError, "Failed to persist %s review session %d", stoodDown.kind(), session.id);
     }
-    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.failed(session));
+    outcomeMetrics.recordSuperseded();
+    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.superseded(session));
   }
 
   /**
@@ -833,8 +882,9 @@ public class ReviewOrchestrator {
    * FAILED check for a review that would otherwise post.
    *
    * @return what the write left on the pull request (see {@link ReviewPublisher.SummaryOutcome});
-   *     {@link ReviewPublisher.SummaryOutcome#NONE} on a swallowed failure, so neither the
-   *     summary-only review skip nor the review body relies on a summary that is not on the PR
+   *     {@link ReviewPublisher.SummaryOutcome#FAILED} on a swallowed failure, so neither the
+   *     summary-only review skip nor the review body relies on a summary that is not on the PR, and
+   *     the review says the summary comment could not be updated for this head (#1799)
    */
   private ReviewPublisher.SummaryOutcome publishSummaryBestEffort(
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
@@ -853,7 +903,7 @@ public class ReviewOrchestrator {
           req.owner(),
           req.repo(),
           req.prNumber());
-      return ReviewPublisher.SummaryOutcome.NONE;
+      return ReviewPublisher.SummaryOutcome.FAILED;
     }
   }
 
@@ -967,6 +1017,9 @@ public class ReviewOrchestrator {
     } else if (contextWindow.isPresent()) {
       checkTitle = CheckRunManager.CONTEXT_WINDOW_CHECK_TITLE;
       checkSummary = CheckRunManager.contextWindowCheckSummary();
+    } else if (isGitHubThrottle(e)) {
+      checkTitle = CheckRunManager.GITHUB_RATE_LIMIT_CHECK_TITLE;
+      checkSummary = CheckRunManager.githubRateLimitCheckSummary();
     }
 
     if (checkRunId > 0) {
@@ -1001,8 +1054,9 @@ public class ReviewOrchestrator {
           auth, req.owner(), req.repo(), req.prNumber(), ReviewPostException.threadsLeftIn(e));
     }
 
+    var category = FailureCategory.of(e);
     try {
-      applyReviewFailure(session, failureReason(e));
+      applyReviewFailure(session, category, failureReason(e));
     } catch (RuntimeException persistenceError) {
       Log.warnf(persistenceError, "Failed to persist failed review session %d", session.id);
     }
@@ -1020,13 +1074,28 @@ public class ReviewOrchestrator {
     return reason != null ? reason.substring(0, Math.min(reason.length(), 200)) : "Unknown error";
   }
 
+  /**
+   * Whether GitHub's rate limit is what ended the review: a throttled call that its retries could
+   * not get past, anywhere in the failure's cause chain (#25).
+   */
+  static boolean isGitHubThrottle(RuntimeException e) {
+    return Throwables.findCause(e, WebApplicationException.class)
+        .flatMap(GitHubApiError::of)
+        .filter(GitHubApiError::isThrottled)
+        .isPresent();
+  }
+
   /** Applies review completion fields to the in-memory session and persisted entity together. */
   void applyReviewResult(ReviewSession session, ReviewResult result) {
     var elapsedMs = session.elapsedMs();
+    var degradedReasons = result.degradedReasons();
+    var status = result.terminalOutcome().wireName();
     applySessionState(
         session,
         s -> {
-          s.setStatus(ReviewSession.STATUS_COMPLETED);
+          s.setStatus(status);
+          s.setFailureCategory((String) null);
+          s.setDegradedReasons(degradedReasons);
           // #1417: a model call that failed and was retried is counted on the row, not left as its
           // error on a review that completed.
           s.setErrorMessage(null);
@@ -1039,7 +1108,11 @@ public class ReviewOrchestrator {
             s.setAiResponseJson(session.getAiResponseJson());
           }
         });
-    outcomeMetrics.recordCompleted();
+    if (degradedReasons.isEmpty()) {
+      outcomeMetrics.recordCompleted();
+    } else {
+      outcomeMetrics.recordCompletedDegraded(degradedReasons);
+    }
   }
 
   /**
@@ -1051,22 +1124,25 @@ public class ReviewOrchestrator {
    * where the findings are still worth something was the one that discarded them. Persisting it
    * here leaves the finished work on the session and on its dashboard page instead of only in a log
    * line. It stays out of the follow-up history either way: {@code findPreviousAiResponseJson} and
-   * {@code findAllPriorAiResponseJsons} both select on {@code STATUS_COMPLETED}, so a failed round
+   * {@code findAllPriorAiResponseJsons} both select on completed statuses only, so a failed round
    * cannot make the next one treat findings it never posted as already raised.
    */
-  void applyReviewFailure(ReviewSession session, String errorMessage) {
+  void applyReviewFailure(ReviewSession session, FailureCategory category, String errorMessage) {
+    var resolvedCategory = category == null ? FailureCategory.INTERNAL : category;
     var elapsedMs = session.elapsedMs();
     applySessionState(
         session,
         s -> {
           s.setStatus(ReviewSession.STATUS_FAILED);
+          s.setFailureCategory(resolvedCategory);
+          s.setDegradedReasons(List.of());
           s.setErrorMessage(errorMessage);
           s.setDurationMs(elapsedMs);
           if (session.getAiResponseJson() != null) {
             s.setAiResponseJson(session.getAiResponseJson());
           }
         });
-    outcomeMetrics.recordFailed();
+    outcomeMetrics.recordFailed(resolvedCategory);
   }
 
   private void applySessionState(ReviewSession session, Consumer<ReviewSession> mutator) {

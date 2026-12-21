@@ -36,9 +36,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -46,6 +45,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
+import dev.thiagogonzaga.thrillhousebot.github.RetryBudgets;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ApprovalOnPush.NotConcluded;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -59,6 +60,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -74,6 +76,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 /**
  * A withdrawal of the bot's approval is concluded only by something that was established. A run
@@ -216,8 +219,12 @@ class ApprovalWithdrawalRetriesTest {
           .thenAnswer(
               call -> {
                 failIfTold(Point.HEAD);
-                return new GitHubPullRequestClient.PullRequestDetails(
-                    "t", "b", new GitHubPullRequestClient.Ref(head), null, 0, 0, 0, state, false);
+                return GitHubPullRequestClient.PullRequestDetails.builder()
+                    .title("t")
+                    .body("b")
+                    .head(new GitHubPullRequestClient.Ref(head))
+                    .state(state)
+                    .build();
               });
       when(reviewClient.dismissReview(
               anyString(), anyString(), anyString(), anyString(), anyInt(), eq(1L), anyString()))
@@ -271,7 +278,7 @@ class ApprovalWithdrawalRetriesTest {
 
     JsonNode ownReviews() throws Exception {
       var node = "{\"fullDatabaseId\":\"1\",\"commit\":{\"oid\":\"shaA\"}}";
-      return new ObjectMapper()
+      return TestMappers.strict()
           .readTree(
               "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":["
                   + (stands.get() ? node : "")
@@ -315,8 +322,12 @@ class ApprovalWithdrawalRetriesTest {
   }
 
   private static GitHubReviewClient.ReviewResponse review(long id, String state, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", state, "shaA", new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state(state)
+        .commitId("shaA")
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   private static ApprovalOnPush.Push push(String sha) {
@@ -742,7 +753,8 @@ class ApprovalWithdrawalRetriesTest {
     assertThrows(NotConcluded.class, () -> headless.approvalOnPush.withdraw(PUSH_TO_B));
     var noRef = world();
     when(noRef.prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
-        .thenReturn(new GitHubPullRequestClient.PullRequestDetails("t", "b", null, null));
+        .thenReturn(
+            GitHubPullRequestClient.PullRequestDetails.builder().title("t").body("b").build());
     assertThrows(NotConcluded.class, () -> noRef.approvalOnPush.withdraw(PUSH_TO_B));
     assertTrue(empty.stands.get() && headless.stands.get() && noRef.stands.get());
   }
@@ -915,6 +927,71 @@ class ApprovalWithdrawalRetriesTest {
     world.laterRun();
     assertFalse(world.stands.get());
     assertFalse(world.waiting());
+  }
+
+  /**
+   * #1799: a withdrawal's listing and dismissals repeat a server error, so every attempt of one run
+   * waits on one ledger. A run whose first attempt spent the budget does not wait again in the
+   * next, and the ledger ends with the run.
+   */
+  @Test
+  void theAttemptsOfOneRunShareOneRetryBudget() {
+    var approvalOnPush = mock(ApprovalOnPush.class);
+    var world = world();
+    var budget = Duration.ofMinutes(5);
+    var timing =
+        new WithdrawalTiming(budget) {
+          @Override
+          public boolean pause(Duration delay) {
+            return world.pauses.add(delay);
+          }
+
+          @Override
+          public long now() {
+            return world.now.get();
+          }
+        };
+    var dispatcher =
+        new ReviewDispatcher(
+            world.executor,
+            world.orchestrator,
+            world.limiter,
+            new AutoReviewSlots(4, 50),
+            world.deferred,
+            world.skipEmitter,
+            world.ciHoldRevisit,
+            approvalOnPush,
+            mock(RunningReviewCoverage.class),
+            mock(HeldReviewDraftCheck.class),
+            OpenTelemetry.noop(),
+            timing);
+    var seen = new java.util.concurrent.CopyOnWriteArrayList<Optional<Duration>>();
+    doAnswer(
+            _ -> {
+              seen.add(GitHubWriteBudget.exhausted());
+              // A listing GitHub failed throughout: its waits are past the whole budget.
+              RetryBudgets.charge("reviews of o/r #1", Duration.ofMinutes(10));
+              throw new NotConcluded("not yet", null);
+            })
+        .when(approvalOnPush)
+        .withdraw(any());
+
+    assertTrue(dispatcher.dispatchApprovalWithdrawal(push("shaB")));
+    awaitNoState(dispatcher);
+
+    assertEquals(
+        List.of(Optional.empty(), Optional.of(budget), Optional.of(budget)), List.copyOf(seen));
+  }
+
+  @Test
+  void theWithdrawalRetryBudgetIsTheConfiguredReviewBudget() {
+    var config = mock(ThrillhouseConfig.class);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
+    when(config.github()).thenReturn(github);
+    when(github.writeRetryBudget()).thenReturn(Duration.ofMinutes(3));
+
+    assertEquals(Duration.ofMinutes(3), new WithdrawalTiming(config).retryBudget());
+    assertEquals(Duration.ZERO, new WithdrawalTiming().retryBudget());
   }
 
   @Test
@@ -1432,7 +1509,7 @@ class ApprovalWithdrawalRetriesTest {
       moreThanRead.atTheReadLimit = true;
       when(moreThanRead.graphQLClient.execute(eq("auth"), any()))
           .thenReturn(
-              new ObjectMapper()
+              TestMappers.strict()
                   .readTree(
                       "{\"data\":{\"repository\":{\"pullRequest\":{\"reviews\":{\"nodes\":[]"
                           + pageInfo
@@ -1447,7 +1524,7 @@ class ApprovalWithdrawalRetriesTest {
     approvalWithoutAnId.atTheReadLimit = true;
     when(approvalWithoutAnId.graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[
@@ -1461,7 +1538,7 @@ class ApprovalWithdrawalRetriesTest {
     onlyTheOthersUnread.atTheReadLimit = true;
     when(onlyTheOthersUnread.graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
@@ -1480,7 +1557,7 @@ class ApprovalWithdrawalRetriesTest {
     world.atTheReadLimit = true;
     when(world.graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
@@ -1503,8 +1580,7 @@ class ApprovalWithdrawalRetriesTest {
 
   @Test
   void aStoredRoundKeepsThatItWasHeldThroughEveryCopyOfIt() {
-    var held =
-        new ReviewResponse(List.of(), List.of(), null).asRecorded(List.of(), List.of(), true);
+    var held = ReviewResponse.builder().build().asRecorded(List.of(), List.of(), true);
 
     assertTrue(held.heldForUnreadableRound());
     assertTrue(held.withFindings(List.of()).heldForUnreadableRound());

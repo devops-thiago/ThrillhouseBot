@@ -49,13 +49,22 @@ class PriorOverviewCarryoverTest {
           .build();
 
   private static ReviewResponse.Finding finding() {
-    return new ReviewResponse.Finding(
-        "high", "high", "src/lib.rs", 3, "Unbounded cache", "d", "old", "new");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file("src/lib.rs")
+        .line(3)
+        .title("Unbounded cache")
+        .description("d")
+        .suggestionOld("old")
+        .suggestionNew("new")
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(
       List<ReviewResponse> priorRounds, boolean headUnchanged) {
-    var file = new FileDiff("src/lib.rs", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("src/lib.rs").status("modified").additions(1).changes(1).patch("").build();
     return ReviewContextLoader.ReviewContext.builder(
             List.of(file), () -> new DiffLineResolver(Map.of()))
         .priorAiResponses(priorRounds)
@@ -68,7 +77,7 @@ class PriorOverviewCarryoverTest {
   }
 
   private static ReviewResponse round(ReviewResponse.Summary summary) {
-    return new ReviewResponse(List.of(finding()), List.of(), summary);
+    return ReviewResponse.builder().findings(List.of(finding())).summary(summary).build();
   }
 
   /**
@@ -305,8 +314,22 @@ class PriorOverviewCarryoverTest {
     var findings =
         List.of(
             finding(),
-            new ReviewResponse.Finding("critical", "high", "src/lib.rs", 9, "t", "d", null, null),
-            new ReviewResponse.Finding("low", "high", "src/lib.rs", 12, "t2", "d", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("high")
+                .file("src/lib.rs")
+                .line(9)
+                .title("t")
+                .description("d")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/lib.rs")
+                .line(12)
+                .title("t2")
+                .description("d")
+                .build());
 
     var kept = PriorOverviewCarryover.fillDegraded(context(List.of(round(PRIOR)), true), findings);
 
@@ -433,10 +456,9 @@ class PriorOverviewCarryoverTest {
   void theOverviewComesFromTheRoundTheHeadWasComparedAgainst() {
     // The newest round raised nothing, so the round the head check names is the one before it.
     var newestClean =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            ReviewResponse.Summary.builder().prPurpose("A newer, other purpose.").build());
+        ReviewResponse.builder()
+            .summary(ReviewResponse.Summary.builder().prPurpose("A newer, other purpose.").build())
+            .build();
 
     var kept = PriorOverviewCarryover.fill(null, context(List.of(newestClean, round(PRIOR)), true));
 

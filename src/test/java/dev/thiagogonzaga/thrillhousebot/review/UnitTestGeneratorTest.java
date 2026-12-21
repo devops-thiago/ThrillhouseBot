@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -127,20 +127,30 @@ class UnitTestGeneratorTest {
         config,
         projectStackResolver,
         testAssistant,
-        new UnitTestGenerationParser(new ObjectMapper()),
+        new UnitTestGenerationParser(TestMappers.strict()),
         new SuggestionFormatter(),
         sessionPersistence,
-        new FollowUpAnalyzer(new ObjectMapper()),
+        new FollowUpAnalyzer(TestMappers.strict()),
         mock(ReviewTokenLedger.class),
         botIdentity);
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", 3, 0, 3, "@@ -0,0 +1,3 @@\n+a;\n+b;\n+c;");
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch("@@ -0,0 +1,3 @@\n+a;\n+b;\n+c;")
+        .build();
   }
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", 3, 0, 3, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   /** A PR whose changed files are the given ones. */
@@ -170,7 +180,7 @@ class UnitTestGeneratorTest {
 
   private void prDetails() {
     when(prClient.getPullRequest(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("title", "body", null, null));
+        .thenReturn(PullRequestDetails.builder().title("title").body("body").build());
   }
 
   private String generate() {
@@ -802,7 +812,7 @@ class UnitTestGeneratorTest {
     // runs on inputs written by earlier versions of the bot. A command that worked before this
     // enrichment existed must not start failing because reading its context threw.
     var brokenAnalyzer =
-        new FollowUpAnalyzer(new ObjectMapper()) {
+        new FollowUpAnalyzer(TestMappers.strict()) {
           @Override
           public List<dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse>
               parsePreviousResponses(List<String> priorAiResponseJsons) {
@@ -820,7 +830,7 @@ class UnitTestGeneratorTest {
             config,
             projectStackResolver,
             testAssistant,
-            new UnitTestGenerationParser(new ObjectMapper()),
+            new UnitTestGenerationParser(TestMappers.strict()),
             new SuggestionFormatter(),
             sessionPersistence,
             brokenAnalyzer,
@@ -858,7 +868,12 @@ class UnitTestGeneratorTest {
     for (int i = 0; i < 20; i++) {
       patch.append("\n+var alpha").append(i).append(" = beta.gamma(delta, epsilon, zeta);");
     }
-    return new FileDiff("src/Chunk" + index + ".java", "modified", 20, 0, 20, patch.toString());
+    return FileDiff.builder("src/Chunk" + index + ".java")
+        .status("modified")
+        .additions(20)
+        .changes(20)
+        .patch(patch.toString())
+        .build();
   }
 
   @Test
@@ -871,7 +886,7 @@ class UnitTestGeneratorTest {
     // Empty title/body/instructions, so the only sections in play are the diff and the findings
     // and the budget arithmetic has no unrelated slack to hide an overshoot in.
     when(prClient.getPullRequest(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("", "", null, null));
+        .thenReturn(PullRequestDetails.builder().title("").body("").build());
     prWithFiles(chunky(1), chunky(2), chunky(3), chunky(4));
     var counter = new TokenCounter();
     int overhead =

@@ -97,12 +97,18 @@ class ThreadKeyRoundTripTest {
 
   private static ReviewResponse stored(String title, String description, int line) {
     return PromptLabelScrubber.scrub(
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    "high", "high", FILE, line, title, description, null, null)),
-            List.of(),
-            null));
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file(FILE)
+                        .line(line)
+                        .title(title)
+                        .description(description)
+                        .build()))
+            .build());
   }
 
   /** The comment the publisher posts for the stored round's one finding. */
@@ -124,8 +130,11 @@ class ThreadKeyRoundTripTest {
     var comment = ArgumentCaptor.forClass(CreatePullRequestCommentRequest.class);
     verify(reviewClient)
         .createPullRequestComment(any(), any(), any(), any(), eq(8), comment.capture());
-    return new GitHubReviewClient.PullRequestComment(
-        77L, null, FILE, comment.getValue().body(), BOT_USER, null);
+    return GitHubReviewClient.PullRequestComment.builder(77L)
+        .path(FILE)
+        .body(comment.getValue().body())
+        .user(BOT_USER)
+        .build();
   }
 
   @ParameterizedTest
@@ -194,16 +203,25 @@ class ThreadKeyRoundTripTest {
     var stored = stored("Retry loop never backs off", "d");
     var comment = published(stored);
     var sameTitleElsewhere =
-        new ReviewResponse.Finding(
-            "medium", "low", FILE, 40, "Retry loop never backs off", "d", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file(FILE)
+            .line(40)
+            .title("Retry loop never backs off")
+            .description("d")
+            .build();
     var threads = new FollowUpAnalyzer.Threads(List.of(comment), BOT, f -> false);
 
     assertTrue(threads.posted(stored.findings().get(0), 1));
     assertFalse(threads.posted(sameTitleElsewhere, 2));
     // A comment from before markers existed is still found by its title.
     var preMarker =
-        new GitHubReviewClient.PullRequestComment(
-            78L, null, FILE, "**Retry loop never backs off**\n\nd", BOT_USER, null);
+        GitHubReviewClient.PullRequestComment.builder(78L)
+            .path(FILE)
+            .body("**Retry loop never backs off**\n\nd")
+            .user(BOT_USER)
+            .build();
     var beforeMarkers = new FollowUpAnalyzer.Threads(List.of(preMarker), BOT, f -> false);
     assertTrue(beforeMarkers.posted(sameTitleElsewhere, 2));
     assertFalse(beforeMarkers.posted(stored("Another title", "d").findings().get(0), 1));

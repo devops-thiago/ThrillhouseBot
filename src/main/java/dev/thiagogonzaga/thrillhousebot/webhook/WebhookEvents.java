@@ -15,9 +15,9 @@
  */
 package dev.thiagogonzaga.thrillhousebot.webhook;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.AllowedAccounts;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.InstallationChange;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
@@ -45,11 +45,12 @@ import io.quarkiverse.githubapp.event.Repository;
 import io.quarkiverse.githubapp.event.Status;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The webhook entry: the Quarkiverse GitHub App extension verifies the {@code X-Hub-Signature-256}
@@ -207,8 +208,18 @@ public class WebhookEvents {
   /**
    * Routes one delivery from its observer: parse, dedupe against the delivery id, then business
    * handling. A ping never gets here: {@link #onPing} acknowledges it. Visible for tests.
+   *
+   * <p>A GitHub read made here, such as the label read of the gate, does not wait to repeat a
+   * server error (#1799). The extension fires the observers asynchronously and, in test mode, waits
+   * for them before it answers the delivery; either way a backoff here would hold the delivery's
+   * thread for its whole length. Such a read fails on its first 5xx, as it did before. The work
+   * handed to the dispatcher runs on its own threads and repeats as usual.
    */
   void routeEvent(String eventType, GitHubEvent event) {
+    GitHubWriteBudget.withoutServerErrorWaits(() -> route(eventType, event));
+  }
+
+  private void route(String eventType, GitHubEvent event) {
     WebhookPayload payload = parsePayload(event);
     if (payload == null) {
       return;
@@ -278,7 +289,7 @@ public class WebhookEvents {
   private WebhookPayload parsePayload(GitHubEvent event) {
     try {
       return mapper.readValue(event.getParsedPayload().encode(), WebhookPayload.class);
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       log.error("Failed to parse webhook payload", e);
       return null;
     }

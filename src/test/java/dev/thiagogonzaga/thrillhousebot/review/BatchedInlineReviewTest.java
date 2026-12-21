@@ -37,8 +37,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
@@ -106,13 +106,28 @@ class BatchedInlineReviewTest {
     when(githubConfig.writeRetryBudget()).thenReturn(Duration.ofHours(1));
     when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(
-            new GitHubReviewClient.ReviewResponse(99L, "", "PENDING", "sha", null, NODE_ID));
+            GitHubReviewClient.ReviewResponse.builder(99L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .nodeId(NODE_ID)
+                .build());
     when(reviewClient.createPullRequestComment(any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(new GitHubReviewClient.PullRequestCommentResponse(1L, "c", FILE, 1));
     when(reviewClient.submitReview(any(), any(), any(), any(), anyInt(), anyLong(), any()))
-        .thenReturn(new GitHubReviewClient.ReviewResponse(99L, "body", "COMMENTED", "sha", null));
+        .thenReturn(
+            GitHubReviewClient.ReviewResponse.builder(99L)
+                .body("body")
+                .state("COMMENTED")
+                .commitId("sha")
+                .build());
     when(reviewClient.createReview(any(), any(), any(), any(), anyInt(), any()))
-        .thenReturn(new GitHubReviewClient.ReviewResponse(1L, "", "COMMENTED", "sha", null));
+        .thenReturn(
+            GitHubReviewClient.ReviewResponse.builder(1L)
+                .body("")
+                .state("COMMENTED")
+                .commitId("sha")
+                .build());
     when(threadService.addPendingReviewThread(any(), any(), any(), anyInt(), any(), any()))
         .thenReturn("PRRT_1");
     suggestionFormatter = mock(SuggestionFormatter.class);
@@ -161,7 +176,7 @@ class BatchedInlineReviewTest {
   }
 
   private static GitHubGraphQLException graphQLRefusal(String json) throws Exception {
-    return GitHubGraphQLException.from(new ObjectMapper().readTree(json));
+    return GitHubGraphQLException.from(TestMappers.strict().readTree(json));
   }
 
   @Test
@@ -231,12 +246,12 @@ class BatchedInlineReviewTest {
   }
 
   private static GitHubReviewClient.ReviewResponse priorReview(String state, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        1L,
-        "",
-        state,
-        "old",
-        login == null ? null : new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(1L)
+        .body("")
+        .state(state)
+        .commitId("old")
+        .user(login == null ? null : new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   private String commentRoundBodyAfter(GitHubReviewClient.ReviewResponse... priorReviews) {
@@ -534,7 +549,12 @@ class BatchedInlineReviewTest {
         .thenThrow(new RuntimeException("timeout"));
     when(reviewClient.getReview(any(), any(), any(), any(), eq(7), eq(99L)))
         .thenReturn(
-            new GitHubReviewClient.ReviewResponse(99L, "", "PENDING", "sha", null, NODE_ID));
+            GitHubReviewClient.ReviewResponse.builder(99L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .nodeId(NODE_ID)
+                .build());
 
     post(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
 
@@ -562,8 +582,12 @@ class BatchedInlineReviewTest {
         .thenThrow(new WebApplicationException(Response.status(502).build()));
     when(reviewClient.getReview(any(), any(), any(), any(), eq(7), eq(99L)))
         .thenReturn(
-            new GitHubReviewClient.ReviewResponse(
-                99L, "", "CHANGES_REQUESTED", "sha", null, NODE_ID));
+            GitHubReviewClient.ReviewResponse.builder(99L)
+                .body("")
+                .state("CHANGES_REQUESTED")
+                .commitId("sha")
+                .nodeId(NODE_ID)
+                .build());
 
     post(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
 
@@ -604,7 +628,13 @@ class BatchedInlineReviewTest {
   @Test
   void aPendingShellWithoutANodeIdIsDiscardedAndCommentsPostSeparately() {
     when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
-        .thenReturn(new GitHubReviewClient.ReviewResponse(98L, "", "PENDING", "sha", null, " "));
+        .thenReturn(
+            GitHubReviewClient.ReviewResponse.builder(98L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .nodeId(" ")
+                .build());
 
     post(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
 
@@ -617,7 +647,12 @@ class BatchedInlineReviewTest {
   @Test
   void aPendingShellWithANullNodeIdIsDiscarded() {
     when(reviewClient.createPendingReview(any(), any(), any(), any(), anyInt(), any()))
-        .thenReturn(new GitHubReviewClient.ReviewResponse(98L, "", "PENDING", "sha", null));
+        .thenReturn(
+            GitHubReviewClient.ReviewResponse.builder(98L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .build());
 
     post(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
 
@@ -647,8 +682,18 @@ class BatchedInlineReviewTest {
     var other = new GitHubReviewClient.ReviewResponse.User("someone");
     var priorReviews =
         List.of(
-            new GitHubReviewClient.ReviewResponse(88L, "", "PENDING", "sha", bot),
-            new GitHubReviewClient.ReviewResponse(87L, "", "PENDING", "sha", other));
+            GitHubReviewClient.ReviewResponse.builder(88L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .user(bot)
+                .build(),
+            GitHubReviewClient.ReviewResponse.builder(87L)
+                .body("")
+                .state("PENDING")
+                .commitId("sha")
+                .user(other)
+                .build());
 
     publisher.dismissPendingBotReviews("Bearer tok", "owner", "repo", 7, priorReviews);
     publisher.postReview(
@@ -678,7 +723,13 @@ class BatchedInlineReviewTest {
     var firstPage =
         LongStream.range(0, GitHubReviewClient.REVIEWS_PER_PAGE)
             .mapToObj(
-                id -> new GitHubReviewClient.ReviewResponse(id, "", "COMMENTED", "sha", other))
+                id ->
+                    GitHubReviewClient.ReviewResponse.builder(id)
+                        .body("")
+                        .state("COMMENTED")
+                        .commitId("sha")
+                        .user(other)
+                        .build())
             .toList();
     when(reviewClient.listReviews(any(), any(), any(), any(), anyInt())).thenCallRealMethod();
     when(reviewClient.listReviewsPage(
@@ -687,7 +738,13 @@ class BatchedInlineReviewTest {
     when(reviewClient.listReviewsPage(
             any(), any(), any(), any(), eq(7), eq(GitHubReviewClient.REVIEWS_PER_PAGE), eq(2)))
         .thenReturn(
-            List.of(new GitHubReviewClient.ReviewResponse(230L, "", "PENDING", "sha", bot)));
+            List.of(
+                GitHubReviewClient.ReviewResponse.builder(230L)
+                    .body("")
+                    .state("PENDING")
+                    .commitId("sha")
+                    .user(bot)
+                    .build()));
     var listed = reviewClient.listReviews("Bearer tok", "json", "owner", "repo", 7);
 
     publisher.dismissPendingBotReviews("Bearer tok", "owner", "repo", 7, listed);
@@ -710,10 +767,20 @@ class BatchedInlineReviewTest {
             LongStream.rangeClosed(1, others)
                 .mapToObj(
                     i ->
-                        new GitHubReviewClient.ReviewResponse(
-                            i * 10, "", "COMMENTED", "sha", other))
+                        GitHubReviewClient.ReviewResponse.builder(i * 10)
+                            .body("")
+                            .state("COMMENTED")
+                            .commitId("sha")
+                            .user(other)
+                            .build())
                 .toList());
-    reviews.add(new GitHubReviewClient.ReviewResponse(pendingId, "", "PENDING", "sha", bot));
+    reviews.add(
+        GitHubReviewClient.ReviewResponse.builder(pendingId)
+            .body("")
+            .state("PENDING")
+            .commitId("sha")
+            .user(bot)
+            .build());
     reviews.sort(Comparator.comparingLong(GitHubReviewClient.ReviewResponse::id));
     int perPage = GitHubReviewClient.REVIEWS_PER_PAGE;
     int last = (reviews.size() + perPage - 1) / perPage;
@@ -729,7 +796,7 @@ class BatchedInlineReviewTest {
     var graphQL = mock(GitHubGraphQLClient.class);
     when(graphQL.execute(any(), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},
@@ -760,8 +827,12 @@ class BatchedInlineReviewTest {
   }
 
   private static GitHubReviewClient.ReviewResponse pendingBy(long id, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", "PENDING", "sha", new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state("PENDING")
+        .commitId("sha")
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   @Test
@@ -874,15 +945,15 @@ class BatchedInlineReviewTest {
     assertFalse(body.contains("found no issues"), body);
     assertFalse(VerdictDigest.without(body).contains("- Check "), body);
     var readBack =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(
                 List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        1L,
-                        body,
-                        "COMMENTED",
-                        "sha",
-                        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))),
+                    GitHubReviewClient.ReviewResponse.builder(1L)
+                        .body(body)
+                        .state("COMMENTED")
+                        .commitId("sha")
+                        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                        .build()),
                 BotIdentity.of("thrillhousebot[bot]"));
     assertFalse(readBack.contains("- Check "), readBack);
     assertFalse(readBack.contains(ReviewResult.CI_PENDING_ALSO_LEAD_IN), readBack);
@@ -1114,7 +1185,13 @@ class BatchedInlineReviewTest {
     // GitHub wraps the lone comment in a review of its own, with no body.
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(
-            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+            List.of(
+                GitHubReviewClient.ReviewResponse.builder(50L)
+                    .body("")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build()));
 
     var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"));
     var failure = assertThrows(ReviewPostException.class, () -> post(round));
@@ -1130,14 +1207,24 @@ class BatchedInlineReviewTest {
   @Test
   void aReviewThatShowsUpOnTheSecondReadCountsTheRoundAsPosted() {
     separateCommentThenReviewPostFails(502);
-    var wrapper = new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT);
+    var wrapper =
+        GitHubReviewClient.ReviewResponse.builder(50L)
+            .body("")
+            .state("COMMENTED")
+            .commitId("sha")
+            .user(BOT)
+            .build();
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(List.of(wrapper))
         .thenReturn(
             List.of(
                 wrapper,
-                new GitHubReviewClient.ReviewResponse(
-                    51L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT)));
+                GitHubReviewClient.ReviewResponse.builder(51L)
+                    .body("Changes requested")
+                    .state("CHANGES_REQUESTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build()));
     var bug = finding(1, "Bug");
 
     var posted =
@@ -1189,14 +1276,22 @@ class BatchedInlineReviewTest {
               int page = call.getArgument(6);
               if (page > 60) {
                 return List.of(
-                    new GitHubReviewClient.ReviewResponse(
-                        900_000L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT));
+                    GitHubReviewClient.ReviewResponse.builder(900_000L)
+                        .body("Changes requested")
+                        .state("CHANGES_REQUESTED")
+                        .commitId("sha")
+                        .user(BOT)
+                        .build());
               }
               return LongStream.range(0, perPage)
                   .mapToObj(
                       i ->
-                          new GitHubReviewClient.ReviewResponse(
-                              page * 1_000L + i, "looks fine", "COMMENTED", "sha", someone))
+                          GitHubReviewClient.ReviewResponse.builder(page * 1_000L + i)
+                              .body("looks fine")
+                              .state("COMMENTED")
+                              .commitId("sha")
+                              .user(someone)
+                              .build())
                   .toList();
             });
 
@@ -1264,7 +1359,13 @@ class BatchedInlineReviewTest {
         .thenThrow(new WebApplicationException(Response.status(504).build()));
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(
-            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+            List.of(
+                GitHubReviewClient.ReviewResponse.builder(50L)
+                    .body("")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build()));
 
     var round = result(ReviewState.REQUEST_CHANGES, finding(1, "Bug"), finding(2, "Other"));
     var failure = assertThrows(ReviewPostException.class, () -> post(round));
@@ -1283,9 +1384,18 @@ class BatchedInlineReviewTest {
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT),
-                new GitHubReviewClient.ReviewResponse(
-                    51L, "Changes requested", "CHANGES_REQUESTED", "sha", BOT)));
+                GitHubReviewClient.ReviewResponse.builder(50L)
+                    .body("")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build(),
+                GitHubReviewClient.ReviewResponse.builder(51L)
+                    .body("Changes requested")
+                    .state("CHANGES_REQUESTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build()));
     var bug = finding(1, "Bug");
 
     var posted =
@@ -1341,22 +1451,53 @@ class BatchedInlineReviewTest {
   @Test
   void onlyTheBotsSubmittedReviewOnThisHeadWithABodyReadsAsThisRoundsReview() {
     separateCommentThenReviewPostFails(500);
-    var earlier = new GitHubReviewClient.ReviewResponse(10L, "earlier", "COMMENTED", "sha", BOT);
+    var earlier =
+        GitHubReviewClient.ReviewResponse.builder(10L)
+            .body("earlier")
+            .state("COMMENTED")
+            .commitId("sha")
+            .user(BOT)
+            .build();
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(
             List.of(
                 earlier,
-                new GitHubReviewClient.ReviewResponse(11L, "body", "COMMENTED", "sha", null),
-                new GitHubReviewClient.ReviewResponse(
-                    12L,
-                    "body",
-                    "COMMENTED",
-                    "sha",
-                    new GitHubReviewClient.ReviewResponse.User("someone")),
-                new GitHubReviewClient.ReviewResponse(13L, "body", "PENDING", "sha", BOT),
-                new GitHubReviewClient.ReviewResponse(14L, "body", "COMMENTED", "old", BOT),
-                new GitHubReviewClient.ReviewResponse(15L, null, "COMMENTED", "sha", BOT),
-                new GitHubReviewClient.ReviewResponse(16L, " ", "COMMENTED", "sha", BOT)));
+                GitHubReviewClient.ReviewResponse.builder(11L)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(null)
+                    .build(),
+                GitHubReviewClient.ReviewResponse.builder(12L)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(new GitHubReviewClient.ReviewResponse.User("someone"))
+                    .build(),
+                GitHubReviewClient.ReviewResponse.builder(13L)
+                    .body("body")
+                    .state("PENDING")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build(),
+                GitHubReviewClient.ReviewResponse.builder(14L)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("old")
+                    .user(BOT)
+                    .build(),
+                GitHubReviewClient.ReviewResponse.builder(15L)
+                    .body(null)
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build(),
+                GitHubReviewClient.ReviewResponse.builder(16L)
+                    .body(" ")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build()));
     var request =
         ReviewPublisher.PostReviewRequest.builder("owner", "repo", 7)
             .auth("Bearer tok")
@@ -1389,6 +1530,7 @@ class BatchedInlineReviewTest {
         false,
         InlineComments.NONE,
         InlineFindingThreads.NO_PROVENANCE,
+        false,
         false);
   }
 
@@ -1402,7 +1544,12 @@ class BatchedInlineReviewTest {
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.ReviewResponse(10L, "earlier", "COMMENTED", "sha", BOT)));
+                GitHubReviewClient.ReviewResponse.builder(10L)
+                    .body("earlier")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build()));
     var request = withoutEarlierListing(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
 
     var failure = assertThrows(ReviewPostException.class, () -> publisher.postReview(request));
@@ -1420,7 +1567,13 @@ class BatchedInlineReviewTest {
     separateCommentThenReviewPostFails(500);
     when(reviewClient.listReviews(any(), any(), any(), any(), eq(7)))
         .thenReturn(
-            List.of(new GitHubReviewClient.ReviewResponse(50L, "", "COMMENTED", "sha", BOT)));
+            List.of(
+                GitHubReviewClient.ReviewResponse.builder(50L)
+                    .body("")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(BOT)
+                    .build()));
     var request = withoutEarlierListing(result(ReviewState.REQUEST_CHANGES, finding(1, "Bug")));
 
     var failure = assertThrows(ReviewPostException.class, () -> publisher.postReview(request));

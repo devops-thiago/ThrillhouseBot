@@ -181,10 +181,12 @@ public class SecurityScan {
   static final double STAND_IN_ENTROPY_BAR = 3.5;
 
   /**
-   * Title words that say a value is exposed, each with its inflections ({@link #saysExposed}). A
-   * hyphenated word is read joined, as {@link #words} reads it: "hard-coded" is "hardcoded". A
-   * value injected into an environment is exported to it, so the verb "inject" is one; the noun
-   * "injection" names an attack, not an exposed value, and is not.
+   * Title words that say a value is exposed, each with its inflections ({@link #saysExposed}), and
+   * the adjective and noun forms that say the same of the value: "persistent", "persistently" and
+   * "persistence", "exposure", "leakage" (#1806). A hyphenated word is read joined, as {@link
+   * #words} reads it: "hard-coded" is "hardcoded". A value injected into an environment is exported
+   * to it, so the verb "inject" is one; the noun "injection" names an attack, not an exposed value,
+   * and is not.
    */
   static final Set<String> EXPOSURE_WORDS =
       Set.of(
@@ -196,6 +198,9 @@ public class SecurityScan {
           "persists",
           "persisted",
           "persisting",
+          "persistent",
+          "persistently",
+          "persistence",
           "export",
           "exports",
           "exported",
@@ -204,10 +209,13 @@ public class SecurityScan {
           "exposes",
           "exposed",
           "exposing",
+          "exposure",
+          "exposures",
           "leak",
           "leaks",
           "leaked",
           "leaking",
+          "leakage",
           "hardcode",
           "hardcodes",
           "hardcoded",
@@ -716,10 +724,11 @@ public class SecurityScan {
           cleared.size(),
           duplicates);
     }
-    return new ReviewResponse(
-        kept,
-        statuses,
-        scrub(FindingVerificationService.recount(response.summary(), kept), scrubber));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(statuses)
+        .summary(scrub(FindingVerificationService.recount(response.summary(), kept), scrubber))
+        .build();
   }
 
   /** The identified detections by each of their {@linkplain Detection#aliases aliases}. */
@@ -752,10 +761,11 @@ public class SecurityScan {
         "Security scan: dropped %d model secret finding(s) on a line that assigns only an"
             + " interpolation or a placeholder",
         response.findings().size() - kept.size());
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   /**
@@ -1090,8 +1100,14 @@ public class SecurityScan {
             + ":"
             + fingerprint
             + " -->";
-    return new ReviewResponse.Finding(
-        rule.risk(), rule.confidence(), filename, line, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(rule.risk())
+        .confidence(rule.confidence())
+        .file(filename)
+        .line(line)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse.Finding iacFinding(String filename, IacScanner.Hit hit) {
@@ -1104,15 +1120,15 @@ public class SecurityScan {
             + PROVENANCE;
     // The anchor is the line itself: infrastructure configuration, not a secret, and what lets a
     // later round judge whether the finding is still present.
-    return new ReviewResponse.Finding(
-        rule.risk(),
-        rule.confidence(),
-        filename,
-        hit.line(),
-        rule.iacTitle(),
-        description,
-        hit.text().strip(),
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(rule.risk())
+        .confidence(rule.confidence())
+        .file(filename)
+        .line(hit.line())
+        .title(rule.iacTitle())
+        .description(description)
+        .suggestionOld(hit.text().strip())
+        .build();
   }
 
   private static String keyName(String raw) {

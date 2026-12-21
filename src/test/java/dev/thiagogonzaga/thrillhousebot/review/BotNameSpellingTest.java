@@ -302,14 +302,14 @@ class BotNameSpellingTest {
               "a heading or footer given no name"),
           new Kept(
               "review/PrSummaryGenerator.java",
-              "this( diagramEnabled, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 0),"
-                  + " new SummaryRibbon(true, false), BotIdentity.from(null), BrandChrome.PLAIN,"
-                  + " false, mergeRisk)",
+              "this( new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk), new"
+                  + " SummaryLayout(true, Set.of(), 0), new SummaryRibbon(true, false),"
+                  + " BotIdentity.from(null), BrandChrome.PLAIN, false)",
               TEST_IDENTITY),
           new Kept(
               "review/PrSummaryGenerator.java",
-              "this( diagramEnabled, largePrNudge, layout, ribbon, BotIdentity.from(null), brand,"
-                  + " deepLinksEnabled, MergeRiskSection.DISABLED)",
+              "this( new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED),"
+                  + " layout, ribbon, BotIdentity.from(null), brand, deepLinksEnabled)",
               TEST_IDENTITY),
           new Kept(
               "review/PrSummaryGenerator.java",
@@ -515,6 +515,8 @@ class BotNameSpellingTest {
                   "Clearing a finding takes write access",
                   "so nothing will be declined. Name each one",
                   "Declining a finding takes write access",
+                  "so nothing will be cleared or declined. Name each one",
+                  "Clearing or declining a finding takes write access",
                   "comment on the PR conversation — this finding is no longer tracked as open",
                   " resolved comment on the PR conversation.",
                   " declined comment on the PR conversation.",

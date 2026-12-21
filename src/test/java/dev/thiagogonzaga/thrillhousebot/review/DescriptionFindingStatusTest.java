@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Arrays;
@@ -58,18 +58,19 @@ class DescriptionFindingStatusTest {
 
   /** The #1647 finding with its second passage attributed to the description as well. */
   private static final ReviewResponse.Finding TWO_CLAIMS =
-      new ReviewResponse.Finding(
-          "low",
-          "high",
-          "pom.xml",
-          20,
-          TITLE,
-          "The PR description says the release is \"dated 2026-12-04\", and the PR description"
-              + " states that `project.build.outputTimestamp` goes \"from"
-              + " `2026-11-26T16:00:11Z` to `2026-12-04T21:11:59Z`\". The diff adds"
-              + " 2026-12-08T16:09:40Z on pom.xml line 20.",
-          LINE_20,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("low")
+          .confidence("high")
+          .file("pom.xml")
+          .line(20)
+          .title(TITLE)
+          .description(
+              "The PR description says the release is \"dated 2026-12-04\", and the PR description"
+                  + " states that `project.build.outputTimestamp` goes \"from"
+                  + " `2026-11-26T16:00:11Z` to `2026-12-04T21:11:59Z`\". The diff adds"
+                  + " 2026-12-08T16:09:40Z on pom.xml line 20.")
+          .suggestionOld(LINE_20)
+          .build();
 
   private static ReviewResponse.PreviousFindingStatus resolved(ReviewResponse.Finding finding) {
     return new ReviewResponse.PreviousFindingStatus(1, "resolved", RESOLVED_NOTE, keyOf(finding));
@@ -99,21 +100,28 @@ class DescriptionFindingStatusTest {
 
   /** The #1647 finding raised again, on {@code line}, under a title of its own. */
   private static ReviewResponse.Finding onLine(int line) {
-    return new ReviewResponse.Finding(
-        FINDING.risk(),
-        FINDING.confidence(),
-        FINDING.file(),
-        line,
-        FINDING.title() + " on line " + line,
-        FINDING.description(),
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(FINDING.risk())
+        .confidence(FINDING.confidence())
+        .file(FINDING.file())
+        .line(line)
+        .title(FINDING.title() + " on line " + line)
+        .description(FINDING.description())
+        .build();
   }
 
   /** The #1647 finding with {@code risk} and {@code suggestionNew}. */
   private static ReviewResponse.Finding rated(String risk, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        risk, "high", "pom.xml", 20, TITLE, DESCRIPTION, LINE_20, suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file("pom.xml")
+        .line(20)
+        .title(TITLE)
+        .description(DESCRIPTION)
+        .suggestionOld(LINE_20)
+        .suggestionNew(suggestionNew)
+        .build();
   }
 
   // --- The screen ---
@@ -202,28 +210,30 @@ class DescriptionFindingStatusTest {
   @Test
   void aDescriptionFindingThatQuotesNothingFromTheTextIsHeldToItsFile() {
     var unquoted =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            "pom.xml",
-            20,
-            TITLE,
-            "The PR description says the release is dated 2026-12-04, while pom.xml line 20 adds"
-                + " 2026-12-08T16:09:40Z.",
-            LINE_20,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("pom.xml")
+            .line(20)
+            .title(TITLE)
+            .description(
+                "The PR description says the release is dated 2026-12-04, while pom.xml line 20 adds"
+                    + " 2026-12-08T16:09:40Z.")
+            .suggestionOld(LINE_20)
+            .build();
     // A quoted passage no cue attributes to the description: what the change does.
     var unattributed =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            "pom.xml",
-            20,
-            TITLE,
-            "The PR description gives another date, while `project.build.outputTimestamp` goes"
-                + " \"from `2026-11-26T16:00:11Z` to `2026-12-08T16:09:40Z`\" in pom.xml.",
-            LINE_20,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("pom.xml")
+            .line(20)
+            .title(TITLE)
+            .description(
+                "The PR description gives another date, while `project.build.outputTimestamp` goes"
+                    + " \"from `2026-11-26T16:00:11Z` to `2026-12-08T16:09:40Z`\" in pom.xml.")
+            .suggestionOld(LINE_20)
+            .build();
 
     for (var finding : List.of(unquoted, unattributed)) {
       assertTrue(DescriptionGapScreen.namesPrText(finding.title()), finding.title());
@@ -267,26 +277,27 @@ class DescriptionFindingStatusTest {
     // The PR description's passage is attributed, but the title states a defect of the code, not
     // a mismatch with the PR text: the description is only cited as the intent.
     var attributedOnly =
-        new ReviewResponse.Finding(
-            "low",
-            "high",
-            "pom.xml",
-            20,
-            "Release timestamp differs from the date given",
-            "The PR description says the release is \"dated 2026-12-04\", while pom.xml line 20"
-                + " adds 2026-12-08T16:09:40Z.",
-            LINE_20,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("pom.xml")
+            .line(20)
+            .title("Release timestamp differs from the date given")
+            .description(
+                "The PR description says the release is \"dated 2026-12-04\", while pom.xml line 20"
+                    + " adds 2026-12-08T16:09:40Z.")
+            .suggestionOld(LINE_20)
+            .build();
     var code =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "pom.xml",
-            20,
-            "Build timestamp is read in local time",
-            "The timestamp ends in Z, but the archive plugin reads it as local time.",
-            LINE_20,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("pom.xml")
+            .line(20)
+            .title("Build timestamp is read in local time")
+            .description("The timestamp ends in Z, but the archive plugin reads it as local time.")
+            .suggestionOld(LINE_20)
+            .build();
     assertFalse(DescriptionGapScreen.prTextQuotes(attributedOnly.description()).isEmpty());
 
     for (var finding : List.of(attributedOnly, code)) {
@@ -415,17 +426,14 @@ class DescriptionFindingStatusTest {
     assertEquals(ReviewState.APPROVE, second.reviewState());
     assertEquals("resolved", second.previousStatuses().get(0).status());
     assertNotNull(
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .matchFindingThreads(
                 ctx.previousFindingsList(), ctx.inlineComments(), FollowUpRounds.BOT)
             .get(1),
         "the resolved status names a thread the publisher resolves");
     assertEquals(
         List.of("resolved"),
-        second
-            .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
-            .previousFindingsStatus()
-            .stream()
+        second.recordedResponse(ReviewResponse.builder().build()).previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::status)
             .toList());
     assertTrue(
@@ -448,10 +456,7 @@ class DescriptionFindingStatusTest {
     assertEquals(List.of(TITLE), rounds.open().stream().map(Finding::title).toList());
     assertEquals(
         List.of("unresolved"),
-        second
-            .recordedResponse(new ReviewResponse(List.of(), List.of(), null))
-            .previousFindingsStatus()
-            .stream()
+        second.recordedResponse(ReviewResponse.builder().build()).previousFindingsStatus().stream()
             .map(ReviewResponse.PreviousFindingStatus::status)
             .toList());
   }

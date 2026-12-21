@@ -21,7 +21,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -94,7 +94,7 @@ class DocGenerationServiceTest {
 
   private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
   private final SuggestionFormatter suggestionFormatter = new SuggestionFormatter();
-  private final DocGenerationParser parser = new DocGenerationParser(new ObjectMapper());
+  private final DocGenerationParser parser = new DocGenerationParser(TestMappers.strict());
 
   private DocGenerationService service;
 
@@ -171,24 +171,34 @@ class DocGenerationServiceTest {
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
 
   private static FileDiff fooWithPatch() {
-    return new FileDiff("src/Foo.java", "modified", 6, 0, 6, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(6)
+        .changes(6)
+        .patch(PATCH)
+        .build();
   }
 
   /** A second changed file, so the planner has something to split into more than one batch. */
   private static FileDiff otherFile() {
-    return new FileDiff(
-        "src/Other.java",
-        "modified",
-        3,
-        0,
-        3,
-        "@@ -0,0 +1,3 @@\n+public int hop(int n) {\n+  return n;\n+}");
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch("@@ -0,0 +1,3 @@\n+public int hop(int n) {\n+  return n;\n+}")
+        .build();
   }
 
   private String postedSummary() {
@@ -225,13 +235,12 @@ class DocGenerationServiceTest {
   @Test
   void skipsASingleLineDocWhoseQuoteDropsTheLinesIndentation() {
     prWithFiles(
-        new FileDiff(
-            "src/Hop.java",
-            "added",
-            3,
-            0,
-            3,
-            "@@ -0,0 +1,3 @@\n+  public int hop(int n) {\n+    return n;\n+  }"));
+        FileDiff.builder("src/Hop.java")
+            .status("added")
+            .additions(3)
+            .changes(3)
+            .patch("@@ -0,0 +1,3 @@\n+  public int hop(int n) {\n+    return n;\n+  }")
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -303,7 +312,13 @@ class DocGenerationServiceTest {
 
   @Test
   void postsMultiLineSuggestionAnchoredToTheWholeDeclarationRange() {
-    prWithFiles(new FileDiff("src/Wrap.java", "added", 5, 0, 5, WRAP_PATCH));
+    prWithFiles(
+        FileDiff.builder("src/Wrap.java")
+            .status("added")
+            .additions(5)
+            .changes(5)
+            .patch(WRAP_PATCH)
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -355,7 +370,13 @@ class DocGenerationServiceTest {
         +    int x,
         +    int y) {
         """;
-    prWithFiles(new FileDiff("src/Wrap.java", "added", 3, 0, 3, patch));
+    prWithFiles(
+        FileDiff.builder("src/Wrap.java")
+            .status("added")
+            .additions(3)
+            .changes(3)
+            .patch(patch)
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -572,7 +593,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsNoFilesWhenDiffIsEmpty() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of());
 
@@ -673,8 +700,12 @@ class DocGenerationServiceTest {
   void feedsRepositoryInstructionsAndProjectStackIntoThePrompt() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(
-            new PullRequestDetails(
-                "Add cache", "Speeds up reads", new Ref(HEAD_SHA), new Ref("b")));
+            PullRequestDetails.builder()
+                .title("Add cache")
+                .body("Speeds up reads")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("b"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(fooWithPatch()));
     when(instructionsResolver.resolve(any(), any(), any(), anyLong()))
@@ -730,7 +761,13 @@ class DocGenerationServiceTest {
   @Test
   void handlesPullRequestWithNoTitleOrBody() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails(null, null, new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title(null)
+                .body(null)
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(fooWithPatch()));
     when(docGenerator.generate(any(), any(), any(), any()))
@@ -751,7 +788,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsWhenHeadIsMissing() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", null, new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(null)
+                .base(new Ref("base"))
+                .build());
 
     service.handle(task());
 
@@ -762,7 +805,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsWhenHeadShaIsBlank() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref(" "), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref(" "))
+                .base(new Ref("base"))
+                .build());
 
     service.handle(task());
 
@@ -773,7 +822,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsNoFilesWhenFileFetchFails() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenThrow(new RuntimeException("files down"));
 
@@ -786,7 +841,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsNoFilesWhenFileListIsNull() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(null);
 
@@ -817,7 +878,13 @@ class DocGenerationServiceTest {
   @Test
   void handlesBlankTitleAndBody() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("  ", "  ", new Ref(HEAD_SHA), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("  ")
+                .body("  ")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("base"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(fooWithPatch()));
     when(docGenerator.generate(any(), any(), any(), any())).thenReturn(aiOk("{\"docs\":[]}"));
@@ -830,7 +897,13 @@ class DocGenerationServiceTest {
   @Test
   void reportsWhenHeadShaIsNull() {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("T", "B", new Ref((String) null), new Ref("base")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("T")
+                .body("B")
+                .head(new Ref((String) null))
+                .base(new Ref("base"))
+                .build());
 
     service.handle(task());
 
@@ -842,8 +915,8 @@ class DocGenerationServiceTest {
   void ignoresChangedFilesThatCarryNoPatch() {
     prWithFiles(
         fooWithPatch(),
-        new FileDiff("src/Binary.bin", "modified", 0, 0, 0, null),
-        new FileDiff("src/Empty.java", "modified", 0, 0, 0, "  "));
+        FileDiff.builder("src/Binary.bin").status("modified").build(),
+        FileDiff.builder("src/Empty.java").status("modified").patch("  ").build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
@@ -894,7 +967,14 @@ class DocGenerationServiceTest {
     // list — the per-repo patterns are additive, never a replacement for it.
     var globallyIgnoring = new ReviewDiffFormatter(List.of("**/*.md"), 5000);
     var globalService = serviceWith(globallyIgnoring);
-    prWithFiles(fooWithPatch(), new FileDiff("docs/README.md", "modified", 1, 0, 1, "@@\n+hi"));
+    prWithFiles(
+        fooWithPatch(),
+        FileDiff.builder("docs/README.md")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@\n+hi")
+            .build());
     when(docGenerator.generate(any(), any(), any(), any()))
         .thenReturn(
             aiOk(
