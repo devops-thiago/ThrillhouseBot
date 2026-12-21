@@ -96,7 +96,8 @@ Check these before you upgrade an existing installation:
   are not notified" were two bullets, since one side negates and the other does not. They now
   collapse when the "not" side writes the plain word itself and never the "un" word, the plain side
   never writes the plain word or an inflection of it the "not" side lacks, the "un" word is a
-  participle or adjective, and the "un" word and the plain word follow the same two content words.
+  participle or adjective, the "un" word and the plain word follow the same two content words, and
+  the "not" sits directly before the plain word.
   A pair that fails any of these, such as "staff accounts are locked and guest accounts are
   unlocked" against "staff accounts are not locked", or "guest accounts are unlocked" against "staff
   accounts are not locked", stays two claims.

@@ -164,7 +164,9 @@ final class SummarySurfaceDeduplicator {
    * {@code forms} are those content words exactly as written, lowercased and in the same order, so
    * {@code forms.get(i)} is the word {@code words.get(i)} stems. {@link #contradicts} reads them to
    * tell an "un" word from the plain word it negates (#1773). A stop word or a negator is no form,
-   * so "units" is never read as "un" plus the stop word "its".
+   * so "units" is never read as "un" plus the stop word "its". {@code negatedAt} holds the indexes
+   * of the words a negator comes directly before, stop words aside: "are not notified" negates
+   * "notified", while "locked while not locking the lobby" leaves "locked" unnegated.
    */
   record Claim(
       List<String> words,
@@ -172,21 +174,28 @@ final class SummarySurfaceDeduplicator {
       boolean phraseOnly,
       Set<String> wordSet,
       Set<String> phrases,
-      List<String> forms) {
+      List<String> forms,
+      Set<Integer> negatedAt) {
 
-    Claim(List<String> words, boolean negated, boolean phraseOnly, List<String> forms) {
+    Claim(
+        List<String> words,
+        boolean negated,
+        boolean phraseOnly,
+        List<String> forms,
+        Set<Integer> negatedAt) {
       this(
           words,
           negated,
           phraseOnly,
           Set.copyOf(words),
           SummarySurfaceDeduplicator.phrases(words),
-          forms);
+          forms,
+          negatedAt);
     }
 
     /** A claim judged on both arms — a bullet, a walkthrough clause, or a finding title. */
-    Claim(List<String> words, boolean negated, List<String> forms) {
-      this(words, negated, false, forms);
+    Claim(List<String> words, boolean negated, List<String> forms, Set<Integer> negatedAt) {
+      this(words, negated, false, forms, negatedAt);
     }
   }
 
@@ -231,7 +240,8 @@ final class SummarySurfaceDeduplicator {
             true,
             description.wordSet(),
             description.phrases(),
-            description.forms()));
+            description.forms(),
+            description.negatedAt()));
   }
 
   /**
@@ -429,6 +439,7 @@ final class SummarySurfaceDeduplicator {
     var all = gap.words();
     var words = new ArrayList<String>(all.size());
     var forms = new ArrayList<String>(all.size());
+    var negatedAt = new HashSet<Integer>();
     var phrases = new HashSet<String>();
     var segment = new ArrayList<String>();
     var i = 0;
@@ -443,13 +454,16 @@ final class SummarySurfaceDeduplicator {
         i = end;
       } else {
         segment.add(all.get(i));
+        if (gap.negatedAt().contains(i)) {
+          negatedAt.add(words.size());
+        }
         words.add(all.get(i));
         forms.add(gap.forms().get(i));
         i++;
       }
     }
     phrases.addAll(phrases(segment));
-    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases, forms);
+    return new Claim(words, gap.negated(), false, Set.copyOf(words), phrases, forms, negatedAt);
   }
 
   /**
@@ -571,11 +585,18 @@ final class SummarySurfaceDeduplicator {
    * both sides share ("notifies") is not one of the places. "Other speakers of an accepted track
    * unnotified" and "other speakers of an accepted track are not notified" say it of one subject;
    * "guest accounts are unlocked" and "staff accounts are not locked" say it of two, and the pair
-   * is no restatement even though every other word lines up.
+   * is no restatement even though every other word lines up. The negated side's "not" must also sit
+   * directly on the plain word wherever it is written, so "the gate stays locked while the lobby
+   * locks without a key" never reads as "the gate stays not locked".
    */
   private static boolean sameSubject(Claim plain, Claim negated, String prefixedForm) {
+    var base = withoutPrefix(prefixedForm);
     var before = precedingWords(plain, prefixedForm);
-    return !before.isEmpty() && before.equals(precedingWords(negated, withoutPrefix(prefixedForm)));
+    return !before.isEmpty()
+        && before.equals(precedingWords(negated, base))
+        && IntStream.range(0, negated.forms().size())
+            .filter(at -> negated.forms().get(at).equals(base))
+            .allMatch(negated.negatedAt()::contains);
   }
 
   private static Set<List<String>> precedingWords(Claim claim, String writtenWord) {
@@ -640,23 +661,32 @@ final class SummarySurfaceDeduplicator {
   /** {@link #claim(String)} with {@code stopwords} as the function words its content words drop. */
   static Claim claim(String text, Set<String> stopwords) {
     if (text == null) {
-      return new Claim(List.of(), false, List.of());
+      return new Claim(List.of(), false, List.of(), Set.of());
     }
     var words = new ArrayList<String>();
     var forms = new ArrayList<String>();
+    var negatedAt = new HashSet<Integer>();
     var negated = false;
+    var negatorBefore = false;
     var expanded = CONTRACTED_NEGATION.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(" not ");
     for (String word : expanded.split("[^a-z0-9]+")) {
       if (NEGATIONS.contains(word)) {
         negated = true;
+        negatorBefore = true;
       } else if (word.length() > 1
           && !stopwords.contains(word)
           && !Character.isDigit(word.charAt(0))) {
+        if (negatorBefore) {
+          negatedAt.add(words.size());
+        }
+        negatorBefore = false;
         words.add(stem(word));
         forms.add(word);
+      } else if (!stopwords.contains(word)) {
+        negatorBefore = false;
       }
     }
-    return new Claim(words, negated, forms);
+    return new Claim(words, negated, forms, negatedAt);
   }
 
   /**

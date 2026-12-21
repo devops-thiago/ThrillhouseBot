@@ -367,6 +367,10 @@ class SummarySurfaceDeduplicatorTest {
         arguments(
             "Cleanup locks accounts and leaves guest accounts unlocked",
             "Cleanup locks accounts; accounts are not locked"),
+        // The "not" sits on another word than the plain word the "un" word stands for.
+        arguments(
+            "The gate stays unlocked while the lobby locks key",
+            "The gate stays locked while the lobby locks without key"),
         // "units" starts with "un" and is no prefixed word, and "its" is no word the not negates.
         arguments("Units are registered over HTTP", "Its unit is not registered over HTTP"));
   }
