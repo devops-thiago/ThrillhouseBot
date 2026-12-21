@@ -408,8 +408,11 @@ final class PurposeConformity {
           "the whole",
           "the entire set");
 
-  /** The words that make "all of" partial: "not all of", "nearly all of", "almost all of". */
-  private static final Set<String> ALL_SOFTENERS = Set.of("not", "nearly", "almost");
+  /**
+   * The words that make a whole-list quantifier partial: "not all of", "nearly all of", "almost
+   * each of", "nearly every one of".
+   */
+  private static final Set<String> QUANTIFIER_SOFTENERS = Set.of("not", "nearly", "almost");
 
   /**
    * The infinitives of a purpose ("para explicar", "para cobrir") that leave facts with no object
@@ -632,21 +635,19 @@ final class PurposeConformity {
 
     /**
      * Whether the quantifier ending at {@code at} covers the whole list: one of {@link
-     * #WHOLE_LIST_QUANTIFIERS} of up to three words, "all" not after {@link #ALL_SOFTENERS}.
+     * #WHOLE_LIST_QUANTIFIERS} of up to three words, not after one of {@link #QUANTIFIER_SOFTENERS}
+     * ("nearly all", "almost each", "nearly every one").
      */
     private static boolean wholeList(String text, List<int[]> words, int at) {
-      var phrase = word(text, words.get(at));
-      var before = at > 0 ? word(text, words.get(at - 1)) : "";
-      if ("all".equals(phrase)) {
-        return !ALL_SOFTENERS.contains(before);
-      }
-      for (int from = at - 1; from >= Math.max(0, at - 2); from--) {
+      var phrase = "";
+      for (int from = at; from >= Math.max(0, at - 2); from--) {
+        var next = word(text, words.get(from));
+        phrase = phrase.isEmpty() ? next : next + " " + phrase;
         if (WHOLE_LIST_QUANTIFIERS.contains(phrase)) {
-          return true;
+          return from == 0 || !QUANTIFIER_SOFTENERS.contains(word(text, words.get(from - 1)));
         }
-        phrase = word(text, words.get(from)) + " " + phrase;
       }
-      return WHOLE_LIST_QUANTIFIERS.contains(phrase);
+      return false;
     }
 
     static String word(String text, int[] span) {
@@ -1167,8 +1168,10 @@ final class PurposeConformity {
 
   /**
    * Whether {@code facts} are no sentence though they {@link #stands stand}: a lone word
-   * ("Implementa"), or in a pt-BR review the antecedent of a comparison whose "como" was cut ("… da
-   * mesma forma").
+   * ("Implementa"); in a pt-BR review, "para" and one of {@link #PORTUGUESE_DANGLING_INFINITIVES}
+   * ("… para explicar"); or, when {@code beforeComo} (the facts run straight into the cut "como"),
+   * a preposition contraction and a comparison noun, the antecedent of that "como" ("… na forma",
+   * "… da mesma forma").
    */
   private static boolean isFragment(String facts, String language, boolean beforeComo) {
     var nouns = Normalizer.normalize(codeSpansAsNounTokens(facts), Normalizer.Form.NFC);
@@ -1202,7 +1205,7 @@ final class PurposeConformity {
    */
   private static boolean runsIntoComo(String masked, int factsEnd, int clauseStart) {
     return factsEnd <= clauseStart
-        && masked.substring(factsEnd, clauseStart).isBlank()
+        && isUnicodeWhitespaceOnly(masked.substring(factsEnd, clauseStart))
         && PORTUGUESE_COMO_LEAD.matcher(masked).region(clauseStart, masked.length()).lookingAt();
   }
 
