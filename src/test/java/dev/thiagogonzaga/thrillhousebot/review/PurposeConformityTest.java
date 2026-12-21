@@ -25,10 +25,13 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -174,7 +177,14 @@ class PurposeConformityTest {
         "Implements the retry the issue asks for.",
         "Adds the header the PR description expects.",
         "Adds the fields the description listed.",
-        "The change delivers the features the description promises.",
+        "Implements the billing features the issue requires.",
+        "Adds the feature flag the issue requires.",
+        "The PR description lists the features the issue requires.",
+        "Reverts the change the issue describes.",
+        "Adds its features the issue lists.",
+        "Adds a \"the features\" toggle the issue lists.",
+        "Adds \"the features\" the issue lists.",
+        "It implements the fee, not the requirements the issue lists.",
         "Adds a webhook that notifies who the issue lists.",
         "Adds a webhook that notifies whoever the issue lists.",
         "Adds a webhook that notifies whoever is listed in the PR body.");
@@ -416,6 +426,621 @@ class PurposeConformityTest {
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
   }
 
+  /**
+   * A relative clause on a generic head ("the features", "the requirements") restricts nothing: it
+   * says the change delivers what the source states, like a free relative does (#1845). With no
+   * clause break before it the sentence goes, as "It implements what the PR description states"
+   * does.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements the features the PR description states.",
+        "The change delivers the features the description promises.",
+        "It implements the requirements the issue lists.",
+        "It adds the behaviour the issue asks for.",
+        "It adds the behavior that the PR description expects.",
+        "It applies the changes the issue requests.",
+        "It adds the functionality the issue requires.",
+        "It implements all the features the PR description states.",
+        "It implements the features which the PR description states.",
+        "It delivers everything requested in issue #289.",
+        "It delivers everything requested by the issue."
+      })
+  void aGenericHeadRestrictiveClaimTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
+  }
+
+  /**
+   * A generic head after a clause break is no concrete noun phrase to keep: the cut falls back to
+   * the punctuation that opens the clause, and facts holding such a claim do not stand.
+   */
+  @Test
+  void aGenericHeadAfterAClauseBreakIsCutWithItsConnector() {
+    assertEquals(
+        "It implements the fee.",
+        PurposeConformity.screen(
+                answer("It implements the fee, and the features the PR description states."),
+                true,
+                PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching, as well as the requirements the issue lists."),
+                true,
+                PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching, like the behaviour the issue requires."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "",
+        PurposeConformity.screen(
+                answer("It adds caching as the behaviour the issue requires."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "",
+        PurposeConformity.screen(
+                answer("It implements the features the PR description states, as issue #12 asks."),
+                true,
+                PATHS)
+            .prPurpose());
+  }
+
+  /** The Portuguese generic heads, also written decomposed, under a pt-BR review only (#1845). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa os recursos que a descrição do PR afirma.",
+        "Implementa os requisitos que a issue exige.",
+        "Mantém o comportamento que a issue pede.",
+        "Aplica as mudanças que a descrição do PR descreve.",
+        "Aplica todas as alterações que a issue pede.",
+        "Entrega as funcionalidades que a descrição do PR promete.",
+        "Aplica as mudanc\u0327as que a descric\u0327a\u0303o do PR descreve."
+      })
+  void aPortugueseGenericHeadRestrictiveClaimTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals(
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS, ReviewLanguage.PT_BR));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * "conforme" and "como" open the claim's clause when they lead straight into it, as "as" does,
+   * and "como" or "conforme" before the verb reads the source after it (#1845).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa o limite conforme pedido na issue #289.",
+        "Implementa o limite como pedido na issue #289.",
+        "Implementa o limite como a descrição do PR descreve.",
+        "Implementa o limite conforme a issue pede.",
+        "Implementa o limite — como pede a issue #289.",
+        "Implementa o limite, como afirma a descrição do PR.",
+        "Implementa o limite conforme exige a issue.",
+        "Implementa o limite, tal como pede a issue #289.",
+        "Implementa o limite exatamente como a issue pede.",
+        "Implementa o limite como descreve a descric\u0327a\u0303o do PR."
+      })
+  void aPortugueseConformeOrComoClaimIsCutAtClauseLevel(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals(
+        "Implementa o limite.",
+        PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS, ReviewLanguage.PT_BR));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * What stays under pt-BR, each case with the rule that keeps it: no closing claim, a "como" that
+   * asks how, a negation before the lead, a negated free relative.
+   */
+  @ParameterizedTest(name = "{0}: {1}")
+  @MethodSource("portugueseSentencesKept")
+  void aPortugueseSentenceIsKept(String reason, String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(
+        summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR), reason);
+  }
+
+  static Stream<Arguments> portugueseSentencesKept() {
+    return Stream.of(
+            // What stays under pt-BR: a concrete noun's relative clause, a "como" or "conforme"
+            // that leads into something other than the claim, a negated claim, a source report and
+            // the article "as".
+            keptFor(
+                "no closing claim",
+                "Adiciona os endpoints que a issue exige.",
+                "Adiciona as rotas que a issue exige.",
+                "Recebe o limite como parâmetro.",
+                "Retorna 400 conforme o RFC 7231.",
+                "Retorna 400 conforme o RFC que a issue exige.",
+                "Expõe o limite como o parâmetro que a issue exige.",
+                "Não implementa o limite como a issue pede.",
+                "Implementa a taxa, não como a descrição do PR descreve.",
+                "Implementa a taxa, não conforme solicitado na descrição do PR.",
+                "Implementa a taxa, mas não exatamente como pede a issue #289.",
+                "Implementa a taxa diferente de como pede a issue #289.",
+                "Não implementa a taxa como o que foi pedido na issue #289.",
+                "Não implementa os recursos que a descrição do PR afirma.",
+                "A descrição do PR lista os recursos que a issue exige.",
+                "Adiciona o parâmetro conforme pedido.",
+                "Adiciona o recurso que a issue pede.",
+                "Reverte a mudança que a issue descreve."),
+            // After a verb of explaining or showing, "como" asks how, and leads into no claim: the
+            // sentence stays, as "Explains how the issue asks." does.
+            keptFor(
+                "interrogative como",
+                "Mostra como pede a issue.",
+                "Explica como a issue pede.",
+                "Descreve como pede a issue.",
+                "Atualiza o README para explicar como a issue pede.",
+                "Documenta e mostra como a descrição do PR descreve.",
+                "Atualiza o README para explicar exatamente como a issue pede.",
+                "Atualiza o README para mostrar bem como a issue pede.",
+                "Explica exatamente como a issue pede.",
+                "Atualiza o README para documentar como a issue pede.",
+                "Atualiza o README para detalhar como a issue pede.",
+                "Ilustra como a issue pede.",
+                "Adiciona um exemplo demonstrando como a issue pede."),
+            // A pt-BR negation anywhere in the clause before the lead keeps the sentence, as on
+            // main, even when an "e" or "mas" coordinates a second verb. English cuts "It does not
+            // change the API and implements the fee as the issue asks." to its facts: a known
+            // difference, kept because keeping a claim is safer than posting a denial the author
+            // never wrote.
+            keptFor(
+                "negation before the lead",
+                "Não altera a API e implementa a taxa como a issue pede.",
+                "Não altera a API mas implementa a taxa conforme pedido na issue #289.",
+                "Não implementa a taxa e limites como a issue pede.",
+                "Não implementa a taxa e o limite como a issue pede.",
+                "Não implementa a taxa e o limite conforme pedido na issue.",
+                "Não implementa o cache e a taxa como pede a issue.",
+                "Não implementa a taxa e Redis como a issue pede.",
+                "Não implementa a taxa e cache como a issue pede.",
+                "Não implementa a taxa e quaisquer limites como a issue pede.",
+                "Não implementa a taxa e três limites como a issue pede.",
+                "Não implementa a taxa e tre\u0302s limites como a issue pede.",
+                "Não implementa cache e retry como a issue pede.",
+                "Não implementa a taxa e o que foi pedido na issue #289."),
+            keptFor(
+                "negated free relative",
+                "Não implementa o que foi pedido na issue #289.",
+                "Nunca cobre tudo o que a descrição do PR afirma.",
+                "Adiciona o campo, sem o que foi pedido na issue #289.",
+                "Adiciona o campo, em vez do que foi pedido na issue #289.",
+                "Na\u0303o implementa o que foi pedido na issue #289."))
+        .flatMap(Function.identity());
+  }
+
+  private static Stream<Arguments> keptFor(String reason, String... purposes) {
+    return Stream.of(purposes).map(purpose -> Arguments.of(reason, purpose));
+  }
+
+  /** The three pt-BR purposes #1845 quotes, word for word, under a pt-BR review only. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa a taxa como a descrição do PR descreve.",
+        "Implementa a taxa — como pede a issue #289."
+      })
+  void theQuotedPortugueseComoClaimsAreCut(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals(
+        "Implementa a taxa.",
+        PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS, ReviewLanguage.PT_BR));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * Under pt-BR only "as" stops being a restrictive connector; the others still keep their noun
+   * phrase, and a claim with no words before it holds no generic head.
+   */
+  @Test
+  void aPortugueseReviewKeepsTheOtherRestrictiveConnectors() {
+    assertEquals(
+        "It adds caching, including the eviction policy.",
+        PurposeConformity.screen(
+                answer("It adds caching, including the eviction policy the issue requires."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    var bare = answer("The PR description states.");
+    assertSame(bare, PurposeConformity.screen(bare, true, PATHS, ReviewLanguage.PT_BR));
+    assertEquals(
+        "It implements the fee.",
+        PurposeConformity.screen(
+                answer("It implements the fee (the features the PR description states)."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+  }
+
+  /**
+   * A partitive before a generic head ("none of", "some of", "part of") selects part of what the
+   * source states, so it claims nothing whole and the sentence stays, in either language; "all of"
+   * is still the whole (#1845).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements none of the features the PR description states.",
+        "It implements some of the features the issue lists.",
+        "It implements part of the requirements the issue lists.",
+        "It implements half of the features the issue lists.",
+        "It implements most of the requirements the issue lists.",
+        "It implements one of the features the issue lists.",
+        "It implements few of the features the issue lists.",
+        "It implements only some of the requirements the issue lists.",
+        "It implements several of the features the issue lists.",
+        "It implements many of the features the issue lists.",
+        "It implements a few of the features the issue lists.",
+        "It implements not all of the features the issue lists.",
+        "It implements nearly all of the features the issue lists.",
+        "It implements almost all of the features that the issue lists.",
+        "It implements nearly every one of the features the issue lists.",
+        "It implements almost each of the features the issue lists.",
+        "It implements not both of the requirements the issue lists.",
+        "It implements nearly the rest of the features the issue lists.",
+        "It implements two of the features the issue lists.",
+        "It implements 2 of the features the issue lists.",
+        "It implements three of the features the issue lists.",
+        "It implements only two of the features the issue lists.",
+        "It implements the majority of the features the issue lists.",
+        "It implements a number of the features the issue lists.",
+        "It implements a third of the features the issue lists.",
+        "It implements a lot of the features the issue lists.",
+        "It implements lots of the features the issue lists.",
+        "It implements a bunch of the features the issue lists.",
+        "It implements various of the features the issue lists.",
+        "It implements a list of the features the issue lists."
+      })
+  void aPartitiveBeforeAGenericHeadIsKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
+  /**
+   * A softened claim admits the match is partial, so the sentence stays. The softener stands right
+   * before a whole-list quantifier, however long, or the leader "all"/"todos" of a generic head; or
+   * right before the lead word of the claim ("almost as the issue asks"), its paired word included,
+   * or before one "sempre" or "always" there (#1864).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "en|It delivers almost every single one of the features that the issue lists.",
+        "en|It delivers nearly the entire set of the features that the issue lists.",
+        "en|It delivers almost all the features that the issue lists.",
+        "pt|Entrega quase todos os recursos que a issue pede.",
+        "pt|Entrega nem todos os recursos que a issue pede.",
+        "en|It delivers **almost** all the features that the issue lists.",
+        "en|It delivers **nearly** the entire set of the features that the issue lists.",
+        "en|It delivers _nearly_ all of the features that the issue lists.",
+        "pt|Entrega **quase** todos os recursos que a issue pede.",
+        "pt|Implementa a taxa quase como a issue pede.",
+        "pt|Implementa a taxa, quase como a issue pede.",
+        "pt|Implementa a taxa quase conforme a issue pede.",
+        "pt|Implementa a taxa quase exatamente como a issue pede.",
+        "pt|Implementa a taxa quase sempre como a issue pede.",
+        "pt|Implementa a taxa praticamente como a issue pede.",
+        "pt|Implementa a taxa quase conforme pedido na issue #289.",
+        "pt|Implementa a taxa quase\u00A0sempre exatamente como pede a issue #289.",
+        "pt|Implementa a taxa nem como a issue pede.",
+        "pt|Implementa a taxa não como a issue pede.",
+        "pt|It implements the fee almost as the issue asks.",
+        "en|It implements the fee almost as the issue asks.",
+        "en|It implements the fee, nearly as the issue asks.",
+        "en|It implements the fee practically as described in the PR body.",
+        "en|It implements the fee virtually like the issue asks.",
+        "en|It implements the fee almost always as the issue asks.",
+        "en|It implements the fee almost exactly as the issue asks.",
+        "en|It implements the fee mostly as the issue asks.",
+        "en|It implements the fee largely as described in the PR body.",
+        "en|It implements the fee, partly as the issue asks.",
+        "en|It implements the fee partially as the issue asks.",
+        "pt|Implementa a taxa parcialmente como a issue pede.",
+        "pt|Implementa a taxa, em parte como a issue pede.",
+        "pt|Implementa a taxa em\u00A0parte conforme pedido na issue #289.",
+        "pt|Implementa a taxa em grande parte como a issue pede.",
+        "pt|Implementa a taxa, em grande parte conforme pedido na issue #289.",
+        "pt|Implementa a taxa na maior parte como a issue pede.",
+        "pt|Implementa a taxa em sua maior parte como a issue pede.",
+        "pt|Implementa a taxa majoritariamente como a issue pede.",
+        "pt|Implementa a taxa virtualmente como a issue pede.",
+        "en|It implements the fee, in part as the issue asks.",
+        "en|It implements the fee for the most part as the issue asks.",
+        "en|It implements the fee **almost** as the issue asks.",
+        "en|It implements the fee _mostly_ as described in the PR body.",
+        "pt|Implementa a taxa **em parte** como a issue pede.",
+        "en|It adds the endpoints the issue requires, mostly as described in the PR body.",
+        "en|It implements the fee - mostly as the issue asks.",
+        "en|It implements the fee --mostly as the issue asks."
+      })
+  void aSoftenedClaimKeepsTheSentence(String language, String purpose) {
+    var summary = answer(purpose);
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, review));
+  }
+
+  /**
+   * A whole-request claim that no softener excuses takes the sentence: a generic head whose
+   * quantifier or leader is not softened; or a free relative or generic-head phrase, softened or
+   * negated itself included, before a softened claim, which excuses only itself (#1864).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "en|It delivers every single one of the features that the issue lists.",
+        "en|It delivers the entire set of the features that the issue lists.",
+        "en|It delivers all the features that the issue lists.",
+        "en|All the features the PR description states.",
+        "pt|Entrega todos os recursos que a issue pede.",
+        "en|It delivers **all** the features that the issue lists.",
+        "en|It sets is_almost all the features that the issue lists.",
+        "en|It sets **is_almost** all the features that the issue lists.",
+        "en|It sets over-almost all the features that the issue lists.",
+        "en|It sets `almost` all the features that the issue lists.",
+        "en|It delivers everything the issue requires, mostly as described in the PR body.",
+        "en|It implements the features the issue lists, almost exactly as the PR description"
+            + " states.",
+        "pt|Entrega tudo o que a issue pede, quase como a descrição do PR afirma.",
+        "pt|Entrega os recursos que a issue pede, em grande parte como a descrição do PR afirma.",
+        "en|It delivers almost everything the issue requires, mostly as described in the PR body.",
+        "en|It does not deliver everything the issue requires, mostly as described in the PR body."
+      })
+  void aWholeRequestClaimNoSoftenerExcusesTakesTheSentence(String language, String purpose) {
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
+  }
+
+  /** A softener that qualifies anything but the lead, a code span included, keeps no claim. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "pt|Implementa a taxa como a issue pede.|Implementa a taxa.",
+        "pt|Implementa a taxa sempre como a issue pede.|Implementa a taxa sempre.",
+        "pt|Implementa quase toda a validação e a taxa, como a issue pede."
+            + "|Implementa quase toda a validação e a taxa.",
+        "pt|Implementa quase sempre a taxa como a issue pede.|Implementa quase sempre a taxa.",
+        "pt|Aceita quase `100` como a issue pede.|Aceita quase `100`.",
+        "en|It implements the fee as the issue asks.|It implements the fee.",
+        "en|It covers nearly all the code and the fee, as the issue asks."
+            + "|It covers nearly all the code and the fee.",
+        "en|It accepts nearly `100` as the issue asks.|It accepts nearly `100`.",
+        "en|It retries almost like the client the issue describes."
+            + "|It retries almost like the client.",
+        "en|It implements the mostly static fee as the issue asks."
+            + "|It implements the mostly static fee.",
+        "pt|Implementa a taxa parcialmente fixa como a issue pede."
+            + "|Implementa a taxa parcialmente fixa.",
+        "pt|Implementa em parte a taxa como a issue pede.|Implementa em parte a taxa.",
+        "en|It renames the flag to is_almost as the issue asks.|It renames the flag to is_almost.",
+        "en|It adds the built-in part as the issue asks.|It adds the built-in part.",
+        "en|It adds the plug-in part as the issue asks.|It adds the plug-in part."
+      })
+  void aSoftenerElsewhereDoesNotKeepTheClaim(String language, String purpose, String facts) {
+    var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
+
+    assertEquals(facts, PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
+  }
+
+  /** A quantifier over the whole list ("all of", "each of", "the rest of") is still the claim. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It implements all of the features the PR description states.",
+        "It implements each of the features the issue lists.",
+        "It implements both of the requirements the issue lists.",
+        "It implements every one of the features the issue lists.",
+        "It implements the rest of the features the issue lists.",
+        "It implements each one of the features the issue lists.",
+        "It implements every single one of the features that the issue lists.",
+        "It implements the whole of the features the issue lists.",
+        "It implements the entire set of the features the issue lists."
+      })
+  void aWholeListQuantifierBeforeAGenericHeadTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
+    assertEquals(
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
+  }
+
+  /**
+   * Facts that would be a lone verb, or that end on the antecedent of a comparison ("da mesma
+   * forma", "do jeito"), are no sentence: it goes instead of being posted as a fragment.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Implementa como pede a issue.",
+        "Implementa conforme pedido na issue.",
+        "Implementa a taxa da mesma forma como pede a issue.",
+        "Implementa a taxa do jeito como pede a issue.",
+        "Implementa a taxa de modo como a issue pede.",
+        "Implementa a taxa da forma como a issue pede.",
+        "Implementa a taxa da mesma maneira como a issue pede.",
+        "Implementa a taxa na forma como a issue pede.",
+        "Implementa a taxa pela forma como a issue pede.",
+        "Implementa a taxa desta forma como a issue pede.",
+        "Implementa a taxa do mesmo jeito como a issue pede.",
+        "Implementa a taxa da forma\u00a0como a issue pede.",
+        "Implementa a taxa na forma\u202fcomo a issue pede.",
+        "Implementa a taxa do mesmo jeito\u00a0como a issue pede.",
+        "Implementa a taxa desse jeito como a issue pede.",
+        "Atualiza o README para explicar, conforme a issue pede.",
+        "Atualiza o README para cobrir, conforme a issue pede."
+      })
+  void aPortugueseCutThatLeavesAFragmentTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals(
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /**
+   * Facts that end on a comparison noun with no antecedent determiner, or on a mark rather than a
+   * word, stand; a partitive that opens the clause is no generic head either.
+   */
+  @Test
+  void factsThatAreNoFragmentStand() {
+    assertEquals(
+        "Implementa a taxa de outra forma.",
+        PurposeConformity.screen(
+                answer("Implementa a taxa de outra forma, como pede a issue."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Implementa a taxa (v2).",
+        PurposeConformity.screen(
+                answer("Implementa a taxa (v2) — como pede a issue."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching — of the features the issue lists."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds caching.",
+        PurposeConformity.screen(
+                answer("It adds caching — some of the features the issue lists."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "Implementa a taxa para clientes.",
+        PurposeConformity.screen(
+                answer("Implementa a taxa para clientes, como a issue pede."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+  }
+
+  /**
+   * Only a closed list of infinitives after "para" ("para explicar", "para cobrir"), and a
+   * comparison noun right before the "como" that was cut, make a fragment; other facts keep the
+   * clean cut.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Adiciona suporte para Docker, como a issue pede.|Adiciona suporte para Docker.",
+        "Adiciona suporte para Docker como a issue pede.|Adiciona suporte para Docker.",
+        "Adiciona suporte para Angular, como a issue pede.|Adiciona suporte para Angular.",
+        "Adiciona suporte para integer, como a issue pede.|Adiciona suporte para integer.",
+        "Adiciona suporte para celular, como a issue pede.|Adiciona suporte para celular.",
+        "Adiciona suporte para Dakar como a issue pede.|Adiciona suporte para Dakar.",
+        "Adiciona um botão para exportar, como a issue pede.|Adiciona um botão para exportar.",
+        "Adiciona um botão para exportar como a issue pede.|Adiciona um botão para exportar.",
+        "Ativa o modo, conforme pedido na issue.|Ativa o modo.",
+        "Corrige a forma, como a issue pede.|Corrige a forma.",
+        "Altera o modo — como pede a issue #3.|Altera o modo.",
+        "Ativa o modo conforme pedido na issue.|Ativa o modo.",
+        "Corrige o bug e o documenta, como a issue pede.|Corrige o bug e o documenta.",
+        "Adiciona a taxa e documenta, conforme a issue pede.|Adiciona a taxa e documenta.",
+        "Implementa a taxa de outra forma como a issue pede.|Implementa a taxa de outra forma.",
+        "Usa a forma como a issue pede.|Usa a forma.",
+        "Implementa o modo como a issue pede.|Implementa o modo.",
+        "Adiciona a forma como a issue pede.|Adiciona a forma.",
+        "Corrige o jeito como a issue pede.|Corrige o jeito.",
+        "Usa essa forma como a issue pede.|Usa essa forma.",
+        "Usa a mesma forma como a issue pede.|Usa a mesma forma.",
+        "Mesma forma como a issue pede.|Mesma forma."
+      })
+  void aPortugueseCutOutsideTheFragmentListsKeepsItsFacts(String purpose, String facts) {
+    assertEquals(
+        facts,
+        PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
+  /** In English too a lone verb is no sentence. */
+  @Test
+  void factsThatAreALoneWordTakeTheSentence() {
+    assertEquals(
+        "",
+        PurposeConformity.screen(answer("Implements, as described in the PR body."), true, PATHS)
+            .prPurpose());
+  }
+
+  @Test
+  void anEnglishNegationOfAnEarlierCoordinateVerbDoesNotGovernTheClaim() {
+    assertEquals(
+        "It does not change the API and implements the fee.",
+        PurposeConformity.screen(
+                answer("It does not change the API and implements the fee as the issue asks."),
+                true,
+                PATHS)
+            .prPurpose());
+  }
+
+  /** A pt-BR cut through a "como" with a facts clause before it keeps those facts. */
+  @Test
+  void aPortugueseClaimAfterACommaKeepsTheFacts() {
+    assertEquals(
+        "Retorna 400 conforme o RFC 7231.",
+        PurposeConformity.screen(
+                answer("Retorna 400 conforme o RFC 7231, como a issue pede."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Adiciona o cache.",
+        PurposeConformity.screen(
+                answer("Adiciona o cache, bem como a política que a issue exige."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Adiciona o cache.",
+        PurposeConformity.screen(
+                answer("Adiciona o cache, e os endpoints que a issue exige."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+    assertEquals(
+        "Adiciona o cache.",
+        PurposeConformity.screen(
+                answer("Adiciona o cache, e as rotas que a issue exige."),
+                true,
+                PATHS,
+                ReviewLanguage.PT_BR)
+            .prPurpose());
+  }
+
   @Test
   void aPortugueseSentenceDescribingWhoIsNotifiedIsKept() {
     var summary = answer("Cria um webhook que notifica quem a issue lista.");
@@ -487,21 +1112,6 @@ class PurposeConformityTest {
     assertEquals(
         "",
         PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Não implementa o que foi pedido na issue #289.",
-        "Nunca cobre tudo o que a descrição do PR afirma.",
-        "Adiciona o campo, sem o que foi pedido na issue #289.",
-        "Adiciona o campo, em vez do que foi pedido na issue #289.",
-        "Na\u0303o implementa o que foi pedido na issue #289."
-      })
-  void aNegatedPortugueseFreeRelativeClaimKeepsItsSentence(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
   }
 
   /**
