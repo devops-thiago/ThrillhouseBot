@@ -21,9 +21,6 @@ import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Produces a dedicated executor for blocking review work so webhook handling does not pin {@link
@@ -32,11 +29,12 @@ import org.slf4j.LoggerFactory;
  * <p>A task runs with the OpenTelemetry context that was current when it was submitted (#1263), so
  * the spans a command, a maintainer reply or a notification makes stay in the trace of the webhook
  * delivery that queued it. A review starts a trace of its own in {@code ReviewDispatcher}.
+ *
+ * <p>The executor is drained on shutdown by {@link ReviewExecutorDrain}, before the beans its
+ * reviews use close; this disposer only makes sure nothing is left running.
  */
 @ApplicationScoped
 public class ReviewExecutorProducer {
-
-  private static final Logger log = LoggerFactory.getLogger(ReviewExecutorProducer.class);
 
   @Produces
   @ApplicationScoped
@@ -54,15 +52,6 @@ public class ReviewExecutorProducer {
   }
 
   void shutdown(@Disposes @ReviewExecutor ExecutorService executor) {
-    executor.shutdown();
-    try {
-      if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
-        log.warn("Review executor did not terminate within 30s — forcing shutdown");
-        executor.shutdownNow();
-      }
-    } catch (InterruptedException _) {
-      executor.shutdownNow();
-      Thread.currentThread().interrupt();
-    }
+    executor.shutdownNow();
   }
 }

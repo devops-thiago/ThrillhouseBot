@@ -157,6 +157,7 @@ public class StartupConfigValidator {
     validateReviewBudget(problems, config.review());
     validateFixSettings(problems, config.review().fix());
     validateAutoReviewLimits(problems, config.review());
+    validateShutdownDrain(problems, config.review());
     validateCiGating(problems, config.review());
     validateCiContext(problems, config.review().ciContext());
     validateStaticAnalysis(problems, config.review().staticAnalysis());
@@ -310,6 +311,22 @@ public class StartupConfigValidator {
       problems.add(
           "REVIEW_FIX_MAX_EDITED_FILES must be >= 1 (thrillhousebot.review.fix.max-edited-files): "
               + fix.maxEditedFiles());
+    }
+  }
+
+  /**
+   * Rejects a zero or negative shutdown drain timeout at boot: it would interrupt the running
+   * reviews at once instead of letting them finish.
+   */
+  private static void validateShutdownDrain(
+      List<String> problems, ThrillhouseConfig.ReviewConfig review) {
+    var drain = review.shutdownDrainTimeout();
+    if (drain.isZero() || drain.isNegative()) {
+      problems.add(
+          "REVIEW_SHUTDOWN_DRAIN_TIMEOUT must be a positive duration: a zero or negative wait"
+              + " interrupts the running reviews at once"
+              + " (thrillhousebot.review.shutdown-drain-timeout): "
+              + drain);
     }
   }
 
