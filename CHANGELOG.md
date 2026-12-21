@@ -105,6 +105,16 @@ Check these before you upgrade an existing installation:
   PR text. The closing references are now read even when the PR body's links fill the issue cap,
   so that set is known. A gap whose issue was unlinked still leaves.
 
+- **Description vs. Implementation lists a claim once when one gap says "unX" and the other "not X"**
+  (#1773): "other speakers of an accepted track unnotified" and "other speakers of an accepted track
+  are not notified" were two bullets, since one side negates and the other does not. They now
+  collapse when the "not" side writes the plain word itself and never the "un" word, the plain side
+  never writes the plain word or an inflection of it the "not" side lacks, the "un" word is a
+  participle or adjective, the "un" word and the plain word follow the same two content words, and
+  the "not" sits directly before the plain word.
+  A pair that fails any of these, such as "staff accounts are locked and guest accounts are
+  unlocked" against "staff accounts are not locked", or "guest accounts are unlocked" against "staff
+  accounts are not locked", stays two claims.
 - **A comment mixing `resolved` and `declined` directives no longer clears the declined findings**
   (#1725): `FollowUpAnalyzer.ConversationDirectives` now partitions a PR conversation comment
   across both `resolved` and `declined` directives so each `declined` directive matches only its own
