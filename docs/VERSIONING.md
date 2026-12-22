@@ -49,7 +49,7 @@ working, or says at the start of its notes what changed and what to do.
 | Commands | The slash commands and `@thrillhousebot` mentions listed under [Commands](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#commands), and who may run them |
 | GitHub App | The webhook path `/api/webhook`, and the events and permissions in `manifest.json` |
 | Container images | `ghcr.io/devops-thiago/thrillhousebot` with the tags `vX.Y.Z`, `vX.Y.Z-distroless`, `latest` and `latest-distroless`, for `linux/amd64` and `linux/arm64`, listening on port 8080 |
-| Database | The PostgreSQL schema the bot keeps its review sessions, paused pull requests, finding feedback, review learnings, finding state and webhook delivery ids in |
+| Database | The PostgreSQL schema the bot keeps its review sessions, paused pull requests, finding feedback, review learnings, finding state, webhook delivery ids and dashboard sign-ins in |
 | Operations | The health endpoints under `/q/health`, `GET /metrics` when `PROMETHEUS_METRICS_ENABLED` is on, and the metric names in [Observability](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#observability) |
 
 Three notes on that table:

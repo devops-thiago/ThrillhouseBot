@@ -8,7 +8,7 @@ backup if you need to return to an older version.
 
 ## What is stored, and what is not
 
-The bot keeps eight tables in PostgreSQL:
+The bot keeps eight tables in PostgreSQL, version 16 or later:
 
 | Table | Contents |
 |---|---|
@@ -371,13 +371,17 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From the release after v0.10.0 the first start runs one more migration. V6 creates the
+From v0.11.0 the first start runs two more migrations. V6 creates the
 `dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
 hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
 and are shared by every replica on the database. From this version the bot
 refuses to start while dashboard OAuth login is enabled and
 `DASHBOARD_SESSION_KEY` is not set. Every user is signed out once by the upgrade (the old sessions were
-in memory) and signs in again at their next visit.
+in memory) and signs in again at their next visit. V7 adds the
+`failurecategory` and `degradedreasons` columns to `reviewsession`, which are
+empty on rows written before it. The PostgreSQL server has to be version 16 or
+later: from v0.11.0 the bot refuses to start against an older one, so upgrade
+the server first.
 
 From v0.9.0 every stored row carries the GitHub App installation id and the
 repository's numeric id. On the first start after the upgrade the bot fills them
