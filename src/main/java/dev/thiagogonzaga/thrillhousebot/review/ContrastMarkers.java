@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
  *
  * @param marker the markers; the group {@code verb} holds one that takes its object with no
  *     preposition ("contradicts")
- * @param denier what may deny a marker, wherever it stands before it
+ * @param denier what may deny a marker, wherever it stands before it; "from" only right before it
+ *     ("from deviating from"), since elsewhere it is an ordinary preposition
  * @param relative a free relative or "how", as the whole object
  * @param heads the generic heads ("the features")
  */
@@ -78,9 +79,11 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
                           "prevent(?:s|ed|ing)?",
                           "stop(?:s|ped|ping)?",
                           "ceas(?:es?|ed|ing)",
-                          "keep(?:s|ing)?|kept|from")
+                          "keep(?:s|ing)?|kept")
                       .pattern()
-                  + "|n['’]t\\b",
+                  + "|n['’]t\\b|"
+                  + words("from").pattern()
+                  + "\\z",
               FLAGS),
           words("(?:what|whatever|whichever|everything)(?: that)?|how"),
           PurposeConformity.GENERIC_HEADS);
