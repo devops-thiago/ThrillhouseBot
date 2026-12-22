@@ -19,11 +19,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Duration;
 import java.util.List;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -722,7 +724,8 @@ class PurposeConformityTest {
    * A softened claim admits the match is partial, so the sentence stays. The softener stands right
    * before a whole-list quantifier, however long, or the leader "all"/"todos" of a generic head; or
    * right before the lead word of the claim ("almost as the issue asks"), its paired word included,
-   * or before one "sempre" or "always" there (#1864).
+   * or before one "sempre" or "always" there (#1864). A contrast marker whose object the claim
+   * completes says the change differs from the source, so that sentence stays too (#1843).
    */
   @ParameterizedTest
   @CsvSource(
@@ -774,7 +777,50 @@ class PurposeConformityTest {
         "pt|Implementa a taxa **em parte** como a issue pede.",
         "en|It adds the endpoints the issue requires, mostly as described in the PR body.",
         "en|It implements the fee - mostly as the issue asks.",
-        "en|It implements the fee --mostly as the issue asks."
+        "en|It implements the fee --mostly as the issue asks.",
+        "en|It implements the fee, which differs from what the PR description states.",
+        "en|It implements the fee, which contradicts what the PR description states.",
+        "en|It implements the fee, which deviates from what the PR description states.",
+        "en|It implements the fee, the inverse of what the PR description states.",
+        "en|It implements the fee, though differently than the PR description states.",
+        "en|It implements the fee, in contrast to what the PR description states.",
+        "en|It implements the fee — opposite to what the PR description states.",
+        "en|It implements the fee, the opposite of what the PR description states.",
+        "en|It implements the fee, different from what the PR description states.",
+        "en|It implements the fee differently from what the PR description states.",
+        "en|The fee and the cap differ from what the PR description states.",
+        "en|The fee and the cap deviate from what the issue asks.",
+        "en|The fee and the cap contradict all of the features that the issue lists.",
+        "en|It implements the fee, differing from what was asked in issue #289.",
+        "en|It implements the fee, contradicting everything the issue requires.",
+        "en|It implements the fee, which contradicted the behaviour the PR description states.",
+        "en|It implements the fee, which deviated from the ceiling the PR description states.",
+        "en|It implements the fee, deviating from part of what the issue asks.",
+        "en|It implements the fee as the inverse of what the PR description states.",
+        "en|It implements the fee, differently than as the issue asks.",
+        "en|It implements the fee differently than as described in the PR body.",
+        "en|It adds no tests and differs from what the PR description states.",
+        "en|It implements the fee, which **differs** from *what* the PR description states.",
+        "en|It implements the fee, which __DIFFERS from__ what the PR description states.",
+        "en|It implements the fee, which differs\u00A0from\u00A0what the PR description states.",
+        "en|It implements the fee, which contradicts the `cap` the PR description states.",
+        "en|It implements the fee, which not only differs from what the PR description states.",
+        "en|It no longer adds the cap in contrast to what the issue asks.",
+        "pt|Implementa a taxa, que difere do que a descrição do PR afirma.",
+        "pt|Implementa a taxa, que difere da regra que a issue pede.",
+        "pt|Implementa a taxa, que difere\u00A0de como a issue pede.",
+        "pt|Implementa a taxa, que contradiz o que a descrição do PR afirma.",
+        "pt|Implementa a taxa, que **CONTRADIZ** o que a descric\u0327a\u0303o do PR afirma.",
+        "pt|Implementa a taxa, contradizendo tudo o que foi pedido na issue #289.",
+        "pt|Implementa a taxa, que diverge de tudo o que a issue pede.",
+        "pt|Implementa a taxa, divergindo dos recursos que a issue pede.",
+        "pt|Implementa a taxa, o inverso do que a descrição do PR afirma.",
+        "pt|Implementa a taxa, o oposto do que a descrição do PR afirma.",
+        "pt|Implementa a taxa, oposta ao que a descrição do PR afirma.",
+        "pt|Implementa a taxa, em contraste com o que a descrição do PR afirma.",
+        "pt|Implementa a taxa, diferentemente do que a descrição do PR afirma.",
+        "pt|Implementa as taxas, diferentes do que a descrição do PR afirma.",
+        "pt|Implementa a taxa, que differs from what the PR description states."
       })
   void aSoftenedClaimKeepsTheSentence(String language, String purpose) {
     var summary = answer(purpose);
@@ -786,7 +832,8 @@ class PurposeConformityTest {
   /**
    * A whole-request claim that no softener excuses takes the sentence: a generic head whose
    * quantifier or leader is not softened; or a free relative or generic-head phrase, softened or
-   * negated itself included, before a softened claim, which excuses only itself (#1864).
+   * negated itself included, before a softened claim, which excuses only itself (#1864); or a
+   * negated contrast marker, which claims the source is met (#1843).
    */
   @ParameterizedTest
   @CsvSource(
@@ -808,7 +855,11 @@ class PurposeConformityTest {
         "pt|Entrega tudo o que a issue pede, quase como a descrição do PR afirma.",
         "pt|Entrega os recursos que a issue pede, em grande parte como a descrição do PR afirma.",
         "en|It delivers almost everything the issue requires, mostly as described in the PR body.",
-        "en|It does not deliver everything the issue requires, mostly as described in the PR body."
+        "en|It does not deliver everything the issue requires, mostly as described in the PR body.",
+        "en|It does not differ from what the PR description states.",
+        "en|It implements the fee without deviating from what was asked in issue #289.",
+        "en|It implements the fee and avoids contradicting what the PR description states.",
+        "pt|Implementa a taxa sem contradizer o que a descrição do PR afirma."
       })
   void aWholeRequestClaimNoSoftenerExcusesTakesTheSentence(String language, String purpose) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
@@ -816,7 +867,11 @@ class PurposeConformityTest {
     assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, review).prPurpose());
   }
 
-  /** A softener that qualifies anything but the lead, a code span included, keeps no claim. */
+  /**
+   * A softener that qualifies anything but the lead, a code span included, keeps no claim. Nor does
+   * a contrast marker that stands in an earlier clause, contrasts something else, is part of a
+   * longer word or is negated (#1843).
+   */
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
@@ -840,7 +895,37 @@ class PurposeConformityTest {
         "pt|Implementa em parte a taxa como a issue pede.|Implementa em parte a taxa.",
         "en|It renames the flag to is_almost as the issue asks.|It renames the flag to is_almost.",
         "en|It adds the built-in part as the issue asks.|It adds the built-in part.",
-        "en|It adds the plug-in part as the issue asks.|It adds the plug-in part."
+        "en|It adds the plug-in part as the issue asks.|It adds the plug-in part.",
+        "en|It adds a cache different from the old one, as the issue asks.|It adds a cache different from the old one.",
+        "en|It adds a cache different from the old one as the issue asks.|It adds a cache different from the old one.",
+        "en|It adds a cache, the inverse of the old one, as the issue asks.|It adds a cache, the inverse of the old one.",
+        "en|It adds a cache that contradicts the README as described in the PR body.|It adds a cache that contradicts the README.",
+        "en|It adds a cache, which differs from v1 by adding the features the issue lists.|It adds a cache.",
+        "en|It adds a cache, which contradicts v1 and adds the features the issue lists.|It adds a cache.",
+        "en|It adds a cache, which differs from the old one: the features the issue lists.|It adds a cache, which differs from the old one.",
+        "en|It adds a cache, which differs from v1 matching the features the issue lists."
+            + "|It adds a cache.",
+        "en|It adds a cache, which differs from v1 matching what the issue asks.|It adds a cache.",
+        "en|It adds a cache, which contradicts the README adding features the issue lists."
+            + "|It adds a cache.",
+        "en|It adds the fee, which contradicts none of the features the issue lists.|It adds the fee.",
+        "en|It adds the fee, none of which contradicts what the issue asks.|It adds the fee.",
+        "en|It adds the fee, which is no different from what the issue asks.|It adds the fee.",
+        "en|It adds the fee, which does **not** differ from what the issue asks.|It adds the fee.",
+        "en|It adds the fee, which doesn’t contradict what the issue asks.|It adds the fee.",
+        "en|It adds the fee, which isn't at all different from what the issue asks.|It adds the fee.",
+        "en|It adds the fee, non-contradicts what the issue asks.|It adds the fee.",
+        "en|It adds the fee, non-**contradicts** what the issue asks.|It adds the fee.",
+        "en|It adds the fee, is_differs from what the issue asks.|It adds the fee.",
+        "en|It adds the fee, `differs from` what the issue asks.|It adds the fee.",
+        "en|It adds the fee, which differs from \"what\" the issue asks.|It adds the fee.",
+        "pt|Adiciona um cache que difere do antigo, como a issue pede.|Adiciona um cache que difere do antigo.",
+        "pt|Adiciona um cache que difere do antigo como a issue pede.|Adiciona um cache que difere do antigo.",
+        "pt|Adiciona um cache, que difere do antigo e faz o que a issue pede.|Adiciona um cache.",
+        "pt|Adiciona a taxa, que não contradiz o que a descrição do PR afirma.|Adiciona a taxa.",
+        "pt|Adiciona a taxa, que na\u0303o é diferente do que a issue pede.|Adiciona a taxa.",
+        "pt|Adiciona a taxa, que em nada difere do que a issue pede.|Adiciona a taxa.",
+        "pt|Adiciona a taxa, semi-contradiz o que a issue pede.|Adiciona a taxa."
       })
   void aSoftenerElsewhereDoesNotKeepTheClaim(String language, String purpose, String facts) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
@@ -1046,6 +1131,26 @@ class PurposeConformityTest {
     var summary = answer("Cria um webhook que notifica quem a issue lista.");
 
     assertSame(summary, PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR));
+  }
+
+  /**
+   * Thousands of markers, negations and emphasis marks before the claim are read in linear time.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "differs from no fee ",
+        "not at all ",
+        "*_*_ ",
+        "the opposite of the ",
+        "sem ser "
+      })
+  void aLongClauseIsReadForContrastInLinearTime(String repeated) {
+    var purpose = "It is " + repeated.repeat(5_000) + "opposite to what the PR description states.";
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(10),
+        () -> PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR));
   }
 
   @Test

@@ -79,6 +79,12 @@ import java.util.stream.Stream;
  *       before one "always" or "sempre" there. A softener of anything else keeps nothing, nor does
  *       one after any free relative or generic-head phrase, softened or negated included ("almost
  *       everything the issue requires, mostly as described in the PR body") (#1864).
+ *   <li><b>A stated difference stays.</b> A contrast marker from a closed list ("differs from",
+ *       "contradicts", "the opposite of", "difere de", "contradiz") whose object the claim
+ *       completes says the change differs from the source ({@link ContrastMarkers}). One in an
+ *       earlier clause, or that contrasts something else ("different from the old one, as the issue
+ *       asks"), keeps nothing, and a negated one ("does not differ from") is a conformity claim
+ *       (#1843).
  *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
  *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
  *       facts before the claim dangle.
@@ -703,7 +709,7 @@ final class PurposeConformity {
     var masked = withoutCodeSpans(sentence);
     var passiveStart = freeRelativePassiveStart(masked, language);
     if (passiveStart >= 0) {
-      return negatesClauseBefore(masked, passiveStart, language) ? sentence : null;
+      return passiveClaimNegated(sentence, masked, passiveStart, language) ? sentence : null;
     }
     var claim = closingClaim(masked, language);
     if (claim == null) {
@@ -772,23 +778,50 @@ final class PurposeConformity {
     return -1;
   }
 
-  /** Whether a negation governs the clause of {@code sentence} that ends at {@code end}. */
-  private static boolean negatesClauseBefore(String sentence, int end, String language) {
-    var clause = sentence.substring(Math.max(0, negationScopeStart(sentence, end, language)), end);
+  /**
+   * Whether a contrast marker or a negation governs the free-relative passive claim that starts at
+   * {@code start}. The contrast is read up to the claim's first word, its free relative.
+   */
+  private static boolean passiveClaimNegated(
+      String sentence, String masked, int start, String language) {
+    var relativeEnd = start + masked.substring(start).split(SPACE, 2)[0].length();
+    var contrast = contrast(sentence, masked, relativeEnd, language);
+    if (contrast != ContrastMarkers.Reading.NONE) {
+      return contrast == ContrastMarkers.Reading.CONTRAST;
+    }
+    var clause = masked.substring(Math.max(0, negationScopeStart(masked, start, language)), start);
     return negates(clause, language);
+  }
+
+  /**
+   * What a contrast marker ("differs from", "o oposto de") in the clause of {@code sentence} that
+   * ends at {@code end} makes of the claim there. Only punctuation and "but" open that clause: an
+   * "as" before the marker ("as the inverse of what …") does not part it from the claim.
+   */
+  private static ContrastMarkers.Reading contrast(
+      String sentence, String masked, int end, String language) {
+    var from = Math.max(0, breakBefore(masked, end));
+    return ContrastMarkers.read(codeSpansAsNounTokens(sentence).substring(from, end), language);
   }
 
   /**
    * Whether the sentence says itself that {@code claim} is not met in full: a softener stands right
    * before its lead word ({@link #SOFTENED_LEAD}; a code span between them is a word) and no {@link
-   * #claimsWhole whole-request claim} stands before that softener, or a negation governs it.
+   * #claimsWhole whole-request claim} stands before that softener, or a contrast marker or a
+   * negation governs it. A negated contrast marker ("does not differ from") claims conformity, so
+   * its negation excuses nothing (#1843).
    */
   private static boolean claimQualified(
       String sentence, String masked, Claim claim, int clauseStart, String language) {
     var upToLead = codeSpansAsNounTokens(sentence).substring(0, leadEnd(masked, claim));
     var softened = SOFTENED_LEAD.matcher(upToLead);
-    return (softened.find() && !claimsWhole(masked.substring(0, softened.start()), language))
-        || claimNegated(masked, claim, clauseStart, language);
+    if (softened.find() && !claimsWhole(masked.substring(0, softened.start()), language)) {
+      return true;
+    }
+    var contrast = contrast(sentence, masked, upToLead.length(), language);
+    return contrast == ContrastMarkers.Reading.NONE
+        ? claimNegated(masked, claim, clauseStart, language)
+        : contrast == ContrastMarkers.Reading.CONTRAST;
   }
 
   /**

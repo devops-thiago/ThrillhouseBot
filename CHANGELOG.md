@@ -386,8 +386,10 @@ Check these before you upgrade an existing installation:
   not; a cut that would leave facts ending on such a negation and degree word, as in
   "…, not just.", drops the sentence instead (#1842). A claim softened right before its lead word
   ("almost as the issue asks", "quase como a issue pede") stays too, since it does not claim the
-  whole is met (#1864). Claim and clause matching treats
-  non-breaking spaces as whitespace, including between `as` and a participle or before the
+  whole is met (#1864). So does a sentence saying the change differs from the source ("which
+  differs from what the PR description states", "o oposto do que a issue pede"), from a closed list
+  of markers, while "does not differ from" is a claim and is cut (#1843). Claim and clause
+  matching treats non-breaking spaces as whitespace, including between `as` and a participle or before the
   claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
   `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
   removed opening sentence.
