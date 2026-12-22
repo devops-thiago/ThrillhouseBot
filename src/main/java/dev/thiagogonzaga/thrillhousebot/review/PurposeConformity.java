@@ -121,9 +121,10 @@ import java.util.stream.Stream;
  * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
  * description} name a source only immediately after {@code the} or {@code its}; otherwise the
  * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
- * own, so the sentence goes; when it was the first one with a sentence after it the paragraph is
- * opened by a lead computed from the changed files ({@link PurposeLead}). Nothing else in the
- * summary is touched: findings, gaps and file summaries are carried through as they were.
+ * own, so the sentence goes. When the first sentence goes, "What this PR does" opens with a lead
+ * computed from the changed files ({@link PurposeLead}), also when no sentence is left (#1844).
+ * Nothing else in the summary is touched: findings, gaps and file summaries are carried through as
+ * they were.
  */
 final class PurposeConformity {
 
@@ -644,7 +645,9 @@ final class PurposeConformity {
    * criterion line or finding changes with the cut, and renders the summary this returns, its
    * ribbon included. {@code summary} itself when nothing is cut, and {@code null} for {@code null}.
    * A lead this screen cut is replaced by one computed from {@code paths}, the changed files'
-   * paths. Findings, gaps and file summaries are never touched.
+   * paths. A purpose cut whole comes back blank, so the ribbon quotes nothing, and {@link
+   * PrSummaryGenerator} posts the lead in its section ({@link PurposeLead#standingAlone}).
+   * Findings, gaps and file summaries are never touched.
    */
   static ReviewResponse.Summary screen(
       ReviewResponse.Summary summary, boolean refuted, List<String> paths) {

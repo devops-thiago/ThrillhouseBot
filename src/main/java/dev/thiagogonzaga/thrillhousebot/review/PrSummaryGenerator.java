@@ -816,7 +816,7 @@ public class PrSummaryGenerator {
             !split.unmet().isEmpty() || !gapFindings.isEmpty(),
             purposePaths,
             effectiveInputs.reviewLanguage());
-    appendPrPurpose(sb, screened, ciSentences);
+    appendPrPurpose(sb, postedPurpose(aiSummary, screened, purposePaths), ciSentences);
     sb.insert(
         underHeading,
         ribbon.render(
@@ -1497,15 +1497,32 @@ public class PrSummaryGenerator {
   }
 
   /**
-   * The purpose paragraph: what the summary call wrote, escaped as prose, then {@code ciSentences}
-   * as they are. The two are told apart by where they come from, never by their words, since a
-   * purpose can hold the sentences' opening words itself. The ribbon's excerpt reads the call's
-   * purpose alone, so it never shows a computed sentence.
+   * The purpose the section posts: when {@link PurposeConformity} cut the whole purpose of {@code
+   * aiSummary}, a lead computed from {@code paths} ({@link PurposeLead#standingAlone}, #1844), and
+   * what {@code screened} holds otherwise. Only the section gets that lead: the ribbon's excerpt
+   * reads {@code screened}, which has no purpose left.
    */
-  private static void appendPrPurpose(
-      StringBuilder sb, ReviewResponse.Summary aiSummary, String ciSentences) {
-    var purpose = aiSummary == null ? "" : MarkdownSafe.proseLine(aiSummary.prPurpose());
-    var paragraph = (purpose + " " + ciSentences).strip();
+  private static String postedPurpose(
+      ReviewResponse.Summary aiSummary, ReviewResponse.Summary screened, List<String> paths) {
+    if (aiSummary == null) {
+      return "";
+    }
+    var emptied = !isBlank(aiSummary.prPurpose()) && isBlank(screened.prPurpose());
+    return emptied ? PurposeLead.standingAlone(paths) : screened.prPurpose();
+  }
+
+  private static boolean isBlank(String text) {
+    return text == null || text.isBlank();
+  }
+
+  /**
+   * The purpose paragraph: {@code purpose} ({@link #postedPurpose}), escaped as prose, then {@code
+   * ciSentences} as they are. The two are told apart by where they come from, never by their words,
+   * since a purpose can hold the sentences' opening words itself. The ribbon's excerpt is never
+   * given the CI sentences.
+   */
+  private static void appendPrPurpose(StringBuilder sb, String purpose, String ciSentences) {
+    var paragraph = (MarkdownSafe.proseLine(purpose) + " " + ciSentences).strip();
     if (paragraph.isEmpty()) {
       return;
     }
