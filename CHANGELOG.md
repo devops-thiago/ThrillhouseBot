@@ -14,10 +14,28 @@ Check these before you upgrade an existing installation:
   `openssl rand -base64 32` and set it before you upgrade (`scripts/GenEnv.java` now writes a new
   one into the `.env` it generates); rotating it later signs every user out
   at their next request.
-- **PostgreSQL 16 or later is expected** (#1697): the bot is now built on Quarkus 4, whose
-  Hibernate ORM 8 assumes PostgreSQL 16 and refuses to start against an older server. The
+- **PostgreSQL 16 or later is required** (#1697): the bot is now built on Quarkus 4, which
+  expects PostgreSQL 16, and it refuses to start against an older server. The
   `docker-compose.yml` database is already `postgres:16`; upgrade a managed database before
   upgrading the bot.
+- **The first start changes the database** (#23, #1372): it runs two migrations. V6 adds the
+  `dashboard_session` and `dashboard_socket_ticket` tables, and V7 adds two columns to
+  `reviewsession`. Going back to 0.10.0 on the migrated database is not supported, so back it up
+  before you upgrade.
+- **Dashboard users sign in again once** (#23): 0.10.0 kept their sessions in memory.
+- **`thrillhouse.reviews.total` has more outcomes** (#1372): a review posted with a disclosed
+  gap, such as a failed summary call, now counts as `outcome="completed_degraded"` and no longer
+  as `completed`, and the counter also counts `superseded` and `skipped` runs, which it left out
+  before. Update an alert or chart that filters on `completed` or adds up every outcome. In the
+  outgoing webhook, `failure.category` can now also be `provider_key_rejected` or
+  `provider_unavailable`, which were `ai_error`, or `interrupted_shutdown`.
+- **`GITHUB_WRITE_RETRY_BUDGET` covers more** (#25, #1799): the time one review may spend
+  waiting on GitHub (default `5m`) now includes its reads and the repeats after a GitHub server
+  error, not only its throttled writes. Raise it if you had set it low.
+- **With a custom `GITHUB_BOT_LOGINS`, the bot's texts use that name** (#1700): update a chat
+  filter or a label search that matches `ThrillhouseBot review of` or `Added by ThrillhouseBot`.
+
+This release needs no new GitHub App permission or webhook event.
 
 ### Added
 
@@ -317,6 +335,10 @@ Check these before you upgrade an existing installation:
   resolved finding, so the review said "Previous findings resolved: 2" for one finding. Such a
   finding is now resolved once, and, when it was cleared on the PR conversation, its thread still
   gets the reply that records the clear.
+- **A summary that failed is disclosed with token budgeting off too** (#1372): with
+  `REVIEW_MAX_INPUT_TOKENS=0`, a review whose summary call failed, was cut or was skipped posted a
+  counts-only summary without saying why. The summary and the check run now say so, as they do with
+  budgeting on.
 - **A finding on parsing or validation code no longer says its inputs "belong to this rule's
   domain"** (#1707): the review call is asked to label an input it made up as "input not in the
   diff", and to check that such an input belongs to the rule's expected domain. A finding joined
@@ -364,29 +386,6 @@ Check these before you upgrade an existing installation:
   written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
-
-### Security
-
-- **The startup scope backfill needs a reviewed commit, not only a name**: rows stored before
-  0.9.0 were given to the repository that now has their `owner/repo` name when they were not older
-  than it. A repository renamed or transferred to the name of a deleted one keeps its creation
-  date, so it could take the deleted repository's stored reviews and show them on its dashboard.
-  A review session is now filled only when the commit it reviewed is found in the matched
-  repository, and feedback and learnings only when every earlier session of their pull request
-  was; everything else stays hidden, including feedback and learnings on a pull request with no
-  stored review session or with one whose commit cannot be found. Each start looks up at most 100
-  commits, in a random order, stops starting new lookups after a minute, stops early when GitHub
-  throttles it or after 5 failures in a row, logs how many it found, and leaves the rest and any
-  failed lookup to a later start. Legacy pauses still follow the name. Rows an earlier version already filled are not
-  looked at again.
-- **The native image moves to the 2026-12-13 UBI9 micro base** (#1800), which ships `glibc`
-  2.34-290.el9_9.2 with the fix for CVE-2026-136270 (high). The native binary links `libc`, so the
-  fix reaches the bot itself and not only the image. The `-distroless` image still has `libc6`
-  2.36-9+deb12u14: Debian has a fixed package, but the distroless base has not picked it up yet.
-- Pinned `css-what` to 8.1.0 in `website/` (#1800) for GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and
-  GHSA-9j36-46c5-8qff. `svgo` 4.1.0, the newest release, still asks for `css-what` ^7, so an
-  override replaces it. It reaches the tree through the docs site's SVG optimizer and is not in the
-  bot image.
 - **"What this PR does" no longer claims the change delivers what the description states while the
   same summary lists the mismatch** (#1629): a purpose sentence such as "…, the features the PR
   description states" or "…, as issue #N asks" was posted directly above a Description vs.
@@ -430,6 +429,32 @@ Check these before you upgrade an existing installation:
   the walkthrough, also when nothing else of the paragraph is left (#1844).
   Only the claim is read, never the behaviour, so a sentence saying what the change does is still
   never cut, and a purpose that names an issue as its source ("from issue #N") stays.
+
+### Security
+
+- **The startup scope backfill needs a reviewed commit, not only a name**: rows stored before
+  0.9.0 were given to the repository that now has their `owner/repo` name when they were not older
+  than it. A repository renamed or transferred to the name of a deleted one keeps its creation
+  date, so it could take the deleted repository's stored reviews and show them on its dashboard.
+  A review session is now filled only when the commit it reviewed is found in the matched
+  repository, and feedback and learnings only when every earlier session of their pull request
+  was; everything else stays hidden, including feedback and learnings on a pull request with no
+  stored review session or with one whose commit cannot be found. Each start looks up at most 100
+  commits, in a random order, stops starting new lookups after a minute, stops early when GitHub
+  throttles it or after 5 failures in a row, logs how many it found, and leaves the rest and any
+  failed lookup to a later start. Legacy pauses still follow the name. Rows an earlier version already filled are not
+  looked at again.
+- **The native image moves to the 2026-12-13 UBI9 micro base** (#1800), which ships `glibc`
+  2.34-290.el9_9.2 with the fix for CVE-2026-136270 (high). The native binary links `libc`, so the
+  fix reaches the bot itself and not only the image. The `-distroless` image still has `libc6`
+  2.36-9+deb12u14: Debian has a fixed package, but the distroless base has not picked it up yet.
+- Pinned `css-what` to 8.1.0 in `website/` (#1800) for GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and
+  GHSA-9j36-46c5-8qff. `svgo` 4.1.0, the newest release, still asks for `css-what` ^7, so an
+  override replaces it. It reaches the tree through the docs site's SVG optimizer and is not in the
+  bot image.
+- **OpenTelemetry moves from 1.62.0 to 1.67.0** (#1289) with Quarkus 4, which fixes
+  GHSA-ccrj-gw8r-854m (CVE-2026-118259): a request with a crafted `tracestate` header could take a
+  long time to parse. 0.10.0 shipped the affected version.
 
 ### Errata
 
