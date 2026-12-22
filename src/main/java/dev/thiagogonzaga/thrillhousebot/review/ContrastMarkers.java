@@ -166,7 +166,10 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
   }
 
   /**
-   * Whether a denier stands before the marker at {@code start}, which a denier may look ahead at.
+   * Whether a denier stands before the marker at {@code start}. The search ends there: that is
+   * where {@code \z} matches, while a lookahead still reads the marker itself (transparent
+   * bounds). So "from" counts only when an "-ing" marker follows it, not in "from billing and
+   * differs from".
    */
   private boolean denies(String text, int start) {
     return denier.matcher(text).region(0, start).useTransparentBounds(true).find();

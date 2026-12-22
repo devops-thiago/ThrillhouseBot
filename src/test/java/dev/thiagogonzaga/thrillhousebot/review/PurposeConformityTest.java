@@ -859,7 +859,8 @@ class PurposeConformityTest {
         "en|It fixes the endpoint that does not return what the issue asks.",
         "en|It moves the fee from the cap and differs from what the PR description states.",
         "en|The fee read from the config contradicts what the issue asks.",
-        "en|The baseline the fee is taken from contradicts what the issue asks."
+        "en|The baseline the fee is taken from contradicts what the issue asks.",
+        "en|It moves the fee from billing and differs from what the PR description states."
       })
   void aSoftenedClaimKeepsTheSentence(String language, String purpose) {
     var summary = answer(purpose);
