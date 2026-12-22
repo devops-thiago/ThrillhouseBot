@@ -418,9 +418,9 @@ Check these before you upgrade an existing installation:
   differs from what the PR description states", "o oposto do que a issue pede"), from a closed list
   of markers whose direct object is the claim (#1843). Claim and clause matching treats
   non-breaking spaces as whitespace, including between `as` and a participle or before the
-  claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes; when another sentence follows,
-  `PurposeLead` uses every changed path, including files omitted from the walkthrough, to replace a
-  removed opening sentence.
+  claim's source. ASCII `--` and `but` open a clause. Otherwise the sentence goes. A removed
+  opening sentence is replaced by one computed from every changed path, including files omitted from
+  the walkthrough, also when nothing else of the paragraph is left (#1844).
   Only the claim is read, never the behaviour, so a sentence saying what the change does is still
   never cut, and a purpose that names an issue as its source ("from issue #N") stays.
 
