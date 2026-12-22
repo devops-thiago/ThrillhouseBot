@@ -44,7 +44,8 @@ Check these before you upgrade an existing installation:
   the call at once when longer. Up to 20 percent of the wait, and at most one second, is added to
   it, so reviews given the same wait do not all come back together (#1848). Otherwise the repeat
   backs off for one, two and four seconds plus jitter, and no wait is shorter than one second. The
-  waits count against the review's `GITHUB_WRITE_RETRY_BUDGET` together with its writes. A review that GitHub's rate limit stops
+  waits count against the review's `GITHUB_WRITE_RETRY_BUDGET` together with its writes.
+  A review that GitHub's rate limit stops
   ends with a check run that says so and asks for a re-run. Reads made through the GitHub client
   library (`GitHubClientProvider`) are not repeated, and a multi-page listing starts over from its
   first page on a repeat.

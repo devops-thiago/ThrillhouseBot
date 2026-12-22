@@ -125,10 +125,8 @@ final class GitHubTokenRefresh {
   private final LongUnaryOperator jitter;
 
   GitHubTokenRefresh() {
-    this(
-        delay -> Thread.sleep(delay.toMillis()),
-        Instant::now,
-        jitterFrom(ThreadLocalRandom::current));
+    // Sleeps the whole Duration: its milliseconds alone would end a wait for a reset early.
+    this(Thread::sleep, Instant::now, jitterFrom(ThreadLocalRandom::current));
   }
 
   /**
