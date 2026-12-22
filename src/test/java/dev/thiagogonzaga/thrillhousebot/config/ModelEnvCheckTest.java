@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.AiPricingConfig.ModelSettings;
 import io.smallrye.config.ConfigMapping;
+import io.smallrye.config.DotEnvConfigSourceProvider;
 import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfig;
@@ -41,7 +42,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.eclipse.microprofile.config.spi.ConfigSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -58,6 +61,7 @@ class ModelEnvCheckTest {
   private static final String MAX_INPUT = "MAX_INPUT_TOKENS";
   private static final String SEED = "SEED";
   private static final String FOO_BAR = "foo-bar";
+  private static final String GLM_SEED = "THRILLHOUSEBOT_AI_MODELS__GLM_5_3_FLASH__SEED";
 
   /** Where a warning names the variable that works. */
   private static final Pattern NAMED = Pattern.compile("is read as (\\w+)\\.");
@@ -197,6 +201,68 @@ class ModelEnvCheckTest {
     assertTrue(binds || warnings.getFirst().contains("\\:"), warnings.toString());
   }
 
+  /** SmallRye reads a .env file as it reads the environment, with keys written as they are. */
+  @ParameterizedTest
+  @CsvSource(
+      quoteCharacter = '\'',
+      value = {
+        "\"glm-5.3-flash\".max-input-tokens, THRILLHOUSEBOT_AI_MODELS__GLM_5_3_FLASH__SEED",
+        "\"glm-5.3-flash\".seed, THRILLHOUSEBOT_AI_MODELS__GLM_5_3_FLASH__SEED",
+        "glm-flash.max-input-tokens, THRILLHOUSEBOT_AI_MODELS_GLM_FLASH_SEED"
+      })
+  void acceptsAVariableForAModelWrittenInADotEnvFile(
+      String key, String variable, @TempDir Path directory) throws IOException {
+    var env = Map.of(variable, "77");
+    var config = config(Map.of(), env, dotEnv(directory, MODELS + key + "="));
+    var model = key.substring(0, key.lastIndexOf('.')).replace("\"", "");
+
+    assertEquals(Optional.of("77"), read(config, model, SEED));
+    assertEquals(List.of(), warnings(config, env, "deepseek-chat"));
+  }
+
+  @Test
+  void acceptsAVariableForAModelWrittenAsAnEnvironmentName() {
+    var env = Map.of(MODELS + "\"glm-5.3-flash\".max-input-tokens", "", GLM_SEED, "77");
+    var config = config(Map.of(), env);
+
+    assertEquals(Optional.of("77"), read(config, "glm-5.3-flash", SEED));
+    assertEquals(List.of(), warnings(config, env, "deepseek-chat"));
+  }
+
+  /** A .env file with only a variable writes no key, so the model it makes up is not a real one. */
+  @Test
+  void doesNotTakeAVariableInADotEnvFileForAWrittenKey(@TempDir Path directory) throws IOException {
+    var env = Map.of(GLM_SEED, "77");
+    var file = dotEnv(directory, "THRILLHOUSEBOT_AI_MODELS__GLM_5_3_FLASH__MAX_INPUT_TOKENS=64000");
+    var config = config(Map.of(), env, file);
+
+    assertEquals(Optional.empty(), read(config, "glm-5.3-flash", SEED));
+    assertTrue(reported(warnings(config, env, "deepseek-chat"), GLM_SEED));
+  }
+
+  /** What SmallRye loads from a real .env file with that line. */
+  private static ConfigSource[] dotEnv(Path directory, String line) throws IOException {
+    var file = Files.writeString(directory.resolve(".env"), line + System.lineSeparator());
+    return new DotEnvConfigSourceProvider(file.toUri().toString())
+        .getConfigSources(ModelEnvCheckTest.class.getClassLoader())
+        .toArray(ConfigSource[]::new);
+  }
+
+  /** SmallRye finds a variable whatever the case of its name. */
+  @ParameterizedTest
+  @CsvSource({
+    "deepseek-chat, THRILLHOUSEBOT_AI_MODELS_deepseek_chat_SEED",
+    "deepseek-chat, THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_CHAT_seed",
+    "gpt-5.5, THRILLHOUSEBOT_AI_MODELS__gpt_5_5__SEED"
+  })
+  void acceptsAVariableInAnyCase(String model, String variable) throws IOException {
+    var env = Map.of(variable, "77");
+    var config = config(shippedModelKeys(), env);
+
+    assertEquals(Optional.of("77"), read(config, model, SEED));
+    assertEquals(List.of(), warnings(config, env, "deepseek-chat"));
+  }
+
   @Test
   void acceptsOneVariableThatSetsTwoWrittenModels() {
     var written = new HashMap<>(Key.QUOTED.stub("a/b"));
@@ -331,13 +397,15 @@ class ModelEnvCheckTest {
     return ModelEnvCheck.warnings(config, models(config).keySet(), Set.of(modelsInUse), env);
   }
 
-  private static SmallRyeConfig config(Map<String, String> properties, Map<String, String> env) {
+  private static SmallRyeConfig config(
+      Map<String, String> properties, Map<String, String> env, ConfigSource... more) {
     return new SmallRyeConfigBuilder()
         .withProfile("prod")
         .withValidateUnknown(false)
         .withMapping(Models.class)
         .withSources(new PropertiesConfigSource(new HashMap<>(properties), "file", 250))
         .withSources(new EnvConfigSource(new HashMap<>(env), 300))
+        .withSources(more)
         .build();
   }
 }

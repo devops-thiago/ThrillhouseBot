@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.eclipse.microprofile.config.Config;
+import org.eclipse.microprofile.config.spi.ConfigSource;
 
 /**
  * Finds the {@code THRILLHOUSEBOT_AI_MODELS_*} variables that set nothing. A variable in the wrong
@@ -105,10 +106,13 @@ final class ModelEnvCheck {
         .toList();
   }
 
+  /** Whether a model reads {@code variable}. SmallRye does not regard the case of its name. */
   private static boolean setsAny(String variable, List<Model> models) {
     return models.stream()
         .anyMatch(
-            model -> SETTINGS.stream().anyMatch(name -> model.variable(name).equals(variable)));
+            model ->
+                SETTINGS.stream()
+                    .anyMatch(name -> model.variable(name).equalsIgnoreCase(variable)));
   }
 
   private static String warning(String variable, List<Model> models) {
@@ -173,13 +177,22 @@ final class ModelEnvCheck {
         .toList();
   }
 
-  /** The property names the sources other than the environment hold, without their profile. */
+  /** The names written in the sources, without their profile. */
   private static Set<String> writtenNames(Config config) {
     return StreamSupport.stream(config.getConfigSources().spliterator(), false)
-        .filter(source -> !(source instanceof EnvConfigSource))
-        .flatMap(source -> source.getPropertyNames().stream())
+        .flatMap(source -> literalNames(source).stream())
         .map(name -> PROFILE.matcher(name).replaceFirst(""))
         .collect(Collectors.toSet());
+  }
+
+  /**
+   * The names as {@code source} holds them. The environment and a .env file, which SmallRye reads
+   * the same way, also list the names made from their variables; their properties do not.
+   */
+  private static Set<String> literalNames(ConfigSource source) {
+    return source instanceof EnvConfigSource environment
+        ? environment.getProperties().keySet()
+        : source.getPropertyNames();
   }
 
   private static boolean isWritten(Set<String> written, String model) {
