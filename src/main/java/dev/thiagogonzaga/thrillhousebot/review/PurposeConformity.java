@@ -79,6 +79,14 @@ import java.util.stream.Stream;
  *       before one "always" or "sempre" there. A softener of anything else keeps nothing, nor does
  *       one after any free relative or generic-head phrase, softened or negated included ("almost
  *       everything the issue requires, mostly as described in the PR body") (#1864).
+ *   <li><b>A stated difference stays.</b> A contrast marker from a closed list ("differs from",
+ *       "contradicts", "the opposite of", "difere de", "contradiz") keeps the sentence when nothing
+ *       before it in its clause denies it and the claim is its direct object ({@link
+ *       ContrastMarkers}). In every other case it changes nothing: "different from the old one, as
+ *       the issue asks" is cut to its facts. "It fixes the code that contradicts what the issue
+ *       asks" stays, like "It fixes the endpoint that does not return what the issue asks". Known
+ *       limit: "does not differ from what the PR description states" claims conformity but stays
+ *       too, since its "not" is read as a negation of the claim (#1843).
  *   <li><b>Punctuation and words inside a code span are code.</b> A comma or dash in a span such as
  *       {@code `A,B`} never opens the claim's clause, and a word such as {@code in} cannot make the
  *       facts before the claim dangle.
@@ -344,7 +352,7 @@ final class PurposeConformity {
    * does (#1845). A closed list of determiner and noun, so a concrete noun ("the endpoints", "the
    * billing features", "the change") keeps the rule for restrictive relatives.
    */
-  private static final GenericHeads GENERIC_HEADS =
+  static final GenericHeads GENERIC_HEADS =
       new GenericHeads(
           Set.of(
               "the features",
@@ -359,7 +367,7 @@ final class PurposeConformity {
           Set.of("not", "nearly", "almost"));
 
   /** The Portuguese generic heads, read in NFC-normalised text. */
-  private static final GenericHeads PORTUGUESE_GENERIC_HEADS =
+  static final GenericHeads PORTUGUESE_GENERIC_HEADS =
       new GenericHeads(
           Set.of(
               "os recursos",
@@ -703,7 +711,10 @@ final class PurposeConformity {
     var masked = withoutCodeSpans(sentence);
     var passiveStart = freeRelativePassiveStart(masked, language);
     if (passiveStart >= 0) {
-      return negatesClauseBefore(masked, passiveStart, language) ? sentence : null;
+      return negatesClauseBefore(masked, passiveStart, language)
+              || statesDifference(sentence, masked, passiveStart, true, language)
+          ? sentence
+          : null;
     }
     var claim = closingClaim(masked, language);
     if (claim == null) {
@@ -781,14 +792,28 @@ final class PurposeConformity {
   /**
    * Whether the sentence says itself that {@code claim} is not met in full: a softener stands right
    * before its lead word ({@link #SOFTENED_LEAD}; a code span between them is a word) and no {@link
-   * #claimsWhole whole-request claim} stands before that softener, or a negation governs it.
+   * #claimsWhole whole-request claim} stands before that softener, or a negation or contrast marker
+   * governs it.
    */
   private static boolean claimQualified(
       String sentence, String masked, Claim claim, int clauseStart, String language) {
     var upToLead = codeSpansAsNounTokens(sentence).substring(0, leadEnd(masked, claim));
     var softened = SOFTENED_LEAD.matcher(upToLead);
     return (softened.find() && !claimsWhole(masked.substring(0, softened.start()), language))
-        || claimNegated(masked, claim, clauseStart, language);
+        || claimNegated(masked, claim, clauseStart, language)
+        || statesDifference(sentence, masked, upToLead.length(), false, language);
+  }
+
+  /**
+   * Whether a contrast marker ("differs from", "o oposto de") governs the claim at {@code end}
+   * ({@link ContrastMarkers#govern}). Only punctuation and "but" open the clause it is read in: an
+   * "as" before the marker ("as the inverse of what …") does not part it from the claim.
+   */
+  private static boolean statesDifference(
+      String sentence, String masked, int end, boolean relativeClaim, String language) {
+    var from = Math.max(0, breakBefore(masked, end));
+    return ContrastMarkers.govern(
+        codeSpansAsNounTokens(sentence).substring(from, end), relativeClaim, language);
   }
 
   /**
