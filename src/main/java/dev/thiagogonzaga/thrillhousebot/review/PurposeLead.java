@@ -38,7 +38,9 @@ import java.util.regex.Pattern;
  * changed files ({@link #computed}) is put in front of what is left: it names the main areas the
  * change touches and states no count (#1323). A sentence an earlier round wrote is never reused:
  * this round's screens and check did not see it, and it may make the very claim that was cut. The
- * ribbon reads the purpose the round stores, so it follows the same lead.
+ * ribbon reads the purpose the round stores, so it follows the same lead. When {@link
+ * PurposeConformity} cut the whole purpose the lead is the whole paragraph ({@link #standingAlone},
+ * #1844), and the ribbon quotes nothing.
  */
 final class PurposeLead {
 
@@ -199,6 +201,14 @@ final class PurposeLead {
       return summary;
     }
     return withLead(summary, computedFromPaths(paths));
+  }
+
+  /**
+   * The lead that takes the place of a purpose {@link PurposeConformity} cut whole (#1844), or ""
+   * when {@code paths} names no file: a lead would then point at a list that is not there.
+   */
+  static String standingAlone(List<String> paths) {
+    return paths.stream().allMatch(PurposeLead::isBlank) ? "" : computedFromPaths(paths);
   }
 
   /** {@code summary} with its purpose opened by {@code lead}; what is left of it as it stands. */
