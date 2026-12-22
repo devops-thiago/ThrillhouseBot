@@ -329,29 +329,35 @@ class OutdatedOutputHiderTest {
                 null));
     var bothMatched =
         DirectiveFeedback.ack(
-                "@thrillhousebot resolved `src/R.java:10` — Resolved one\n"
-                    + "@thrillhousebot declined `src/D.java:20` — Declined one\nBy design.",
+                """
+                @thrillhousebot resolved `src/R.java:10` — Resolved one
+                @thrillhousebot declined `src/D.java:20` — Declined one
+                By design.""",
                 IDENTITY,
                 rows)
             .orElseThrow();
     var resolvedOnlyMatched =
         DirectiveFeedback.ack(
-                "@thrillhousebot resolved `src/R.java:10` — Resolved one\n"
-                    + "@thrillhousebot declined `src/X.java:99` — Unknown",
+                """
+                @thrillhousebot resolved `src/R.java:10` — Resolved one
+                @thrillhousebot declined `src/X.java:99` — Unknown""",
                 IDENTITY,
                 rows)
             .orElseThrow();
     var declinedOnlyMatched =
         DirectiveFeedback.ack(
-                "@thrillhousebot resolved `src/X.java:99` — Unknown\n"
-                    + "@thrillhousebot declined `src/D.java:20` — Declined one\nBy design.",
+                """
+                @thrillhousebot resolved `src/X.java:99` — Unknown
+                @thrillhousebot declined `src/D.java:20` — Declined one
+                By design.""",
                 IDENTITY,
                 rows)
             .orElseThrow();
     var noneMatched =
         DirectiveFeedback.ack(
-                "@thrillhousebot resolved `src/X.java:99` — Unknown\n"
-                    + "@thrillhousebot declined `src/Y.java:99` — Unknown",
+                """
+                @thrillhousebot resolved `src/X.java:99` — Unknown
+                @thrillhousebot declined `src/Y.java:99` — Unknown""",
                 IDENTITY,
                 rows)
             .orElseThrow();
@@ -396,8 +402,10 @@ class OutdatedOutputHiderTest {
             null);
     var mixedMatched =
         DirectiveFeedback.ack(
-                "@thrillhousebot resolved `src/Open.java:10` — Open issue\n"
-                    + "@thrillhousebot declined `src/Closed.java:20` — Closed issue\nBy design.",
+                """
+                @thrillhousebot resolved `src/Open.java:10` — Open issue
+                @thrillhousebot declined `src/Closed.java:20` — Closed issue
+                By design.""",
                 IDENTITY,
                 List.of(open, closed))
             .orElseThrow();
@@ -421,8 +429,10 @@ class OutdatedOutputHiderTest {
             .orElseThrow();
     var closedMixed =
         DirectiveFeedback.ack(
-                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue\n"
-                    + "@thrillhousebot declined `src/Closed2.java:30` — Closed two\nBy design.",
+                """
+                @thrillhousebot resolved `src/Closed.java:20` — Closed issue
+                @thrillhousebot declined `src/Closed2.java:30` — Closed two
+                By design.""",
                 IDENTITY,
                 List.of(closed, closedTwo))
             .orElseThrow();
