@@ -92,7 +92,7 @@ Check these before you upgrade an existing installation:
   line per review to say why. The bot now measures its fixed review prompt at startup and logs one
   warning per model that can run the review call when the prompt, plus the share of the budget that
   previous findings and the description may take, leaves nothing for the diff. The warning names the
-  model, both sizes and the settings to change. It never stops the start.
+  model, both sizes and the settings the budget comes from. It never stops the start.
 
 ### Changed
 

@@ -2074,7 +2074,10 @@ At startup the bot measures its fixed review prompt, with no pull request in it
 and without calling the model. It warns when that prompt, plus the share of the
 budget that previous findings (25%) and the description (10%) may take, leaves
 nothing for the diff. The warning names the model, the tokens left for input, the
-size of the prompt and the settings to change. `AI_ROUTING_LOW_RISK_MODEL` and
+size of the prompt and the settings the budget comes from with their values. More
+than one may need to change. Unless the model has a separate output budget, the
+bot does not start with an output buffer below `REVIEW_CONCISE_MAX_OUTPUT_TOKENS`
+or the model's `max-output-tokens`. `AI_ROUTING_LOW_RISK_MODEL` and
 `AI_FALLBACK_MODEL` are sent prompts sized for `AI_MODEL`, so each gets the
 warning too. With `REVIEW_MAX_INPUT_TOKENS=0` there is no budget and no check.
 

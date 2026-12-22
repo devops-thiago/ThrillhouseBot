@@ -24,13 +24,13 @@ import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
+import org.eclipse.microprofile.config.Config;
 
 /**
  * Warns at start-up when the input budget is too small for the review prompt (#1852). Such a
@@ -49,6 +49,7 @@ import java.util.stream.Stream;
 public class PromptBudgetCheck {
 
   private final ThrillhouseConfig config;
+  private final Config settings;
   private final ActiveModelSettings activeModel;
   private final DiffBudgetPlanner planner;
   private final ReviewPromptAssembler assembler;
@@ -56,10 +57,12 @@ public class PromptBudgetCheck {
   @Inject
   public PromptBudgetCheck(
       ThrillhouseConfig config,
+      Config settings,
       ActiveModelSettings activeModel,
       DiffBudgetPlanner planner,
       ReviewPromptAssembler assembler) {
     this.config = config;
+    this.settings = settings;
     this.activeModel = activeModel;
     this.planner = planner;
     this.assembler = assembler;
@@ -117,57 +120,56 @@ public class PromptBudgetCheck {
         + " tokens, and previous findings and the description may take "
         + allowance
         + " more, which leaves none for the diff. Reviews can skip files or the whole review"
-        + " call. To fix it, "
-        + String.join(", or ", remedies())
-        + ".";
+        + " call. "
+        + budgetSettings();
   }
 
-  /** The changes that enlarge the budget, each naming the setting its value comes from. */
-  private List<String> remedies() {
-    var settings = Optional.ofNullable(config.ai().models().get(activeModel.modelName()));
-    var remedies = new ArrayList<String>();
-    if (activeModel.reservedOutputTokens() > 0) {
-      var buffer =
-          settings.flatMap(ModelSettings::outputBufferTokens).isPresent()
-              ? modelSetting("OUTPUT_BUFFER_TOKENS")
-              : "REVIEW_OUTPUT_BUFFER_TOKENS";
-      // The validator refuses a buffer below the response cap, so the two go down together.
-      remedies.add(
-          activeModel.maxOutputTokens().isPresent()
-              ? "lower " + buffer + " and " + modelSetting("MAX_OUTPUT_TOKENS") + " together"
-              : "lower " + buffer);
+  /** The settings the budget is made of with their values, and the limit on the output buffer. */
+  private String budgetSettings() {
+    var entry = Optional.ofNullable(config.ai().models().get(activeModel.modelName()));
+    var prefix = modelPrefix();
+    var margin =
+        entry.flatMap(ModelSettings::tokenSafetyMargin).isPresent()
+            ? prefix + "token-safety-margin="
+            : "REVIEW_TOKEN_SAFETY_MARGIN=";
+    var change = ". More than one may need to change.";
+    var input =
+        "The budget comes from REVIEW_MAX_INPUT_TOKENS="
+            + config.review().maxInputTokens()
+            + " and "
+            + prefix
+            + "max-input-tokens="
+            + activeModel.modelInputCap()
+            + " (the smaller applies)";
+    if (activeModel.separateOutputBudget()) {
+      return input + " and " + margin + activeModel.tokenSafetyMargin() + change;
     }
-    remedies.add("raise " + inputSetting() + " if the model's context window allows it");
-    if (activeModel.tokenSafetyMargin() < 1.0) {
-      remedies.add(
-          settings.flatMap(ModelSettings::tokenSafetyMargin).isPresent()
-              ? "raise " + modelSetting("TOKEN_SAFETY_MARGIN")
-              : "raise REVIEW_TOKEN_SAFETY_MARGIN");
-    }
-    return remedies;
-  }
-
-  /** The effective input is the smaller of two settings, so both are named when they are equal. */
-  private String inputSetting() {
-    var budget = config.review().maxInputTokens();
-    var cap = activeModel.modelInputCap();
-    if (budget < cap) {
-      return "REVIEW_MAX_INPUT_TOKENS";
-    }
-    var modelCap = modelSetting("MAX_INPUT_TOKENS");
-    return budget > cap ? modelCap : "REVIEW_MAX_INPUT_TOKENS and " + modelCap;
+    var buffer =
+        entry.flatMap(ModelSettings::outputBufferTokens).isPresent()
+            ? prefix + "output-buffer-tokens="
+            : "REVIEW_OUTPUT_BUFFER_TOKENS=";
+    return input
+        + ", "
+        + margin
+        + activeModel.tokenSafetyMargin()
+        + " and "
+        + buffer
+        + activeModel.outputBufferTokens()
+        + change
+        + " The bot does not start with an output buffer below REVIEW_CONCISE_MAX_OUTPUT_TOKENS or "
+        + prefix
+        + "max-output-tokens.";
   }
 
   /**
-   * The active model's setting as its environment variable, or as its property for a model with no
-   * entry, which no environment variable can reach.
+   * What the active model's properties start with, its name quoted unless the configuration writes
+   * it unquoted: the two forms of one name together stop the start.
    */
-  private String modelSetting(String variable) {
-    var model = activeModel.modelName();
-    if (config.ai().models().containsKey(model)) {
-      return StartupConfigValidator.modelEnvPrefix(model) + variable;
-    }
-    var property = variable.toLowerCase(Locale.ROOT).replace('_', '-');
-    return "thrillhousebot.ai.models.\"" + model + "\"." + property;
+  private String modelPrefix() {
+    var unquoted = "thrillhousebot.ai.models." + activeModel.modelName() + ".";
+    return StreamSupport.stream(settings.getPropertyNames().spliterator(), false)
+            .anyMatch(name -> name.startsWith(unquoted))
+        ? unquoted
+        : "thrillhousebot.ai.models.\"" + activeModel.modelName() + "\".";
   }
 }

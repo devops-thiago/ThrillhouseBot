@@ -27,19 +27,26 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import io.quarkus.runtime.StartupEvent;
 import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
+import io.smallrye.config.SmallRyeConfig;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -54,37 +61,37 @@ class PromptBudgetCheckTest {
   private static final Path SHIPPED = Path.of("src/main/resources/application.properties");
 
   private static final String MODEL = "deepseek-v4-pro";
-  private static final String MODEL_BUFFER =
-      "THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_OUTPUT_BUFFER_TOKENS";
-  private static final String MODEL_OUTPUT =
-      "THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_OUTPUT_TOKENS";
-  private static final String MODEL_INPUT =
-      "THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS";
-  private static final String MODEL_MARGIN =
-      "THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_TOKEN_SAFETY_MARGIN";
-  private static final String MODEL_SEPARATE =
-      "THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_SEPARATE_OUTPUT_BUDGET";
+  private static final String MODEL_SETTINGS = "thrillhousebot.ai.models." + MODEL + ".";
 
-  /** 128k of input with 96000 reserved for the response at the shipped 0.9 margin (#1852). */
+  /** 5200 tokens left for input, far below any review prompt this bot has had. */
   private static final Map<String, String> TOO_SMALL =
-      Map.of("REVIEW_MAX_INPUT_TOKENS", "128000", "REVIEW_OUTPUT_BUFFER_TOKENS", "96000");
+      Map.of("REVIEW_MAX_INPUT_TOKENS", "128000", "REVIEW_OUTPUT_BUFFER_TOKENS", "110000");
 
   private static final Pattern PROMPT_TOKENS = Pattern.compile("takes about (\\d+) tokens");
+
+  /** A setting as the warning names it: a variable, or a per-model property. */
+  private static final Pattern NAMED_SETTING =
+      Pattern.compile(
+          "REVIEW_[A-Z_]+|thrillhousebot\\.ai\\.models\\.(\"[^\"]+\"|[a-z0-9-]+)\\.[a-z-]+");
+
   private static final Pattern PLANNED_OVERHEAD =
       Pattern.compile("Shared prompt overhead \\((\\d+) tokens\\)");
 
   /** One boot: the check and the beans it reads, over the shipped configuration and {@code env}. */
   private record Boot(
+      SmallRyeConfig settings,
       ThrillhouseConfig config,
       ActiveModelSettings activeModel,
       DiffBudgetPlanner planner,
       ReviewPromptAssembler assembler) {
 
     static Boot with(String model, TokenCounter counter, Map<String, String> env) {
-      var config = config(env);
+      var settings = settings(env);
+      var config = settings.getConfigMapping(ThrillhouseConfig.class);
       var activeModel = new ActiveModelSettings(config, model);
       var formatter = new ReviewDiffFormatter(List.of(), 5000);
       return new Boot(
+          settings,
           config,
           activeModel,
           new DiffBudgetPlanner(formatter, counter, config, activeModel),
@@ -100,27 +107,34 @@ class PromptBudgetCheckTest {
     }
 
     List<String> warnings() {
-      var check = new PromptBudgetCheck(config, activeModel, planner, assembler);
+      var check = new PromptBudgetCheck(config, settings, activeModel, planner, assembler);
       return warningsOf(PromptBudgetCheck.class, () -> check.onStart(new StartupEvent()));
     }
 
-    private static ThrillhouseConfig config(Map<String, String> env) {
-      var credentials =
-          Map.of(
-              "thrillhousebot.github.app-id", "1",
-              "thrillhousebot.github.private-key", "unused",
-              "thrillhousebot.github.webhook-secret", "unused");
+    private static SmallRyeConfig settings(Map<String, String> settings) {
+      var properties =
+          new HashMap<>(
+              Map.of(
+                  "thrillhousebot.github.app-id", "1",
+                  "thrillhousebot.github.private-key", "unused",
+                  "thrillhousebot.github.webhook-secret", "unused"));
+      settings.forEach(
+          (name, value) -> {
+            if (name.startsWith("thrillhousebot.")) {
+              properties.put(name, value);
+            }
+          });
       try {
         return new SmallRyeConfigBuilder()
             .addDefaultInterceptors()
             .addDiscoveredConverters()
-            .withValidateUnknown(false)
+            // A name the mapping does not know fails the build, as it fails a start.
+            .withValidateUnknown(true)
             .withMapping(ThrillhouseConfig.class)
             .withSources(new PropertiesConfigSource(SHIPPED.toUri().toURL(), 100))
-            .withSources(new PropertiesConfigSource(credentials, "credentials", 200))
-            .withSources(new EnvConfigSource(new HashMap<>(env), 300))
-            .build()
-            .getConfigMapping(ThrillhouseConfig.class);
+            .withSources(new PropertiesConfigSource(properties, "operator", 200))
+            .withSources(new EnvConfigSource(new HashMap<>(settings), 300))
+            .build();
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
@@ -178,16 +192,37 @@ class PromptBudgetCheckTest {
   }
 
   @Test
-  void aReservationThatLeavesNoRoomForThePromptIsWarnedAboutOnce() {
-    var warning = onlyWarning(TOO_SMALL);
+  void aModelWith128kOfInputAnd96000ReservedIsWarnedAboutOnce() {
+    var warnings =
+        Boot.with(
+                Map.of("REVIEW_MAX_INPUT_TOKENS", "128000", "REVIEW_OUTPUT_BUFFER_TOKENS", "96000"))
+            .warnings();
 
+    assertEquals(
+        1,
+        warnings.size(),
+        "the configuration of #1852 no longer warns: the fixed review prompt got shorter, so"
+            + " 19200 tokens may now hold it with its shares. If that is meant, change this case"
+            + " and the example in README.md. Warnings: "
+            + warnings);
+    var warning = warnings.getFirst();
     assertTrue(warning.contains("'" + MODEL + "'"), warning);
-    assertTrue(warning.contains("19200 tokens"), warning);
-    assertTrue(number(PROMPT_TOKENS, warning) > 1000, warning);
-    assertTrue(warning.contains("lower REVIEW_OUTPUT_BUFFER_TOKENS"), warning);
-    assertTrue(warning.contains("raise REVIEW_TOKEN_SAFETY_MARGIN"), warning);
-    // The shipped cap is 128000 too, so raising one of the two alone changes nothing.
-    assertTrue(warning.contains("raise REVIEW_MAX_INPUT_TOKENS and " + MODEL_INPUT), warning);
+    assertTrue(warning.contains("19200 tokens are left for input"), warning);
+    assertTrue(number(PROMPT_TOKENS, warning) > 0, warning);
+    assertTrue(
+        warning.contains(
+            "The budget comes from REVIEW_MAX_INPUT_TOKENS=128000 and "
+                + MODEL_SETTINGS
+                + "max-input-tokens=128000 (the smaller applies), REVIEW_TOKEN_SAFETY_MARGIN=0.9"
+                + " and REVIEW_OUTPUT_BUFFER_TOKENS=96000."),
+        warning);
+    assertTrue(warning.contains("More than one may need to change."), warning);
+    assertTrue(
+        warning.endsWith(
+            "The bot does not start with an output buffer below REVIEW_CONCISE_MAX_OUTPUT_TOKENS or "
+                + MODEL_SETTINGS
+                + "max-output-tokens."),
+        warning);
   }
 
   @Test
@@ -245,61 +280,119 @@ class PromptBudgetCheckTest {
   }
 
   @Test
-  void onlySettingsThatWouldHelpAreNamed() {
-    var warning = onlyWarning(exactBudget(9000));
-
-    assertTrue(warning.contains("raise REVIEW_MAX_INPUT_TOKENS"), warning);
-    assertFalse(warning.contains("OUTPUT_BUFFER_TOKENS"), warning);
-    assertFalse(warning.contains("SAFETY_MARGIN"), warning);
-    assertFalse(warning.contains(MODEL_INPUT), warning);
-  }
-
-  @Test
-  void thePerModelVariablesAreNamedWhereTheySupplyTheValue() {
+  void aPerModelSettingIsNamedWhereItSuppliesTheValue() {
     var warning =
         onlyWarning(
             Map.of(
                 "REVIEW_MAX_INPUT_TOKENS",
                 "200000",
-                MODEL_BUFFER,
-                "96000",
-                MODEL_OUTPUT,
-                "96000",
-                MODEL_MARGIN,
-                "0.9"));
+                MODEL_SETTINGS + "max-input-tokens",
+                "100000",
+                MODEL_SETTINGS + "output-buffer-tokens",
+                "79000",
+                MODEL_SETTINGS + "token-safety-margin",
+                "0.8"));
 
     assertTrue(
-        warning.contains("lower " + MODEL_BUFFER + " and " + MODEL_OUTPUT + " together"), warning);
-    assertTrue(warning.contains("raise " + MODEL_INPUT), warning);
-    assertTrue(warning.contains("raise " + MODEL_MARGIN), warning);
-    assertFalse(warning.contains("REVIEW_"), warning);
+        warning.contains(
+            "The budget comes from REVIEW_MAX_INPUT_TOKENS=200000 and "
+                + MODEL_SETTINGS
+                + "max-input-tokens=100000 (the smaller applies), "
+                + MODEL_SETTINGS
+                + "token-safety-margin=0.8 and "
+                + MODEL_SETTINGS
+                + "output-buffer-tokens=79000."),
+        warning);
+  }
+
+  /**
+   * A per-model property is named as the operator's configuration, or the shipped one, writes the
+   * model: quoted and unquoted forms of one name together stop the start.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        MODEL,
+        "\"gpt-5.5\"",
+        "\"openai/gpt-oss-20b\"",
+        "\"qwen3:32b\"",
+        "\"own-model\"",
+        "own-model"
+      })
+  void everySettingNamedExistsInTheConfiguration(String written) throws IOException {
+    var shipped = Files.readString(SHIPPED);
+    var model = written.replace("\"", "");
+    var prefix = "thrillhousebot.ai.models." + written + ".";
+    var entry = prefix + "max-input-tokens";
+    var overrides =
+        Map.of(
+            "REVIEW_MAX_INPUT_TOKENS",
+            "128000",
+            entry,
+            "",
+            prefix + "output-buffer-tokens",
+            "110000",
+            prefix + "token-safety-margin",
+            "0.9");
+    var named = new TreeSet<String>();
+    for (var settings : List.of(and(TOO_SMALL, entry, ""), overrides)) {
+      var warning = Boot.with(model, new TokenCounter(), settings).warnings().getFirst();
+      NAMED_SETTING.matcher(warning).results().map(MatchResult::group).forEach(named::add);
+    }
+
+    assertEquals(
+        Set.of(
+            "REVIEW_MAX_INPUT_TOKENS",
+            "REVIEW_OUTPUT_BUFFER_TOKENS",
+            "REVIEW_TOKEN_SAFETY_MARGIN",
+            "REVIEW_CONCISE_MAX_OUTPUT_TOKENS",
+            prefix + "max-input-tokens",
+            prefix + "max-output-tokens",
+            prefix + "output-buffer-tokens",
+            prefix + "token-safety-margin"),
+        named);
+    for (var name : named) {
+      if (name.startsWith("REVIEW_")) {
+        assertTrue(shipped.contains("=${" + name + ":"), name + " sets no shipped property");
+      } else {
+        var bound = Boot.with(and(Map.of(entry, ""), name, "1")).config().ai().models().get(model);
+        assertTrue(
+            Stream.of(
+                    bound.maxInputTokens(),
+                    bound.maxOutputTokens(),
+                    bound.outputBufferTokens(),
+                    bound.tokenSafetyMargin())
+                .anyMatch(Optional::isPresent),
+            name + " does not bind");
+      }
+    }
   }
 
   @Test
-  void aModelWithNoEntryIsNamedByItsPropertySinceNoVariableMapsToIt() {
-    var warnings = Boot.with("made-up", new TokenCounter(), TOO_SMALL).warnings();
+  void aModelWrittenNowhereIsNamedQuoted() {
+    var warning = Boot.with("made.up", new TokenCounter(), TOO_SMALL).warnings().getFirst();
 
-    assertEquals(1, warnings.size(), warnings.toString());
     assertTrue(
-        warnings.getFirst().contains("thrillhousebot.ai.models.\"made-up\".max-input-tokens"),
-        warnings.getFirst());
+        warning.contains("thrillhousebot.ai.models.\"made.up\".max-input-tokens=128000"), warning);
   }
 
   @Test
   void aSeparateOutputBudgetIsMeasuredOnTheInputWindowAlone() {
-    assertEquals(List.of(), Boot.with(and(TOO_SMALL, MODEL_SEPARATE, "true")).warnings());
+    var separate = MODEL_SETTINGS + "separate-output-budget";
+    assertEquals(List.of(), Boot.with(and(TOO_SMALL, separate, "true")).warnings());
 
     var warning =
         onlyWarning(
             Map.of(
                 "REVIEW_MAX_INPUT_TOKENS",
-                "16000",
+                "8000",
                 "REVIEW_OUTPUT_BUFFER_TOKENS",
-                "96000",
-                MODEL_SEPARATE,
+                "110000",
+                separate,
                 "true"));
-    assertTrue(warning.contains("14400 tokens"), warning);
-    assertFalse(warning.contains("OUTPUT_BUFFER_TOKENS"), warning);
+    assertTrue(warning.contains("7200 tokens are left for input"), warning);
+    assertFalse(warning.contains("OUTPUT"), warning);
+    assertFalse(warning.contains("output"), warning);
   }
 
   @Test
@@ -311,7 +404,8 @@ class PromptBudgetCheckTest {
     assertTrue(distinct.get(0).contains("model '" + MODEL + "'"), distinct.get(0));
     assertTrue(distinct.get(1).contains("model 'small-model'"), distinct.get(1));
     assertTrue(distinct.get(2).contains("model 'other-model'"), distinct.get(2));
-    // A routed model gets the prompt sized for AI_MODEL, so that model's settings are the remedy.
+    // A routed model gets the prompt sized for AI_MODEL, so that model's settings are the ones
+    // named.
     assertTrue(distinct.get(2).contains("the budget of '" + MODEL + "'"), distinct.get(2));
 
     var shared = Boot.with(and(routed, "AI_FALLBACK_MODEL", "small-model")).warnings();

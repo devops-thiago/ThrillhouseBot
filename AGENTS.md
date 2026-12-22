@@ -1919,7 +1919,7 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    `PrReviewPrompts.USER` changes all of these in one diff: the prompt constant (read as
    `{{inputs.<component>}}`), a `PromptInputs` component (with its default in
    `PromptInputs.Builder` and its line in `toBuilder()`), `ReviewPromptAssembler.assemble`, and
-   the `sharedOverhead` sum in `DiffBudgetPlanner.plan`. Add the variable to
+   the sum in `DiffBudgetPlanner.sharedOverhead`. Add the variable to
    `AiServicePromptRenderingTest`, including the byte-for-byte rendering check.
 
 The verifier does not see review-call context. If a finding raised from the new section must
