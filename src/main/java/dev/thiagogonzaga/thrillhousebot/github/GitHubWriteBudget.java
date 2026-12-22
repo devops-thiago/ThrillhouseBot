@@ -22,8 +22,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Ceiling on how long one review may spend waiting on GitHub's rate limit across all of its writes
- * (#734), and on its server errors across all of its reads (#1799).
+ * Ceiling on how long one review may spend waiting on GitHub's rate limit across its writes (#734)
+ * and reads (#1791), and on its server errors across its reads and comment edits (#1799).
  *
  * <p>{@link GitHubWriteRetry} bounds one call at {@link GitHubWriteRetry#TOTAL_BUDGET}, and that
  * bound is per call. A review posts each finding by up to three routes — the line-anchored comment,
@@ -43,11 +43,11 @@ import org.slf4j.LoggerFactory;
  * #carrying}; a read on any other thread is bounded per call only. The wait that crosses the
  * ceiling is still served — the overrun is bounded by one clamped wait and its jitter, and refusing
  * it would throw away waiting already paid for — and it is warned about once, naming the review.
- * Every throttled write after it is given up on without a wait: the retry treats the refusal as it
- * treats spent attempts, so the write falls to the routes and disclosures that already exist for a
- * write GitHub outlasted, and the review body says the budget is why (see {@code ReviewPublisher}).
- * A first attempt is never withheld — GitHub may have reopened, and a write that lands is a finding
- * saved — only the repeats are.
+ * Every later call that is throttled or fails is given up on without a wait: the retry treats the
+ * refusal as it treats spent attempts, so a write falls to the routes and disclosures that already
+ * exist for a write GitHub outlasted, and the review body says the budget is why (see {@code
+ * ReviewPublisher}). A first attempt is never withheld — GitHub may have reopened, and a write that
+ * lands is a finding saved — only the repeats are.
  *
  * <p>What is charged is the waiting the retry serves, not wall-clock time: the model calls before
  * publication and the HTTP round trips themselves are not what #734 measured, and a pacing wait in
