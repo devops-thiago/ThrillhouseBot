@@ -105,6 +105,13 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **The startup warning about ignored per-model variables names the variable that works** (#1871):
+  the bot chose between one and two underscores in `THRILLHOUSEBOT_AI_MODELS_…` from the characters
+  of the model name, but the configuration library chooses from whether the key is quoted. For a
+  quoted `foo-bar`, or a name with `/` or `:`, the working variable was reported as ignored and the
+  suggested one had no effect. A variable in the wrong form could also go unreported, such as the
+  double-underscore form for `deepseek-v4-pro`. The check now follows how the key is written, and
+  the README's per-model section states the rule.
 - **Directive acknowledgements now list named findings that are no longer open** (#1760): a
   `resolved` or `declined` directive naming a stored finding whose status is no longer `open`
   (`resolved`, `justified`, `superseded`, `replaced`) was silently left out of the acknowledgement,

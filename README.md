@@ -754,17 +754,28 @@ thrillhousebot.ai.models.some-separate-budget-model.separate-output-budget=true
   setting only when the billed completion reached it; a stop short of the cap is
   a provider-side limit, and lowering the reasoning effort is the other lever.
   When the provider reports no usage, the notice says so.
-- **Quote model names that contain `.` or `/`**
-  (`thrillhousebot.ai.models."gpt-5.5".…`), as in the pricing map. From the
-  environment, hyphen-only names use underscores
-  (`THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000`) and dotted
-  names use the quoted form
-  (`THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000`).
+- **Quote model names that contain `.`, `/` or `:`**
+  (`thrillhousebot.ai.models."gpt-5.5".…`), as in the pricing map. In a
+  properties file a colon also needs a backslash (`"qwen3\:32b"`).
+- **The environment variable follows how the key is written**, not which
+  characters the name has. Every character of the name that is not a letter or
+  a digit becomes `_`.
+  - Quoted key: two underscores on each side of the name. `"gpt-5.5"` is set by
+    `THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000`.
+  - Unquoted key: one underscore on each side. `deepseek-v4-pro` is set by
+    `THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000`.
+
   `application.properties` ships empty stubs for known models so the
   [Quarkus env mapping](https://quarkus.io/guides/config-reference#environment-variables)
-  can resolve hyphenated keys. For another model, add an empty
+  can resolve them. The `deepseek-*` and `gpt-4o*` keys are unquoted there and
+  the others are quoted. For a model it does not list, add an empty
   `thrillhousebot.ai.models."<model>".max-input-tokens=` line (external
-  `application.properties` or `-D`) next to the environment variable.
+  `application.properties` or `-D`) and use two underscores, even when the name
+  has only hyphens. Do not add a quoted line for a model the file already writes
+  unquoted: the two forms of one name together can stop the start
+  (`SRCFG00050`). Startup logs a warning for a variable that sets nothing, but it
+  can miss one, such as a variable for a plain name like `gpt5` that no key lists
+  and the bot does not call.
 - **`seed`** asks for repeatable sampling on providers that support it; others
   ignore it. For more repeatable reviews, lower `temperature` first.
 - **`top_k`** is not part of the OpenAI-compatible API, so it cannot be set.
