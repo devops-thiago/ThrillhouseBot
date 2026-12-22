@@ -29,6 +29,9 @@ Check these before you upgrade an existing installation:
   before. Update an alert or chart that filters on `completed` or adds up every outcome. In the
   outgoing webhook, `failure.category` can now also be `provider_key_rejected` or
   `provider_unavailable`, which were `ai_error`, or `interrupted_shutdown`.
+- **Give the container 45 seconds to stop** (#26): a review interrupted by a shutdown now records its
+  failure in up to 10 seconds after the 30-second wait. The bundled `docker-compose.yml` sets this;
+  change your own Compose file or Kubernetes grace period to match.
 - **`GITHUB_WRITE_RETRY_BUDGET` covers more** (#25, #1799): the time one review may spend
   waiting on GitHub (default `5m`) now includes its reads and the repeats after a GitHub server
   error, not only its throttled writes. Raise it if you had set it low.
