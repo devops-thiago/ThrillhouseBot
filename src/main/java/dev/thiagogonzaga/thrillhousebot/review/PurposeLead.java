@@ -53,8 +53,11 @@ final class PurposeLead {
   /** What a computed lead opens with. */
   private static final String OPENING = "This pull request changes files under ";
 
-  /** The lead for a change whose areas cannot be named in a sentence of their own. */
-  static final String GENERIC = "This pull request changes the files listed below.";
+  /**
+   * The lead for a change whose areas cannot be named in a sentence of their own. It points at no
+   * file list, which the summary can leave out.
+   */
+  static final String GENERIC = "This pull request changes files in the repository.";
 
   /** Who cut a lead, when a screen did. */
   private static final String BY_A_SCREEN = "a screen";
@@ -205,7 +208,7 @@ final class PurposeLead {
 
   /**
    * The lead that takes the place of a purpose {@link PurposeConformity} cut whole (#1844), or ""
-   * when {@code paths} names no file: a lead would then point at a list that is not there.
+   * when {@code paths} names no file: there is then no change for it to describe.
    */
   static String standingAlone(List<String> paths) {
     return paths.stream().allMatch(PurposeLead::isBlank) ? "" : computedFromPaths(paths);

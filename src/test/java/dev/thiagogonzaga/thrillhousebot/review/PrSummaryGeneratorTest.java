@@ -3873,13 +3873,19 @@ class PrSummaryGeneratorTest {
 
   /** The summary of {@link #FILES_307} with a listed gap, so the purpose screen runs. */
   private String withGap(String purpose, String ciSentences, String language, List<String> paths) {
+    return withGap(purpose, ciSentences, language, paths, paths);
+  }
+
+  /** The same with only {@code rows} of the changed {@code paths} left for the files table. */
+  private String withGap(
+      String purpose, String ciSentences, String language, List<String> rows, List<String> paths) {
     var aiSummary =
         ReviewResponse.Summary.builder()
             .overallAssessment("ok")
             .prPurpose(purpose)
             .descriptionGaps(List.of(GAP_307))
             .build();
-    var files = paths.stream().map(p -> new PrSummaryGenerator.ChangedFile(p, "modified")).toList();
+    var files = rows.stream().map(p -> new PrSummaryGenerator.ChangedFile(p, "modified")).toList();
     return generator.generate(
         new PrSummaryGenerator.SummaryRequest(2, 40, 10, files, aiSummary, firstReview()),
         new PrSummaryGenerator.SummaryInputs(NO_SOURCES, null, null, ciSentences, language, paths));
@@ -3935,6 +3941,37 @@ class PrSummaryGeneratorTest {
     assertFalse(summary.contains("> " + opening), summary);
   }
 
+  /** A file left out of the table is still part of the change the lead describes. */
+  @Test
+  void theLeadOfAPurposeCutWholeNamesFilesLeftOutOfTheTable() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of("src/main/A.java"),
+            List.of("src/main/A.java", "src/test/ATest.java"));
+
+    assertTrue(summary.contains(PURPOSE_SECTION + LEAD_307 + "\n\n"), summary);
+  }
+
+  /** The files table can be left out, so a lead that names no directory must not point at it. */
+  @Test
+  void aLeadThatNamesNoDirectoryDoesNotPointAtAFileList() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of(),
+            List.of("web/__tests__/a.js"));
+
+    assertTrue(
+        summary.contains(
+            PURPOSE_SECTION + "This pull request changes files in the repository.\n\n"),
+        summary);
+  }
+
   /** The call wrote no purpose: the screen cut nothing, so no lead stands in for it. */
   @ParameterizedTest
   @NullSource
@@ -3947,7 +3984,7 @@ class PrSummaryGeneratorTest {
     assertTrue(withCi.contains(PURPOSE_SECTION + CI_SENTENCE + "\n\n"), withCi);
   }
 
-  /** With no changed path there is nothing to name and no file list to point at: no lead. */
+  /** With no changed path there is no change to describe: no lead. */
   @Test
   void aPurposeCutWholeWithNoChangedPathGetsNoLead() {
     var purpose = "It implements what the PR description states.";
