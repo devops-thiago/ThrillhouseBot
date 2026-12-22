@@ -99,6 +99,24 @@ test('the shared Maven prefix is found in a key with a second expression too', (
   assert.deepEqual(sharedMavenPrefixes(text), ['${{ runner.os }}-${{ matrix.arch }}-m2-', '${{ runner.os }}-m2-', '${{ runner.os }}-${{ matrix.arch }}-m2-']);
 });
 
+/** The key of every Maven cache a text restores, up to the hash of the files it depends on. */
+const mavenKeysIn = (text) => [...text.matchAll(/^\s+key: (\$\{\{ runner\.os \}\}\S*(?:\$\{\{ [^}]+ \}\}\S*)*-m2-[a-z]+-)\$\{\{ hashFiles\(/gm)].map((match) => match[1]);
+
+test('every Maven cache a job restores is one a CI job on main saves', () => {
+  const saved = new Set();
+  for (const job of jobsOf('.github/workflows/ci.yml').values()) {
+    const prOnly = /^ {4}if: github\.event_name == 'pull_request'$/m.test(job);
+    if (!prOnly && job.includes('actions/cache/save@')) mavenKeysIn(job).forEach((key) => saved.add(key));
+  }
+  for (const path of workflows) {
+    for (const [name, job] of jobsOf(path)) {
+      const keys = mavenKeysIn(job);
+      assert.equal(keys.length, job.split('path: ~/.m2\n          key: ${{ runner.os }}').length - 1, `${path} ${name}: a Maven cache key is not read by this test`);
+      for (const key of keys) assert.ok(saved.has(key), `${path} ${name} restores ${key}, which no CI job on main saves`);
+    }
+  }
+});
+
 test('pull request runs of CI never save the Maven cache', () => {
   for (const [name, job] of jobsOf('.github/workflows/ci.yml')) {
     for (const step of stepsOf(job).filter((text) => text.includes('actions/cache/save@'))) {

@@ -524,13 +524,14 @@ jobs:
         with:
           java-version: "25"
           distribution: "temurin"
-      - id: m2
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restores the cache the test job on main writes, and saves none of its own: the repository is
+      # at its 10 GB cache limit.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2
-          key: ${{ runner.os }}-m2-release-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          key: ${{ runner.os }}-m2-test-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-m2-release-
+            ${{ runner.os }}-m2-test-
       - name: Compute next snapshot version
         id: next
         env:
@@ -610,8 +611,3 @@ jobs:
             echo "::error::Failed to open bump PR: ${out}"
             exit 1
           fi
-      - if: ${{ success() && steps.m2.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2
-          key: ${{ steps.m2.outputs.cache-primary-key }}
