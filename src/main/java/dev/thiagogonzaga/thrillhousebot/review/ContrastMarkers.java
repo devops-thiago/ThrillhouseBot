@@ -59,6 +59,10 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
   private static final Pattern SOURCE_OR_LEAD =
       Pattern.compile("(?:(?:as|like|como|conforme)" + SPACE + ")?+", FLAGS);
 
+  /** The third-person, infinitive and gerund forms of "contradizer", which is irregular. */
+  private static final String CONTRADIZER =
+      "contradi(?:z(?:em|er|erem|endo|iam?)?|sse(?:ram|r|rem|ssem?)?|gam?|r(?:á|ão|iam?))";
+
   private static final ContrastMarkers ENGLISH =
       new ContrastMarkers(
           words(
@@ -100,16 +104,15 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
               WORD_START
                   + "(?:"
                   + words(
-                          "(?<verb>contradi(?:z(?:em|er|erem|endo|ia|iam)?|sse|sseram)"
-                              + "|contraria(?:m|r|rem|ndo|va|vam|ram)?|contrariou)",
+                          "(?<verb>" + CONTRADIZER + "|" + arVerb("contrari") + ")",
                           "em contraste com",
                           "opost[oa]s? a")
                       .pattern()
                   + "|"
                   + anyOf(
-                      "difer(?:em?|ir|irem|indo|iam?|iu|iram)",
+                      irVerb("difer", "difir"),
                       "diferentes?|diferentemente",
-                      "diverg(?:em?|ir|irem|indo|iam?|iu|iram)",
+                      irVerb("diverg", "divirj"),
                       "o inverso|o (?:exato )?oposto")
                   + SPACE
                   + "(?:de"
@@ -126,11 +129,11 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
           words(
               "não|nunca|jamais|nem|sem|nada|nenhuma?|ninguém",
               "pouco|mal|dificilmente|raramente",
-              "evita(?:m|r|rem|ndo|va|vam|ram)?|evitou",
-              "imped(?:em?|ir|irem|indo|iam?|iu|iram)",
-              "deixa(?:m|r|rem|ndo|va|vam|ram)?|deixou",
-              "cessa(?:m|r|rem|ndo|va|vam|ram)?|cessou",
-              "(?:para(?:m|r|rem|ndo|va|vam|ram)?|parou) de"),
+              arVerb("evit"),
+              irVerb("imped", "impeç"),
+              arVerb("deix"),
+              arVerb("cess"),
+              arVerb("par") + " de"),
           words("(?:tudo )?(?:o|aquilo) que|tudo que|qualquer coisa que"),
           PurposeConformity.PORTUGUESE_GENERIC_HEADS);
 
@@ -174,6 +177,23 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
    */
   private boolean denies(String text, int start) {
     return denier.matcher(text).region(0, start).useTransparentBounds(true).find();
+  }
+
+  /** The third-person, infinitive and gerund forms of a regular Portuguese verb in "-ar". */
+  private static String arVerb(String stem) {
+    return stem + "(?:am?|ar(?:em|am|á|ão|iam?)?|ando|avam?|ou|em?|assem?)";
+  }
+
+  /**
+   * The same forms of a Portuguese verb in "-ir", whose present subjunctive has a stem of its own
+   * ("diferir", "difira").
+   */
+  private static String irVerb(String stem, String subjunctiveStem) {
+    return "(?:"
+        + stem
+        + "(?:em?|ir(?:em|am|á|ão|iam?)?|indo|iam?|iu|issem?)|"
+        + subjunctiveStem
+        + "am?)";
   }
 
   /** Any of {@code phrases} as whole words, with the white space after them. */
