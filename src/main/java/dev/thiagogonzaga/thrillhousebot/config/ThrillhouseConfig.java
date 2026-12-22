@@ -220,10 +220,10 @@ public interface ThrillhouseConfig {
     Duration writeMaxWait();
 
     /**
-     * Longest one review may spend waiting on GitHub's rate limit across all its writes, and on
-     * GitHub server errors across its reads and comment edits. Once spent, later throttled writes
-     * and failed reads are not retried, and the review body names the findings they carried and
-     * asks for a re-run. {@code 0} disables the limit.
+     * Longest one review may spend waiting on GitHub's rate limit across its reads and writes, and
+     * on GitHub server errors across its reads and comment edits. Once spent, later calls that hit
+     * the rate limit or a server error are not retried, and the review body names the findings the
+     * lost writes carried and asks for a re-run. {@code 0} disables the limit.
      *
      * <p>#734: the backoff bounds one write at 90 seconds and a review makes one call per route per
      * finding, so without this a review refused throughout could hold its pull request's dispatcher
@@ -1348,8 +1348,8 @@ public interface ThrillhouseConfig {
    * emit a small Mermaid diagram of the affected control flow for non-trivial changes, which the
    * summary comment renders as a collapsible block (GitHub renders Mermaid natively). It rides the
    * summary call, so it costs only a few extra output tokens. Off by default: the diagram is
-   * written by the model from PR content, and only its syntax is checked unless the summary check
-   * is on.
+   * written by the model from PR content, and only its syntax and file paths are checked unless the
+   * summary check is on.
    */
   interface DiagramConfig {
     /** Add a Mermaid control-flow diagram to the summary. */

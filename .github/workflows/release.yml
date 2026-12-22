@@ -453,12 +453,13 @@ jobs:
 
   # The Docs workflow's `release: published` trigger does not fire for the
   # release created above: it is created with the default GITHUB_TOKEN, and
-  # GitHub suppresses workflow runs for events that token raises — the same
-  # guard that keeps CI from starting on the bump PR below. In the repo's whole
-  # history that trigger has never once fired, so every release through v0.6.2
-  # published its docs by hand. workflow_dispatch is exempt from the guard, so
-  # the deploy is dispatched explicitly here. The trigger stays on docs.yml for
-  # a release published by hand in the UI, which does fire it.
+  # GitHub starts no `release` workflow run for a release that token creates. In
+  # the repo's whole history that trigger has never once fired, so every release
+  # through v0.6.2 published its docs by hand. workflow_dispatch is exempt from
+  # that rule, so the deploy is dispatched explicitly here. The trigger stays on
+  # docs.yml for a release published by hand in the UI, which does fire it. For
+  # what the token means for the checks on the bump PR below, see "Merging the
+  # bump pull request" in docs/RELEASING.md.
   #
   # Gated on update_latest for the same reason as the bump: the live site tracks
   # the highest release, so a patch cut on an older line must not republish the

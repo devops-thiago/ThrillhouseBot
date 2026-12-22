@@ -348,9 +348,11 @@ Check these before you upgrade an existing installation:
 - **Portuguese function words no longer make two findings one** (#1774): in a pt-BR review, the
   words two nearby findings share are counted without Portuguese function words ("que", "com",
   "como", "para", "seja") as well as English ones, so a finding about a different defect is no
-  longer dropped as a re-raise because the two read alike in function words. A reworded copy of an
-  open Portuguese finding is still dropped. Whether two findings have enough words to be measured is
-  still counted with the English stop words, so a short pair is not measured by the raw token
+  longer dropped as a re-raise because the two read alike in function words. A long reworded copy of
+  an open Portuguese finding is still dropped. When leaving out the Portuguese function words takes
+  either finding below eight content words, the new one is posted unless its title is like the open
+  one's within three lines. Whether a pair is compared by content words or by all its words is
+  still decided with the English stop words, so a short pair is not measured by the raw token
   overlap only because Portuguese function words were left out. English reviews are unchanged.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is

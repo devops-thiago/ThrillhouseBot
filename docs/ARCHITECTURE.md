@@ -743,8 +743,9 @@ match across calls. The verifier routes its own carve-outs by the files its cand
 instructions, the name of its coverage artifact and its review language (`RepoSettingsParser`).
 It is read from the default branch and cached for five minutes. Its ignore globs add to the
 deployment's list: a repository can narrow its review scope but cannot bring back a file the
-deployment excludes. A missing or invalid file is logged and skipped. A glob that matched nothing
-is disclosed in the summary. `review.language` (`ReviewLanguage`: English by default, or `pt-BR`)
+deployment excludes. A missing or invalid file is logged and skipped. A glob that matched no
+file in the repository is disclosed in the summary when the repository tree can be read in full.
+`review.language` (`ReviewLanguage`: English by default, or `pt-BR`)
 adds an instruction to the review and summary prompts to write their prose in that language. JSON
 keys, enum values, code, suggestions and the fixed lead-ins the bot's parsers read stay in
 English. An unsupported value falls back to English with one warning.
