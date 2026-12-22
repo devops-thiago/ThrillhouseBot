@@ -689,6 +689,12 @@ thrillhousebot.ai.models.some-separate-budget-model.separate-output-budget=true
   stays the spend setting; the per-model value keeps it inside the model's real
   window. To go beyond 128k on a large-context model, raise both. Startup logs a
   warning when the cap lowers your budget.
+- **The review prompt has to fit too.** What a call may use is
+  `max-input-tokens × token-safety-margin − output-buffer-tokens`, and the fixed
+  review prompt takes about 13,000 tokens of it before any diff. A 128k model
+  with 96,000 tokens reserved for output keeps 19,200, which is too little. See
+  [Startup checks](https://github.com/devops-thiago/ThrillhouseBot#startup-checks)
+  for the warning.
 - **`context-tokens` is the window.** On a shared window the provider charges
   the prompt and the completion to one context, so boot fails when
   `max-input-tokens + max-output-tokens` exceeds it, or when the effective
@@ -2061,6 +2067,21 @@ A `GITHUB_BOT_LOGINS` entry that is not a GitHub login stops the start too. An
 entry may hold only ASCII letters, digits, hyphens and underscores, optionally
 followed by `[bot]`. The message shows the entry and its position among the
 non-empty entries, so in `a,,b|c` the refused `b|c` is entry 2.
+
+An input budget too small for the review prompt does not stop the start, but it
+logs a warning, because reviews on it can skip files or the whole review call.
+At startup the bot measures its fixed review prompt, with no pull request in it
+and without calling the model. It warns when that prompt, plus what it sets
+aside of the budget for previous findings (25%) and the description (10%),
+leaves nothing for the diff. The 10% is an allowance, not a limit: the review
+call carries the description whole, so a longer one takes more. The warning
+names the model, the tokens left for input, the size of the prompt and the
+settings the budget comes from with their values. More than one may need to
+change. Unless the model has a separate output budget, the bot does not start
+with an output buffer below `REVIEW_CONCISE_MAX_OUTPUT_TOKENS` or the model's
+`max-output-tokens`. `AI_ROUTING_LOW_RISK_MODEL` and `AI_FALLBACK_MODEL` are
+sent prompts sized for `AI_MODEL`, so each gets the warning too. With
+`REVIEW_MAX_INPUT_TOKENS=0` there is no budget and no check.
 
 ### TLS
 

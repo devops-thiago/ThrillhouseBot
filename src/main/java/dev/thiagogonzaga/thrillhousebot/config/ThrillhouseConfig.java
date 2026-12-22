@@ -367,7 +367,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Tokens reserved from the input budget for the response. A model with {@code
-     * separate-output-budget} set reserves nothing.
+     * separate-output-budget} set reserves nothing. The bot warns at startup when what is left is
+     * too small for the review prompt.
      *
      * <p>On a shared window the response is spent from the same pool the prompt was packed into. A
      * model marked {@link AiPricingConfig.ModelSettings#separateOutputBudget()} draws its response
