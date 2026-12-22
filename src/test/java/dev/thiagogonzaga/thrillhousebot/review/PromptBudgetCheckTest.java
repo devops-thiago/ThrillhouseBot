@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -46,9 +47,11 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -210,6 +213,9 @@ class PromptBudgetCheckTest {
     assertTrue(warning.contains("19200 tokens are left for input"), warning);
     assertTrue(number(PROMPT_TOKENS, warning) > 0, warning);
     assertTrue(
+        warning.contains("6720 more are set aside for previous findings and the description"),
+        warning);
+    assertTrue(
         warning.contains(
             "The budget comes from REVIEW_MAX_INPUT_TOKENS=128000 and "
                 + MODEL_SETTINGS
@@ -263,13 +269,28 @@ class PromptBudgetCheckTest {
   }
 
   @Test
-  void theThresholdIsThePromptPlusWhatPreviousFindingsAndDescriptionMayTake() {
+  void itWarnsUntilOneTokenIsLeftForTheDiff() {
     var estimate = number(PROMPT_TOKENS, onlyWarning(TOO_SMALL));
-    // A quarter for previous findings and a tenth for the description leave 65 percent.
-    var enough = (int) Math.ceil(estimate / 0.65) + 2;
 
-    assertEquals(List.of(), Boot.with(exactBudget(enough)).warnings());
-    assertEquals(1, Boot.with(exactBudget(enough - 5)).warnings().size());
+    var nothingLeft = Boot.with(exactBudget(budgetLeaving(0, estimate)));
+    assertEquals(nothingLeft.planner().perCallInputBudget(), estimate + allowance(nothingLeft));
+    assertEquals(1, nothingLeft.warnings().size(), "prompt and allowance take the whole budget");
+
+    var oneLeft = Boot.with(exactBudget(budgetLeaving(1, estimate)));
+    assertEquals(oneLeft.planner().perCallInputBudget(), estimate + allowance(oneLeft) + 1);
+    assertEquals(List.of(), oneLeft.warnings(), "one token is left for the diff");
+  }
+
+  private static int allowance(Boot boot) {
+    return boot.planner().pullRequestTextAllowance();
+  }
+
+  /** The smallest budget that leaves {@code tokens} beside the prompt, a quarter and a tenth. */
+  private static int budgetLeaving(int tokens, int prompt) {
+    return IntStream.iterate(prompt, budget -> budget + 1)
+        .filter(budget -> budget - (int) (budget * 0.25) - (int) (budget * 0.10) == prompt + tokens)
+        .findFirst()
+        .orElseThrow();
   }
 
   private static Map<String, String> exactBudget(int tokens) {
@@ -374,6 +395,32 @@ class PromptBudgetCheckTest {
 
     assertTrue(
         warning.contains("thrillhousebot.ai.models.\"made.up\".max-input-tokens=128000"), warning);
+  }
+
+  /**
+   * SmallRye lists an unquoted property for a single-underscore variable even where the model is
+   * written quoted and the variable is ignored.
+   */
+  @ParameterizedTest
+  @CsvSource({"mymodel,true", "foo.bar,true", "foo.bar,false"})
+  void anIgnoredVariableDoesNotMakeTheNameUnquoted(String model, boolean writtenQuoted) {
+    var prefix = "thrillhousebot.ai.models.\"" + model + "\".";
+    var variable =
+        "THRILLHOUSEBOT_AI_MODELS_"
+            + model.replace('.', '_').toUpperCase(Locale.ROOT)
+            + "_MAX_INPUT_TOKENS";
+    var settings = and(TOO_SMALL, variable, "100000");
+    if (writtenQuoted) {
+      settings = and(settings, prefix + "max-input-tokens", "");
+    }
+
+    var warning = Boot.with(model, new TokenCounter(), settings).warnings().getFirst();
+
+    assertTrue(warning.contains(prefix + "max-input-tokens="), warning);
+    assertFalse(warning.contains("thrillhousebot.ai.models." + model), warning);
+    // The form named is one the operator can set: the other stops the start.
+    var bound = Boot.with(and(settings, prefix + "output-buffer-tokens", "5")).config();
+    assertEquals(Optional.of(5), bound.ai().models().get(model).outputBufferTokens());
   }
 
   @Test

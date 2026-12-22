@@ -38,8 +38,9 @@ import org.eclipse.microprofile.config.Config;
  *
  * <p>The prompt is an empty review's, assembled by {@link ReviewPromptAssembler} and sized by
  * {@link DiffBudgetPlanner} as any other, so the figure is the overhead the planner would find. The
- * warning is due when that overhead, plus what the previous findings and the description may take
- * ({@link DiffBudgetPlanner#pullRequestTextAllowance}), leaves nothing of the budget for the diff.
+ * warning is due when that overhead, plus what is set aside for the previous findings and the
+ * description ({@link DiffBudgetPlanner#pullRequestTextAllowance}), leaves nothing of the budget
+ * for the diff.
  *
  * <p>It only warns. {@link StartupConfigValidator} refuses a budget of zero or less, and it
  * observes the start first, so a start it refuses never gets here. Nothing is sent anywhere, and an
@@ -47,6 +48,12 @@ import org.eclipse.microprofile.config.Config;
  */
 @ApplicationScoped
 public class PromptBudgetCheck {
+
+  /** Joins two settings in the warning. */
+  private static final String AND = " and ";
+
+  /** What every per-model property starts with. */
+  private static final String MODELS = "thrillhousebot.ai.models.";
 
   private final ThrillhouseConfig config;
   private final Config settings;
@@ -117,9 +124,10 @@ public class PromptBudgetCheck {
         + (model.equals(active) ? "" : " (the budget of '" + active + "' applies to it)")
         + ", the fixed prompt takes about "
         + prompt
-        + " tokens, and previous findings and the description may take "
+        + " tokens, and "
         + allowance
-        + " more, which leaves none for the diff. Reviews can skip files or the whole review"
+        + " more are set aside for previous findings and the description, which leaves none for the"
+        + " diff. Reviews can skip files or the whole review"
         + " call. "
         + budgetSettings();
   }
@@ -136,13 +144,13 @@ public class PromptBudgetCheck {
     var input =
         "The budget comes from REVIEW_MAX_INPUT_TOKENS="
             + config.review().maxInputTokens()
-            + " and "
+            + AND
             + prefix
             + "max-input-tokens="
             + activeModel.modelInputCap()
             + " (the smaller applies)";
     if (activeModel.separateOutputBudget()) {
-      return input + " and " + margin + activeModel.tokenSafetyMargin() + change;
+      return input + AND + margin + activeModel.tokenSafetyMargin() + change;
     }
     var buffer =
         entry.flatMap(ModelSettings::outputBufferTokens).isPresent()
@@ -152,7 +160,7 @@ public class PromptBudgetCheck {
         + ", "
         + margin
         + activeModel.tokenSafetyMargin()
-        + " and "
+        + AND
         + buffer
         + activeModel.outputBufferTokens()
         + change
@@ -163,13 +171,18 @@ public class PromptBudgetCheck {
 
   /**
    * What the active model's properties start with, its name quoted unless the configuration writes
-   * it unquoted: the two forms of one name together stop the start.
+   * it unquoted alone: the two forms of one name together stop the start. An unquoted name beside a
+   * quoted one comes from a variable that is ignored, and a name with a dot binds only quoted.
    */
   private String modelPrefix() {
-    var unquoted = "thrillhousebot.ai.models." + activeModel.modelName() + ".";
+    var model = activeModel.modelName();
+    var unquoted = MODELS + model + ".";
+    var quoted = MODELS + "\"" + model + "\".";
+    return model.indexOf('.') < 0 && isWritten(unquoted) && !isWritten(quoted) ? unquoted : quoted;
+  }
+
+  private boolean isWritten(String prefix) {
     return StreamSupport.stream(settings.getPropertyNames().spliterator(), false)
-            .anyMatch(name -> name.startsWith(unquoted))
-        ? unquoted
-        : "thrillhousebot.ai.models.\"" + activeModel.modelName() + "\".";
+        .anyMatch(name -> name.startsWith(prefix));
   }
 }

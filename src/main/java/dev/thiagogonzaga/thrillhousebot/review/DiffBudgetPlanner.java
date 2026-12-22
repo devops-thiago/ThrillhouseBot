@@ -518,9 +518,10 @@ public class DiffBudgetPlanner {
   }
 
   /**
-   * The tokens of one call the shares already leave to the text a pull request brings along: its
-   * previous findings ({@link #PREVIOUS_FINDINGS_BUDGET_SHARE}) and its title and description
-   * ({@link PrContextBudget}, whose share is what any real description fits in).
+   * The tokens of one call to set aside for the text a pull request brings along. For its previous
+   * findings that is their limit ({@link #PREVIOUS_FINDINGS_BUDGET_SHARE}). For its title and
+   * description it is an allowance, not a limit: {@link PrContextBudget} bounds them to that share
+   * on the verifier and summary calls, while the review call carries them whole.
    */
   int pullRequestTextAllowance() {
     var budget = perCallInputBudget();

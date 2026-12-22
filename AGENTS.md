@@ -1941,10 +1941,11 @@ input limit:
   scaffolding and every non-diff section).
   `PromptBudgetCheck` sizes an empty review through the same sum at startup
   (`DiffBudgetPlanner.sharedOverheadTokens` over `ReviewPromptAssembler.assembleEmpty`) and warns,
-  never refuses, when it plus the previous-findings and description shares leaves nothing for the
-  diff (#1852). Keep it on that path: `PromptBudgetCheckTest` compares its figure with the overhead
-  the planner logs. It observes the start after `StartupConfigValidator`, so a refused start is
-  reported once, and it must not call the network or let a failed estimate stop the start.
+  never refuses, when it plus the previous-findings limit and an allowance for the description (the
+  review call does not bound it) leaves nothing for the diff (#1852). Keep it on that path:
+  `PromptBudgetCheckTest` compares its figure with the overhead the planner logs. It observes the
+  start after `StartupConfigValidator`, so a refused start is reported once, and it must not call
+  the network or let a failed estimate stop the start.
 - `SummaryCall.clampOverview` and `SummaryCall.budgetedFindingsJson`: the summary call
   (`SUMMARY_SYSTEM`, `SUMMARY_USER` and its sections).
 - `AbstractPrSuggestionGenerator.sharedPromptOverhead` / `planBatches`: the on-request commands.

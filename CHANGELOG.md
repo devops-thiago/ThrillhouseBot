@@ -90,9 +90,9 @@ Check these before you upgrade an existing installation:
   with a 128k input window, `REVIEW_OUTPUT_BUFFER_TOKENS=96000` and the default safety margin keeps
   19,200 tokens per call, and reviews on it skipped files or the whole review call with only a log
   line per review to say why. The bot now measures its fixed review prompt at startup and logs one
-  warning per model that can run the review call when the prompt, plus the share of the budget that
-  previous findings and the description may take, leaves nothing for the diff. The warning names the
-  model, both sizes and the settings the budget comes from. It never stops the start.
+  warning per model that can run the review call when the prompt, plus the part of the budget set
+  aside for previous findings and the description, leaves nothing for the diff. The warning names
+  the model, both sizes and the settings the budget comes from. It never stops the start.
 
 ### Changed
 
