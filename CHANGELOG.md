@@ -95,6 +95,10 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **The startup warning about ignored per-model variables accepts model names with a slash**
+  (#1852): for a model such as `qwen/qwen3-32b` the bot expected a variable name with the slash in
+  it, so it reported the working `THRILLHOUSEBOT_AI_MODELS__QWEN_QWEN3_32B__MAX_INPUT_TOKENS` as
+  ignored.
 - **A carried linked-issue gap stays while its issue is linked but could not be read** (#1846): a
   `Linked issue #N:` gap from the previous summary was dropped when reading issue #N failed that
   round (a 404, a 410, an outage) and another linked issue was read, so an open requirement left

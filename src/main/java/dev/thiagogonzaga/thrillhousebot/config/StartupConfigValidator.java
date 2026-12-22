@@ -1158,12 +1158,13 @@ public class StartupConfigValidator {
 
   /**
    * The env-var prefix SmallRye actually reads for a model key. A key that needs quoting in the
-   * properties file because it contains a dot ({@code "gpt-5.5"}) maps with a doubled underscore
-   * either side of the key; a hyphen-only key ({@code deepseek-v4-pro}) maps with single ones.
+   * properties file because it contains a dot or a slash ({@code "gpt-5.5"}, {@code
+   * "qwen/qwen3-32b"}) maps with a doubled underscore either side of the key; a hyphen-only key
+   * ({@code deepseek-v4-pro}) maps with single ones.
    */
   static String modelEnvPrefix(String model) {
-    var upper = model.toUpperCase(Locale.ROOT).replace('-', '_').replace('.', '_');
-    return model.indexOf('.') >= 0
+    var upper = model.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "_");
+    return model.indexOf('.') >= 0 || model.indexOf('/') >= 0
         ? MODEL_ENV_PREFIX + "_" + upper + "__"
         : MODEL_ENV_PREFIX + upper + "_";
   }

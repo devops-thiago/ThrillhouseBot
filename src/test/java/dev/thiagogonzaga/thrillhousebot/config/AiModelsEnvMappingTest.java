@@ -91,6 +91,18 @@ class AiModelsEnvMappingTest {
     assertEquals(256_000, settings.maxInputTokens().orElseThrow());
   }
 
+  @Test
+  void theVariableNamedForAModelWithASlashIsTheOneThatBinds() {
+    var model = "qwen/qwen3-32b";
+    var seed = "thrillhousebot.ai.models.\"" + model + "\".max-input-tokens";
+    var env = StartupConfigValidator.modelEnvPrefix(model) + "MAX_INPUT_TOKENS";
+    var config = config(Map.of(seed, ""), Map.of(env, "64000"));
+
+    assertEquals("THRILLHOUSEBOT_AI_MODELS__QWEN_QWEN3_32B__MAX_INPUT_TOKENS", env);
+    var settings = config.getConfigMapping(AiModelsProbe.class).models().get(model);
+    assertEquals(64_000, settings.maxInputTokens().orElseThrow());
+  }
+
   private static SmallRyeConfig config(Map<String, String> properties, Map<String, String> env) {
     return new SmallRyeConfigBuilder()
         .withValidateUnknown(false)
