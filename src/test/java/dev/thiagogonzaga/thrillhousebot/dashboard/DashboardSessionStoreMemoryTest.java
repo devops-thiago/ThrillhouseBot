@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 
@@ -65,6 +66,25 @@ class DashboardSessionStoreMemoryTest {
   private DashboardSessionRepository sessions;
   private DashboardSocketTicketRepository tickets;
   private SessionCipher cipher;
+
+  /** Every {@link #threadExecutor} of the running test. */
+  private final List<ExecutorService> executors = new ArrayList<>();
+
+  /**
+   * Stops the workers of the test and waits for them. A round this interrupts still logs its
+   * failure, and every test here captures the same logger, so a worker that outlived its test would
+   * log into a later test's capture (#1822).
+   */
+  @AfterEach
+  void stopWorkers() throws InterruptedException {
+    executors.forEach(ExecutorService::shutdownNow);
+    for (var executor : executors) {
+      assertTrue(
+          executor.awaitTermination(10, TimeUnit.SECONDS),
+          "a worker of this test still runs 10 s after its interrupt, so it could log into a later"
+              + " test's capture");
+    }
+  }
 
   private void setUpStore() {
     sessions = mock(DashboardSessionRepository.class);
@@ -884,45 +904,40 @@ class DashboardSessionStoreMemoryTest {
   void aRunningRoundYoungerThanTheDeadlineIsNotInterrupted() throws Exception {
     setUpStore();
     var executor = threadExecutor();
-    try {
-      var store = store(executor);
-      var id = "session-1";
-      theRowExists(id);
-      assertTrue(store.trackLive(id));
-      var roundStarted = new CountDownLatch(1);
-      var roundDone = new CountDownLatch(1);
-      var interrupted = new AtomicBoolean(false);
-      when(sessions.liveExpiries(anyCollection(), any()))
-          .thenAnswer(
-              inv -> {
-                roundStarted.countDown();
-                try {
-                  if (!roundDone.await(10, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("the read never finished");
-                  }
-                } catch (InterruptedException e) {
-                  interrupted.set(true);
-                  roundDone.countDown();
-                  throw new IllegalStateException("the read was interrupted", e);
+    var store = store(executor);
+    var id = "session-1";
+    theRowExists(id);
+    assertTrue(store.trackLive(id));
+    var roundStarted = new CountDownLatch(1);
+    var roundDone = new CountDownLatch(1);
+    var interrupted = new AtomicBoolean(false);
+    when(sessions.liveExpiries(anyCollection(), any()))
+        .thenAnswer(
+            inv -> {
+              roundStarted.countDown();
+              try {
+                if (!roundDone.await(10, TimeUnit.SECONDS)) {
+                  throw new IllegalStateException("the read never finished");
                 }
-                return Map.of();
-              });
+              } catch (InterruptedException e) {
+                interrupted.set(true);
+                roundDone.countDown();
+                throw new IllegalStateException("the read was interrupted", e);
+              }
+              return Map.of();
+            });
 
-      store.scheduleReconfirm();
-      assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
-      var logs = new ArrayList<String>();
-      capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
+    store.scheduleReconfirm();
+    assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
+    var logs = new ArrayList<String>();
+    capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
 
-      assertTrue(
-          logs.stream().noneMatch(line -> line.contains("interrupting it")),
-          String.join("\n", logs));
-      roundDone.countDown();
-      assertTrue(roundDone.await(10, TimeUnit.SECONDS));
-      assertFalse(interrupted.get(), "the round was not interrupted");
-      verify(sessions, times(1)).liveExpiries(anyCollection(), any());
-    } finally {
-      executor.shutdownNow();
-    }
+    assertTrue(
+        logs.stream().noneMatch(line -> line.contains("interrupting it")), String.join("\n", logs));
+    roundDone.countDown();
+    assertTrue(roundDone.await(10, TimeUnit.SECONDS));
+    assertFalse(interrupted.get(), "the round was not interrupted");
+    verify(sessions, times(1)).liveExpiries(anyCollection(), any());
   }
 
   /** A round at 29 s past its start is not interrupted; the deadline is at 30 s. */
@@ -930,45 +945,40 @@ class DashboardSessionStoreMemoryTest {
   void aRoundTwentyNineSecondsInIsNotInterrupted() throws Exception {
     setUpStore();
     var executor = threadExecutor();
-    try {
-      var store = store(executor);
-      var id = "session-1";
-      theRowExists(id);
-      assertTrue(store.trackLive(id));
-      var roundStarted = new CountDownLatch(1);
-      var roundDone = new CountDownLatch(1);
-      var interrupted = new AtomicBoolean(false);
-      when(sessions.liveExpiries(anyCollection(), any()))
-          .thenAnswer(
-              inv -> {
-                roundStarted.countDown();
-                try {
-                  if (!roundDone.await(10, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("the read never finished");
-                  }
-                } catch (InterruptedException e) {
-                  interrupted.set(true);
-                  roundDone.countDown();
-                  throw new IllegalStateException("the read was interrupted", e);
+    var store = store(executor);
+    var id = "session-1";
+    theRowExists(id);
+    assertTrue(store.trackLive(id));
+    var roundStarted = new CountDownLatch(1);
+    var roundDone = new CountDownLatch(1);
+    var interrupted = new AtomicBoolean(false);
+    when(sessions.liveExpiries(anyCollection(), any()))
+        .thenAnswer(
+            inv -> {
+              roundStarted.countDown();
+              try {
+                if (!roundDone.await(10, TimeUnit.SECONDS)) {
+                  throw new IllegalStateException("the read never finished");
                 }
-                return Map.of();
-              });
+              } catch (InterruptedException e) {
+                interrupted.set(true);
+                roundDone.countDown();
+                throw new IllegalStateException("the read was interrupted", e);
+              }
+              return Map.of();
+            });
 
-      store.scheduleReconfirm();
-      assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
-      nanos.set(SECOND + 29 * SECOND);
-      var logs = new ArrayList<String>();
-      capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
+    store.scheduleReconfirm();
+    assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
+    nanos.set(SECOND + 29 * SECOND);
+    var logs = new ArrayList<String>();
+    capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
 
-      assertTrue(
-          logs.stream().noneMatch(line -> line.contains("interrupting it")),
-          String.join("\n", logs));
-      roundDone.countDown();
-      assertTrue(roundDone.await(10, TimeUnit.SECONDS));
-      assertFalse(interrupted.get(), "the round was not interrupted");
-    } finally {
-      executor.shutdownNow();
-    }
+    assertTrue(
+        logs.stream().noneMatch(line -> line.contains("interrupting it")), String.join("\n", logs));
+    roundDone.countDown();
+    assertTrue(roundDone.await(10, TimeUnit.SECONDS));
+    assertFalse(interrupted.get(), "the round was not interrupted");
   }
 
   /** A round at exactly the 30 s deadline is interrupted, and the next tick runs a fresh round. */
@@ -976,53 +986,48 @@ class DashboardSessionStoreMemoryTest {
   void aRoundAtExactlyTheDeadlineIsInterrupted() throws Exception {
     setUpStore();
     var executor = threadExecutor();
-    try {
-      var store = store(executor);
-      var id = "session-1";
-      theRowExists(id);
-      assertTrue(store.trackLive(id));
-      var calls = new AtomicLong();
-      var roundStarted = new CountDownLatch(1);
-      var roundEnded = new CountDownLatch(1);
-      var freshRound = new CountDownLatch(1);
-      when(sessions.liveExpiries(anyCollection(), any()))
-          .thenAnswer(
-              inv -> {
-                if (calls.incrementAndGet() > 1) {
-                  freshRound.countDown();
-                  return Map.of();
-                }
-                roundStarted.countDown();
-                try {
-                  roundEnded.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                  roundEnded.countDown();
-                  throw new IllegalStateException("the read was interrupted", e);
-                }
+    var store = store(executor);
+    var id = "session-1";
+    theRowExists(id);
+    assertTrue(store.trackLive(id));
+    var calls = new AtomicLong();
+    var roundStarted = new CountDownLatch(1);
+    var roundEnded = new CountDownLatch(1);
+    var freshRound = new CountDownLatch(1);
+    when(sessions.liveExpiries(anyCollection(), any()))
+        .thenAnswer(
+            inv -> {
+              if (calls.incrementAndGet() > 1) {
+                freshRound.countDown();
                 return Map.of();
-              });
-      var logs = new ArrayList<String>();
+              }
+              roundStarted.countDown();
+              try {
+                roundEnded.await(10, TimeUnit.SECONDS);
+              } catch (InterruptedException e) {
+                roundEnded.countDown();
+                throw new IllegalStateException("the read was interrupted", e);
+              }
+              return Map.of();
+            });
+    var logs = new ArrayList<String>();
 
+    store.scheduleReconfirm();
+    assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
+    nanos.set(SECOND + DashboardSessionStore.ROUND_DEADLINE.toNanos());
+    capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
+    assertTrue(roundEnded.await(10, TimeUnit.SECONDS), "the interrupt ended the round");
+    assertEquals(
+        1,
+        logs.stream().filter(line -> line.contains("interrupting it")).count(),
+        String.join("\n", logs));
+
+    // The flag was released, so the next tick starts a fresh round, which answers at once.
+    var deadline = System.currentTimeMillis() + 10_000;
+    do {
       store.scheduleReconfirm();
-      assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
-      nanos.set(SECOND + DashboardSessionStore.ROUND_DEADLINE.toNanos());
-      capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
-      assertTrue(roundEnded.await(10, TimeUnit.SECONDS), "the interrupt ended the round");
-      assertEquals(
-          1,
-          logs.stream().filter(line -> line.contains("interrupting it")).count(),
-          String.join("\n", logs));
-
-      // The flag was released, so the next tick starts a fresh round, which answers at once.
-      var deadline = System.currentTimeMillis() + 10_000;
-      do {
-        store.scheduleReconfirm();
-      } while (!freshRound.await(10, TimeUnit.MILLISECONDS)
-          && System.currentTimeMillis() < deadline);
-      assertEquals(2, calls.get(), "the next scheduleReconfirm started a new round");
-    } finally {
-      executor.shutdownNow();
-    }
+    } while (!freshRound.await(10, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < deadline);
+    assertEquals(2, calls.get(), "the next scheduleReconfirm started a new round");
   }
 
   /**
@@ -1033,70 +1038,98 @@ class DashboardSessionStoreMemoryTest {
   void aRoundPastItsDeadlineIsInterruptedAndTheNextTickRunsAFreshOne() throws Exception {
     setUpStore();
     var executor = threadExecutor();
-    try {
-      var store = store(executor);
-      var id = "session-1";
-      theRowExists(id);
-      assertTrue(store.trackLive(id));
-      var roundStarted = new CountDownLatch(1);
-      var roundEnded = new CountDownLatch(1);
-      var reArmed = new CountDownLatch(1);
-      var freshRound = new CountDownLatch(1);
-      var calls = new AtomicLong();
-      var interrupts = new AtomicLong();
-      when(sessions.liveExpiries(anyCollection(), any()))
-          .thenAnswer(
-              inv -> {
-                if (calls.incrementAndGet() > 1) {
-                  freshRound.countDown();
-                  return Map.of();
-                }
-                roundStarted.countDown();
+    var store = store(executor);
+    var id = "session-1";
+    theRowExists(id);
+    assertTrue(store.trackLive(id));
+    var roundStarted = new CountDownLatch(1);
+    var roundEnded = new CountDownLatch(1);
+    var reArmed = new CountDownLatch(1);
+    var freshRound = new CountDownLatch(1);
+    var calls = new AtomicLong();
+    var interrupts = new AtomicLong();
+    when(sessions.liveExpiries(anyCollection(), any()))
+        .thenAnswer(
+            inv -> {
+              if (calls.incrementAndGet() > 1) {
+                freshRound.countDown();
+                return Map.of();
+              }
+              roundStarted.countDown();
+              try {
+                roundEnded.await(10, TimeUnit.SECONDS);
+              } catch (InterruptedException _) {
+                interrupts.incrementAndGet();
                 try {
+                  // The round survives the first interrupt, so the next tick is watched too.
+                  reArmed.countDown();
                   roundEnded.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException _) {
                   interrupts.incrementAndGet();
-                  try {
-                    // The round survives the first interrupt, so the next tick is watched too.
-                    reArmed.countDown();
-                    roundEnded.await(10, TimeUnit.SECONDS);
-                  } catch (InterruptedException _) {
-                    interrupts.incrementAndGet();
-                  }
-                } finally {
-                  roundEnded.countDown();
                 }
-                throw new IllegalStateException("the read was interrupted");
-              });
-      var logs = new ArrayList<String>();
-      var secondTickLogs = new ArrayList<String>();
+              } finally {
+                roundEnded.countDown();
+              }
+              throw new IllegalStateException("the read was interrupted");
+            });
+    var logs = new ArrayList<String>();
+    var secondTickLogs = new ArrayList<String>();
 
+    store.scheduleReconfirm();
+    assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
+    nanos.set(SECOND + DashboardSessionStore.ROUND_DEADLINE.plusSeconds(5).toNanos());
+    capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
+    assertTrue(reArmed.await(10, TimeUnit.SECONDS), "the round survived the first interrupt");
+    capturing(DashboardSessionStore.class, secondTickLogs, store::scheduleReconfirm);
+    assertTrue(roundEnded.await(10, TimeUnit.SECONDS));
+    assertEquals(2, interrupts.get(), "the watchdog interrupted the hung read twice");
+
+    // The next tick starts a fresh round, which answers at once.
+    var deadline = System.currentTimeMillis() + 10_000;
+    do {
       store.scheduleReconfirm();
-      assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
-      nanos.set(SECOND + DashboardSessionStore.ROUND_DEADLINE.plusSeconds(5).toNanos());
-      capturing(DashboardSessionStore.class, logs, store::scheduleReconfirm);
-      assertTrue(reArmed.await(10, TimeUnit.SECONDS), "the round survived the first interrupt");
-      capturing(DashboardSessionStore.class, secondTickLogs, store::scheduleReconfirm);
-      assertTrue(roundEnded.await(10, TimeUnit.SECONDS));
-      assertEquals(2, interrupts.get(), "the watchdog interrupted the hung read twice");
+    } while (!freshRound.await(10, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < deadline);
+    assertEquals(2, calls.get(), "the next scheduleReconfirm started a new round");
+    assertEquals(
+        1,
+        logs.stream().filter(line -> line.contains("interrupting it")).count(),
+        String.join("\n", logs));
+    assertTrue(
+        secondTickLogs.stream().noneMatch(line -> line.contains("interrupting it")),
+        "the second interrupt within the interval logs nothing new\n"
+            + String.join("\n", secondTickLogs));
+  }
 
-      // The next tick starts a fresh round, which answers at once.
-      var deadline = System.currentTimeMillis() + 10_000;
-      do {
-        store.scheduleReconfirm();
-      } while (!freshRound.await(10, TimeUnit.MILLISECONDS)
-          && System.currentTimeMillis() < deadline);
-      assertEquals(2, calls.get(), "the next scheduleReconfirm started a new round");
-      assertEquals(
-          1,
-          logs.stream().filter(line -> line.contains("interrupting it")).count(),
-          String.join("\n", logs));
-      assertTrue(
-          secondTickLogs.stream().noneMatch(line -> line.contains("interrupting it")),
-          "the second interrupt within the interval logs nothing new\n"
-              + String.join("\n", secondTickLogs));
-    } finally {
-      executor.shutdownNow();
+  /** The end of a test waits for a round it interrupts, so the round's WARN stays in that test. */
+  @Test
+  void stoppingTheWorkersWaitsUntilTheInterruptedRoundHasLogged() throws Exception {
+    setUpStore();
+    var executor = threadExecutor();
+    var store = store(executor);
+    theRowExists("session-1");
+    assertTrue(store.trackLive("session-1"));
+    var roundStarted = new CountDownLatch(1);
+    when(sessions.liveExpiries(anyCollection(), any()))
+        .thenAnswer(
+            inv -> {
+              roundStarted.countDown();
+              try {
+                assertFalse(new CountDownLatch(1).await(10, TimeUnit.SECONDS));
+              } catch (InterruptedException e) {
+                throw new IllegalStateException("the read was interrupted", e);
+              }
+              return Map.of();
+            });
+    store.scheduleReconfirm();
+    assertTrue(roundStarted.await(10, TimeUnit.SECONDS));
+
+    try (var log = dev.thiagogonzaga.thrillhousebot.CapturedLog.of(DashboardSessionStore.class)) {
+      stopWorkers();
+
+      assertTrue(executor.isTerminated(), "no worker is left running");
+      var warns = log.at(Level.WARNING);
+      assertEquals(1, warns.size(), String.join("\n", warns));
+      assertTrue(warns.getFirst().contains("java.lang.InterruptedException"), warns.getFirst());
     }
   }
 
@@ -1253,9 +1286,13 @@ class DashboardSessionStoreMemoryTest {
     }
   }
 
-  private static ExecutorService threadExecutor() {
-    return Executors.newThreadPerTaskExecutor(
-        Thread.ofVirtual().name("store-memory-test-", 0).factory());
+  /** An executor of real threads for the store's rounds, stopped by {@link #stopWorkers}. */
+  private ExecutorService threadExecutor() {
+    var executor =
+        Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual().name("store-memory-test-", 0).factory());
+    executors.add(executor);
+    return executor;
   }
 
   /** Every line a class logged while {@code body} ran, as the log manager would render it. */
