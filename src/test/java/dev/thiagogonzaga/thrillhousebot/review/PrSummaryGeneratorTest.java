@@ -31,7 +31,9 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class PrSummaryGeneratorTest {
@@ -3860,5 +3862,139 @@ class PrSummaryGeneratorTest {
                 + PurposeLead.GENERIC
                 + " The change set also includes tests.\n\n"),
         summary);
+  }
+
+  private static final String PURPOSE_SECTION = "### What this PR does\n";
+
+  private static final String LEAD_307 =
+      "This pull request changes files under src/main/ and src/test/.";
+
+  private static final String CI_SENTENCE = "The failing check `build` is not explained.";
+
+  /** The summary of {@link #FILES_307} with a listed gap, so the purpose screen runs. */
+  private String withGap(String purpose, String ciSentences, String language, List<String> paths) {
+    return withGap(purpose, ciSentences, language, paths, paths);
+  }
+
+  /** The same with only {@code rows} of the changed {@code paths} left for the files table. */
+  private String withGap(
+      String purpose, String ciSentences, String language, List<String> rows, List<String> paths) {
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+    var files = rows.stream().map(p -> new PrSummaryGenerator.ChangedFile(p, "modified")).toList();
+    return generator.generate(
+        new PrSummaryGenerator.SummaryRequest(2, 40, 10, files, aiSummary, firstReview()),
+        new PrSummaryGenerator.SummaryInputs(NO_SOURCES, null, null, ciSentences, language, paths));
+  }
+
+  private static List<String> paths307() {
+    return PrSummaryGenerator.changedPaths(FILES_307);
+  }
+
+  /**
+   * A purpose the screen cuts whole leaves the computed lead as the paragraph (#1844). It is the
+   * bot's fixed text, so it is English in a pt-BR review too.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "en, It implements what the PR description states.",
+    "en, It implements what the PR description states. It adds everything the issue requires.",
+    "pt-BR, Implementa o que a descrição do PR afirma."
+  })
+  void aPurposeTheScreenCutsWholeIsReplacedByTheComputedLead(String language, String purpose) {
+    var summary = withGap(purpose, "", language, paths307());
+
+    assertTrue(summary.contains(PURPOSE_SECTION + LEAD_307 + "\n\n"), summary);
+    assertFalse(summary.contains("> " + LEAD_307), summary);
+  }
+
+  @Test
+  void theLeadOfAPurposeCutWholeComesBeforeTheCiSentences() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            CI_SENTENCE,
+            ReviewLanguage.ENGLISH,
+            paths307());
+
+    assertTrue(summary.contains(PURPOSE_SECTION + LEAD_307 + " " + CI_SENTENCE + "\n\n"), summary);
+  }
+
+  /** The ribbon shows a sentence over its limit cut, which must not post a computed one. */
+  @Test
+  void aLongLeadThatStandsAloneIsNotTheRibbonsExcerpt() {
+    var area = "module-" + "long-name-".repeat(6);
+
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of(area + "a/A.java", area + "b/B.java", area + "c/C.java"));
+
+    var opening = "This pull request changes files under " + area;
+    assertTrue(summary.contains(PURPOSE_SECTION + opening), summary);
+    assertFalse(summary.contains("> " + opening), summary);
+  }
+
+  /** A file left out of the table is still part of the change the lead describes. */
+  @Test
+  void theLeadOfAPurposeCutWholeNamesFilesLeftOutOfTheTable() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of("src/main/A.java"),
+            List.of("src/main/A.java", "src/test/ATest.java"));
+
+    assertTrue(summary.contains(PURPOSE_SECTION + LEAD_307 + "\n\n"), summary);
+  }
+
+  /** The files table can be left out, so a lead that names no directory must not point at it. */
+  @Test
+  void aLeadThatNamesNoDirectoryDoesNotPointAtAFileList() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of(),
+            List.of("web/__tests__/a.js"));
+
+    assertTrue(
+        summary.contains(
+            PURPOSE_SECTION + "This pull request changes files in the repository.\n\n"),
+        summary);
+  }
+
+  /** The call wrote no purpose: the screen cut nothing, so no lead stands in for it. */
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "  "})
+  void aPurposeTheCallLeftBlankGetsNoLead(String purpose) {
+    var alone = withGap(purpose, "", ReviewLanguage.ENGLISH, paths307());
+    var withCi = withGap(purpose, CI_SENTENCE, ReviewLanguage.ENGLISH, paths307());
+
+    assertFalse(alone.contains(PURPOSE_SECTION), alone);
+    assertTrue(withCi.contains(PURPOSE_SECTION + CI_SENTENCE + "\n\n"), withCi);
+  }
+
+  /** With no changed path there is no change to describe: no lead. */
+  @Test
+  void aPurposeCutWholeWithNoChangedPathGetsNoLead() {
+    var purpose = "It implements what the PR description states.";
+
+    var alone = withGap(purpose, "", ReviewLanguage.ENGLISH, List.of());
+    var blankPath = withGap(purpose, "", ReviewLanguage.ENGLISH, List.of(" "));
+    var withCi = withGap(purpose, CI_SENTENCE, ReviewLanguage.ENGLISH, List.of());
+
+    assertFalse(alone.contains(PURPOSE_SECTION), alone);
+    assertFalse(blankPath.contains(PURPOSE_SECTION), blankPath);
+    assertTrue(withCi.contains(PURPOSE_SECTION + CI_SENTENCE + "\n\n"), withCi);
   }
 }
