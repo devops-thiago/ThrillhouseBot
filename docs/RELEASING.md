@@ -30,7 +30,8 @@ commits from bot-authored pull requests.
    left above it, and freezes the outgoing docs version (see
    [Freezing the docs version](#freezing-the-docs-version)).
 4. Documentation updates for the release also go into the release branch,
-   before the release pull request is opened.
+   before the release pull request is opened. In `docs/UPGRADING.md`, the part
+   headed "The release after ..." gets the new version as its heading.
 5. Open the release pull request from `release/vX.Y.Z` into `main`. `main`
    requires `format`, `test`, `frontend`, `trivy`, `dependency-review` and
    `dco` to pass, one approving review from a code owner, and every review thread
@@ -105,17 +106,22 @@ tag. Its jobs:
    `trivy-release-sarif` artifact, and a failed gate names the findings there.
    The Security tab's image results come from `ci.yml` (`trivy-image`,
    `trivy-image-distroless`) and `security-scan.yml`, which scan `main`.
-3. `promote` tags those digests as `:vX.Y.Z`, signs them with cosign and
+3. `upgrade-test` upgrades databases created by earlier releases to the image
+   being released, by digest, with `scripts/upgrade/upgrade.mjs` of the tagged
+   commit. A lost row, a migration that fails or a setting the upgrade guide does
+   not name stops the release. For v0.10.0, whose commit has no such script, it
+   only prints a warning.
+4. `promote` tags those digests as `:vX.Y.Z`, signs them with cosign and
    attests provenance. It never moves a version tag that already names other
    images. It also moves `:latest` when the tag is the highest
    `vX.Y.Z` release; a pre-release or floating tag such as `v0.6.8-rc1` or
    `nightly` does not count. The decision and the digests are written to the
    run summary.
-4. `release` extracts the native binaries from the same digest, signs the
+5. `release` extracts the native binaries from the same digest, signs the
    tarballs, takes the notes from `CHANGELOG.md` and creates the GitHub release.
-5. `publish-docs` deploys the docs site from the tag (see
+6. `publish-docs` deploys the docs site from the tag (see
    [Publishing the docs](#publishing-the-docs)).
-6. `bump-version` opens a pull request moving `main` to the next `-SNAPSHOT`
+7. `bump-version` opens a pull request moving `main` to the next `-SNAPSHOT`
    version.
 
 `publish-docs` and `bump-version` run only when `promote` moved `:latest`.
@@ -294,6 +300,26 @@ is why the setting is preferred over a stored PAT or App token.
 If `gh pr create` fails, for example because the setting was turned off, the job
 fails. The branch is already pushed, so you can open the pull request from it by
 hand.
+
+## Adding the release to the upgrade test
+
+After a release, open a pull request that adds it to
+`scripts/upgrade/baselines.mjs`, so later builds are upgraded from a database it
+created:
+
+- its version, and the digest of its image index:
+  `docker buildx imagetools inspect ghcr.io/devops-thiago/thrillhousebot:vX.Y.Z`;
+- in `settings`, what an installation of it needs to start, and in `adds`, what
+  `docs/UPGRADING.md` tells it to set before the next release;
+- a `seed-vX.Y.Z.sql` with rows for the tables and columns it added. The test
+  names any table or column left without a value.
+
+Keep v0.9.3, the last 0.9.x release, until 2.0.0. Of the later ones, keep the
+latest release and those that added a migration. To try it locally:
+
+```bash
+node scripts/upgrade/upgrade.mjs --candidate ghcr.io/devops-thiago/thrillhousebot:snapshot --from vX.Y.Z
+```
 
 ## Merging the bump pull request
 

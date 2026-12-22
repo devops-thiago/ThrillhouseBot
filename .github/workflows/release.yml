@@ -216,8 +216,44 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  # Upgrades databases that earlier releases created and used to the image being released, by the
+  # digest verify resolved, with the tagged commit's own test (#1376). Main CI ran the same test on
+  # this commit, but nothing in verify asks for that result, so the release does not rest on it.
+  upgrade-test:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      # keytool makes the test's certificate.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "25"
+          distribution: "temurin"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # The images are public, so the job needs no registry login.
+      - name: Upgrade databases of released versions
+        env:
+          CANDIDATE: ${{ env.IMAGE }}@${{ needs.verify.outputs.digest }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          # Only a tag from before the test existed lacks it, and only v0.10.0 of those can still
+          # pass verify (docs/RELEASING.md, "Running a release again").
+          if [ "$TAG" = v0.10.0 ] && [ ! -f scripts/upgrade/upgrade.mjs ]; then
+            echo "::warning::${TAG} is older than the upgrade test, so its upgrade is not tested here"
+            exit 0
+          fi
+          node scripts/upgrade/upgrade.mjs --candidate "$CANDIDATE"
+
   promote:
-    needs: [verify, scan]
+    needs: [verify, scan, upgrade-test]
     runs-on: ubuntu-latest
     # The jobs that publish run in the `release` environment, so its protection rules
     # (required reviewers, allowed branches and tags) apply to them. See docs/RELEASING.md.
