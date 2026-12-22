@@ -1094,11 +1094,13 @@ leaves it out.
 `REVIEW_DIAGRAM_ENABLED=true` adds a small Mermaid diagram of the affected
 control flow to the summary of a non-trivial change, shown folded. It is off by
 default, because only the diagram's syntax and file paths are checked unless
-`REVIEW_SUMMARY_VERIFICATION_ENABLED` is on. Whatever that setting, a diagram whose
-syntax would not render is left out, and a file path in it is removed when neither
-the pull request nor the repository has it. Paths stay as written when the repository
-tree cannot be read in full, or when the summary was recovered from an answer that
-was cut off. The diagram adds a few output tokens to the summary call.
+`REVIEW_SUMMARY_VERIFICATION_ENABLED` is on. Whatever that setting, a diagram that
+fails the bot's syntax checks is left out. They cover the common flowchart errors, so
+a diagram of another type can still fail to render. A file path in the diagram is
+removed when it names no file of the pull request or the repository and the pull
+request's text, linked issues and patches do not mention it. No path is removed when
+the repository tree cannot be read in full, or when the summary was recovered from an
+answer that was cut off. The diagram adds a few output tokens to the summary call.
 
 A large pull request that the review found clean gets a note in the summary that
 points at `/review` and `/improve`. It applies when the review opened no inline
@@ -2266,8 +2268,8 @@ supported and is dropped with a warning, since nothing may put back an excluded
 file. A glob longer than 500 characters is dropped with a warning too, like one
 that cannot be parsed. When the repository tree can be read in full, a glob that
 matched no file in the repository is named in the review summary, so a declaration
-that does nothing is visible. A negated glob or one that cannot be parsed is named
-there even when the tree cannot be read.
+that does nothing is visible. A dropped glob (negated, too long or not parseable) is
+named there even when the tree cannot be read.
 
 **Review rules: global instructions plus every matching path scope.** The prose
 in `.github/thrillhousebot.md` (or whichever file the fallback lands on) applies

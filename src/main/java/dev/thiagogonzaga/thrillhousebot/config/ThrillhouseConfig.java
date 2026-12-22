@@ -221,9 +221,9 @@ public interface ThrillhouseConfig {
 
     /**
      * Longest one review may spend waiting on GitHub's rate limit across its reads and writes, and
-     * on GitHub server errors across its reads and comment edits. Once spent, later calls that are
-     * throttled or fail are not retried, and the review body names the findings the lost writes
-     * carried and asks for a re-run. {@code 0} disables the limit.
+     * on GitHub server errors across its reads and comment edits. Once spent, later calls that hit
+     * the rate limit or a server error are not retried, and the review body names the findings the
+     * lost writes carried and asks for a re-run. {@code 0} disables the limit.
      *
      * <p>#734: the backoff bounds one write at 90 seconds and a review makes one call per route per
      * finding, so without this a review refused throughout could hold its pull request's dispatcher

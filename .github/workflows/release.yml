@@ -456,7 +456,7 @@ jobs:
   # GitHub starts no `release` workflow run for a release that token creates. In
   # the repo's whole history that trigger has never once fired, so every release
   # through v0.6.2 published its docs by hand. workflow_dispatch is exempt from
-  # the guard, so the deploy is dispatched explicitly here. The trigger stays on
+  # that rule, so the deploy is dispatched explicitly here. The trigger stays on
   # docs.yml for a release published by hand in the UI, which does fire it. For
   # what the token means for the checks on the bump PR below, see "Merging the
   # bump pull request" in docs/RELEASING.md.
