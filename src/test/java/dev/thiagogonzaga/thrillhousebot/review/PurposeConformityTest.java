@@ -827,10 +827,6 @@ class PurposeConformityTest {
         "en|It adds the fee, which diverged from what the issue asks.",
         "en|The caps diverge from what the issue asks.",
         "en|It adds the fee, diverging from what the issue asks.",
-        "en|The caps conflict with what the issue asks.",
-        "en|It adds the fee, which conflicts with what the issue asks.",
-        "en|The caps conflicted with what the issue asks.",
-        "en|It adds the fee, conflicting with what the issue asks.",
         "en|It adds the fee, the exact opposite of what the issue asks.",
         "en|It adds the fee, the direct opposite of what the issue asks.",
         "en|It adds the fee, the complete opposite of what the issue asks.",
@@ -906,7 +902,17 @@ class PurposeConformityTest {
         "en|It adds a cap, which prevents it from deviating from what was asked in"
             + " issue #289.",
         "pt|Evita contradizer o que a issue pede.",
-        "pt|A taxa deixa de contradizer o que a issue pede."
+        "pt|A taxa deixa de contradizer o que a issue pede.",
+        "en|It handles write conflicts with the behaviour the issue describes.",
+        "en|It resolves merge conflicts with the changes the issue asks for.",
+        "en|It handles edit conflicts with what was asked in issue #289.",
+        "en|It guards against deviating from what the issue asks.",
+        "en|Adds a test that guards against diverging from what the PR description states.",
+        "en|The fee ceases deviating from what the issue asks.",
+        "en|The fee ceased contradicting what the issue asks.",
+        "en|It makes the caps cease contradicting what the issue asks.",
+        "en|The fee is ceasing to contradict what the issue asks.",
+        "en|Nobody deviates from what the issue asks."
       })
   void aWholeRequestClaimNoSoftenerExcusesTakesTheSentence(String language, String purpose) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;
@@ -1001,7 +1007,9 @@ class PurposeConformityTest {
             + " states.|It implements the fee.",
         "en|It implements the fee, which contradicts the `cap` the PR description"
             + " states.|It implements the fee.",
-        "pt|Implementa a taxa, que difere da regra que a issue pede.|Implementa a taxa."
+        "pt|Implementa a taxa, que difere da regra que a issue pede.|Implementa a taxa.",
+        "en|It adds the fee, and handles conflicts with the behaviour the issue asks for."
+            + "|It adds the fee."
       })
   void aSoftenerElsewhereDoesNotKeepTheClaim(String language, String purpose, String facts) {
     var review = "pt".equals(language) ? ReviewLanguage.PT_BR : ReviewLanguage.ENGLISH;

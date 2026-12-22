@@ -66,18 +66,18 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
               "different(?:ly)? (?:from|than)",
               "deviat(?:es?|ed|ing) from",
               "diverg(?:es?|ed|ing) from",
-              "conflict(?:s|ed|ing)? with",
               "the inverse of",
               "the (?:(?:exact|direct|complete) )?opposite of",
               "opposite to",
               "in contrast to"),
           Pattern.compile(
               words(
-                          "not|cannot|never|nor|neither|no|none|nothing|without",
+                          "not|cannot|never|nor|neither|no|none|nothing|nobody|without|against",
                           "hardly|barely|scarcely|rarely|seldom",
                           "avoid(?:s|ed|ing)?",
                           "prevent(?:s|ed|ing)?",
                           "stop(?:s|ped|ping)?",
+                          "ceas(?:es?|ed|ing)",
                           "keep(?:s|ing)?|kept|from")
                       .pattern()
                   + "|n['’]t\\b",
