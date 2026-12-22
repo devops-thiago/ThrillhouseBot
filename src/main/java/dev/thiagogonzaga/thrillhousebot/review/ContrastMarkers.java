@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
  *
  * @param marker the markers; the group {@code verb} holds one that takes its object with no
  *     preposition ("contradicts")
- * @param denier what may deny a marker, wherever it stands before it; "from" only right before it
- *     ("from deviating from"), since elsewhere it is an ordinary preposition
+ * @param denier what may deny a marker, wherever it stands before it; "from" only right before one
+ *     ending in "-ing" ("from deviating from"), since elsewhere it is an ordinary preposition
  * @param relative a free relative or "how", as the whole object
  * @param heads the generic heads ("the features")
  */
@@ -83,7 +83,9 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
                       .pattern()
                   + "|n['’]t\\b|"
                   + words("from").pattern()
-                  + "\\z",
+                  + "(?=[\\p{L}]++(?<=ing)"
+                  + WORD_END
+                  + ")\\z",
               FLAGS),
           words("(?:what|whatever|whichever|everything)(?: that)?|how"),
           PurposeConformity.GENERIC_HEADS);
@@ -151,7 +153,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
       end = markers.end();
       bareVerb = markers.group("verb") != null;
     }
-    if (start < 0 || denier.matcher(text.substring(0, start)).find()) {
+    if (start < 0 || denies(text, start)) {
       return false;
     }
     var object = text.substring(end);
@@ -161,6 +163,13 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
     return relative.matcher(object).matches()
         || heads.startAtEnd(object) == 0
         || (!bareVerb && SOURCE_OR_LEAD.matcher(object).matches());
+  }
+
+  /**
+   * Whether a denier stands before the marker at {@code start}, which a denier may look ahead at.
+   */
+  private boolean denies(String text, int start) {
+    return denier.matcher(text).region(0, start).useTransparentBounds(true).find();
   }
 
   /** Any of {@code phrases} as whole words, with the white space after them. */
