@@ -773,7 +773,9 @@ thrillhousebot.ai.models.some-separate-budget-model.separate-output-budget=true
   `application.properties` or `-D`) and use two underscores, even when the name
   has only hyphens. Do not add a quoted line for a model the file already writes
   unquoted: the two forms of one name together can stop the start
-  (`SRCFG00050`). Startup logs a warning for a variable that sets nothing.
+  (`SRCFG00050`). Startup logs a warning for a variable that sets nothing, but it
+  can miss one, such as a variable for a plain name like `gpt5` that no key lists
+  and the bot does not call.
 - **`seed`** asks for repeatable sampling on providers that support it; others
   ignore it. For more repeatable reviews, lower `temperature` first.
 - **`top_k`** is not part of the OpenAI-compatible API, so it cannot be set.

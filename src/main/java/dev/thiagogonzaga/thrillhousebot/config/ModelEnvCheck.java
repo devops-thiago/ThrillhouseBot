@@ -40,6 +40,9 @@ import org.eclipse.microprofile.config.spi.ConfigSource;
  * into one ({@code FOO_BAR} into {@code foo.bar}, {@code GPT_5_5} into {@code gpt[5]5}), so a key
  * that comes from a variable alone does not prove that the variable reached the model it was meant
  * for.
+ *
+ * <p>A variable that takes effect is never reported. One that sets nothing can be missed: a plain
+ * name such as {@code gpt5}, which no key lists and the bot does not call, is taken for a model.
  */
 final class ModelEnvCheck {
 
@@ -81,7 +84,7 @@ final class ModelEnvCheck {
   }
 
   /**
-   * One warning for each variable that sets nothing, sorted, with its name and never its value.
+   * One warning for each variable found to set nothing, sorted, with its name and never its value.
    *
    * @param mapped the models the configuration maps, those made from a variable included
    * @param inUse the models the bot is told to call
