@@ -477,6 +477,15 @@ public class DiffBudgetPlanner {
     // a fiction. boundPreviousFindings is idempotent, so the caller applying it first is a no-op
     // here.
     var bounded = boundPreviousFindings(inputs);
+    return plan(
+        reviewable,
+        sharedOverhead(bounded),
+        perCallInputBudget(),
+        Math.max(1, review.maxAiCalls() - 1));
+  }
+
+  /** The text every review call of a plan repeats: its system prompt and every non-diff section. */
+  private static String sharedOverhead(PromptInputs inputs) {
     // The two fence lines the pipeline wraps each batch in are counted too — small, but the safety
     // margin should absorb estimate error, not known constants. Sized from the fixed-width stand-in
     // rather than a live fence(" "): a random token's BPE width varies by tens of tokens, which
@@ -489,18 +498,38 @@ public class DiffBudgetPlanner {
     // the budget) for a saving that only exists on pull requests whose batches differ in kind.
     // The sections arrive fenced with a fresh draw each review; each is sized on its own with its
     // fences at the fixed width, so a plan is a function of its input (#1627).
-    var sharedOverhead =
-        bounded.reviewSystemPrompt()
-            + PrReviewPrompts.USER
-            + PromptTemplateEscaper.fenceForBudgeting()
-            + PromptTemplateEscaper.forBudgeting(bounded.prContext())
-            + PromptTemplateEscaper.forBudgeting(bounded.baseComparison())
-            + PromptTemplateEscaper.forBudgeting(bounded.projectStack())
-            + PromptTemplateEscaper.forBudgeting(bounded.relatedTests())
-            + PromptTemplateEscaper.forBudgeting(bounded.previousFindings())
-            + PromptTemplateEscaper.forBudgeting(bounded.repoInstructions());
-    return plan(
-        reviewable, sharedOverhead, perCallInputBudget(), Math.max(1, review.maxAiCalls() - 1));
+    return inputs.reviewSystemPrompt()
+        + PrReviewPrompts.USER
+        + PromptTemplateEscaper.fenceForBudgeting()
+        + PromptTemplateEscaper.forBudgeting(inputs.prContext())
+        + PromptTemplateEscaper.forBudgeting(inputs.baseComparison())
+        + PromptTemplateEscaper.forBudgeting(inputs.projectStack())
+        + PromptTemplateEscaper.forBudgeting(inputs.relatedTests())
+        + PromptTemplateEscaper.forBudgeting(inputs.previousFindings())
+        + PromptTemplateEscaper.forBudgeting(inputs.repoInstructions());
+  }
+
+  /**
+   * The tokens {@link #plan(List, PromptInputs)} charges every call of a review with {@code inputs}
+   * before any diff. {@link PromptBudgetCheck} measures an empty review with it at start-up.
+   */
+  int sharedOverheadTokens(PromptInputs inputs) {
+    return tokenCounter.estimateTokens(sharedOverhead(boundPreviousFindings(inputs)));
+  }
+
+  /**
+   * The tokens of one call to set aside for the text a pull request brings along. For its previous
+   * findings that is their limit ({@link #PREVIOUS_FINDINGS_BUDGET_SHARE}). For its title and
+   * description it is an allowance, not a limit: {@link PrContextBudget} bounds them to that share
+   * on the verifier and summary calls, while the review call carries them whole.
+   */
+  int pullRequestTextAllowance() {
+    var budget = perCallInputBudget();
+    return previousFindingsCap(budget) + PrContextBudget.cap(budget);
+  }
+
+  private static int previousFindingsCap(int perCallInputBudget) {
+    return Math.max(1, (int) (perCallInputBudget * PREVIOUS_FINDINGS_BUDGET_SHARE));
   }
 
   /**
@@ -557,7 +586,7 @@ public class DiffBudgetPlanner {
       // reintroduce one.
       return inputs;
     }
-    var cap = Math.max(1, (int) (perCallInputBudget() * PREVIOUS_FINDINGS_BUDGET_SHARE));
+    var cap = previousFindingsCap(perCallInputBudget());
     var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(previousFindings));
     if (before <= cap) {
       return inputs;

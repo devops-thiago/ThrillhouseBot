@@ -21,6 +21,8 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Turns a loaded {@link ReviewContextLoader.ReviewContext} into the {@link PromptInputs} the model
@@ -111,6 +113,24 @@ public class ReviewPromptAssembler {
   PromptInputs assemble(
       ReviewContextLoader.ReviewContext ctx, ReviewOrchestrator.ReviewRequest req) {
     return assemble(ctx, req, TrailingContext.NONE);
+  }
+
+  /**
+   * The inputs of a review with nothing in it: no file, description, earlier round, instructions or
+   * opt-in section. What is left is the fixed prompt every review sends, with every dimension in
+   * the system prompt, since there is no file to route on.
+   */
+  PromptInputs assembleEmpty() {
+    var context =
+        ReviewContextLoader.ReviewContext.builder(List.of(), () -> new DiffLineResolver(Map.of()))
+            .build();
+    var request =
+        ReviewOrchestrator.ReviewRequest.builder("", "", 0)
+            .installationId(0)
+            .repositoryId(0)
+            .defaultBranch("")
+            .build();
+    return assemble(context, request);
   }
 
   /**

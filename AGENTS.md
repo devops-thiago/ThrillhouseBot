@@ -1925,7 +1925,7 @@ Two patterns. Pick the first unless the section must sit somewhere else in the u
    `PrReviewPrompts.USER` changes all of these in one diff: the prompt constant (read as
    `{{inputs.<component>}}`), a `PromptInputs` component (with its default in
    `PromptInputs.Builder` and its line in `toBuilder()`), `ReviewPromptAssembler.assemble`, and
-   the `sharedOverhead` sum in `DiffBudgetPlanner.plan`. Add the variable to
+   the sum in `DiffBudgetPlanner.sharedOverhead`. Add the variable to
    `AiServicePromptRenderingTest`, including the byte-for-byte rendering check.
 
 The verifier does not see review-call context. If a finding raised from the new section must
@@ -1939,6 +1939,13 @@ input limit:
 
 - `DiffBudgetPlanner.plan(List, PromptInputs)`: the review call (system prompt, `USER`, fence
   scaffolding and every non-diff section).
+  `PromptBudgetCheck` sizes an empty review through the same sum at startup
+  (`DiffBudgetPlanner.sharedOverheadTokens` over `ReviewPromptAssembler.assembleEmpty`) and warns,
+  never refuses, when it plus the previous-findings limit and an allowance for the description (the
+  review call does not bound it) leaves nothing for the diff (#1852). Keep it on that path:
+  `PromptBudgetCheckTest` compares its figure with the overhead the planner logs. It observes the
+  start after `StartupConfigValidator`, so a refused start is reported once, and it must not call
+  the network or let a failed estimate stop the start.
 - `SummaryCall.clampOverview` and `SummaryCall.budgetedFindingsJson`: the summary call
   (`SUMMARY_SYSTEM`, `SUMMARY_USER` and its sections).
 - `AbstractPrSuggestionGenerator.sharedPromptOverhead` / `planBatches`: the on-request commands.
