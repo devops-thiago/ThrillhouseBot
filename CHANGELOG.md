@@ -151,7 +151,10 @@ Check these before you upgrade an existing installation:
   request could merge with a summary of the commit before. Reads, GraphQL queries, the thread
   resolve and minimize mutations, and the summary edit are now repeated on a 502, 503, 504 or a 500
   with no body, up to four attempts with waits that honour `Retry-After` and count against
-  `GITHUB_WRITE_RETRY_BUDGET`, which now covers the whole review round. Posts that create a
+  `GITHUB_WRITE_RETRY_BUDGET`, which now covers the whole review round. Up to 20 percent of the
+  wait, and at most one second, is added to it, so reviews that hit the same outage do not all
+  repeat together; a summary edit or a minimize, already spaced from the other writes, waits
+  without it (#1867). Posts that create a
   comment, a review or an inline comment are still not repeated on a 5xx, since they may have
   landed. A summary edit that still fails no longer posts a second summary comment while the
   first is there for the bot to edit (a new one is still posted when GitHub says the comment is

@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -109,11 +110,15 @@ public final class GitHubWriteRetry {
   /** Total attempts, first included: one post plus at most three repeats. */
   public static final int MAX_ATTEMPTS = 4;
 
-  /** Longest single wait honoured, however long a {@code Retry-After} asks for. */
+  /**
+   * Longest single wait honoured, however long a {@code Retry-After} asks for. Exact for the waits
+   * served here; a read's wait on a server error is cut to it before its jitter is added, so it can
+   * last up to a second longer ({@link GitHubIdempotentRetry}, #1867).
+   */
   public static final Duration MAX_DELAY_PER_ATTEMPT = Duration.ofSeconds(30);
 
   /**
-   * Longest one call can wait in total: every repeat waiting the per-attempt ceiling. Derived
+   * Longest one write can wait in total: every repeat waiting the per-attempt ceiling. Derived
    * rather than written down so it cannot drift from the two bounds that produce it, and exposed
    * because {@link GitHubWritePacer} sizes its own ceiling against it — a caller waiting for a
    * pacing slot must never wait longer than simply being refused and repeated would take.
@@ -202,7 +207,9 @@ public final class GitHubWriteRetry {
    * GitHubIdempotentRetry#serverErrorDelay} decides, and once, at once, on a connection GitHub
    * closed before answering ({@link GitHubIdempotentRetry#closedConnectionRepeat}, #1851). A
    * throttle, a server error and a closed connection share the attempts and the review's budget;
-   * only the throttle's wait is handed to the pacer.
+   * only the throttle's wait is handed to the pacer. A server error's wait gets no jitter here, as
+   * it does for a read (#1867): each repeat takes a pacer slot again, which spaces it from the
+   * other writes of this process.
    */
   public <T> T callIdempotent(String operation, String auth, Function<String, T> operationCall) {
     return repeating(operation, auth, operationCall, true);
@@ -259,7 +266,8 @@ public final class GitHubWriteRetry {
       String operation, WebApplicationException failure, int attempt, boolean idempotent) {
     var serverError =
         idempotent
-            ? GitHubIdempotentRetry.serverErrorDelay(operation, failure, attempt)
+            ? GitHubIdempotentRetry.serverErrorDelay(
+                operation, failure, attempt, UnaryOperator.identity())
             : Optional.<Duration>empty();
     if (serverError.isPresent()) {
       pause(

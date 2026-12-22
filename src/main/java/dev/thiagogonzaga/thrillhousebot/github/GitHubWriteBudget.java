@@ -41,13 +41,13 @@ import org.slf4j.LoggerFactory;
  * withdrawal after a push, over all its attempts. A task the review hands to another thread, such
  * as the CI reading a round starts beside its context load, joins the same ledger through {@link
  * #carrying}; a read on any other thread is bounded per call only. The wait that crosses the
- * ceiling is still served — the overrun is bounded by one clamped wait, and refusing it would throw
- * away waiting already paid for — and it is warned about once, naming the review. Every throttled
- * write after it is given up on without a wait: the retry treats the refusal as it treats spent
- * attempts, so the write falls to the routes and disclosures that already exist for a write GitHub
- * outlasted, and the review body says the budget is why (see {@code ReviewPublisher}). A first
- * attempt is never withheld — GitHub may have reopened, and a write that lands is a finding saved —
- * only the repeats are.
+ * ceiling is still served — the overrun is bounded by one clamped wait and its jitter, and refusing
+ * it would throw away waiting already paid for — and it is warned about once, naming the review.
+ * Every throttled write after it is given up on without a wait: the retry treats the refusal as it
+ * treats spent attempts, so the write falls to the routes and disclosures that already exist for a
+ * write GitHub outlasted, and the review body says the budget is why (see {@code ReviewPublisher}).
+ * A first attempt is never withheld — GitHub may have reopened, and a write that lands is a finding
+ * saved — only the repeats are.
  *
  * <p>What is charged is the waiting the retry serves, not wall-clock time: the model calls before
  * publication and the HTTP round trips themselves are not what #734 measured, and a pacing wait in

@@ -1754,8 +1754,14 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   creates content runs `executeOnce` inside `GitHubWriteRetry.call`. Every content-creating POST
   keeps `GitHubWriteRetry.call` and its one attempt on a 5xx, and `GitHubTokenRefresh.retrying`
   never repeats one, since it also runs check-run and reaction POSTs; opt a call in at its call
-  site, never there. The repeat uses `GitHubWriteRetry`'s bounds (four attempts, no wait
-  past 30 seconds, `Retry-After` honoured, else 5, 10, 15 seconds) and never holds the pacer. A
+  site, never there. The repeat uses `GitHubWriteRetry`'s bounds (four attempts,
+  `Retry-After` honoured, else 5, 10, 15 seconds, a wait cut to 30 seconds) and never holds the
+  pacer. `GitHubIdempotentRetry.retrying` then adds a jitter (`GitHubTokenRefresh.jittered`, at most
+  20 percent of the wait or one second, whichever is smaller, #1867): it is added after the cut, so a wait can
+  last just under 31 seconds, and the jittered wait is the one charged to the budget and logged. A
+  `Retry-After: 0` stays zero. `callIdempotent` adds none: it takes a pacer slot again before each
+  repeat, which spaces the writes of one process (unless `GITHUB_WRITE_MIN_INTERVAL` is `0`), and
+  `GitHubWriteRetry.TOTAL_BUDGET`, the default of `GITHUB_WRITE_MAX_WAIT`, stays exact for writes. A
   review round runs inside one `GitHubWriteBudget` ledger (`ReviewOrchestrator.review`), which its
   publication, approval withdrawals and hiding rejoin, so its read and write waits share
   `GITHUB_WRITE_RETRY_BUDGET`. An approval withdrawal run (`ReviewDispatcher.runWithdrawal`) opens

@@ -122,7 +122,7 @@ class GitHubListingResumeTest {
             HttpClient.newHttpClient(),
             config,
             refresh,
-            new GitHubIdempotentRetry(slept::add, refresh));
+            new GitHubIdempotentRetry(slept::add, refresh, Instant::now, _ -> 0L));
     refresh.bind(_ -> Optional.of(minted.incrementAndGet() == 1 ? FRESH : SECOND));
     stub.on(
         "GET " + REPOSITORY_PATH,
