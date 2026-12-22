@@ -41,9 +41,11 @@ Check these before you upgrade an existing installation:
   and review writes) were sent once, so a burst of 403 or 429 answers failed the review. Such a call
   is now repeated up to three more times. A wait GitHub names with `Retry-After`, or with the reset
   of a spent `x-ratelimit-remaining: 0` window, is honoured when it is 30 seconds or less and fails
-  the call at once when longer. Otherwise the repeat backs off for one, two and four seconds plus
-  jitter, and no wait is shorter than one second. The waits count against the review's
-  `GITHUB_WRITE_RETRY_BUDGET` together with its writes. A review that GitHub's rate limit stops
+  the call at once when longer. Up to 20 percent of the wait, and at most one second, is added to
+  it, so reviews given the same wait do not all come back together (#1848). Otherwise the repeat
+  backs off for one, two and four seconds plus jitter, and no wait is shorter than one second. The
+  waits count against the review's `GITHUB_WRITE_RETRY_BUDGET` together with its writes.
+  A review that GitHub's rate limit stops
   ends with a check run that says so and asks for a re-run. Reads made through the GitHub client
   library (`GitHubClientProvider`) are not repeated. A repeat of the installation repository or
   repository label listing asks only for the page that failed, and the three repeats are for
