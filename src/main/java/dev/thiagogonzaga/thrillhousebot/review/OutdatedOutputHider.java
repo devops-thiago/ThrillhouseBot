@@ -88,6 +88,10 @@ public class OutdatedOutputHider {
   public static final String NEXT_REVIEW_OPENING = "The next review will ";
   public static final String NO_OPEN_FINDING_OPENING =
       "This comment names no open finding on record";
+  public static final String NOT_OPEN_RESOLVED_OPENING =
+      "Named by a `resolved` directive, but no longer open on record:";
+  public static final String NOT_OPEN_DECLINED_OPENING =
+      "Named by a `declined` directive, but no longer open on record:";
 
   /**
    * How the bot's short status notices and command acknowledgements open, those that do not name
@@ -104,6 +108,8 @@ public class OutdatedOutputHider {
           DISABLED_OPENING,
           NEXT_REVIEW_OPENING,
           NO_OPEN_FINDING_OPENING,
+          NOT_OPEN_RESOLVED_OPENING,
+          NOT_OPEN_DECLINED_OPENING,
           "That comment names no finding",
           "A line number followed by a spaced separator",
           "Clearing a finding takes write access",
