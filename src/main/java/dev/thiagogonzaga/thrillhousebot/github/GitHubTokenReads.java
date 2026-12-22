@@ -25,11 +25,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.kohsuke.github.GHArtifact;
 import org.kohsuke.github.GHException;
@@ -88,13 +91,97 @@ public class GitHubTokenReads {
 
   private final String apiUrl;
   private final GitHubAppConnector connector;
-  private final Map<RepositoryKey, GHRepository> readRepositories = new ConcurrentHashMap<>();
+  private final GitHubTokenRefresh tokenRefresh;
+  private final GitHubIdempotentRetry idempotentRetry;
+  private final Map<RepositoryKey, ReadRepository> readRepositories = new ConcurrentHashMap<>();
 
-  /** A repository object is bound to the client, and so to the token, that read it. */
+  /** A repository object is bound to the client that read it, so it is kept per caller's token. */
   private record RepositoryKey(String credential, String slug) {}
+
+  /** A repository with the credential its client sends, which a listing under way can replace. */
+  private record ReadRepository(GHRepository repository, AtomicReference<String> credential) {}
+
+  /** An open listing with the credential its client sends for each page. */
+  private record OpenListing<T>(PagedIterator<T> pages, AtomicReference<String> credential) {}
+
+  /** Opens a listing with a credential; its first page need not be read yet. */
+  @FunctionalInterface
+  private interface Opening<T> {
+    OpenListing<T> with(String credential) throws IOException;
+  }
+
+  /** What one listed entry is mapped to. */
+  @FunctionalInterface
+  private interface Mapping<T, R> {
+    R of(T entry) throws IOException;
+  }
+
+  /**
+   * A listing that keeps the pages it has read, so a repeat asks only for the page that failed
+   * (#1849). One walk is one call's, and the retry goes around all of it, so no page has attempts
+   * or a credential swap of its own.
+   *
+   * <p>hub4j's iterator moves on to the next page only once it has read the one it asked for, so it
+   * asks for the same page again after a failure. It reads the credential for every request, so the
+   * pages after a swap are asked for with the replacement.
+   */
+  private static final class PagedWalk<T, R> {
+    private final Opening<T> opening;
+    private final Mapping<T, R> mapping;
+    private final List<R> entries = new ArrayList<>();
+    private final Set<String> given = new HashSet<>();
+    private OpenListing<T> listing;
+    private String lastSent;
+    private int pagesRead;
+
+    private PagedWalk(Opening<T> opening, Mapping<T, R> mapping) {
+      this.opening = opening;
+      this.mapping = mapping;
+    }
+
+    /**
+     * Opens the listing with {@code credential}, or goes on with the one already open. Only a
+     * credential this walk was not given before is a swap: a repeat after a wait brings back the
+     * one it had, or the caller's, which may be rejected by now. A swap replaces the credential the
+     * failed request was sent with and no other, because the client can be shared and another
+     * listing may have swapped in a newer one since.
+     */
+    private void goOnWith(String credential) throws IOException {
+      var swapped = given.add(credential);
+      if (listing == null) {
+        listing = opening.with(credential);
+      } else if (swapped) {
+        listing.credential().compareAndSet(lastSent, credential);
+      }
+    }
+
+    /** Whether there is another page, which asking reads. */
+    private boolean hasNextPage() {
+      lastSent = listing.credential().get();
+      return listing.pages().hasNext();
+    }
+
+    private void takePage() throws IOException {
+      for (var entry : listing.pages().nextPage()) {
+        entries.add(mapping.of(entry));
+      }
+      pagesRead++;
+    }
+  }
 
   @Inject
   public GitHubTokenReads(HttpClient httpClient, ThrillhouseConfig config) {
+    this(httpClient, config, GitHubTokenRefresh.SHARED, GitHubIdempotentRetry.DEFAULT);
+  }
+
+  /** The seam the tests use to record the waits instead of serving them. */
+  GitHubTokenReads(
+      HttpClient httpClient,
+      ThrillhouseConfig config,
+      GitHubTokenRefresh tokenRefresh,
+      GitHubIdempotentRetry idempotentRetry) {
+    this.tokenRefresh = tokenRefresh;
+    this.idempotentRetry = idempotentRetry;
     this.apiUrl = config.github().apiUrl();
     this.connector = new GitHubAppConnector(httpClient, config.httpRequestTimeout());
   }
@@ -164,15 +251,17 @@ public class GitHubTokenReads {
   }
 
   /**
-   * Every repository the installation token can access, healing a rejected credential once.
+   * Every repository the installation token can access, healing a rejected credential once. A
+   * repeat asks only for the page that failed, and the repeats are counted over the whole listing.
    *
    * @throws IllegalStateException past {@value #MAX_REPOSITORY_PAGES} pages
    */
   public List<InstallationRepository> installationRepositories(String auth) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    var walk = repositoryWalk(connector);
+    return tokenRefresh.retrying(
         "installation repositories",
         auth,
-        credential -> allRepositories(credential, connector, MAX_REPOSITORY_PAGES));
+        credential -> allRepositories(credential, walk, MAX_REPOSITORY_PAGES));
   }
 
   /**
@@ -183,28 +272,37 @@ public class GitHubTokenReads {
   public List<InstallationRepository> userInstallationRepositories(
       String auth, long installationId) {
     return allRepositories(
-        auth, connector.forUserInstallation(installationId), MAX_USER_REPOSITORY_PAGES);
+        auth,
+        repositoryWalk(connector.forUserInstallation(installationId)),
+        MAX_USER_REPOSITORY_PAGES);
   }
 
-  private List<InstallationRepository> allRepositories(
-      String auth, GitHubConnector transport, int maxPages) {
+  private PagedWalk<GHRepository, InstallationRepository> repositoryWalk(
+      GitHubConnector transport) {
+    return new PagedWalk<>(
+        auth -> {
+          var credential = new AtomicReference<>(auth);
+          var repositories =
+              client(credential, transport)
+                  .getInstallation()
+                  .listRepositories()
+                  .withPageSize(REPOSITORIES_PER_PAGE);
+          return new OpenListing<>(repositories.iterator(), credential);
+        },
+        GitHubTokenReads::installationRepository);
+  }
+
+  private static List<InstallationRepository> allRepositories(
+      String auth, PagedWalk<GHRepository, InstallationRepository> walk, int maxPages) {
     try {
-      var pages =
-          client(auth, transport)
-              .getInstallation()
-              .listRepositories()
-              .withPageSize(REPOSITORIES_PER_PAGE)
-              .iterator();
-      var repositories = new ArrayList<InstallationRepository>();
-      for (var page = 0; pages.hasNext(); page++) {
-        if (page == maxPages) {
+      walk.goOnWith(auth);
+      while (walk.hasNextPage()) {
+        if (walk.pagesRead == maxPages) {
           throw new IllegalStateException("GitHub listing exceeded " + maxPages + " pages");
         }
-        for (var repository : pages.nextPage()) {
-          repositories.add(installationRepository(repository));
-        }
+        walk.takePage();
       }
-      return repositories;
+      return walk.entries;
     } catch (IOException | GHException e) {
       throw unreadable(e);
     }
@@ -212,25 +310,37 @@ public class GitHubTokenReads {
 
   /**
    * The repository's labels, healing a rejected credential once (#626), in pages of {@value
-   * #LABELS_PER_PAGE} up to {@code maxPages}.
+   * #LABELS_PER_PAGE} up to {@code maxPages}. A repeat asks only for the page that failed. No page
+   * has attempts of its own: up to three repeats after a server error are counted over the whole
+   * listing, and each of them starts the count of throttle repeats, and the one credential swap,
+   * over.
    */
   public List<GitHubLabelClient.Label> repositoryLabels(
       String auth, String owner, String repo, int maxPages) {
     var slug = owner + "/" + repo;
-    return GitHubIdempotentRetry.DEFAULT.retrying(
-        "labels of " + slug, auth, credential -> labels(credential, slug, maxPages));
+    var walk = labelWalk(slug);
+    return idempotentRetry.retrying(
+        "labels of " + slug, auth, credential -> labels(credential, walk, maxPages));
   }
 
-  private List<GitHubLabelClient.Label> labels(String auth, String slug, int maxPages) {
+  private PagedWalk<GHLabel, GitHubLabelClient.Label> labelWalk(String slug) {
+    return new PagedWalk<>(
+        auth -> {
+          var read = readRepository(auth, slug);
+          var labels = read.repository().listLabels().withPageSize(LABELS_PER_PAGE);
+          return new OpenListing<>(labels.iterator(), read.credential());
+        },
+        GitHubTokenReads::label);
+  }
+
+  private static List<GitHubLabelClient.Label> labels(
+      String auth, PagedWalk<GHLabel, GitHubLabelClient.Label> walk, int maxPages) {
     try {
-      var pages = repository(auth, slug).listLabels().withPageSize(LABELS_PER_PAGE).iterator();
-      var labels = new ArrayList<GitHubLabelClient.Label>();
-      for (var page = 0; page < maxPages && pages.hasNext(); page++) {
-        for (var label : pages.nextPage()) {
-          labels.add(label(label));
-        }
+      walk.goOnWith(auth);
+      while (walk.pagesRead < maxPages && walk.hasNextPage()) {
+        walk.takePage();
       }
-      return labels;
+      return walk.entries;
     } catch (IOException | GHException e) {
       throw unreadable(e);
     }
@@ -243,7 +353,7 @@ public class GitHubTokenReads {
   public List<GitHubLabelClient.Label> issueLabels(
       String auth, String owner, String repo, int issueNumber) {
     var slug = owner + "/" + repo;
-    return GitHubIdempotentRetry.DEFAULT.retrying(
+    return idempotentRetry.retrying(
         "labels of " + slug + "#" + issueNumber,
         auth,
         credential -> {
@@ -262,17 +372,27 @@ public class GitHubTokenReads {
    * which would otherwise double the requests of every such read.
    */
   GHRepository repository(String auth, String slug) throws IOException {
+    return readRepository(auth, slug).repository();
+  }
+
+  /**
+   * The same, with the credential its client sends. Whoever replaces that credential replaces it
+   * for every holder of the repository; they all came with the token GitHub has just rejected, and
+   * its replacement has the same scope.
+   */
+  private ReadRepository readRepository(String auth, String slug) throws IOException {
     var key = new RepositoryKey(auth, slug);
     var known = readRepositories.get(key);
     if (known != null) {
       return known;
     }
-    var repository = client(auth).getRepository(slug);
+    var credential = new AtomicReference<>(auth);
+    var read = new ReadRepository(client(credential, connector).getRepository(slug), credential);
     if (readRepositories.size() >= MAX_CACHED_REPOSITORIES) {
       readRepositories.clear();
     }
-    readRepositories.put(key, repository);
-    return repository;
+    readRepositories.put(key, read);
+    return read;
   }
 
   /**
@@ -299,7 +419,7 @@ public class GitHubTokenReads {
   public List<WorkflowRun> completedWorkflowRuns(
       String auth, String owner, String repo, String headSha) {
     var slug = owner + "/" + repo;
-    return GitHubIdempotentRetry.DEFAULT.retrying(
+    return idempotentRetry.retrying(
         "workflow runs of " + headSha + " on " + slug,
         auth,
         credential -> completedRuns(credential, slug, headSha));
@@ -331,7 +451,7 @@ public class GitHubTokenReads {
   public List<CommitRun> commitWorkflowRuns(
       String auth, String owner, String repo, String headSha) {
     var slug = owner + "/" + repo;
-    return GitHubIdempotentRetry.DEFAULT.retrying(
+    return idempotentRetry.retrying(
         "all workflow runs of " + headSha + " on " + slug,
         auth,
         credential -> {
@@ -381,7 +501,7 @@ public class GitHubTokenReads {
         run.getHeadSha(),
         conclusion == null ? null : conclusion.toString(),
         () ->
-            GitHubIdempotentRetry.DEFAULT.retrying(
+            idempotentRetry.retrying(
                 "artifacts of run " + run.getId() + " on " + slug,
                 auth,
                 credential -> artifacts(auth, credential, slug, run)));
@@ -423,9 +543,9 @@ public class GitHubTokenReads {
   }
 
   /** Where a download redirects to, healing a rejected credential once (#626). */
-  private static Optional<URI> downloadLocation(String operation, String auth, Download download) {
+  private Optional<URI> downloadLocation(String operation, String auth, Download download) {
     try {
-      return GitHubIdempotentRetry.DEFAULT.retrying(
+      return idempotentRetry.retrying(
           operation, auth, credential -> redirectOf(download, credential));
     } catch (WebApplicationException _) {
       return Optional.empty();
@@ -444,15 +564,17 @@ public class GitHubTokenReads {
   }
 
   private GitHub client(String auth) throws IOException {
-    return client(auth, connector);
+    return client(new AtomicReference<>(auth), connector);
   }
 
-  private GitHub client(String auth, GitHubConnector transport) throws IOException {
+  /** A client that sends what {@code credential} holds at each request. */
+  private GitHub client(AtomicReference<String> credential, GitHubConnector transport)
+      throws IOException {
     var builder =
         new GitHubBuilder()
             .withEndpoint(apiUrl)
             .withConnector(transport)
-            .withAuthorizationProvider(() -> auth);
+            .withAuthorizationProvider(credential::get);
     FailFastGitHubCustomizer.failFast(builder);
     return builder.build();
   }
