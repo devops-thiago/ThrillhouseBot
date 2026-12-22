@@ -77,11 +77,11 @@ notifications have their own limits (`AI_TIMEOUT`, `NOTIFICATIONS_WEBHOOK_TIMEOU
 not start with a time limit of zero or below (`OutboundTimeouts`).
 
 A rate-limited GitHub call is repeated (`GitHubTokenRefresh.retrying`, and `GitHubWriteRetry` for
-the comment and review writes), except the reads made through hub4j's `GitHubClientProvider`, and a read or an edit that is safe to run
-twice is also repeated on a server error or on a pooled connection GitHub had closed
-(`GitHubIdempotentRetry`). A write that creates a comment or a review is not repeated on a server
-error, since it may have landed. The waits of one review share `GITHUB_WRITE_RETRY_BUDGET`
-(default `5m`).
+the comment and review writes), except the reads made through hub4j's `GitHubClientProvider`. A
+read or an edit that is safe to run twice is also repeated on a server error, or when GitHub had
+closed the pooled connection (`GitHubIdempotentRetry`). A write that creates a comment or a review
+is not repeated on a server error, since it may have landed. The waits of one review share
+`GITHUB_WRITE_RETRY_BUDGET` (default `5m`).
 
 ## Request flow
 
