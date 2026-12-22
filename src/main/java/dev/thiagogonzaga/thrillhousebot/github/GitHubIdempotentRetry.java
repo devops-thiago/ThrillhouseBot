@@ -21,9 +21,12 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.LongUnaryOperator;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,14 +73,25 @@ import org.slf4j.LoggerFactory;
  *
  * <h2>Bounds</h2>
  *
- * The bounds are {@link GitHubWriteRetry}'s: {@value GitHubWriteRetry#MAX_ATTEMPTS} attempts, no
- * wait past {@link GitHubWriteRetry#MAX_DELAY_PER_ATTEMPT} however long a {@code Retry-After} asks
- * for (5, 10 and 15 seconds when it names none), so one call waits at most {@link
- * GitHubWriteRetry#TOTAL_BUDGET}. Every wait is charged to the review's {@link GitHubWriteBudget}
- * when one is open on the thread, and none is served inside {@link
+ * The bounds are {@link GitHubWriteRetry}'s: {@value GitHubWriteRetry#MAX_ATTEMPTS} attempts, and a
+ * wait cut to {@link GitHubWriteRetry#MAX_DELAY_PER_ATTEMPT} however long a {@code Retry-After}
+ * asks for (5, 10 and 15 seconds when it names none). Every wait is charged to the review's {@link
+ * GitHubWriteBudget} when one is open on the thread, and none is served inside {@link
  * GitHubWriteBudget#withoutServerErrorWaits}. A wait is the call's own: it is never handed to
  * {@link GitHubWritePacer#holdFor}, which would stall every installation's writes over one flaky
  * GET.
+ *
+ * <h2>Jitter</h2>
+ *
+ * A wait of {@link #retrying} or {@link #call} gets {@link GitHubTokenRefresh#jittered a jitter on
+ * top}, so reviews the same outage failed do not all repeat at once (#1867). It is never shorter
+ * than the wait above. The cut comes first: cutting the jittered wait would leave none on a wait of
+ * exactly the ceiling. One wait can therefore pass {@link GitHubWriteRetry#MAX_DELAY_PER_ATTEMPT}
+ * by less than one second, and the waits of one call {@link GitHubWriteRetry#TOTAL_BUDGET} by less
+ * than three. {@link GitHubWriteRetry#callIdempotent} adds no jitter: it takes a {@link
+ * GitHubWritePacer} slot again before each repeat, which already spaces the writes of one process,
+ * and {@link GitHubWriteRetry#TOTAL_BUDGET}, which the longest wait for a slot is sized by, stays
+ * exact for writes.
  */
 final class GitHubIdempotentRetry {
 
@@ -95,23 +109,30 @@ final class GitHubIdempotentRetry {
 
   /** The instance production uses: real sleeping, the process-wide credential seam. */
   static final GitHubIdempotentRetry DEFAULT =
-      new GitHubIdempotentRetry(delay -> Thread.sleep(delay.toMillis()), GitHubTokenRefresh.SHARED);
+      new GitHubIdempotentRetry(
+          Thread::sleep,
+          GitHubTokenRefresh.SHARED,
+          Instant::now,
+          GitHubTokenRefresh.jitterFrom(ThreadLocalRandom::current));
 
   private final GitHubWriteRetry.Sleeper sleeper;
   private final GitHubTokenRefresh credentials;
   private final Supplier<Instant> clock;
+  private final LongUnaryOperator jitter;
 
-  /** A retry over {@code credentials}, waiting through {@code sleeper}; the seam the tests use. */
-  GitHubIdempotentRetry(GitHubWriteRetry.Sleeper sleeper, GitHubTokenRefresh credentials) {
-    this(sleeper, credentials, Instant::now);
-  }
-
-  /** The same, timing each attempt by {@code clock}. */
+  /**
+   * A retry over {@code credentials}, waiting through {@code sleeper} and timing each attempt by
+   * {@code clock}; the seam the tests use. {@code jitter} returns a value in {@code [0, bound)}.
+   */
   GitHubIdempotentRetry(
-      GitHubWriteRetry.Sleeper sleeper, GitHubTokenRefresh credentials, Supplier<Instant> clock) {
+      GitHubWriteRetry.Sleeper sleeper,
+      GitHubTokenRefresh credentials,
+      Supplier<Instant> clock,
+      LongUnaryOperator jitter) {
     this.sleeper = sleeper;
     this.credentials = credentials;
     this.clock = clock;
+    this.jitter = jitter;
   }
 
   /**
@@ -162,7 +183,10 @@ final class GitHubIdempotentRetry {
         mayReconnect = false;
         attempts++;
       } catch (WebApplicationException e) {
-        var delay = serverErrorDelay(operation, e, attempts).orElseThrow(() -> e);
+        var delay =
+            serverErrorDelay(
+                    operation, e, attempts, wait -> GitHubTokenRefresh.jittered(wait, jitter))
+                .orElseThrow(() -> e);
         try {
           sleeper.sleep(delay);
         } catch (InterruptedException _) {
@@ -180,11 +204,17 @@ final class GitHubIdempotentRetry {
    * not a transient server error, the calling thread must not wait ({@link
    * GitHubWriteBudget#withoutServerErrorWaits}), the attempts are spent, or the review's budget is.
    * The wait is GitHub's {@code Retry-After} in seconds, or the fallback, cut to {@link
-   * GitHubWriteRetry#MAX_DELAY_PER_ATTEMPT}. The rate-limit reset is not read: it describes the
-   * quota, which a server error says nothing about.
+   * GitHubWriteRetry#MAX_DELAY_PER_ATTEMPT} and then handed to {@code spread}. The rate-limit reset
+   * is not read: it describes the quota, which a server error says nothing about.
+   *
+   * @param spread turns the wait into the one to serve, which is the one charged to the review's
+   *     budget and logged: a jitter on top for a read, the wait itself for a paced write
    */
   static Optional<Duration> serverErrorDelay(
-      String operation, WebApplicationException failure, int attempt) {
+      String operation,
+      WebApplicationException failure,
+      int attempt,
+      UnaryOperator<Duration> spread) {
     var error = GitHubApiError.of(failure).filter(GitHubApiError::isTransientServerError);
     if (error.isEmpty() || !GitHubWriteBudget.serverErrorWaitsAllowed()) {
       return Optional.empty();
@@ -199,10 +229,11 @@ final class GitHubIdempotentRetry {
           diagnostics);
       return Optional.empty();
     }
-    var delay = retryAfter(failure).orElseGet(() -> FALLBACK_DELAY.multipliedBy(attempt));
-    if (delay.compareTo(GitHubWriteRetry.MAX_DELAY_PER_ATTEMPT) > 0) {
-      delay = GitHubWriteRetry.MAX_DELAY_PER_ATTEMPT;
+    var wait = retryAfter(failure).orElseGet(() -> FALLBACK_DELAY.multipliedBy(attempt));
+    if (wait.compareTo(GitHubWriteRetry.MAX_DELAY_PER_ATTEMPT) > 0) {
+      wait = GitHubWriteRetry.MAX_DELAY_PER_ATTEMPT;
     }
+    var delay = spread.apply(wait);
     if (!GitHubWriteBudget.admits(operation, delay)) {
       log.warn(
           "GitHub failed {} after the review's retry budget was spent — not repeated. {}",
@@ -211,9 +242,9 @@ final class GitHubIdempotentRetry {
       return Optional.empty();
     }
     log.warn(
-        "GitHub failed {} with a server error — repeating in {}s (attempt {} of {}). {}",
+        "GitHub failed {} with a server error — repeating in {}ms (attempt {} of {}). {}",
         operation,
-        delay.toSeconds(),
+        delay.toMillis(),
         attempt + 1,
         GitHubWriteRetry.MAX_ATTEMPTS,
         diagnostics);

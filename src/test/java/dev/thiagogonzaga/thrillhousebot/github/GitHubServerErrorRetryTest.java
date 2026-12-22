@@ -30,6 +30,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
@@ -37,11 +38,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.LongUnaryOperator;
+import java.util.logging.Level;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.node.JsonNodeFactory;
 
@@ -68,7 +73,22 @@ class GitHubServerErrorRetryTest {
           GitHubWritePacer.NONE,
           credentials);
 
-  private final GitHubIdempotentRetry reads = new GitHubIdempotentRetry(slept::add, credentials);
+  /** The bound of every jitter drawn by a retry {@link #readsDrawing} made. */
+  private final List<Long> jitterBounds = new ArrayList<>();
+
+  private final GitHubIdempotentRetry reads = readsDrawing(_ -> 0L);
+
+  /** A read retry whose waiting is recorded instead of served, jittered by {@code draw}. */
+  private GitHubIdempotentRetry readsDrawing(LongUnaryOperator draw) {
+    return new GitHubIdempotentRetry(
+        slept::add,
+        credentials,
+        Instant::now,
+        bound -> {
+          jitterBounds.add(bound);
+          return draw.applyAsLong(bound);
+        });
+  }
 
   private static WebApplicationException failure(int status, String body, String... headers) {
     var builder = Response.status(status);
@@ -168,6 +188,96 @@ class GitHubServerErrorRetryTest {
         "comments of o/r #1", "auth", failing(calls, 1, failure(503, null, "Retry-After", "600")));
 
     assertEquals(List.of(GitHubWriteRetry.MAX_DELAY_PER_ATTEMPT), slept);
+  }
+
+  /** The ceiling cuts the wait before the jitter, so a wait cut to it is still jittered. */
+  @ParameterizedTest(name = "Retry-After: {0} waits at most {1} ms")
+  @CsvSource({"1, 1199", "4, 4799", "5, 5999", "12, 12999", "30, 30999", "600, 30999"})
+  void aRetryAfterIsLengthenedByAtMostAFifthAndOneSecond(String retryAfter, long longestMillis) {
+    var outage = failure(503, null, "Retry-After", retryAfter);
+
+    readsDrawing(bound -> bound - 1)
+        .retrying("comments of o/r #1", "auth", failing(new AtomicInteger(), 1, outage));
+
+    assertEquals(List.of(Duration.ofMillis(longestMillis)), slept);
+  }
+
+  @Test
+  void theFallbackWaitsAreJitteredWithinTheSameAttempts() {
+    var calls = new AtomicInteger();
+    var highest = readsDrawing(bound -> bound - 1);
+
+    var failingCall = failing(calls, 10, failure(503, null));
+    assertThrows(
+        WebApplicationException.class,
+        () -> highest.retrying("comments of o/r #1", "auth", failingCall));
+
+    assertEquals(4, calls.get());
+    assertEquals(List.of(1000L, 1000L, 1000L), jitterBounds);
+    assertEquals(
+        List.of(Duration.ofMillis(5999), Duration.ofMillis(10_999), Duration.ofMillis(15_999)),
+        slept);
+  }
+
+  @Test
+  void twoReadsTheSameOutageFailsComeBackApart() {
+    var draws = List.of(150L, 900L).iterator();
+    var concurrent = readsDrawing(_ -> draws.next());
+    var outage = failure(502, null);
+
+    concurrent.retrying("comments of o/r #1", "auth", failing(new AtomicInteger(), 1, outage));
+    concurrent.retrying("comments of o/r #2", "auth", failing(new AtomicInteger(), 1, outage));
+
+    assertEquals(List.of(Duration.ofMillis(5150), Duration.ofMillis(5900)), slept);
+  }
+
+  /** A fifth of nothing is nothing, and the generator production uses refuses a bound of zero. */
+  @Test
+  void aRetryAfterOfZeroIsServedWithNoJitter() {
+    var production = readsDrawing(GitHubTokenRefresh.jitterFrom(ThreadLocalRandom::current));
+    var outage = failure(503, null, "Retry-After", "0");
+
+    var result =
+        production.retrying("comments of o/r #1", "auth", failing(new AtomicInteger(), 1, outage));
+
+    assertEquals("read", result);
+    assertEquals(List.of(Duration.ZERO), slept);
+    assertEquals(List.of(), jitterBounds);
+  }
+
+  @Test
+  void theJitteredWaitIsTheOneLogged() {
+    var outage = failure(503, null, "Retry-After", "12");
+
+    try (var log = CapturedLog.of(GitHubIdempotentRetry.class)) {
+      readsDrawing(_ -> 345L)
+          .retrying("comments of o/r #1", "auth", failing(new AtomicInteger(), 1, outage));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(
+          warnings.getFirst().contains("repeating in 12345ms (attempt 2 of 4)"),
+          warnings.getFirst());
+    }
+  }
+
+  @Test
+  void theJitteredWaitIsTheOneChargedToTheReviewsBudget() {
+    var calls = new AtomicInteger();
+    var highest = readsDrawing(bound -> bound - 1);
+    var failingCall = failing(calls, 10, failure(503, null));
+
+    // The waits before their jitter (5 + 10) stay under the ceiling and would admit a third.
+    GitHubWriteBudget.within(
+        "o/r #1",
+        Duration.ofSeconds(16),
+        () ->
+            assertThrows(
+                WebApplicationException.class,
+                () -> highest.retrying("comments of o/r #1", "auth", failingCall)));
+
+    assertEquals(3, calls.get());
+    assertEquals(List.of(Duration.ofMillis(5999), Duration.ofMillis(10_999)), slept);
   }
 
   /** Also not the rate-limit reset: a server error says nothing about when the quota reopens. */
@@ -272,6 +382,7 @@ class GitHubServerErrorRetryTest {
 
     assertEquals(1, calls.get());
     assertEquals(List.of(), slept);
+    assertEquals(List.of(), jitterBounds);
     // The scope ends with the work: the next read on this thread is repeated again.
     calls.set(0);
     assertEquals(
@@ -478,7 +589,9 @@ class GitHubServerErrorRetryTest {
             _ -> {
               throw new InterruptedException("shutting down");
             },
-            credentials);
+            credentials,
+            Instant::now,
+            _ -> 0L);
     var outage = failure(503, null);
 
     var failingCall = failing(calls, 10, outage);

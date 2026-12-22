@@ -367,6 +367,80 @@ class OutdatedOutputHiderTest {
     assertEquals(List.of("M_BOTH", "M_RES", "M_DEC", "M_NONE"), hidden());
   }
 
+  @Test
+  void recognizesAndMinimizesDirectiveFeedbackAcknowledgementsWithNonOpenFindings() {
+    var open =
+        new FindingLedger.Row(
+            "open",
+            new FindingLedger.Subject("src/Open.java", 10, "medium", "high", "Open issue", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.OPEN, null, null),
+            null);
+    var closed =
+        new FindingLedger.Row(
+            "closed",
+            new FindingLedger.Subject(
+                "src/Closed.java", 20, "medium", "high", "Closed issue", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.RESOLVED, null, null),
+            null);
+    var closedTwo =
+        new FindingLedger.Row(
+            "closed2",
+            new FindingLedger.Subject("src/Closed2.java", 30, "medium", "high", "Closed two", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.JUSTIFIED, null, null),
+            null);
+    var mixedMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Open.java:10` — Open issue\n"
+                    + "@thrillhousebot declined `src/Closed.java:20` — Closed issue\nBy design.",
+                IDENTITY,
+                List.of(open, closed))
+            .orElseThrow();
+    var mixedOnlyClosedMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue",
+                IDENTITY,
+                List.of(open, closed))
+            .orElseThrow();
+    var closedResolvedOnly =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue",
+                IDENTITY,
+                List.of(closed))
+            .orElseThrow();
+    var closedDeclinedOnly =
+        DirectiveFeedback.ack(
+                "@thrillhousebot declined `src/Closed.java:20` — Closed issue\nBy design.",
+                IDENTITY,
+                List.of(closed))
+            .orElseThrow();
+    var closedMixed =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue\n"
+                    + "@thrillhousebot declined `src/Closed2.java:30` — Closed two\nBy design.",
+                IDENTITY,
+                List.of(closed, closedTwo))
+            .orElseThrow();
+
+    comments.add(comment("MIXED_MATCH", mixedMatched, BOT, 1));
+    comments.add(comment("MIXED_CLOSED", mixedOnlyClosedMatched, BOT, 1));
+    comments.add(comment("CLOSED_RES", closedResolvedOnly, BOT, 1));
+    comments.add(comment("CLOSED_DEC", closedDeclinedOnly, BOT, 1));
+    comments.add(comment("CLOSED_MIXED", closedMixed, BOT, 1));
+
+    for (var entry : comments) {
+      assertTrue(OutdatedOutputHider.isNotice(entry.body(), IDENTITY), entry.id());
+    }
+    assertEquals(
+        List.of("MIXED_MATCH", "MIXED_CLOSED", "CLOSED_RES", "CLOSED_DEC", "CLOSED_MIXED"),
+        hidden());
+  }
+
   private void hide() {
     hider.hide("auth", request(), START, List.of(), stillOpen);
   }

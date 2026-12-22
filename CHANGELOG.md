@@ -105,6 +105,17 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **Directive acknowledgements now list named findings that are no longer open** (#1760): a
+  `resolved` or `declined` directive naming a stored finding whose status is no longer `open`
+  (`resolved`, `justified`, `superseded`, `replaced`) was silently left out of the acknowledgement,
+  or fell back to the generic reply when no open finding remained. `DirectiveFeedback.ack` now
+  matches non-open findings per directive through `ConversationDirectives` (with separate headings
+  for `resolved` and `declined`, capped at 20 items per group, still excluding findings that share
+  a posted locator, keeping the `path:line`-only hint for sibling open findings intact, and
+  skipping a non-open title contained in an open finding matched at the same locator under the same
+  verb), and when no open finding remains, answers comments that name only closed findings with
+  those lists instead of the generic text; `OutdatedOutputHider` recognizes and minimizes both new
+  openings too.
 - **A carried linked-issue gap stays while its issue is linked but could not be read** (#1846): a
   `Linked issue #N:` gap from the previous summary was dropped when reading issue #N failed that
   round (a 404, a 410, an outage) and another linked issue was read, so an open requirement left
@@ -159,7 +170,10 @@ Check these before you upgrade an existing installation:
   request could merge with a summary of the commit before. Reads, GraphQL queries, the thread
   resolve and minimize mutations, and the summary edit are now repeated on a 502, 503, 504 or a 500
   with no body, up to four attempts with waits that honour `Retry-After` and count against
-  `GITHUB_WRITE_RETRY_BUDGET`, which now covers the whole review round. Posts that create a
+  `GITHUB_WRITE_RETRY_BUDGET`, which now covers the whole review round. Up to 20 percent of the
+  wait, and at most one second, is added to it, so reviews that hit the same outage do not all
+  repeat together; a summary edit or a minimize, already spaced from the other writes, waits
+  without it (#1867). Posts that create a
   comment, a review or an inline comment are still not repeated on a 5xx, since they may have
   landed. A summary edit that still fails no longer posts a second summary comment while the
   first is there for the bot to edit (a new one is still posted when GitHub says the comment is
