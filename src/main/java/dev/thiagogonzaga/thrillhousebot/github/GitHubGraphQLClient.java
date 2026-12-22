@@ -52,11 +52,12 @@ public interface GitHubGraphQLClient {
    * #1799), which may have run the operation, so the caller decides whether that is safe; the one
    * endpoint serves queries and mutations alike. A query is. So is {@code resolveReviewThread}: it
    * sets a state, so a repeat after a first attempt that landed sets the same state again and
-   * creates nothing; the caller reads the answer's {@code isResolved} either way. A mutation that
-   * creates content, such as {@code addPullRequestReviewThread}, must not come through here: it
-   * runs {@link #executeOnce} inside {@link GitHubWriteRetry#call(String, String,
-   * java.util.function.Function)}, which does not repeat a 5xx. {@code minimizeComment} runs inside
-   * {@link GitHubWriteRetry#callIdempotent}, for its throttle backoff and pacing.
+   * creates nothing; the caller reads the answer's {@code isResolved} either way. The same holds
+   * for the one repeat on a fresh connection when GitHub closed the pooled one before answering
+   * (#1851). A mutation that creates content, such as {@code addPullRequestReviewThread}, must not
+   * come through here: it runs {@link #executeOnce} inside {@link GitHubWriteRetry#call(String,
+   * String, java.util.function.Function)}, which does not repeat a 5xx. {@code minimizeComment}
+   * runs inside {@link GitHubWriteRetry#callIdempotent}, for its throttle backoff and pacing.
    */
   default JsonNode execute(String auth, GraphQLRequest request) {
     return GitHubIdempotentRetry.DEFAULT.retrying(
