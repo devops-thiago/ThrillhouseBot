@@ -15,9 +15,13 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
+import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -49,9 +53,20 @@ import org.slf4j.LoggerFactory;
  *
  * Throttles are not this class's concern: a 403 or 429 is left to whatever the wrapped call does
  * with it ({@link GitHubTokenRefresh#retrying}, or {@link GitHubWriteRetry}), and so is a rejected
- * credential. Nor is a timeout or a reset connection repeated: it surfaces as a {@code
- * ProcessingException}, and a call that stalled for the whole request timeout once would hold the
- * review that long again. A 4xx is never repeated here.
+ * credential. Nor is a timeout repeated: it surfaces as a {@code ProcessingException}, and a call
+ * that stalled for the whole request timeout once would hold the review that long again. A 4xx is
+ * never repeated here.
+ *
+ * <h2>A connection GitHub closed</h2>
+ *
+ * The REST client keeps a connection open between calls, and GitHub may close it while it waits in
+ * the pool. The next call sent on it fails at once with {@code Connection was closed} and no answer
+ * (#1851). Such a call is sent once more, at once, on a fresh connection ({@link
+ * #closedConnectionRepeat}), for the calls above and nowhere else: a content-creating write may
+ * have reached GitHub before the connection went. The repeat is an attempt like any other and needs
+ * the review's budget open, though it waits for nothing. A close that came only after the send had
+ * been quiet for {@link GitHubRestClientOptions#silenceLimit()} may be the client's own, ending a
+ * stall, and is not repeated.
  *
  * <h2>Bounds</h2>
  *
@@ -71,17 +86,32 @@ final class GitHubIdempotentRetry {
   /** The wait between attempts when GitHub names none: this, times the attempt just made. */
   static final Duration FALLBACK_DELAY = Duration.ofSeconds(5);
 
+  /**
+   * The message of the failure a call gets when its connection closed before any answer: Vert.x's
+   * {@code HttpClosedException}, which the REST client hands back as the message of an {@link
+   * IOException} inside a {@link ProcessingException}.
+   */
+  static final String CONNECTION_CLOSED = "Connection was closed";
+
   /** The instance production uses: real sleeping, the process-wide credential seam. */
   static final GitHubIdempotentRetry DEFAULT =
       new GitHubIdempotentRetry(delay -> Thread.sleep(delay.toMillis()), GitHubTokenRefresh.SHARED);
 
   private final GitHubWriteRetry.Sleeper sleeper;
   private final GitHubTokenRefresh credentials;
+  private final Supplier<Instant> clock;
 
   /** A retry over {@code credentials}, waiting through {@code sleeper}; the seam the tests use. */
   GitHubIdempotentRetry(GitHubWriteRetry.Sleeper sleeper, GitHubTokenRefresh credentials) {
+    this(sleeper, credentials, Instant::now);
+  }
+
+  /** The same, timing each attempt by {@code clock}. */
+  GitHubIdempotentRetry(
+      GitHubWriteRetry.Sleeper sleeper, GitHubTokenRefresh credentials, Supplier<Instant> clock) {
     this.sleeper = sleeper;
     this.credentials = credentials;
+    this.clock = clock;
   }
 
   /**
@@ -91,15 +121,46 @@ final class GitHubIdempotentRetry {
    * @param operation what is being read, for the log — never credentials or content
    */
   <T> T retrying(String operation, String auth, Function<String, T> call) {
-    return call(operation, () -> credentials.retrying(operation, auth, call));
+    // When the last send began: a throttle wait or a credential swap before it is not the
+    // connection's quiet time.
+    var sent = new AtomicReference<>(Instant.MIN);
+    return call(
+        operation,
+        () ->
+            credentials.retrying(
+                operation,
+                auth,
+                credential -> {
+                  sent.set(clock.get());
+                  return call.apply(credential);
+                }),
+        sent::get);
   }
 
-  /** Runs {@code attempt}, repeating it on a transient server error within the bounds above. */
+  /**
+   * Runs {@code attempt}, repeating it on a transient server error, or once on a connection GitHub
+   * closed, within the bounds above.
+   */
   <T> T call(String operation, Supplier<T> attempt) {
+    return call(operation, attempt, () -> Instant.MIN);
+  }
+
+  /** The same, timing a closed connection from {@code lastSend} when it falls in the attempt. */
+  private <T> T call(String operation, Supplier<T> attempt, Supplier<Instant> lastSend) {
     var attempts = 1;
+    var mayReconnect = true;
     while (true) {
+      var started = clock.get();
       try {
         return attempt.get();
+      } catch (ProcessingException e) {
+        var send = lastSend.get();
+        var took = Duration.between(send.isAfter(started) ? send : started, clock.get());
+        if (!mayReconnect || !closedConnectionRepeat(operation, e, took, attempts)) {
+          throw e;
+        }
+        mayReconnect = false;
+        attempts++;
       } catch (WebApplicationException e) {
         var delay = serverErrorDelay(operation, e, attempts).orElseThrow(() -> e);
         try {
@@ -157,6 +218,42 @@ final class GitHubIdempotentRetry {
         GitHubWriteRetry.MAX_ATTEMPTS,
         diagnostics);
     return Optional.of(delay);
+  }
+
+  /**
+   * Whether to send {@code failure}'s call once more, at once, on a fresh connection: GitHub closed
+   * the connection before any answer, sooner than {@link GitHubRestClientOptions#silenceLimit()}
+   * after the request was sent (after the attempt began when no send time is known), the calling
+   * thread may repeat a call ({@link GitHubWriteBudget#withoutServerErrorWaits}), and neither the
+   * attempts nor the review's budget are spent. The caller repeats it at most once per call.
+   *
+   * @param took how long the failed request ran from its send, or from the attempt's start when no
+   *     send time is known
+   */
+  static boolean closedConnectionRepeat(
+      String operation, ProcessingException failure, Duration took, int attempt) {
+    if (!closedBeforeAnswer(failure)
+        || took.compareTo(GitHubRestClientOptions.silenceLimit()) >= 0
+        || !GitHubWriteBudget.serverErrorWaitsAllowed()
+        || attempt >= GitHubWriteRetry.MAX_ATTEMPTS
+        || !GitHubWriteBudget.admits(operation, Duration.ZERO)) {
+      return false;
+    }
+    log.warn(
+        "GitHub closed the connection {} was sent on before answering — sending it again on a"
+            + " fresh connection (attempt {} of {})",
+        operation,
+        attempt + 1,
+        GitHubWriteRetry.MAX_ATTEMPTS);
+    return true;
+  }
+
+  /** The failure the REST client raises when the connection closed before any answer came. */
+  private static boolean closedBeforeAnswer(ProcessingException failure) {
+    var cause = failure.getCause();
+    return cause != null
+        && cause.getClass() == IOException.class
+        && CONNECTION_CLOSED.equals(cause.getMessage());
   }
 
   /** The whole seconds {@code Retry-After} names, never negative; empty when it names none. */
