@@ -1466,13 +1466,43 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void withoutAnOpenFindingOnRecordTheGeneralAcknowledgementStands() {
+  void withoutAnOpenOrNamedClosedFindingOnRecordTheGeneralAcknowledgementStands() {
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved src/Other.java:99 — Unrelated",
+            storedFinding("src/A.java", 10, "SQL injection", "resolved"));
+
+    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+  }
+
+  @Test
+  void aDirectiveNamingOnlyANonOpenFindingListsItWithItsStatusInsteadOfTheGeneralAck() {
     var ack =
         ackFor(
             "@thrillhousebot resolved src/A.java:10 — SQL injection",
             storedFinding("src/A.java", 10, "SQL injection", "resolved"));
 
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+    assertEquals(
+        """
+        Named by a `resolved` directive, but no longer open on record:
+
+        - `src/A.java:10` — SQL injection (`resolved`)""",
+        ack);
+  }
+
+  @Test
+  void aDeclineDirectiveNamingOnlyANonOpenFindingListsItUnderDeclinedNonOpenHeading() {
+    var ack =
+        ackFor(
+            "@thrillhousebot declined src/A.java:10 — SQL injection\nBy design.",
+            storedFinding("src/A.java", 10, "SQL injection", "justified"));
+
+    assertEquals(
+        """
+        Named by a `declined` directive, but no longer open on record:
+
+        - `src/A.java:10` — SQL injection (`justified`)""",
+        ack);
   }
 
   @Test
@@ -1869,7 +1899,7 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void mixedDirectiveWithoutAnOpenFindingOnRecordFallsBackToMixedAck() {
+  void mixedDirectiveWithoutAnOpenOrNamedClosedFindingOnRecordFallsBackToMixedAck() {
     var ack =
         ackFor(
             """
@@ -1877,9 +1907,33 @@ class MaintainerReplyServiceTest {
             @thrillhousebot declined `src/B.java:20` — Missing null check
             Accepted risk.
             """,
-            storedFinding("src/A.java", 10, "SQL injection", "resolved"));
+            storedFinding("src/C.java", 30, "Unrelated", "resolved"));
 
     assertEquals(MaintainerReplyService.MIXED_DIRECTIVE_ACK, ack);
+  }
+
+  @Test
+  void mixedDirectiveNamingOnlyNonOpenFindingsListsEachUnderItsVerbInsteadOfMixedFallback() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            @thrillhousebot declined `src/B.java:20` — Missing null check
+            Accepted risk.
+            """,
+            storedFinding("src/A.java", 10, "SQL injection", "resolved"),
+            storedFinding("src/B.java", 20, "Missing null check", "justified"));
+
+    assertEquals(
+        """
+        Named by a `resolved` directive, but no longer open on record:
+
+        - `src/A.java:10` — SQL injection (`resolved`)
+
+        Named by a `declined` directive, but no longer open on record:
+
+        - `src/B.java:20` — Missing null check (`justified`)""",
+        ack);
   }
 
   @Test
