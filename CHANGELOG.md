@@ -105,6 +105,10 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **The documented way back to an earlier release no longer blocks the next upgrade**: the operations
+  guide restored the backup over the migrated database, which kept the tables the newer release had
+  added. The earlier release ran, but the next upgrade stopped with `relation … already exists`. The
+  new [upgrade guide](docs/UPGRADING.md) restores into an empty database. (Refs #1376)
 - **The startup warning about ignored per-model variables names the variable that works** (#1871):
   the bot chose between one and two underscores in `THRILLHOUSEBOT_AI_MODELS_…` from the characters
   of the model name, but the configuration library chooses from whether the key is quoted. For a
