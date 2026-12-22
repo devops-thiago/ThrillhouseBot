@@ -104,7 +104,7 @@ final class GitHubTokenRefresh {
 
   /**
    * Longest wait GitHub may name; a longer one fails the read at once. It is checked before the
-   * jitter is added, so the wait served can pass it by less than {@link #MAX_NAMED_JITTER}.
+   * jitter is added, so the wait served can pass it by less than {@link #MAX_WAIT_JITTER}.
    */
   static final long MAX_DELAY_SECONDS = 30;
 
@@ -113,11 +113,11 @@ final class GitHubTokenRefresh {
   /** The first fallback wait; each later one doubles it. */
   static final Duration BASE_BACKOFF = Duration.ofSeconds(1);
 
-  /** The most added to a wait GitHub named, however long it is. */
-  private static final Duration MAX_NAMED_JITTER = Duration.ofSeconds(1);
+  /** The most {@link #jittered} adds to a wait, however long it is. */
+  private static final Duration MAX_WAIT_JITTER = Duration.ofSeconds(1);
 
-  /** The jitter on a named wait is at most the wait divided by this: 20 percent of it. */
-  private static final int NAMED_JITTER_DIVISOR = 5;
+  /** The jitter on a wait is at most the wait divided by this: 20 percent of it. */
+  private static final int WAIT_JITTER_DIVISOR = 5;
 
   private final AtomicReference<Source> source = new AtomicReference<>(NONE);
   private final GitHubWriteRetry.Sleeper sleeper;
@@ -298,7 +298,7 @@ final class GitHubTokenRefresh {
       }
       return Optional.empty();
     }
-    var delay = named ? jittered(wait) : wait;
+    var delay = named ? jittered(wait, jitter) : wait;
     if (!GitHubWriteBudget.admits(operation, delay)) {
       if (log.isWarnEnabled()) {
         log.warn(
@@ -320,12 +320,14 @@ final class GitHubTokenRefresh {
 
   /**
    * {@code wait} with a jitter on top, below the smaller of 20 percent of it and {@link
-   * #MAX_NAMED_JITTER} (#1848). The wait is at least {@link #BASE_BACKOFF}, so the bound handed to
-   * the generator, which refuses zero, is never below 200 milliseconds.
+   * #MAX_WAIT_JITTER}: for a throttle wait GitHub named (#1848), and for the wait {@link
+   * GitHubIdempotentRetry} serves on a server error (#1867). A wait too short to have a jitter of a
+   * millisecond, such as the zero of a {@code Retry-After: 0} on a server error, is returned as it
+   * is, since the generator refuses a bound of zero.
    */
-  private Duration jittered(Duration wait) {
-    var bound = Math.min(wait.toMillis() / NAMED_JITTER_DIVISOR, MAX_NAMED_JITTER.toMillis());
-    return wait.plusMillis(jitter.applyAsLong(bound));
+  static Duration jittered(Duration wait, LongUnaryOperator jitter) {
+    var bound = Math.min(wait.toMillis() / WAIT_JITTER_DIVISOR, MAX_WAIT_JITTER.toMillis());
+    return bound == 0 ? wait : wait.plusMillis(jitter.applyAsLong(bound));
   }
 
   private Duration backoff(int attempt) {
