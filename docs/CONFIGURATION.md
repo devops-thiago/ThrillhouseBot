@@ -55,7 +55,7 @@ These variables set Quarkus and LangChain4j keys rather than a `thrillhousebot.*
 
 ## `thrillhousebot.ai.models.<model>`
 
-Model-specific settings, keyed by the model name (the `AI_MODEL` value). Only the active model's entry is read, so you can keep entries for several models and switch `AI_MODEL` freely. Quote a model name that contains `.` or `/` (`thrillhousebot.ai.models."gpt-5.5".max-input-tokens`). From the environment, hyphen-only names use underscores (`THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000`) and dotted names the quoted form (`THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000`); either needs an empty `max-input-tokens=` line for that model in `application.properties`, which ships one for the models it knows. See [Per-model AI settings](https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings).
+Model-specific settings, keyed by the model name (the `AI_MODEL` value). Only the active model's entry is read, so you can keep entries for several models and switch `AI_MODEL` freely. Quote a model name that contains `.`, `/` or `:` (`thrillhousebot.ai.models."gpt-5.5".max-input-tokens`). The environment variable follows how the key is written: a quoted name takes two underscores on each side (`THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000`) and an unquoted one takes one (`THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000`). Either needs an empty `max-input-tokens=` line for that model in `application.properties`, which ships one for the models it knows. See [Per-model AI settings](https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings).
 
 | Variable | Description | Type | Default |
 |---|---|---|---|

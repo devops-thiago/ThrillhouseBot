@@ -1669,13 +1669,13 @@ public interface ThrillhouseConfig {
     /**
      * Model-specific settings, keyed by the model name (the {@code AI_MODEL} value). Only the
      * active model's entry is read, so you can keep entries for several models and switch {@code
-     * AI_MODEL} freely. Quote a model name that contains {@code .} or {@code /} ({@code
-     * thrillhousebot.ai.models."gpt-5.5".max-input-tokens}). From the environment, hyphen-only
-     * names use underscores ({@code
-     * THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000}) and dotted names the
-     * quoted form ({@code THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000}); either
-     * needs an empty {@code max-input-tokens=} line for that model in {@code
-     * application.properties}, which ships one for the models it knows. See <a
+     * AI_MODEL} freely. Quote a model name that contains {@code .}, {@code /} or {@code :} ({@code
+     * thrillhousebot.ai.models."gpt-5.5".max-input-tokens}). The environment variable follows how
+     * the key is written: a quoted name takes two underscores on each side ({@code
+     * THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000}) and an unquoted one takes one
+     * ({@code THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000}). Either needs an
+     * empty {@code max-input-tokens=} line for that model in {@code application.properties}, which
+     * ships one for the models it knows. See <a
      * href="https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings">Per-model AI
      * settings</a>.
      *

@@ -123,13 +123,13 @@ class BotNameSpellingTest {
   private static final List<Kept> UPPER_CASING_HELPERS =
       List.of(
           new Kept(
-              "config/StartupConfigValidator.java",
-              "modelEnvPrefix",
+              "config/ModelEnvCheck.java",
+              "inVariable",
               "a model's name in an environment variable"),
           new Kept(
-              "config/StartupConfigValidator.java",
+              "config/ModelEnvCheck.java",
               "separatorInsensitive",
-              "a setting's value compared without case or separators"),
+              "a variable's name compared without case or separators"),
           new Kept("review/CiFailureCitations.java", "folded", "a test name compared without case"),
           new Kept(
               "review/OverviewScreen.java",
