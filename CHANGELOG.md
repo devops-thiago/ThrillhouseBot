@@ -84,6 +84,14 @@ Check these before you upgrade an existing installation:
   are single-use across replicas. Expired rows are purged every 15 minutes. Running more than one
   replica is still not supported (the other state stays in memory).
 
+- **A startup warning when the input budget is too small for the review prompt** (#1852): a model
+  with a 128k input window, `REVIEW_OUTPUT_BUFFER_TOKENS=96000` and the default safety margin keeps
+  19,200 tokens per call, and reviews on it skipped files or the whole review call with only a log
+  line per review to say why. The bot now measures its fixed review prompt at startup and logs one
+  warning per model that can run the review call when the prompt, plus the share of the budget that
+  previous findings and the description may take, leaves nothing for the diff. The warning names the
+  model, both sizes and the settings to change. It never stops the start.
+
 ### Changed
 
 - **The bot runs on Quarkus 4** (#1697): the platform moves from 3.40 to 4.0.2, with Quarkus

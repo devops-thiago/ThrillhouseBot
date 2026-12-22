@@ -54,6 +54,9 @@ import org.slf4j.LoggerFactory;
  * Quarkus's test launch mode is {@code http} accepted, and only on a loopback host, where the test
  * stubs listen. Every {@code GITHUB_BOT_LOGINS} entry must be shaped like a GitHub login ({@link
  * BotLoginCheck}).
+ *
+ * <p>Whether the input budget holds the review prompt is a warning of its own, given after this
+ * check passed: {@code review/PromptBudgetCheck}.
  */
 @ApplicationScoped
 public class StartupConfigValidator {
@@ -1162,7 +1165,7 @@ public class StartupConfigValidator {
    * "qwen/qwen3-32b"}) maps with a doubled underscore either side of the key; a hyphen-only key
    * ({@code deepseek-v4-pro}) maps with single ones.
    */
-  static String modelEnvPrefix(String model) {
+  public static String modelEnvPrefix(String model) {
     var upper = model.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "_");
     return model.indexOf('.') >= 0 || model.indexOf('/') >= 0
         ? MODEL_ENV_PREFIX + "_" + upper + "__"
