@@ -53,7 +53,7 @@ class GitHubClosedConnectionRetryTest {
   private final GitHubTokenRefresh credentials = new GitHubTokenRefresh();
 
   private final GitHubIdempotentRetry reads =
-      new GitHubIdempotentRetry(slept::add, credentials, () -> now);
+      new GitHubIdempotentRetry(slept::add, credentials, () -> now, _ -> 0L);
 
   private final GitHubWriteRetry writes =
       new GitHubWriteRetry(slept::add, () -> now, GitHubWritePacer.NONE, credentials);
@@ -165,7 +165,8 @@ class GitHubClosedConnectionRetryTest {
         new GitHubIdempotentRetry(
             slept::add,
             new GitHubTokenRefresh(delay -> now = now.plus(delay), () -> now, _ -> 0L),
-            () -> now);
+            () -> now,
+            _ -> 0L);
     var throttle =
         new WebApplicationException(
             Response.status(403)
