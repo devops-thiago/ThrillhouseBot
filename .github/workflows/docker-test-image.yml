@@ -167,13 +167,14 @@ jobs:
           java-version: "25"
           distribution: "temurin"
 
-      - id: m2
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restores the cache the test job on main writes, and saves none of its own: the repository is
+      # at its 10 GB cache limit.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2
-          key: ${{ runner.os }}-m2-package-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          key: ${{ runner.os }}-m2-test-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-m2-package-
+            ${{ runner.os }}-m2-test-
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -198,11 +199,6 @@ jobs:
           name: test-jvm-app
           path: target/quarkus-app/
           retention-days: 1
-      - if: ${{ success() && inputs.pr_number == '' && steps.m2.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2
-          key: ${{ steps.m2.outputs.cache-primary-key }}
 
   # Builds the image from the selected commit's Dockerfile and tree, into an OCI archive. The
   # Dockerfile's RUN steps are that commit's code, so this job holds a read-only token and no
