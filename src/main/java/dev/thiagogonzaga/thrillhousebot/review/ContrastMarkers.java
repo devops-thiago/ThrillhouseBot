@@ -100,15 +100,16 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
               WORD_START
                   + "(?:"
                   + words(
-                          "(?<verb>contradi(?:z|zem|zer|zendo|sse)|contrariando|contraria)",
+                          "(?<verb>contradi(?:z(?:em|er|erem|endo|ia|iam)?|sse|sseram)"
+                              + "|contraria(?:m|r|rem|ndo|va|vam|ram)?|contrariou)",
                           "em contraste com",
                           "opost[oa]s? a")
                       .pattern()
                   + "|"
                   + anyOf(
-                      "difere|diferem|diferir|diferindo|diferiu",
+                      "difer(?:em?|ir|irem|indo|iam?|iu|iram)",
                       "diferentes?|diferentemente",
-                      "diverge|divergem|divergir|divergindo|divergiu",
+                      "diverg(?:em?|ir|irem|indo|iam?|iu|iram)",
                       "o inverso|o (?:exato )?oposto")
                   + SPACE
                   + "(?:de"
@@ -125,11 +126,11 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
           words(
               "não|nunca|jamais|nem|sem|nada|nenhuma?|ninguém",
               "pouco|mal|dificilmente|raramente",
-              "evita(?:m|r|ndo|va|ram)?|evitou",
-              "impede(?:m)?|impedir|impedindo|impediu|impediram",
-              "deixa(?:m|r|ndo|ram)?|deixou",
-              "cessa(?:m|r|ndo|va|ram)?|cessou",
-              "para de|param de|parar de|parando de|parou de|pararam de"),
+              "evita(?:m|r|rem|ndo|va|vam|ram)?|evitou",
+              "imped(?:em?|ir|irem|indo|iam?|iu|iram)",
+              "deixa(?:m|r|rem|ndo|va|vam|ram)?|deixou",
+              "cessa(?:m|r|rem|ndo|va|vam|ram)?|cessou",
+              "(?:para(?:m|r|rem|ndo|va|vam|ram)?|parou) de"),
           words("(?:tudo )?(?:o|aquilo) que|tudo que|qualquer coisa que"),
           PurposeConformity.PORTUGUESE_GENERIC_HEADS);
 
