@@ -316,6 +316,9 @@ class PromptBudgetCheckTest {
 
     var shared = Boot.with(and(routed, "AI_FALLBACK_MODEL", "small-model")).warnings();
     assertEquals(2, shared.size(), shared.toString());
+
+    var blank = Boot.with(and(routed, "AI_FALLBACK_MODEL", " ")).warnings();
+    assertEquals(2, blank.size(), "a blank fallback is none: " + blank);
   }
 
   @Test
