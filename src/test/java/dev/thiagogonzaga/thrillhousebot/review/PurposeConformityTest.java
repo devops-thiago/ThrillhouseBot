@@ -806,6 +806,7 @@ class PurposeConformityTest {
         "en|It implements the fee, which contradicts the `cap` the PR description states.",
         "en|It implements the fee, which not only differs from what the PR description states.",
         "en|It no longer adds the cap in contrast to what the issue asks.",
+        "en|It implements the fee, which contradicts the requirements which the issue lists.",
         "pt|Implementa a taxa, que difere do que a descrição do PR afirma.",
         "pt|Implementa a taxa, que difere da regra que a issue pede.",
         "pt|Implementa a taxa, que difere\u00A0de como a issue pede.",
