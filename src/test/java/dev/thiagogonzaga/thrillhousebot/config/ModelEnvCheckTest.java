@@ -240,6 +240,38 @@ class ModelEnvCheckTest {
     assertTrue(reported(warnings(config, env, "deepseek-chat"), GLM_SEED));
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "THRILLHOUSEBOT_AI_MODELS__DEEPSEEK_V4_PRO__SEED, false",
+    "THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_SEED, true"
+  })
+  void checksAVariableThatOnlyADotEnvFileSets(
+      String variable, boolean takesEffect, @TempDir Path directory) throws IOException {
+    var model = "deepseek-v4-pro";
+    var config =
+        config(Key.UNQUOTED.stub(model), Map.of(), dotEnv(directory, variable + "=918273"));
+
+    var warnings = warnings(config, Map.of(), model);
+
+    assertEquals(takesEffect, read(config, model, SEED).isPresent());
+    assertEquals(takesEffect, warnings.isEmpty(), warnings.toString());
+    if (!takesEffect) {
+      assertEquals(single(model, SEED), namedVariable(warnings.getFirst()));
+      assertFalse(warnings.toString().contains("918273"), warnings.toString());
+    }
+  }
+
+  @Test
+  void reportsAVariableSetInTheEnvironmentAndADotEnvFileOnce(@TempDir Path directory)
+      throws IOException {
+    var variable = twofold("deepseek-v4-pro", SEED);
+    var env = Map.of(variable, "11");
+    var config =
+        config(Key.UNQUOTED.stub("deepseek-v4-pro"), env, dotEnv(directory, variable + "=22"));
+
+    assertEquals(1, warnings(config, env, "deepseek-v4-pro").size());
+  }
+
   /** What SmallRye loads from a real .env file with that line. */
   private static ConfigSource[] dotEnv(Path directory, String line) throws IOException {
     var file = Files.writeString(directory.resolve(".env"), line + System.lineSeparator());

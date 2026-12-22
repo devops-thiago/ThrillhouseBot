@@ -88,11 +88,17 @@ final class ModelEnvCheck {
    *
    * @param mapped the models the configuration maps, those made from a variable included
    * @param inUse the models the bot is told to call
+   * @param environment the process environment; variables in a .env file are read from {@code
+   *     config}
    */
   static List<String> warnings(
       Config config, Set<String> mapped, Set<String> inUse, Map<String, String> environment) {
     var variables =
-        environment.keySet().stream().filter(name -> name.startsWith(VARIABLES)).sorted().toList();
+        Stream.concat(environment.keySet().stream(), variablesInSources(config))
+            .filter(name -> name.startsWith(VARIABLES))
+            .distinct()
+            .sorted()
+            .toList();
     if (variables.isEmpty()) {
       return List.of();
     }
@@ -178,6 +184,13 @@ final class ModelEnvCheck {
             })
         .sorted()
         .toList();
+  }
+
+  /** The names the environment sources hold; a .env file is one the process does not see. */
+  private static Stream<String> variablesInSources(Config config) {
+    return StreamSupport.stream(config.getConfigSources().spliterator(), false)
+        .filter(EnvConfigSource.class::isInstance)
+        .flatMap(source -> literalNames(source).stream());
   }
 
   /** The names written in the sources, without their profile. */
