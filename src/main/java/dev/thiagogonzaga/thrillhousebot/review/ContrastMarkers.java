@@ -126,9 +126,10 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
               "não|nunca|jamais|nem|sem|nada|nenhuma?|ninguém",
               "pouco|mal|dificilmente|raramente",
               "evita(?:m|r|ndo|va|ram)?|evitou",
-              "impede(?:m)?|impedir|impedindo|impediu",
+              "impede(?:m)?|impedir|impedindo|impediu|impediram",
               "deixa(?:m|r|ndo|ram)?|deixou",
-              "para de|param de|parar de|parou de"),
+              "cessa(?:m|r|ndo|va|ram)?|cessou",
+              "para de|param de|parar de|parando de|parou de|pararam de"),
           words("(?:tudo )?(?:o|aquilo) que|tudo que|qualquer coisa que"),
           PurposeConformity.PORTUGUESE_GENERIC_HEADS);
 

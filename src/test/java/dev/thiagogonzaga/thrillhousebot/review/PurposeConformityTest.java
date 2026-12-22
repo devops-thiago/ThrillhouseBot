@@ -917,6 +917,10 @@ class PurposeConformityTest {
         "en|It makes the caps cease contradicting what the issue asks.",
         "en|The fee is ceasing to contradict what the issue asks.",
         "en|Nobody deviates from what the issue asks.",
+        "pt|A taxa cessa de contradizer o que a issue pede.",
+        "pt|As taxas cessaram de contradizer o que a issue pede.",
+        "pt|Os limites impediram a taxa de contradizer o que a issue pede.",
+        "pt|As taxas pararam de contradizer o que a issue pede.",
         "en|It saves the caller from deviating from what the issue asks.",
         "en|It saves the caller from contradicting what the issue asks."
       })
