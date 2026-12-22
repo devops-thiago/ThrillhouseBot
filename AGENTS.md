@@ -94,12 +94,12 @@ same diff.
 
 ## Workflow and release checks
 
-- `scripts/workflows/policy.test.mjs` holds the workflows to their rules: actions pinned to one
-  full commit SHA each, no Maven cache restored through a prefix every job shares, no cache saved
-  from a pull request (CI and the test-image workflow), the test-image job with registry access
-  running no build, `docs.yml` building only its own ref, and the release workflow working by
-  digest inside the `release` environment. Change the workflow and the rule together, and say
-  why in the pull request.
+- `scripts/workflows/policy.test.mjs` holds the workflows to their rules: actions pinned to one full
+  commit SHA each, no Maven cache restored through a prefix every job shares or that no CI job on
+  `main` saves, no cache saved from a pull request (CI and the test-image workflow), the
+  test-image job with registry access running no build, `docs.yml` building only its own ref, and
+  the release workflow working by digest inside the `release` environment. Change the workflow and
+  the rule together, and say why in the pull request.
 - `scripts/release/check-tag.mjs` decides whether a tag may be released: `vX.Y.Z`, a signed
   annotated tag from an account in `RELEASE_TAG_SIGNERS`, on `main`, matching `pom.xml`. The
   release workflow runs the copy on `main`, never the tag's, and its `verify` job builds
