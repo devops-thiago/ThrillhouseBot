@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
@@ -14,15 +15,20 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongUnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.random.RandomGenerator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Covers the throttle repeat that {@link GitHubTokenRefresh#retrying} makes for reads (#25). The
  * bounds are written out as literals, so the tests pin them rather than restate the constants: four
- * attempts, a 30-second ceiling on one wait and a one-second first fallback that doubles.
+ * attempts, a 30-second ceiling on the wait GitHub names, a jitter on top of it of at most a fifth
+ * of the wait and one second (#1848), and a one-second first fallback that doubles.
  */
 class GitHubTokenRefreshBackoffTest {
 
@@ -35,14 +41,18 @@ class GitHubTokenRefreshBackoffTest {
   private final List<Duration> slept = new ArrayList<>();
   private final List<Long> jitterBounds = new ArrayList<>();
   private final List<String> credentials = new ArrayList<>();
-  private final GitHubTokenRefresh refresh =
-      new GitHubTokenRefresh(
-          slept::add,
-          () -> NOW,
-          bound -> {
-            jitterBounds.add(bound);
-            return 0L;
-          });
+  private final GitHubTokenRefresh refresh = refreshDrawing(_ -> 0L);
+
+  /** A seam that records its waits and the bound of each jitter {@code draw} answers. */
+  private GitHubTokenRefresh refreshDrawing(LongUnaryOperator draw) {
+    return new GitHubTokenRefresh(
+        slept::add,
+        () -> NOW,
+        bound -> {
+          jitterBounds.add(bound);
+          return draw.applyAsLong(bound);
+        });
+  }
 
   private static WebApplicationException failure(int status, String body, String... headers) {
     var builder = Response.status(status);
@@ -122,7 +132,7 @@ class GitHubTokenRefreshBackoffTest {
     assertEquals("read", result);
     assertEquals(2, calls.get());
     assertEquals(List.of(Duration.ofSeconds(12)), slept);
-    assertEquals(List.of(), jitterBounds);
+    assertEquals(List.of(1000L), jitterBounds);
   }
 
   @Test
@@ -171,6 +181,7 @@ class GitHubTokenRefreshBackoffTest {
                 }));
 
     assertEquals(1, calls.get());
+    assertEquals(List.of(), jitterBounds);
     assertEquals(List.of(), slept);
   }
 
@@ -200,11 +211,16 @@ class GitHubTokenRefreshBackoffTest {
   }
 
   private List<Duration> waitsBeforeTheRepeatOf(WebApplicationException refusal) {
+    return waitsBeforeTheRepeatOf(refresh, refusal);
+  }
+
+  private List<Duration> waitsBeforeTheRepeatOf(
+      GitHubTokenRefresh waiting, WebApplicationException refusal) {
     var calls = new AtomicInteger();
-    read(
+    waiting.retrying(
         "a PR read",
         DEAD,
-        () -> {
+        _ -> {
           if (calls.incrementAndGet() == 1) {
             throw refusal;
           }
@@ -264,6 +280,100 @@ class GitHubTokenRefreshBackoffTest {
         List.of(Duration.ofSeconds(1)), waitsBeforeTheRepeatOf(throttled("Retry-After", "0")));
   }
 
+  @ParameterizedTest(name = "Retry-After: {0} waits at most {1} ms")
+  @CsvSource({
+    "0, 1199",
+    "1, 1199",
+    "2, 2399",
+    "4, 4799",
+    "5, 5999",
+    "12, 12999",
+    "29, 29999",
+    "30, 30999"
+  })
+  void aNamedWaitIsLengthenedByAtMostAFifthAndOneSecond(String retryAfter, long longestMillis) {
+    var highest = refreshDrawing(bound -> bound - 1);
+
+    assertEquals(
+        List.of(Duration.ofMillis(longestMillis)),
+        waitsBeforeTheRepeatOf(highest, throttled("Retry-After", retryAfter)));
+  }
+
+  @ParameterizedTest(name = "Retry-After: {0} waits no less")
+  @ValueSource(longs = {1, 2, 29, 30})
+  void aNamedWaitIsNeverServedShort(long retryAfter) {
+    assertEquals(
+        List.of(Duration.ofSeconds(retryAfter)),
+        waitsBeforeTheRepeatOf(throttled("Retry-After", Long.toString(retryAfter))));
+    assertEquals(1, jitterBounds.size(), "the wait was jittered, by a draw of zero");
+  }
+
+  @Test
+  void twoReadsGivenTheSameRetryAfterComeBackApart() {
+    var draws = List.of(150L, 900L).iterator();
+    var concurrent = refreshDrawing(_ -> draws.next());
+
+    waitsBeforeTheRepeatOf(concurrent, throttled("Retry-After", "12"));
+    waitsBeforeTheRepeatOf(concurrent, throttled("Retry-After", "12"));
+
+    assertEquals(List.of(Duration.ofMillis(12_150), Duration.ofMillis(12_900)), slept);
+  }
+
+  @Test
+  void theResetOfASpentWindowIsJitteredToo() {
+    var refusal =
+        failure(
+            403,
+            "{\"message\":\"API rate limit exceeded\"}",
+            "x-ratelimit-remaining",
+            "0",
+            "x-ratelimit-reset",
+            Long.toString(NOW.plusSeconds(3).getEpochSecond()));
+
+    assertEquals(
+        List.of(Duration.ofMillis(3599)),
+        waitsBeforeTheRepeatOf(refreshDrawing(bound -> bound - 1), refusal));
+  }
+
+  @Test
+  void theJitteredWaitIsTheOneLogged() {
+    try (var log = CapturedLog.of(GitHubTokenRefresh.class)) {
+      waitsBeforeTheRepeatOf(refreshDrawing(_ -> 345L), throttled("Retry-After", "12"));
+
+      var warnings = log.at(Level.WARNING);
+      assertEquals(1, warnings.size(), warnings.toString());
+      assertTrue(
+          warnings.getFirst().contains("retrying in 12345ms (attempt 2 of 4)"),
+          warnings.getFirst());
+    }
+  }
+
+  @Test
+  void theJitteredWaitIsTheOneChargedToTheReviewsBudget() {
+    var refusal = throttled("Retry-After", "3");
+    var highest = refreshDrawing(bound -> bound - 1);
+    var calls = new AtomicInteger();
+
+    // The named seconds alone (3 + 3) stay under the ceiling and would admit a third wait.
+    GitHubWriteBudget.within(
+        "a review",
+        Duration.ofSeconds(7),
+        () ->
+            assertThrows(
+                WebApplicationException.class,
+                () ->
+                    highest.retrying(
+                        "a PR read",
+                        DEAD,
+                        _ -> {
+                          calls.incrementAndGet();
+                          throw refusal;
+                        })));
+
+    assertEquals(3, calls.get());
+    assertEquals(List.of(Duration.ofMillis(3599), Duration.ofMillis(3599)), slept);
+  }
+
   @Test
   void aThrottleThatNamesNoWaitBacksOffExponentiallyAndThenFails() {
     var calls = new AtomicInteger();
@@ -291,14 +401,7 @@ class GitHubTokenRefreshBackoffTest {
   @Test
   void jitterOnlyLengthensTheFallbackWithinItsDoubledBound() {
     var calls = new AtomicInteger();
-    var jittered =
-        new GitHubTokenRefresh(
-            slept::add,
-            () -> NOW,
-            bound -> {
-              jitterBounds.add(bound);
-              return bound - 1;
-            });
+    var jittered = refreshDrawing(bound -> bound - 1);
 
     assertThrows(
         WebApplicationException.class,

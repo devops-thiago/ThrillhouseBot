@@ -56,9 +56,11 @@ import org.slf4j.LoggerFactory;
  * number of times. It honours the wait GitHub names (a {@code Retry-After} or a reset instant) when
  * that wait is at most {@value #MAX_DELAY_SECONDS} seconds, and otherwise fails at once: a primary
  * window that reopens in an hour is not waited out inside a review (CHANGELOG, "A GitHub rate limit
- * no longer holds a review open"). Without any named wait it backs off exponentially with jitter.
- * Reads never take a {@link GitHubWritePacer} slot and never hold it for others, because the
- * secondary limit a read draws is not the content-creation limit the pacer spaces.
+ * no longer holds a review open"). A named wait is served with a small jitter on top, so reviews
+ * given the same one do not all come back at the same moment (#1848). Without any named wait it
+ * backs off exponentially with jitter. Reads never take a {@link GitHubWritePacer} slot and never
+ * hold it for others, because the secondary limit a read draws is not the content-creation limit
+ * the pacer spaces.
  *
  * <h2>Why the seam is a process-wide binding</h2>
  *
@@ -100,13 +102,22 @@ final class GitHubTokenRefresh {
   /** Total attempts a read makes, first included: one request and at most three repeats. */
   static final int MAX_ATTEMPTS = 4;
 
-  /** Longest wait a read will serve; a longer one named by GitHub fails the read at once. */
+  /**
+   * Longest wait GitHub may name; a longer one fails the read at once. It is checked before the
+   * jitter is added, so the wait served can pass it by less than {@link #MAX_NAMED_JITTER}.
+   */
   static final long MAX_DELAY_SECONDS = 30;
 
   static final Duration MAX_DELAY = Duration.ofSeconds(MAX_DELAY_SECONDS);
 
   /** The first fallback wait; each later one doubles it. */
   static final Duration BASE_BACKOFF = Duration.ofSeconds(1);
+
+  /** The most added to a wait GitHub named, however long it is. */
+  private static final Duration MAX_NAMED_JITTER = Duration.ofSeconds(1);
+
+  /** The jitter on a named wait is at most the wait divided by this: 20 percent of it. */
+  private static final int NAMED_JITTER_DIVISOR = 5;
 
   private final AtomicReference<Source> source = new AtomicReference<>(NONE);
   private final GitHubWriteRetry.Sleeper sleeper;
@@ -129,8 +140,8 @@ final class GitHubTokenRefresh {
   }
 
   /**
-   * The seam the tests run the backoff through: {@code jitter} returns a value in {@code [0,
-   * bound)} and the waits are recorded through {@code sleeper} rather than served.
+   * The seam the tests run the waits through: {@code jitter} returns a value in {@code [0, bound)}
+   * and the waits are recorded through {@code sleeper} rather than served.
    */
   GitHubTokenRefresh(
       GitHubWriteRetry.Sleeper sleeper, Supplier<Instant> clock, LongUnaryOperator jitter) {
@@ -235,9 +246,9 @@ final class GitHubTokenRefresh {
           throw e;
         }
         log.warn(
-            "GitHub throttled {} - retrying in {}s (attempt {} of {})",
+            "GitHub throttled {} - retrying in {}ms (attempt {} of {})",
             operation,
-            delay.get().toSeconds(),
+            delay.get().toMillis(),
             attempt + 1,
             MAX_ATTEMPTS);
         pause(e, delay.get());
@@ -249,10 +260,15 @@ final class GitHubTokenRefresh {
   /**
    * How long to wait before repeating a throttled read, or empty when the read must fail now:
    * because GitHub did not throttle it, because its attempts are spent, or because the wait GitHub
-   * named is longer than {@link #MAX_DELAY}. A wait GitHub named is honoured as it is, but never
+   * named is longer than {@link #MAX_DELAY}. A wait GitHub named is never cut short, nor served
    * below {@link #BASE_BACKOFF}, so a {@code Retry-After: 0} or a reset already past does not send
-   * the read straight back. A reset counts as named only for a spent window; a fallback is {@link
-   * #BASE_BACKOFF} doubled per attempt with up to the same again added as jitter.
+   * the read straight back, and it gets {@link #jittered a jitter on top}. A reset counts as named
+   * only for a spent window; a fallback is {@link #BASE_BACKOFF} doubled per attempt with up to the
+   * same again added as jitter.
+   *
+   * <p>{@link #MAX_DELAY} is compared with the named wait, not the jittered one. Cutting the
+   * jittered wait to the cap would leave none on a wait of exactly {@link #MAX_DELAY}, and the
+   * reads it was named to would come back together. The review's budget is charged the whole wait.
    */
   private Optional<Duration> throttleDelay(
       String operation, WebApplicationException failure, int attempt) {
@@ -270,23 +286,21 @@ final class GitHubTokenRefresh {
       }
       return Optional.empty();
     }
-    var named =
-        error.get().namesWhenToRetry()
-            ? error.get().retryDelay(attempt, clock.get())
-            : backoff(attempt);
-    var delay = named.compareTo(BASE_BACKOFF) < 0 ? BASE_BACKOFF : named;
-    if (delay.compareTo(MAX_DELAY) > 0) {
+    var named = error.get().namesWhenToRetry();
+    var wait = named ? namedWait(error.get(), attempt) : backoff(attempt);
+    if (wait.compareTo(MAX_DELAY) > 0) {
       if (log.isWarnEnabled()) {
         log.warn(
             "GitHub asked for a {}s wait on {}, longer than the {}s a read waits - the read fails"
                 + " now. {}",
-            delay.toSeconds(),
+            wait.toSeconds(),
             operation,
             MAX_DELAY_SECONDS,
             error.get().diagnostics());
       }
       return Optional.empty();
     }
+    var delay = named ? jittered(wait) : wait;
     if (!GitHubWriteBudget.admits(operation, delay)) {
       if (log.isWarnEnabled()) {
         log.warn(
@@ -298,6 +312,22 @@ final class GitHubTokenRefresh {
       return Optional.empty();
     }
     return Optional.of(delay);
+  }
+
+  /** The wait GitHub named, or {@link #BASE_BACKOFF} when that is longer. */
+  private Duration namedWait(GitHubApiError error, int attempt) {
+    var named = error.retryDelay(attempt, clock.get());
+    return named.compareTo(BASE_BACKOFF) < 0 ? BASE_BACKOFF : named;
+  }
+
+  /**
+   * {@code wait} with a jitter on top, below the smaller of 20 percent of it and {@link
+   * #MAX_NAMED_JITTER} (#1848). The wait is at least {@link #BASE_BACKOFF}, so the bound handed to
+   * the generator, which refuses zero, is never below 200 milliseconds.
+   */
+  private Duration jittered(Duration wait) {
+    var bound = Math.min(wait.toMillis() / NAMED_JITTER_DIVISOR, MAX_NAMED_JITTER.toMillis());
+    return wait.plusMillis(jitter.applyAsLong(bound));
   }
 
   private Duration backoff(int attempt) {
