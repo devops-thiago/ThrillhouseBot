@@ -208,7 +208,7 @@ class OlderRoundRecheckTest {
     var raw = ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             screened,
             priorRounds,
             ctx.inlineComments(),

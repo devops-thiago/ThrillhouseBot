@@ -313,7 +313,7 @@ class OpenThreadDuplicateGuardTest {
 
     assertSame(
         response,
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             response, List.of(closing, roundOne), threads, resolver, Map.of(), BOT));
   }
 
@@ -328,7 +328,7 @@ class OpenThreadDuplicateGuardTest {
 
     assertSame(
         response,
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             response, priors, threads, moved, Map.of(), BOT));
   }
 
@@ -366,16 +366,8 @@ class OpenThreadDuplicateGuardTest {
     assertSame(response, guard(response, List.of()));
     assertSame(
         response,
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
-            response, null, threads, resolver, Map.of(), BOT));
-    assertSame(
-        response,
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             response, List.of(), threads, resolver, Map.of(), BOT));
-    assertSame(
-        response,
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
-            response, priors, threads, null, Map.of(), BOT));
   }
 
   @Test
@@ -629,7 +621,7 @@ class OpenThreadDuplicateGuardTest {
 
   private ReviewResponse guard(
       ReviewResponse response, List<GitHubReviewClient.PullRequestComment> comments) {
-    return FollowUpAnalyzer.withoutOpenThreadDuplicates(
+    return OpenThreadGuard.withoutOpenThreadDuplicates(
         response, priors, comments, resolver, Map.of(), BOT);
   }
 

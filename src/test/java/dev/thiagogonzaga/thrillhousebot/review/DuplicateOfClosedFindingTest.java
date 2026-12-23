@@ -728,6 +728,217 @@ class DuplicateOfClosedFindingTest {
     }
   }
 
+  /** The same finding under "Things to double-check", or with a thread of its own. */
+  private static ReviewResponse.Finding item(ReviewResponse.Finding finding) {
+    return finding.toBuilder().confidence("low").build();
+  }
+
+  private static ReviewResponse.Finding thread(ReviewResponse.Finding finding) {
+    return finding.toBuilder().confidence("high").build();
+  }
+
+  /**
+   * One item reported both defects and a thread for one of them replaced it. What was answered, or
+   * is still open, is that one; the other is raised for the first time and nothing stands for it.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"declined", "resolved", "left open"})
+  void aDefectRaisedForTheFirstTimeIsNotStoodForByTheOtherThatReplacedTheItem(String answer) {
+    showThePages();
+    raises(item(BOTH));
+    raises(thread(ROWS));
+    var open = "left open".equals(answer);
+    if (!open) {
+      say(answer, ROWS);
+    }
+
+    var counted = open ? Set.of(key(PAGES), key(ROWS)) : Set.of(key(PAGES));
+    assertEquals(counted, openIn(raises(PAGES)));
+    assertEquals(counted, openIn(raises(PAGES)));
+  }
+
+  private static Set<String> openIn(ReviewResult round) {
+    return OpenSetInvariants.openSet(round, BlockingStrictness.BALANCED).keySet();
+  }
+
+  /** The same one replacement further back: the item was replaced by the one for both. */
+  @Test
+  void anItemIsNotSettledByAnAnswerToTheOtherDefectTwoReplacementsOn() {
+    showThePages();
+    var low = PAGES.toBuilder().risk("low").build();
+    raises(low);
+    raises(item(BOTH));
+    raises(thread(ROWS));
+    say("declined", ROWS);
+
+    assertCounts(raises(low), PAGES);
+  }
+
+  /**
+   * The finding for both defects stands between the two: the answer to the one it replaced does not
+   * pass through it to the one that replaced it, which was fixed.
+   */
+  @Test
+  void anAnswerDoesNotPassThroughAFindingToTheOtherDefectItReported() {
+    showThePages();
+    raises(PAGES.toBuilder().risk("low").build());
+    raises(item(BOTH));
+    raises(thread(ROWS));
+    say("declined", PAGES);
+    fixes(ROWS.file(), ROWS);
+
+    assertCounts(raises(item(BOTH)), BOTH);
+  }
+
+  /**
+   * One defect was declined and the other is reported fixed in the round that raises both again:
+   * the verdict counts neither, so nothing stands for the fixed one.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"on the conversation", "older", "by a reply", "closed before"})
+  void aFindingThatRepeatsAFixedAndADeclinedDefectIsCounted(String how) {
+    showThePages();
+    var byReply = "by a reply".equals(how);
+    var before = "closed before".equals(how);
+    raises(PAGES, byReply ? thread(ROWS) : ROWS);
+    if (!"on the conversation".equals(how)) {
+      raises(OTHER);
+    }
+    if (byReply) {
+      pr.reply(ROWS, "This is intended, we will not change it.");
+    } else {
+      say("declined", ROWS);
+    }
+    if (before) {
+      fixes(PAGES.file(), PAGES);
+    } else {
+      pr.push(PAGES.file());
+    }
+    modelReports("resolved", PAGES, OTHER);
+
+    assertTrue(openIn(raises(item(BOTH))).contains(key(BOTH)));
+  }
+
+  /**
+   * The thread for one defect is known by its row alone, since its round was not stored. The
+   * verdict reads no replacement from such a round, so neither does an answer to it.
+   */
+  @Test
+  void anAnswerToAFindingOfARoundThatWasNotStoredSettlesNothingItMayHaveReplaced() {
+    showThePages();
+    raises(item(BOTH));
+    pr.losesResponses = true;
+    raises(thread(PAGES));
+    pr.losesResponses = false;
+    say("declined", PAGES);
+    pr.push(CLIENT);
+    modelReports("resolved", BOTH);
+
+    assertTrue(openIn(raises(item(BOTH))).contains(key(BOTH)));
+  }
+
+  /** Both defects are accounted for: one is declined, the other answered by the reply weighed. */
+  @Test
+  void aFindingThatRepeatsADeclinedDefectAndOneRepliedToStaysOut() {
+    showThePages();
+    raises(PAGES, thread(ROWS));
+    raises(OTHER);
+    say("declined", PAGES);
+    pr.reply(ROWS, "This is intended, we will not change it.");
+
+    assertCounts(raises(item(BOTH)), OTHER);
+  }
+
+  /** The clear is on the thread and the item's file changed, all before one round. */
+  @Test
+  void anItemOnAChangedFileIsCountedInTheRoundThatClearsItsOlderThread() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    raises(OTHER);
+    pr.reply(PAGE_THREAD, "@thrillhousebot resolved");
+    pr.push(PAGE_ITEM.file());
+
+    assertEquals(Set.of(key(PAGE_ITEM), key(OTHER)), openIn(raises(PAGE_ITEM)));
+  }
+
+  /** One defect's thread is recorded justified and the other is fixed, both in this round. */
+  @Test
+  void aFindingThatRepeatsAFixedDefectAndOneReportedJustifiedIsCounted() {
+    showThePages();
+    raises(PAGES, thread(ROWS));
+    pr.reply(ROWS, "This is intended, we will not change it.");
+    pr.push(PAGES.file());
+    pr.answer =
+        statuses ->
+            statuses.stream()
+                .map(
+                    listed ->
+                        new ReviewResponse.PreviousFindingStatus(
+                            listed.id(),
+                            listed.key().equals(key(PAGES)) ? "resolved" : "justified",
+                            "seen",
+                            listed.key()))
+                .toList();
+
+    assertCounts(raises(item(BOTH)), BOTH);
+  }
+
+  /** The round closes the thread, fixed or gone, so it weighs no reply on it. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anItemIsCountedInTheRoundThatClosesItsThreadInSpiteOfAPlainReply(boolean fixed) {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "Good catch, the next commit fixes it.");
+    if (fixed) {
+      pr.push(CLIENT);
+      modelReports("resolved", PAGE_THREAD);
+    } else {
+      theThreadsCodeLeaves();
+    }
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /** The verdict keeps the finding open in spite of the reply, so it counts the repeat. */
+  @Test
+  void aRepeatOfAThreadKeptOpenInSpiteOfAReplyIsDroppedAndCountedOnce() {
+    raises(ITEM);
+    raises(THREAD);
+    pr.reply(THREAD, "Will look at it.");
+
+    assertCounts(raises(ITEM.toBuilder().title(TITLE + " after an order").build()), THREAD);
+  }
+
+  /**
+   * The note of a declined finding is written only by the bot itself: the same words in a status
+   * the model gave are a note like any other, and the clear on the thread keeps its limit.
+   */
+  @Test
+  void theDeclineNoteInAStatusTheModelGaveIsNoDecline() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "@thrillhousebot resolved");
+    var note = FollowUpAnalyzer.conversationDeclinedNote(FollowUpRounds.BOT);
+    pr.answer =
+        statuses ->
+            statuses.stream()
+                .map(
+                    listed ->
+                        new ReviewResponse.PreviousFindingStatus(
+                            listed.id(), "justified", note, listed.key()))
+                .toList();
+    raises();
+    modelStopsResolving();
+
+    assertStaysOut(raises(PAGE_ITEM));
+    pr.push(PAGE_ITEM.file());
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
   /** The thread's code is gone, so a later round closes it as superseded. */
   private void theThreadsCodeLeaves() {
     pr.push(CLIENT);

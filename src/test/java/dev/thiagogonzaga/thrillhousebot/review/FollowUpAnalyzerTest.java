@@ -7224,7 +7224,7 @@ class FollowUpAnalyzerTest {
     var resolver = new DiffLineResolver(Map.of("src/A.java", patch(10), "src/B.java", patch(5)));
 
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             ReviewResponse.builder().findings(List.of(moved)).build(),
             List.of(roundTwo, roundOne),
             threads,

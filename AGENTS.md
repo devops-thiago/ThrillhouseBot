@@ -409,42 +409,44 @@ also posts a finding through the publisher and finds its thread from the stored 
   same file, line and title), not when it reads like one: left out, the model was never told not
   to raise it again.
   `SecurityScan.merge` applies the same rule to scan detections.
-- **A repeat is dropped only against a finding this round counts as open, or one a maintainer's
-  answer settles** (#1890, `FollowUpAnalyzer.countsARepeat` and `isSettled`). The replay leaves
-  findings open that the verdict does not count, and a drop against one of those counts the defect
-  nowhere, so the round could approve over it. A double-check item a later round replaced is one:
-  the guard asks what replaced it instead, through any number of rounds, as
-  `withoutReplacedByLaterRounds` reads a replacement, so an item raised again after the thread that
-  replaced it was closed for its fix is posted and counted, and one raised again while that thread
-  is open is dropped and counted once. So is a finding this very round closes: reported `resolved`
-  by the model (an older round's by its key), its suggested fix landed, or the stand-in rule. An
-  answer counts for a finding when it was given to it, to what it replaced or to what replaced it,
-  never to a sibling (another item its thread replaced, another thread that replaced its item):
-  `sameDefect` is not transitive, so one finding can report two defects and stand on both lines. An
-  answer to a copy covers everything it replaced; an answer to an item covers the copy that
-  replaced it only when every other finding raised by then that the repeat is the defect of is
-  covered too, replaced by that copy or not. A finding raised again under its own file, line and
-  title is asked about as that finding; any other needs an answer to each finding it repeats
-  (`settledRepeat`). A decline (`isDeclined`) holds whatever is pushed: a `declined` directive on
-  the conversation or on the copy's own thread, or a stored `justified`, even when a later round
-  stored `superseded` or `resolved`. A plain reply on a thread is a decline only once a round
-  stored it, which happens only for a finding of the newest round that raised any: before that
-  nothing tells it from a promise to fix. The model reports a cleared thread `justified` too, so a
-  stored one counts as a decline only under the bot's own note, or while a reply that is no clear
-  stands on the thread; otherwise it has the limits of a clear. A `resolved` directive covers a
-  repeat while the files of the cleared copy, of the finding repeated and of the repeat, and the
-  changed files the cleared copy's text names, are unchanged since the round that raised the
-  cleared copy (`isAsCleared`), and only when written after that round started or on the copy's own
-  thread (`isClearedSinceRaised`). A finding's own answer covers it at any grade; another copy's
-  does not cover a finding rated for a thread and more severe than that copy (`isAnswered`). The
-  guard is only reached through a finding no stored round closed: one whose own decline a round
-  recorded, with no other copy left open, can still come back. `/resolve` closes no finding, so its
-  threads' findings are still counted. `SecurityScan.merge` asks the same question of the older
-  rounds' scan findings, or a detection the model wrongly called resolved left the counts. Any new
-  way for the verdict to close or leave out an open finding has to be read here too
-  (`DuplicateOfClosedFindingTest`, and `RandomRoundHistoryTest.checkDropped` over random
-  histories). The cost: a finding raised again in the round that closes it gets a second thread,
-  and one cleared after a push comes back at once, where it used to come back a round later.
+- **A repeat is dropped only when this round counts its defect as open, or a maintainer's answers
+  settle it** (#1890, `FollowUpAnalyzer.isAccountedFor`). The replay leaves findings open that the
+  verdict does not count, and a drop against one of those counts the defect nowhere, so the round
+  could approve over it. Only the stored findings that are a defect of the repeat (`sameDefect`)
+  say anything of it: `sameDefect` is not transitive, so one finding can report two defects,
+  replace an item for each or be replaced by a thread for each, and what became of one says nothing
+  of the other. *Counted*: the open finding it repeats, or what replaced it, is left open by the
+  verdict (`isCounted`). One replaced by a later round (`withoutReplacedByLaterRounds`), cleared,
+  declined, reported `resolved`, fixed as suggested or closed by the stand-in rule is not; one the
+  round keeps open by its status is, in spite of a reply. *Settled*: the repeat's own finding (same
+  file, line and title), or what replaced it, was answered; or, for any other repeat, each stored
+  finding that is a defect of it, the closed ones included, was answered, itself or through one of
+  the same defect that it replaced or that replaced it (`isAnswered`). A decline holds whatever is
+  pushed: a `declined` directive on the conversation or on the copy's own thread, or a stored
+  `justified`, even when a later round stored `superseded` or `resolved`. A plain reply on a thread
+  counts while the finding is open, since the backstop weighs it, and after that only when a round
+  stored it as a decline, which happens only for a finding of the newest round that raised any. The
+  model reports a cleared thread `justified` too, so a stored one is a decline only under the note
+  the bot writes for one, which no status given by the model keeps (`asTheModelMayGive`), or while
+  a reply that is no clear stands on the thread; otherwise it has the limits of a clear. A
+  `resolved` directive holds while the files of the cleared copy, of the finding repeated and of
+  the repeat, and the changed files the cleared copy's text names, are unchanged since the round
+  that raised the cleared copy (`isAsCleared`), and only when written after that round started or
+  on the copy's own thread (`isClearedSinceRaised`). A finding's own answer covers it at any grade;
+  another copy's does not cover a finding rated for a thread and more severe than that copy.
+  `/resolve` closes no finding, so its threads' findings are still counted. `SecurityScan.merge`
+  asks the same of the older rounds' scan findings. Any new way for the verdict to close or leave
+  out an open finding has to be read here too (`DuplicateOfClosedFindingTest`, and
+  `RandomRoundHistoryTest.checkDropped` over random histories). Known limits. The guard is reached
+  only through a finding no stored round closed, so one whose own decline a round recorded can come
+  back when no copy of it is left open. An item is no duplicate of a finding rated for a thread, so
+  one declined on the conversation and raised again as a thread, under the same file, line and
+  title and at any severity, is posted. A finding for two defects raised again under its own name
+  stays out once the thread that replaced it for one of them was answered. A second defect raised
+  in the very round another replaces the item for both may be dropped while that other one is
+  counted; it is posted when raised after that. A finding raised again in the round that closes it
+  gets a second thread. One cleared after its file changed comes back in every round that raises
+  it.
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
   (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
   every other changed file its text names (`NamedFiles`, #1316), unchanged since the round that

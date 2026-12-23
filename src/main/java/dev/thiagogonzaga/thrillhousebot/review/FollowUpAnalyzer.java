@@ -32,7 +32,6 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -108,10 +107,29 @@ public class FollowUpAnalyzer {
    * that can be read: answered {@code resolved} and, in a second entry, {@code superseded}, the
    * finding has its answer, and the entry that says nothing must not outvote it as an {@code
    * unresolved}. The same list when nothing changed.
+   *
+   * <p>The note of a finding declined on the PR conversation ({@link #conversationDeclinedNote}) is
+   * written only by the bot itself, and a later round reads the decline by it ({@link
+   * #isDeclined}), so a status given with those words loses them.
    */
   public static List<ReviewResponse.PreviousFindingStatus> asTheModelMayGive(
-      List<ReviewResponse.PreviousFindingStatus> statuses) {
-    if (statuses == null || statuses.stream().allMatch(s -> isRecognizedStatus(s.status()))) {
+      List<ReviewResponse.PreviousFindingStatus> given, BotIdentity botIdentity) {
+    if (given == null) {
+      return null;
+    }
+    var declinedNote = conversationDeclinedNote(botIdentity);
+    var statuses =
+        given.stream().noneMatch(s -> declinedNote.equals(s.note()))
+            ? given
+            : given.stream()
+                .map(
+                    s ->
+                        declinedNote.equals(s.note())
+                            ? new ReviewResponse.PreviousFindingStatus(
+                                s.id(), s.status(), null, s.key())
+                            : s)
+                .toList();
+    if (statuses.stream().allMatch(s -> isRecognizedStatus(s.status()))) {
       return statuses;
     }
     var answered =
@@ -4485,8 +4503,8 @@ public class FollowUpAnalyzer {
 
   /**
    * {@link #openEarlierRoundFindings(List, DiffLineResolver, Map, List, BotIdentity)}, less those
-   * that neither count nor settle a finding of this round that repeats them ({@link
-   * #countsARepeat}, {@link #isSettled}): what the security scan does not raise again.
+   * that would not account for a finding of this round that repeats them ({@link #isAccountedFor}):
+   * what the security scan does not raise again.
    *
    * @param statuses this round's statuses, screened
    * @param standIns as {@link #withoutOpenThreadDuplicates(ReviewResponse,
@@ -4500,9 +4518,8 @@ public class FollowUpAnalyzer {
       BiPredicate<ReviewResponse.Finding, Integer> standIns) {
     var chrono = toChronological(ctx.priorAiResponses());
     var replay = replayRounds(chrono);
-    var in =
-        thisRound(ctx, ctx.lineResolver(), renameTargets, botIdentity, standIns)
-            .withRound(Set.of(), resolvedThisRound(replay.reportedRound(), statuses));
+    var resolved = resolvedThisRound(replay.reportedRound(), statuses);
+    var in = thisRound(ctx, ctx.lineResolver(), renameTargets, botIdentity, standIns, resolved);
     return openEarlierRounds(
             replay,
             ctx.priorAiResponses(),
@@ -4510,9 +4527,7 @@ public class FollowUpAnalyzer {
             in.renameTargets(),
             new ReplyThreads(in.inlineComments(), botIdentity, in.writers()))
         .filter(
-            prior ->
-                countsARepeat(prior, chrono, replay, statuses, in)
-                    || isSettled(prior.finding(), prior, chrono, in))
+            prior -> isAccountedFor(prior.finding(), List.of(prior), chrono, replay, statuses, in))
         .map(OpenFinding::finding)
         .toList();
   }
@@ -4801,8 +4816,8 @@ public class FollowUpAnalyzer {
    * the review is about to persist and publish whichever path produced it — a retried call, a
    * salvaged cut, batches, the scan. A re-raise it drops is not lost: the prior finding is counted
    * as open in this same round, by the round's status for it or by the verdict backstop, or a
-   * maintainer's answer settles it ({@link #countsARepeat}, {@link #isSettled}, #1890). Otherwise
-   * the round would drop a finding and count nothing in its place, and could approve over it.
+   * maintainer's answer settles it ({@link #isAccountedFor}, #1890). Otherwise the round would drop
+   * a finding and count nothing in its place, and could approve over it.
    *
    * <p>So a prior finding this round marks resolved is not guarded — its thread is about to close,
    * so a finding on the same defect is not a duplicate of an open one. Neither is one whose code
@@ -4831,55 +4846,14 @@ public class FollowUpAnalyzer {
       Map<String, String> renameTargets,
       BotIdentity botIdentity,
       BiPredicate<ReviewResponse.Finding, Integer> standIns) {
-    return withoutOpenThreadDuplicates(
-        response,
-        ctx.priorAiResponses(),
-        thisRound(ctx, lineResolver, renameTargets, botIdentity, standIns));
-  }
-
-  /**
-   * {@link #withoutOpenThreadDuplicates(ReviewResponse, ReviewContextLoader.ReviewContext,
-   * DiffLineResolver, Map, BotIdentity, BiPredicate)} with nothing known of what maintainers said
-   * and no stand-in rule.
-   *
-   * @param priorAiResponses every completed prior round's parsed response, newest first
-   */
-  public static ReviewResponse withoutOpenThreadDuplicates(
-      ReviewResponse response,
-      List<ReviewResponse> priorAiResponses,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      DiffLineResolver lineResolver,
-      Map<String, String> renameTargets,
-      BotIdentity botIdentity) {
-    return withoutOpenThreadDuplicates(
-        response,
-        priorAiResponses,
-        new BackstopInputs(
-            inlineComments,
-            List.of(),
-            lineResolver,
-            botIdentity,
-            VerifiedWriters.none(),
-            renameTargets,
-            null,
-            Set.of(),
-            Set.of(),
-            CLOSES_NONE,
-            List.of()));
-  }
-
-  private static ReviewResponse withoutOpenThreadDuplicates(
-      ReviewResponse response, List<ReviewResponse> priorAiResponses, BackstopInputs in) {
-    if (response.findings().isEmpty()
-        || priorAiResponses == null
-        || priorAiResponses.isEmpty()
-        || in.lineResolver() == null) {
+    if (response.findings().isEmpty() || ctx.priorAiResponses().isEmpty()) {
       return response;
     }
-    var chrono = toChronological(priorAiResponses);
+    var chrono = toChronological(ctx.priorAiResponses());
     var statuses = response.previousFindingsStatus();
     var replay = replayRounds(chrono);
-    var round = in.withRound(Set.of(), resolvedThisRound(replay.reportedRound(), statuses));
+    var resolved = resolvedThisRound(replay.reportedRound(), statuses);
+    var in = thisRound(ctx, lineResolver, renameTargets, botIdentity, standIns, resolved);
     var threaded = new ArrayList<OpenFinding>();
     var listed = new ArrayList<OpenFinding>();
     for (var prior : replay.open().values()) {
@@ -4901,25 +4875,20 @@ public class FollowUpAnalyzer {
                       : Stream.empty())
               .filter(prior -> isStillOpen(prior, in.lineResolver(), in.renameTargets()))
               .toList();
-      var duplicateOf =
-          repeated.stream()
-              .filter(prior -> countsARepeat(prior, chrono, replay, statuses, round))
-              .findFirst()
-              .or(() -> settledRepeat(finding, repeated, chrono, round))
-              .map(OpenFinding::finding);
-      if (duplicateOf.isEmpty()) {
+      if (!isAccountedFor(finding, repeated, chrono, replay, statuses, in)) {
         kept.add(finding);
         continue;
       }
+      var duplicateOf = repeated.getFirst().finding();
       Log.infof(
           "Dropping re-raised finding '%s' (%s:%d) — the prior finding '%s' (%s:%d) is still open"
               + " on its own review thread or in the summary, or a maintainer answered it",
           LogSafe.oneLine(finding.title()),
           LogSafe.oneLine(finding.file()),
           finding.line(),
-          LogSafe.oneLine(duplicateOf.get().title()),
-          LogSafe.oneLine(duplicateOf.get().file()),
-          duplicateOf.get().line());
+          LogSafe.oneLine(duplicateOf.title()),
+          LogSafe.oneLine(duplicateOf.file()),
+          duplicateOf.line());
     }
     if (kept.size() == response.findings().size()) {
       return response;
@@ -4958,7 +4927,8 @@ public class FollowUpAnalyzer {
       DiffLineResolver lineResolver,
       Map<String, String> renameTargets,
       BotIdentity botIdentity,
-      BiPredicate<ReviewResponse.Finding, Integer> standIns) {
+      BiPredicate<ReviewResponse.Finding, Integer> standIns,
+      Set<String> modelResolvedKeys) {
     return new BackstopInputs(
         ctx.inlineComments(),
         ctx.conversationComments(),
@@ -4968,109 +4938,90 @@ public class FollowUpAnalyzer {
         renameTargets,
         null,
         Set.of(),
-        Set.of(),
+        modelResolvedKeys,
         ctx.inlineCommentsRead().complete() ? standIns : CLOSES_NONE,
         ctx.priorRoundStarts());
   }
 
   /**
-   * Whether this round's verdict counts the defect of {@code prior}, which no stored round closed,
-   * as open, so a finding that repeats it may be left out (#1890). The verdict does not count every
-   * finding the replay leaves open. A double-check item a later round replaced is not counted
-   * ({@link #withoutReplacedByLaterRounds}): what replaced it, through any number of rounds, is
-   * asked instead. Nor is one this round closes: cleared, reported resolved, or closed by the
-   * backstop for its fix or by the stand-in rule ({@link #unansweredEntry}).
+   * Whether {@code raised}, a finding of this round that repeats the open findings {@code
+   * repeated}, may be left out (#1890): this round's verdict counts its defect as open, or a
+   * maintainer's answers settle it. Only the stored findings that are a defect of {@code raised}
+   * say anything of it: {@link DefectIdentity#sameDefect} is not transitive, so one finding can
+   * report two defects, replace an item for each or be replaced by a thread for each, and what
+   * became of one of them says nothing of the other.
+   *
+   * <ul>
+   *   <li><b>Counted</b>: one of {@code repeated}, or what replaced it through any number of
+   *       rounds, that nothing replaced in turn ({@link #withoutReplacedByLaterRounds}) and that
+   *       the verdict leaves open ({@link #isCounted}).
+   *   <li><b>Settled</b>: raised again under its own file, line and title, the answer to that
+   *       finding or to what replaced it is enough. Otherwise each stored finding that is a defect
+   *       of {@code raised} needs an answer ({@link #isAnswered}), the closed ones included: its
+   *       own, or one to a finding of the same defect that it replaced or that replaced it.
+   * </ul>
    *
    * @param statuses this round's statuses, screened
    * @param in what the round reads, with the keys of the findings it reports resolved
    */
-  private static boolean countsARepeat(
-      OpenFinding prior,
+  private static boolean isAccountedFor(
+      ReviewResponse.Finding raised,
+      List<OpenFinding> repeated,
       List<ReviewResponse> chrono,
       RoundReplay replay,
       List<ReviewResponse.PreviousFindingStatus> statuses,
       BackstopInputs in) {
-    var replaces = replacement(in);
+    if (repeated.isEmpty()) {
+      return false;
+    }
     var facts = factsIn(chrono, in);
-    var onward = onwardFrom(prior, storedFindings(prior, chrono), replaces);
-    return onward.stream()
-        .filter(copy -> copy.equals(replay.open().get(findingKey(copy.finding()))))
-        .filter(copy -> onward.stream().noneMatch(later -> replaces.test(later, copy)))
+    var posted = new PostedThreads(in.inlineComments(), in.botIdentity());
+    var stored = storedFindings(chrono);
+    // As the verdict reads them: a round that was not stored replaced nothing.
+    BiPredicate<OpenFinding, OpenFinding> replaces =
+        (later, copy) -> replacesCopy(later, copy, posted) && stored.contains(later);
+    // Oldest first: one of a round that was not stored stands after every stored round.
+    var copies =
+        Stream.concat(
+                stored.stream()
+                    .filter(
+                        one ->
+                            repeated.contains(one)
+                                || DefectIdentity.sameDefect(raised, one.finding())),
+                repeated.stream())
+            .distinct()
+            .toList();
+    if (reached(repeated, copies, replaces).stream()
+        .filter(copy -> isOpen(copy, replay))
+        .filter(copy -> stored.stream().noneMatch(later -> replaces.test(later, copy)))
         .anyMatch(
-            copy ->
-                isCounted(
-                    copy, facts.apply(copy), isReported(copy.finding(), replay, statuses), in));
-  }
-
-  /**
-   * Whether a maintainer's answer settles the defect of {@code prior}, so {@code raised}, which
-   * repeats it, may be left out though nothing counts it (#1890). They answer the copy they have
-   * before them, so an answer ({@link #isAnswered}) to what {@code prior} replaced, or to what
-   * replaced it, counts for it ({@link #replacesCopy}), and one to any other finding does not, such
-   * as another item its thread replaced, or another thread that replaced its item:
-   *
-   * <ul>
-   *   <li>an answer to a copy covers everything it replaced, through any number of rounds: a thread
-   *       that was declined settles the item it was raised for;
-   *   <li>an answer to an item covers the copy that replaced it only when every other finding
-   *       raised by then that {@code raised} is the defect of is covered too, replaced by that copy
-   *       or not. One thread can report two defects and replace an item for each, so an answer to
-   *       one of them settles neither the thread nor the other item.
-   * </ul>
-   */
-  private static boolean isSettled(
-      ReviewResponse.Finding raised,
-      OpenFinding prior,
-      List<ReviewResponse> chrono,
-      BackstopInputs in) {
-    var replaces = replacement(in);
-    var facts = factsIn(chrono, in);
-    var stored = storedFindings(prior, chrono);
-    var line = new HashSet<>(backFrom(prior, stored, replaces));
-    line.addAll(onwardFrom(prior, stored, replaces));
-    var copies = stored.stream().filter(line::contains).toList();
-    var settled = new HashSet<OpenFinding>();
-    for (var copy : copies.reversed()) {
-      if (isAnswered(copy, facts.apply(copy), List.of(raised, prior.finding()), chrono, in)
-          || settled.stream().anyMatch(later -> replaces.test(later, copy))) {
-        settled.add(copy);
-      }
+            copy -> isCounted(copy, facts.apply(copy), isKeptOpen(copy, replay, statuses), in))) {
+      return true;
     }
-    for (var copy : copies) {
-      var parts =
-          stored.stream()
-              .filter(one -> one.round() <= copy.round())
-              .filter(one -> !sameKey(one.finding(), copy.finding()))
-              .filter(one -> DefectIdentity.sameDefect(raised, one.finding()))
-              .toList();
-      if (parts.stream().anyMatch(part -> replaces.test(copy, part))
-          && settled.containsAll(parts)) {
-        settled.add(copy);
-      }
-    }
-    return settled.contains(prior);
+    BiPredicate<OpenFinding, OpenFinding> answers =
+        (copy, one) ->
+            (copy.equals(one) || DefectIdentity.sameDefect(copy.finding(), one.finding()))
+                && isAnswered(
+                    copy, facts.apply(copy), List.of(raised, one.finding()), chrono, replay, in);
+    Predicate<OpenFinding> answeredSince =
+        one ->
+            reached(List.of(one), copies, replaces).stream()
+                .anyMatch(copy -> answers.test(copy, one));
+    return copies.stream().filter(one -> sameKey(raised, one.finding())).anyMatch(answeredSince)
+        || copies.stream()
+            .allMatch(
+                one ->
+                    answeredSince.test(one)
+                        || reached(
+                                List.of(one),
+                                copies.reversed(),
+                                (earlier, copy) -> replaces.test(copy, earlier))
+                            .stream()
+                            .anyMatch(copy -> answers.test(copy, one)));
   }
 
-  /**
-   * The finding of {@code repeated}, those {@code raised} repeats, that a maintainer's answer
-   * settles it by ({@link #isSettled}). Raised again under its own file, line and title it is asked
-   * about as that finding alone. Otherwise each finding it repeats must be settled: one item can
-   * repeat two defects, of which a maintainer answered one.
-   */
-  private static Optional<OpenFinding> settledRepeat(
-      ReviewResponse.Finding raised,
-      List<OpenFinding> repeated,
-      List<ReviewResponse> chrono,
-      BackstopInputs in) {
-    var own = repeated.stream().filter(prior -> sameKey(raised, prior.finding())).toList();
-    var asked = own.isEmpty() ? repeated : own;
-    return asked.stream()
-        .findFirst()
-        .filter(first -> asked.stream().allMatch(prior -> isSettled(raised, prior, chrono, in)));
-  }
-
-  /** The findings of the stored rounds, oldest first, {@code prior} among them. */
-  private static List<OpenFinding> storedFindings(OpenFinding prior, List<ReviewResponse> chrono) {
+  /** The findings of the stored rounds, oldest first. */
+  private static List<OpenFinding> storedFindings(List<ReviewResponse> chrono) {
     var stored = new ArrayList<OpenFinding>();
     for (var r = 0; r < chrono.size(); r++) {
       var findings = chrono.get(r).findings();
@@ -5078,56 +5029,44 @@ public class FollowUpAnalyzer {
         stored.add(new OpenFinding(findings.get(i), i + 1, r, chrono.size() - 1 - r));
       }
     }
-    if (!stored.contains(prior)) {
-      // Opened by a round that was not stored: what it replaced is not known.
-      stored.add(prior);
-      stored.sort(Comparator.comparingInt(OpenFinding::round));
-    }
     return stored;
   }
 
   /**
-   * {@code from} and the findings of {@code stored} that replaced it, through any number of rounds,
-   * oldest first.
+   * {@code from} and what {@code joins} reaches from it among {@code copies}, taken in their order:
+   * given a finding and one reached already, it says whether the first is reached from the second.
    */
-  private static List<OpenFinding> onwardFrom(
-      OpenFinding from, List<OpenFinding> stored, BiPredicate<OpenFinding, OpenFinding> replaces) {
-    var onward = new ArrayList<OpenFinding>();
-    for (var later : stored) {
-      if (from.equals(later) || onward.stream().anyMatch(copy -> replaces.test(later, copy))) {
-        onward.add(later);
+  private static List<OpenFinding> reached(
+      List<OpenFinding> from,
+      List<OpenFinding> copies,
+      BiPredicate<OpenFinding, OpenFinding> joins) {
+    var reached = new ArrayList<OpenFinding>();
+    for (var copy : copies) {
+      if (from.contains(copy) || reached.stream().anyMatch(one -> joins.test(copy, one))) {
+        reached.add(copy);
       }
     }
-    return onward;
+    return reached;
   }
 
-  /** {@code from} and the findings of {@code stored} it replaced, through any number of rounds. */
-  private static List<OpenFinding> backFrom(
-      OpenFinding from, List<OpenFinding> stored, BiPredicate<OpenFinding, OpenFinding> replaces) {
-    var back = new ArrayList<>(List.of(from));
-    for (var earlier : stored.reversed()) {
-      if (back.stream().anyMatch(copy -> replaces.test(copy, earlier))) {
-        back.add(earlier);
-      }
-    }
-    return back;
+  /** Whether the stored rounds leave {@code copy} open, and no later copy under its key. */
+  private static boolean isOpen(OpenFinding copy, RoundReplay replay) {
+    return copy.equals(replay.open().get(findingKey(copy.finding())));
   }
 
-  /** {@link #replacesCopy} over the bot's threads, read once. */
-  private static BiPredicate<OpenFinding, OpenFinding> replacement(BackstopInputs in) {
-    var posted = new PostedThreads(in.inlineComments(), in.botIdentity());
-    return (later, copy) -> replacesCopy(later, copy, posted);
-  }
-
-  /** The {@link EntryFacts} of a stored finding, over the directives of the round, read once. */
+  /** The {@link EntryFacts} of a stored finding, each worked out once. */
   private static Function<OpenFinding, EntryFacts> factsIn(
       List<ReviewResponse> chrono, BackstopInputs in) {
     var shared = sharedAcrossRounds(chrono);
     var directives = maintainerDeclines(in.conversationComments(), in.botIdentity(), in.writers());
-    return copy -> {
-      var named = conversationMayName(copy.finding(), shared);
-      return entryFacts(copy, named ? directives : List.of(), named, in);
-    };
+    var read = new HashMap<OpenFinding, EntryFacts>();
+    return copy ->
+        read.computeIfAbsent(
+            copy,
+            one -> {
+              var named = conversationMayName(one.finding(), shared);
+              return entryFacts(one, named ? directives : List.of(), named, in);
+            });
   }
 
   /** Whether {@code later}, of a later round, replaced the double-check item {@code copy}. */
@@ -5142,9 +5081,10 @@ public class FollowUpAnalyzer {
    * Whether a maintainer declined {@code copy} or cleared it, and that covers the first of {@code
    * repeats}, the finding raised again, which repeats the second.
    *
-   * <p>A decline covers it whatever is pushed later ({@link #isDeclined}); a clear while the code
-   * is as it was cleared ({@link #isClearedSinceRaised}, {@link #isAsCleared}). A stored {@code
-   * justified} that may as well have come from a clear is held to the clear's limit.
+   * <p>A decline covers it whatever is pushed later ({@link #isDeclined}), and so does a reply this
+   * round's verdict weighs ({@link #isWeighed}); a clear while the code is as it was cleared
+   * ({@link #isClearedSinceRaised}, {@link #isAsCleared}). A stored {@code justified} that may as
+   * well have come from a clear is held to the clear's limit.
    *
    * <p>The finding's own answer covers it at any grade. Another copy's does not cover a finding
    * rated for a thread and more severe than that copy: a maintainer who declined a double-check
@@ -5155,6 +5095,7 @@ public class FollowUpAnalyzer {
       EntryFacts facts,
       List<ReviewResponse.Finding> repeats,
       List<ReviewResponse> chrono,
+      RoundReplay replay,
       BackstopInputs in) {
     var finding = copy.finding();
     var raised = Finding.fromAiResponse(repeats.getFirst());
@@ -5163,7 +5104,7 @@ public class FollowUpAnalyzer {
         && raised.risk().compareTo(Finding.fromAiResponse(finding).risk()) < 0) {
       return false;
     }
-    if (isDeclined(copy, facts, chrono, in)) {
+    if (isDeclined(copy, facts, chrono, in) || isWeighed(copy, facts, replay)) {
       return true;
     }
     var cleared =
@@ -5182,8 +5123,9 @@ public class FollowUpAnalyzer {
    *
    * <p>A plain reply on the thread is a decline only once a round recorded it. Until then nothing
    * says whether it declined the finding or promised a fix, so it settles nothing once the thread
-   * is closed. A round records it only for a finding of the newest round that raised any: the
-   * backstop weighs an older one's reply anew each round and stores nothing.
+   * is closed ({@link #isWeighed} for an open one). A round records it only for a finding of the
+   * newest round that raised any: the backstop weighs an older one's reply anew each round and
+   * stores nothing.
    */
   private static boolean isDeclined(
       OpenFinding copy, EntryFacts facts, List<ReviewResponse> chrono, BackstopInputs in) {
@@ -5195,6 +5137,18 @@ public class FollowUpAnalyzer {
         || (facts.answeredRoot() != null
             && facts.clearedNote() == null
             && isRecordedJustified(finding, chrono, status -> true));
+  }
+
+  /**
+   * Whether this round's verdict weighs the reply a maintainer wrote on {@code copy}'s thread, as
+   * the backstop does for a finding that is still open and there ({@link #threadReplyEntry}).
+   */
+  private static boolean isWeighed(OpenFinding copy, EntryFacts facts, RoundReplay replay) {
+    return facts.answeredRoot() != null
+        && facts.clearedNote() == null
+        && !facts.modelResolved()
+        && facts.present()
+        && isOpen(copy, replay);
   }
 
   /**
@@ -5241,34 +5195,42 @@ public class FollowUpAnalyzer {
         && !NamedFiles.changedSince(round, cleared.finding(), in.lineResolver());
   }
 
-  /** Whether this round has a status for {@code finding}, one of the round it reports on. */
-  private static boolean isReported(
-      ReviewResponse.Finding finding,
-      RoundReplay replay,
-      List<ReviewResponse.PreviousFindingStatus> statuses) {
+  /**
+   * Whether this round has a status for {@code copy}, one of the round it reports on, other than
+   * {@code justified}. One reported resolved is asked about before ({@link
+   * EntryFacts#modelResolved}), so this is the verdict's {@code unresolved}.
+   */
+  private static boolean isKeptOpen(
+      OpenFinding copy, RoundReplay replay, List<ReviewResponse.PreviousFindingStatus> statuses) {
     var reported = replay.reportedRound();
+    var key = findingKey(copy.finding());
     return statuses.stream()
+        .filter(status -> !STATUS_JUSTIFIED.equalsIgnoreCase(status.status()))
         .map(ReviewResponse.PreviousFindingStatus::id)
         .anyMatch(
             id ->
                 id >= 1
                     && id <= reported.size()
-                    && Objects.equals(findingKey(finding), findingKey(reported.get(id - 1))));
+                    && Objects.equals(key, findingKey(reported.get(id - 1))));
   }
 
   /**
-   * Whether this round's verdict leaves {@code open} open, or weighs the reply a maintainer wrote
-   * on its thread; the caller has read the clears and the conversation's declines. The order is
-   * {@link #backstopEntry}'s. A finding the round has a status for is not the backstop's, so its
-   * landed fix does not close it; the stand-in rule does ({@link #closeStandInSecrets}).
+   * Whether this round's verdict counts {@code open} as open, in the order {@link #backstopEntry}
+   * reads it. One cleared, declined on the PR conversation, reported resolved or gone from the diff
+   * is not counted, whatever a re-check of the decline then says. One the round keeps open by its
+   * status ({@link #isKeptOpen}) is, in spite of a reply on its thread or a landed fix, which only
+   * the backstop reads; the stand-in rule still closes it ({@link #closeStandInSecrets}).
    */
   private static boolean isCounted(
-      OpenFinding open, EntryFacts facts, boolean reported, BackstopInputs in) {
-    if (facts.clearedNote() != null || facts.modelResolved() || !facts.present()) {
+      OpenFinding open, EntryFacts facts, boolean keptOpen, BackstopInputs in) {
+    if (facts.clearedNote() != null
+        || !facts.declines().isEmpty()
+        || facts.modelResolved()
+        || !facts.present()) {
       return false;
     }
-    return facts.answeredRoot() != null
-        || ((reported || !fixLanded(open, in)) && !closesAsStandIn(open, facts, in));
+    return (keptOpen || (facts.answeredRoot() == null && !fixLanded(open, in)))
+        && !closesAsStandIn(open, facts, in);
   }
 
   /**

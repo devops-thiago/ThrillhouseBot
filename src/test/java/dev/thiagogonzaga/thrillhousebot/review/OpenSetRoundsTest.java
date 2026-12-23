@@ -150,7 +150,7 @@ class OpenSetRoundsTest {
       var guarded =
           kept.isEmpty()
               ? response
-              : FollowUpAnalyzer.withoutOpenThreadDuplicates(
+              : OpenThreadGuard.withoutOpenThreadDuplicates(
                   response, kept.reversed(), threads, unchanged, Map.of(), FollowUpRounds.BOT);
       kept.add(guarded);
       if (!guarded.findings().isEmpty()) {
