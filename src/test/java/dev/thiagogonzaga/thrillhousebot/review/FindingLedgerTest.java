@@ -23,6 +23,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestCom
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.RaisedAnchor;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Side;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -213,6 +214,39 @@ class FindingLedgerTest {
     assertFalse(new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, null, null).unfinished());
     assertFalse(new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_2, 2L).unfinished());
     assertTrue(new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, null, null).unfinished());
+  }
+
+  /** A finding whose code left the diff or that another replaced is over; any other may be read. */
+  @Test
+  void onlyASupersededOrReplacedRowIsNeverReadForItsFinding() {
+    var subject = new FindingLedger.Subject("src/A.java", 3, "high", "high", "t", "x();");
+    var read = new HashMap<String, Boolean>();
+    for (var status :
+        List.of(
+            FindingLedger.OPEN,
+            FindingLedger.RESOLVED,
+            FindingLedger.JUSTIFIED,
+            FindingLedger.SUPERSEDED,
+            FindingLedger.REPLACED)) {
+      var row =
+          new FindingLedger.Row(
+              subject.key(),
+              subject,
+              null,
+              null,
+              new FindingLedger.Status(status, "h", "h", 1L),
+              FindingLedger.Thread.NONE);
+      read.put(status, row.mayBeUnread());
+    }
+
+    assertEquals(
+        Map.of(
+            FindingLedger.OPEN, true,
+            FindingLedger.RESOLVED, true,
+            FindingLedger.JUSTIFIED, true,
+            FindingLedger.SUPERSEDED, false,
+            FindingLedger.REPLACED, false),
+        read);
   }
 
   /** A title cut to its column no longer gives the key its row is held by. */
