@@ -122,6 +122,10 @@ Check these before you upgrade an existing installation:
   where it left with none. A `resolved` reply that resolves a finding's newest thread closes its row
   at once, and the log names the key of every finding whose thread the bot resolves, `/resolve`
   included. `/resolve` still closes no finding, and the README now says so.
+- **The dashboard's feedback endpoint works on the native image for a repository with feedback**
+  (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
+  repository had one stored reaction or reply, because the native image could not read the fields of
+  a feedback row. The JVM image was not affected.
 - **The documented way back to an earlier release no longer blocks the next upgrade**: the operations
   guide restored the backup over the migrated database, which kept the tables the newer release had
   added. The earlier release ran, but the next upgrade stopped with `relation … already exists`. The
