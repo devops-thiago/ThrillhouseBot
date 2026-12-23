@@ -371,13 +371,17 @@ Check these before you upgrade an existing installation:
   and shared a word such as "documented" or "parsed", which says where the setting appears and not
   what is wrong with it. "RAIL_API_TOKEN documented default is 'none' but the code falls back to a
   built-in token" was dropped as a repeat of "RAIL_ZONES and RAIL_API_TOKEN are parsed and
-  documented but never applied", and no other finding reported it. Such a word now counts only where
-  both titles deny it ("not documented"), so the new item is listed. Nor does a finding that cites
-  the open one's line repeat it when their titles share only the setting's own words: the missing
-  separator of `HIVE_IDS` is not the finding that nothing uses its value. The same comparison decides
-  when a finding replaces a double-check item and when the summary says "Same issue as", so an item
-  that was replaced this way is listed again. Two wordings of one gap that share no other word
-  ("undocumented" and "missing from the docs") may now be listed as two items.
+  documented but never applied", and no other finding reported it. "Documented", "docs", "readme",
+  "parsed", "defined" and "read" now count only when both titles deny them, so "is undocumented" and
+  "has no docs" are still one finding and the new item above is listed. A word one title denies and
+  the other uses while denying nothing does not count either: "never applied" is not "the default
+  the code applies". Nor does a finding that cites the open one's line repeat it when their titles
+  share only the setting's own words: the missing separator of `HIVE_IDS` is not the finding that
+  nothing uses its value. The same comparison decides when a finding replaces a double-check item,
+  when the summary says "Same issue as" and whether a medium or low finding more than nine lines
+  from the open one is its repeat, so an item that was replaced this way is listed again. One gap
+  worded two ways with no such word in common ("undocumented" and "missing from the docs", "never
+  enforced" and "enforced nowhere") may now be listed as two items, or posted twice.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the

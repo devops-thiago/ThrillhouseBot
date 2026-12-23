@@ -1309,12 +1309,17 @@ also posts a finding through the publisher and finds its thread from the stored 
   one file, the same title, a similar title or a title-vs-description phrase within three lines,
   the same line with two shared title words or a common identifier, or titles that restate each
   other (shared phrase and 0.75 overlap); in any file, a key or symbol named by both titles plus
-  another shared title word or defect class (#956) that says what is wrong with it: "documented",
-  "documentation", "docs", "parsed" and "defined" (`LOCATION_WORDS`) and the documentation class say
-  only where the key appears and do not count, unless a negator comes directly before the word in
-  both titles, so a wrong documented default is kept beside "parsed and documented but never
-  applied" (#1634); "read" does count, since "never read" is all two titles of one defect shared on
-  ThrillhouseBot-test#69; in one file, the same flagged line quoted by both
+  another shared title word or defect class (#956) that makes a claim (`claimWords`, #1634): a word
+  that says where the key appears ("documented", "docs", "readme", "parsed", "defined", "read";
+  `LOCATION_WORDS`) counts only when both titles deny it, by a negator before it in the same clause
+  or as "undocumented", so "is not documented" and "has no docs" pair while a wrong documented
+  default is kept beside "parsed and documented but never applied"; any other shared word counts
+  unless one title directly negates it and the other has no negator ("never applied" and "the
+  default the code applies", ThrillhouseBot-test#304); the documentation class never counts. The
+  cost: one gap in words that share none of this ("undocumented" and "missing from the docs", "never
+  enforced" and "enforced nowhere") is two findings, and the words and negators are English only
+  (the limit for Portuguese titles is on `LOCATION_WORDS`);
+  in one file, the same flagged line quoted by both
   `suggestion_old`s (one of at least `MIN_FIX_LINE_CHARS` characters) with titles sharing two
   content words or a class (`sharesAnchor`, #1319: a re-raise on code a push moved); in any file,
   the same set of sites, at least three long code names (`SITE_NAME`) both name, three quarters of

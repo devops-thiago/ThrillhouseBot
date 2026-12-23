@@ -568,7 +568,9 @@ class DefectIdentityTest {
         "HOLD_TTL is read as seconds, the table says minutes|HOLD_TTL is read but never applied",
         "HOLD_TTL has no upper bound and is documented as seconds|HOLD_TTL is not documented",
         "HOLD_TTL is never applied as documented|HOLD_TTL is not documented",
-        "HOLD_TTL is documented, never applied|HOLD_TTL is not documented",
+        "HOLD_TTL has no upper bound, documented as seconds|HOLD_TTL is not documented",
+        "HOLD_TTL has no upper bound but is documented|HOLD_TTL is not documented",
+        "HOLD_TTL has no upper bound while the docs name one|HOLD_TTL is not documented",
       })
   void aWordSayingWhereAKeyAppearsIsNoSharedClaim(String title, String other) {
     assertApart(
@@ -608,6 +610,37 @@ class DefectIdentityTest {
   }
 
   /**
+   * ThrillhouseBot-test#304, posted titles (#1634): "applied" is denied by one title and said by
+   * the other, which denies nothing, so the two agree on nothing about the key.
+   */
+  @Test
+  void aWordOneTitleDeniesAndTheOtherSaysIsNoSharedClaim() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            42,
+            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
+            "d");
+    var omittedDefault =
+        at(
+            "low",
+            "high",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE documentation omits the value type and default the code applies",
+            "d");
+
+    assertApart(omittedDefault, neverApplied);
+    assertApart(neverApplied, omittedDefault);
+    // A title that denies something may deny the same in other words.
+    assertPaired(
+        at("low", "low", "docs/CONFIG-GO.md", 10, "No code applies FERRY_MAX_QUEUE", "d"),
+        neverApplied);
+  }
+
+  /**
    * A gap reworded further down one file under the same description is still its repeat (#1634).
    */
   @Test
@@ -632,7 +665,8 @@ class DefectIdentityTest {
 
   /**
    * ThrillhouseBot-test#303's missing-table thread and the double-check item five lines above it,
-   * with the texts the bot posted (#1630).
+   * with the texts the bot posted. They are one defect. Apart is only what the predicate answers
+   * today: #1630 is to pair them, and this test changes to {@code assertPaired} with it.
    */
   @Test
   void theBucketsTableItemAndTheThreadFiveLinesBelowIt() {
@@ -1146,6 +1180,37 @@ class DefectIdentityTest {
             "FERRY_MAX_QUEUE is parsed as an integer, which the docs leave out",
             citing),
         neverApplied);
+  }
+
+  /**
+   * ThrillhouseBot-test#292, posted titles: beside a citation, both titles being about the docs is
+   * no evidence either (#1634).
+   */
+  @Test
+  void aCitationDoesNotPairTwoFindingsThatOnlyBothNameTheDocs() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            18,
+            "FERRY_MAX_QUEUE is parsed and documented but never applied",
+            "d");
+    var omittedDefault =
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE documentation omits the default value",
+            "The default of FERRY_MAX_QUEUE is set in go/config.go:18.");
+
+    assertEquals(
+        Set.of("documentation"),
+        DefectIdentity.defectClasses(neverApplied.title()),
+        "precondition: both titles name the class");
+    assertEquals(Set.of("documentation"), DefectIdentity.defectClasses(omittedDefault.title()));
+    assertApart(omittedDefault, neverApplied);
   }
 
   /** A citation worded in prose counts as one in the file:line form does. */

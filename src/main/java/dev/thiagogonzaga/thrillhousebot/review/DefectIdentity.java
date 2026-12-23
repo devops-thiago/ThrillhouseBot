@@ -25,6 +25,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Whether two findings describe the same defect. One predicate answers it for every surface that
@@ -55,10 +56,9 @@ import java.util.regex.Pattern;
  *   <li>in the same file, titles that restate each other: a shared run of words and most of the
  *       shorter title's words ({@link SummarySurfaceDeduplicator#titlesRestate});
  *   <li>in any file, both titles name the same subject (a config key, a symbol, or the class the
- *       other finding's file is named after) and share another content word or a defect class that
- *       says what is wrong with it, not where it appears ({@link #LOCATION_WORDS}, #1634): a
- *       restatement on the paired doc or code file (#956) or on the file that calls the code
- *       (#972);
+ *       other finding's file is named after) and share a claim about it, another content word or a
+ *       defect class ("What counts as a claim" below): a restatement on the paired doc or code file
+ *       (#956) or on the file that calls the code (#972);
  *   <li>in any file, one finding's description cites the other's {@code file:line} and names a
  *       symbol from its title, and the titles share two content words or a defect class that make a
  *       claim as above (the words of a key both titles name are not a claim, #1634), or name
@@ -78,6 +78,15 @@ import java.util.regex.Pattern;
  * test finding is about the test: its fake, its assertions, what it leaves out. "FakeSink accepts
  * empty-zone alerts the real WebhookSink rejects" names the type the fake stands in for, and so
  * does "WebhookSink never delivers alerts", but the two are separate defects (#1198).
+ *
+ * <p>What counts as a claim (#1634), where two titles name one subject or one description cites the
+ * other finding: a shared word that says where a setting appears ("documented", "docs", "parsed",
+ * "defined", "read") counts only when both titles deny it, by a negator before it in the same
+ * clause or as "undocumented". Any other shared word counts unless one title denies it and the
+ * other denies nothing. The documentation class never counts. The cost is a gap put in words that
+ * share none of this, such as "undocumented" and "missing from the docs", or "never enforced" and
+ * "enforced nowhere": it is listed twice. The other way round, "has no unit in the docs" and "has
+ * no default in the docs" both deny the docs and still pair.
  *
  * <p>Two vetoes come first, whatever the arm. Two titles that each name identifiers (a backticked
  * span, an {@code UPPER_SNAKE} or {@code snake_case} name, a {@code camelCase} name) and share none
@@ -176,9 +185,12 @@ final class DefectIdentity {
    * documented but never applied" and "RAIL_API_TOKEN documented default is 'none' but the code
    * falls back to a built-in token" are two defects of one key (#1634), while a place both titles
    * deny ("undocumented", "has no docs"; "never read", "no code ever reads it") is one defect.
-   * Stemmed as {@link SummarySurfaceDeduplicator#claim} stems a word. The words and the negators
-   * are English: in a Portuguese title "documentado" and "lido" are words like any other, as before
-   * #1634.
+   * Stemmed as {@link SummarySurfaceDeduplicator#claim} stems a word.
+   *
+   * <p>The words are English, as the negators {@code claim} knows are. In a Portuguese title
+   * "documentado" and "lido" count like any other word, so two defects of one key may still pair on
+   * them; "não" and "nunca" deny nothing; and "no" ("in the") reads as the English negator, so
+   * "ausente no config" and "falta em config" share no claim and are both listed.
    */
   private static final Map<String, String> LOCATION_WORDS =
       Map.of(
@@ -367,7 +379,11 @@ final class DefectIdentity {
     return collectNamed(subjects(b), a.title(), shared);
   }
 
-  /** The {@link #claimWords} of both titles, the words of the {@code subjects} they name aside. */
+  /**
+   * The {@link #claimWords} of both titles, the words of the {@code subjects} they name aside, and
+   * without a word one title denies while the other denies nothing: "never applied" and "the
+   * default the code applies" are no one claim (ThrillhouseBot-test#304).
+   */
   private static Set<String> sharedClaimWords(
       String title, String otherTitle, Set<String> subjects) {
     var subjectWords = new HashSet<String>();
@@ -375,7 +391,20 @@ final class DefectIdentity {
         subject -> subjectWords.addAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
     var words = claimWords(title, subjectWords);
     words.retainAll(claimWords(otherTitle, subjectWords));
+    words.removeAll(deniedAgainst(title, otherTitle));
+    words.removeAll(deniedAgainst(otherTitle, title));
     return words;
+  }
+
+  /**
+   * The words {@code title} has right after a negator, when {@code other} has no negator at all.
+   */
+  private static Set<String> deniedAgainst(String title, String other) {
+    if (SummarySurfaceDeduplicator.claim(other).negated()) {
+      return Set.of();
+    }
+    var claim = SummarySurfaceDeduplicator.claim(title);
+    return claim.negatedAt().stream().map(claim.words()::get).collect(Collectors.toSet());
   }
 
   /**
