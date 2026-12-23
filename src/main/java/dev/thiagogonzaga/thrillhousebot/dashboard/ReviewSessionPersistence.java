@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -57,15 +58,7 @@ public class ReviewSessionPersistence {
   @Transactional
   public Optional<String> findPreviousAiResponseJson(
       RepoScope scope, int prNumber, long excludeSessionId) {
-    return this.repository
-        .find(
-            PRIOR_ROUNDS_QUERY,
-            scope.installationId(),
-            scope.repositoryId(),
-            prNumber,
-            excludeSessionId,
-            ReviewSession.STATUS_COMPLETED,
-            ReviewSession.STATUS_COMPLETED_DEGRADED)
+    return priorRounds(scope, prNumber, excludeSessionId)
         .firstResultOptional()
         .map(ReviewSession::getAiResponseJson);
   }
@@ -78,15 +71,7 @@ public class ReviewSessionPersistence {
   @Transactional
   public List<String> findAllPriorAiResponseJsons(
       RepoScope scope, int prNumber, long excludeSessionId) {
-    return this.repository
-        .find(
-            PRIOR_ROUNDS_QUERY,
-            scope.installationId(),
-            scope.repositoryId(),
-            prNumber,
-            excludeSessionId,
-            ReviewSession.STATUS_COMPLETED,
-            ReviewSession.STATUS_COMPLETED_DEGRADED)
+    return priorRounds(scope, prNumber, excludeSessionId)
         .stream()
         .map(ReviewSession::getAiResponseJson)
         .toList();
@@ -100,15 +85,7 @@ public class ReviewSessionPersistence {
    */
   @Transactional
   public List<String> findAllPriorCommitShas(RepoScope scope, int prNumber, long excludeSessionId) {
-    return this.repository
-        .find(
-            PRIOR_ROUNDS_QUERY,
-            scope.installationId(),
-            scope.repositoryId(),
-            prNumber,
-            excludeSessionId,
-            ReviewSession.STATUS_COMPLETED,
-            ReviewSession.STATUS_COMPLETED_DEGRADED)
+    return priorRounds(scope, prNumber, excludeSessionId)
         .stream()
         .map(ReviewSession::getCommitSha)
         .toList();
@@ -120,15 +97,7 @@ public class ReviewSessionPersistence {
    */
   @Transactional
   public List<Long> findAllPriorIds(RepoScope scope, int prNumber, long excludeSessionId) {
-    return this.repository
-        .find(
-            PRIOR_ROUNDS_QUERY,
-            scope.installationId(),
-            scope.repositoryId(),
-            prNumber,
-            excludeSessionId,
-            ReviewSession.STATUS_COMPLETED,
-            ReviewSession.STATUS_COMPLETED_DEGRADED)
+    return priorRounds(scope, prNumber, excludeSessionId)
         .stream()
         .map(session -> session.id)
         .toList();
@@ -141,18 +110,23 @@ public class ReviewSessionPersistence {
   @Transactional
   public List<Instant> findAllPriorStartTimes(
       RepoScope scope, int prNumber, long excludeSessionId) {
-    return this.repository
-        .find(
-            PRIOR_ROUNDS_QUERY,
-            scope.installationId(),
-            scope.repositoryId(),
-            prNumber,
-            excludeSessionId,
-            ReviewSession.STATUS_COMPLETED,
-            ReviewSession.STATUS_COMPLETED_DEGRADED)
+    return priorRounds(scope, prNumber, excludeSessionId)
         .stream()
         .map(ReviewSession::getTimestamp)
         .toList();
+  }
+
+  /** The sessions {@link #PRIOR_ROUNDS_QUERY} selects: what every list of prior rounds is read of. */
+  private PanacheQuery<ReviewSession> priorRounds(
+      RepoScope scope, int prNumber, long excludeSessionId) {
+    return repository.find(
+        PRIOR_ROUNDS_QUERY,
+        scope.installationId(),
+        scope.repositoryId(),
+        prNumber,
+        excludeSessionId,
+        ReviewSession.STATUS_COMPLETED,
+        ReviewSession.STATUS_COMPLETED_DEGRADED);
   }
 
   /** Loads a managed session by ID and applies updates — safe after the entity becomes detached. */
