@@ -2936,10 +2936,28 @@ class ReviewContextLoaderTest {
                       new FindingLedger.Status(FindingLedger.OPEN, "lost", "lost", 11L),
                       FindingLedger.Thread.NONE)));
 
-      var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
 
-      assertTrue(ctx.priorRoundsUnreadable());
-      assertEquals(2, ctx.priorAiResponses().size());
+        assertTrue(ctx.priorRoundsUnreadable());
+        assertEquals(2, ctx.priorAiResponses().size());
+        var said = holdLines(log, Level.WARNING);
+        assertEquals(1, said.size());
+        assertTrue(said.getFirst().endsWith("finding key(s) " + subject.key()), said.getFirst());
+        assertFalse(said.getFirst().contains("No tests"), "never the finding's text");
+        assertEquals(0, accountsWarnings(log), "none of it is counted");
+
+        // The review after one that was stored says why it holds too, and warns no more.
+        when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong()))
+            .thenReturn(List.of(12L, 10L));
+        assertTrue(loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON)).openFindingsUnread());
+        assertEquals(1, holdLines(log, Level.WARNING).size());
+        assertEquals(1, holdLines(log, Level.INFO).size());
+      }
+    }
+
+    private static List<String> holdLines(CapturedLog log, Level level) {
+      return log.at(level).stream().filter(line -> line.contains("Holding the approval")).toList();
     }
 
     /** The first round to count such a finding warns; the ones after it do not repeat it. */

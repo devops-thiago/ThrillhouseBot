@@ -39,7 +39,8 @@ import java.util.stream.Collectors;
  *       round that gave it no status could not read the rows, and settles nothing.
  *   <li>An open row of a finding with no file is {@link FindingLedger#SUPERSEDED}: no round holds
  *       such a finding but the one right after it, and only while the model reports it, so this
- *       round no longer counts it.
+ *       round no longer counts it. While the round holds its approval for one no stored round
+ *       accounts for ({@link UnrecordedFindings#unplaced}), its row stays open.
  * </ul>
  *
  * <p>Only the threads that were open at the close are handed on: one opened since is a finding
@@ -58,18 +59,21 @@ final class LeftOutRows {
    * @param stored the pull request's rows
    * @param rounds what the stored rounds say of them
    * @param roots the bot's finding threads, by key ({@link FindingLedger#markedRoots})
+   * @param held whether the round holds its approval because an open finding may be missing from it
+   *     ({@link ReviewContextLoader.ReviewContext#openFindingsUnread})
    */
   static FindingLedger.Update complete(
       FindingLedger.Update update,
       FindingLedger.Round round,
       Map<String, FindingLedger.Row> stored,
       StoredRounds rounds,
-      Map<String, List<GitHubReviewClient.PullRequestComment>> roots) {
+      Map<String, List<GitHubReviewClient.PullRequestComment>> roots,
+      boolean held) {
     var rows = new LinkedHashMap<>(update.rows());
     var threads = new ArrayList<AddressedThreads.Left>();
     for (var left : leftOut(round, stored)) {
       var row = rows.getOrDefault(left.key(), left);
-      var status = closingStatus(row, rounds);
+      var status = closingStatus(row, rounds, held);
       if (status.isPresent()) {
         rows.put(row.key(), row.withStatus(status.get(), round.head(), round.id()));
         if (row.subject().file() != null && !FindingLedger.REPLACED.equals(status.get())) {
@@ -81,13 +85,17 @@ final class LeftOutRows {
   }
 
   /** The status {@code row} is closed with, or empty when nothing closed its finding. */
-  private static Optional<String> closingStatus(FindingLedger.Row row, StoredRounds rounds) {
+  private static Optional<String> closingStatus(
+      FindingLedger.Row row, StoredRounds rounds, boolean held) {
     if (row.status().unfinished()) {
       return rounds.awaitsReview(row) ? Optional.empty() : Optional.of(row.status().value());
     }
-    return row.subject().file() == null
-        ? Optional.of(FindingLedger.SUPERSEDED)
-        : rounds.unwritten(row);
+    if (row.subject().file() != null) {
+      return rounds.unwritten(row);
+    }
+    return held && rounds.leaveToRow(row)
+        ? Optional.empty()
+        : Optional.of(FindingLedger.SUPERSEDED);
   }
 
   /** The rows open or unfinished that {@code round} neither gave a status nor raised again. */

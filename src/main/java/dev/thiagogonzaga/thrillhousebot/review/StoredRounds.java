@@ -44,6 +44,7 @@ final class StoredRounds {
   private record At<T>(T value, int position) {}
 
   private final List<ReviewResponse> rounds = new ArrayList<>();
+  private final List<String> heads = new ArrayList<>();
   private final List<Long> ids = new ArrayList<>();
   private final List<Instant> starts = new ArrayList<>();
   private final FollowUpAnalyzer.PostedThreads posted;
@@ -61,6 +62,7 @@ final class StoredRounds {
     for (var i = 0; i < prior.responses().size(); i++) {
       if (prior.responses().get(i).unrecordedFindings().isEmpty()) {
         rounds.add(prior.responses().get(i));
+        heads.add(prior.of(prior.heads(), i));
         ids.add(prior.of(prior.ids(), i));
         starts.add(prior.of(prior.starts(), i));
       }
@@ -196,6 +198,24 @@ final class StoredRounds {
         && FollowUpAnalyzer.writtenAt(root.id(), root.createdAt())
             .filter(created -> created.isBefore(closedIn))
             .isPresent();
+  }
+
+  /**
+   * Whether a round after the one that last set {@code row} held its approval because an earlier
+   * finding may be missing, on a head other than {@code head}: the pull request was told, and was
+   * pushed to since. A row whose round is not known takes any such hold.
+   */
+  boolean heldOnAnotherHead(FindingLedger.Row row, String head) {
+    var setBy = row.status().round();
+    var after = setBy == null ? rounds.size() : after(setBy);
+    for (var i = 0; i < after; i++) {
+      if (rounds.get(i).heldForUnreadableRound()
+          && heads.get(i) != null
+          && !heads.get(i).equals(head)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** How many stored rounds ran after the round {@code id}; those are the first ones. */

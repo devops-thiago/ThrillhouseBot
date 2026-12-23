@@ -42,6 +42,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
+import org.jboss.logging.Logger;
 
 /**
  * Loads everything a review reads from GitHub and persistence before the AI is called — the diff,
@@ -153,7 +154,7 @@ public class ReviewContextLoader {
    *     history whose two lists differ in length says nothing about any round's order
    * @param openFindingsUnread whether findings a stored row holds open may be missing here: the
    *     rows could not be read on a pull request reviewed before, or one of no stored round has no
-   *     file, so nothing can place it (#1437)
+   *     file, so nothing can place it ({@link UnrecordedFindings#unplaced}, #1437)
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -928,7 +929,8 @@ public class ReviewContextLoader {
     var unrecorded =
         UnrecordedFindings.of(
             openRows.orElse(List.of()),
-            new StoredRounds(stored, inlineComments.comments(), botIdentity));
+            new StoredRounds(stored, inlineComments.comments(), botIdentity),
+            req.commitSha());
     logUnrecorded(req, unrecorded);
     var reviewedBefore = hasRounds || !firstVisible;
     return new Earlier(
@@ -937,7 +939,7 @@ public class ReviewContextLoader {
         unrecorded,
         inlineComments,
         hasContext,
-        (reviewedBefore && openRows.isEmpty()) || unrecorded.unplaced());
+        (reviewedBefore && openRows.isEmpty()) || !unrecorded.unplaced().isEmpty());
   }
 
   /**
@@ -962,18 +964,36 @@ public class ReviewContextLoader {
     }
   }
 
-  /** Warns the first time a finding is counted from its row alone, and is quiet after that. */
+  /**
+   * Names the findings a stored row alone knows: those counted from it, and those with no file the
+   * approval is held for. Each is a warning the first time and quiet after that, though a held
+   * approval always says why.
+   */
   private static void logUnrecorded(
       ReviewOrchestrator.ReviewRequest req, UnrecordedFindings unrecorded) {
-    if (!unrecorded.news().isEmpty()) {
+    var unplaced = unrecorded.unplaced();
+    if (!unplaced.isEmpty()) {
+      Log.logf(
+          Collections.disjoint(unplaced, unrecorded.news()) ? Logger.Level.INFO : Logger.Level.WARN,
+          "Holding the approval of %s/%s #%d: no stored review round accounts for finding(s) that"
+              + " have no file, so no review can check them; a push after a review held for them"
+              + " ends the hold: finding key(s) %s",
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          String.join(", ", unplaced));
+    }
+    var counted = unrecorded.keys();
+    var news = counted.stream().filter(unrecorded.news()::contains).toList();
+    if (!news.isEmpty()) {
       Log.warnf(
           "Finding(s) of %s/%s #%d are stored and no stored review round accounts for them;"
               + " counting and checking them again: finding key(s) %s",
-          req.owner(), req.repo(), req.prNumber(), String.join(", ", unrecorded.news()));
-    } else if (!unrecorded.rounds().isEmpty()) {
+          req.owner(), req.repo(), req.prNumber(), String.join(", ", news));
+    } else if (!counted.isEmpty()) {
       Log.debugf(
           "Still counting finding(s) of %s/%s #%d from their stored rows alone: finding key(s) %s",
-          req.owner(), req.repo(), req.prNumber(), String.join(", ", unrecorded.keys()));
+          req.owner(), req.repo(), req.prNumber(), String.join(", ", counted));
     }
   }
 

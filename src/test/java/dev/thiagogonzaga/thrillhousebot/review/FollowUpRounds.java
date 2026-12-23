@@ -93,6 +93,9 @@ final class FollowUpRounds {
         .collect(Collectors.toSet());
   }
 
+  /** The findings with no file the newest round holds its approval for, by key. */
+  private Set<String> unplaced = Set.of();
+
   /** Whether the newest round had anything to tell the pull request. */
   boolean lastMoved;
 
@@ -249,7 +252,9 @@ final class FollowUpRounds {
             new StoredRounds(
                 new PriorRounds(storedRounds, storedHeads, roundStarts(), storedIds),
                 comments,
-                BOT));
+                BOT),
+            head == null ? "round " + (results.size() + 1) : head);
+    unplaced = Set.copyOf(unrecorded.unplaced());
     var priorRounds = unrecorded.before(storedRounds, UnrecordedFindings.Round::response);
     var roundJsons = unrecorded.before(jsons, round -> analyzer.asStoredJson(round.asRaised()));
     var paths = new TreeSet<String>();
@@ -298,7 +303,7 @@ final class FollowUpRounds {
         .roundId((long) results.size() + FIRST_ID)
         .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
         .priorRoundStarts(unrecorded.before(roundStarts(), round -> Instant.EPOCH))
-        .openFindingsUnread(losesReads || unrecorded.unplaced())
+        .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())
         .previousAiResponseJson(
             jsons.isEmpty()
@@ -417,8 +422,8 @@ final class FollowUpRounds {
 
   /**
    * Writes the round's finding rows as the orchestrator does, and checks that the rows left open
-   * are exactly the findings the round lists as open. A write the test loses is checked by the
-   * round after it.
+   * are exactly the findings the round lists as open or holds its approval for. A write the test
+   * loses is checked by the round after it.
    */
   private void recordRows(
       ReviewContextLoader.ReviewContext ctx, ReviewResult result, String reviewed, String at) {
@@ -435,8 +440,9 @@ final class FollowUpRounds {
       // The round could not count what only a row knows, and its verdict says so.
       return;
     }
-    assertEquals(
-        OpenSetInvariants.openSet(result, mode).keySet(), states.openKeys(), at + ": open rows");
+    var open = new TreeSet<>(OpenSetInvariants.openSet(result, mode).keySet());
+    open.addAll(unplaced);
+    assertEquals(open, states.openKeys(), at + ": open rows");
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String head) {

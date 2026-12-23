@@ -39,10 +39,13 @@ import java.util.function.Function;
  * older round's finding.
  *
  * @param rounds the rounds to put before the stored ones, which are listed newest first
- * @param unplaced whether a finding with no file is among them, which no round can hand on
- * @param news the keys of the findings no stored round has counted this way yet, for the log
+ * @param unplaced the keys of the findings with no file, which no round can hand on: the review
+ *     holds its approval for them instead. Empty once such a hold was given and the pull request
+ *     has another head since ({@link StoredRounds#heldOnAnotherHead}): nothing can show that one of
+ *     them was fixed, so without an end it would hold the pull request for good
+ * @param news the keys of the findings no stored round has read from their rows yet, for the log
  */
-record UnrecordedFindings(List<Round> rounds, boolean unplaced, List<String> news) {
+record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String> news) {
 
   /**
    * One round to put before the stored ones.
@@ -62,8 +65,13 @@ record UnrecordedFindings(List<Round> rounds, boolean unplaced, List<String> new
     }
   }
 
-  /** The findings of {@code rows} that {@code stored} leaves to the row to tell. */
-  static UnrecordedFindings of(Collection<FindingLedger.Row> rows, StoredRounds stored) {
+  /**
+   * The findings of {@code rows} that {@code stored} leaves to the row to tell.
+   *
+   * @param head the head under review
+   */
+  static UnrecordedFindings of(
+      Collection<FindingLedger.Row> rows, StoredRounds stored, String head) {
     var left =
         rows.stream()
             .filter(stored::leaveToRow)
@@ -81,12 +89,17 @@ record UnrecordedFindings(List<Round> rounds, boolean unplaced, List<String> new
                             .unrecordedFindings(List.of(stored.finding(row)))
                             .build()))
             .toList();
+    var noFile = left.stream().filter(row -> row.subject().file() == null).toList();
+    var unplaced =
+        noFile.stream().allMatch(row -> stored.heldOnAnotherHead(row, head))
+            ? List.<String>of()
+            : noFile.stream().map(FindingLedger.Row::key).toList();
     var news =
-        placed.stream()
+        left.stream()
             .filter(row -> !stored.reached(row.status().round()))
             .map(FindingLedger.Row::key)
             .toList();
-    return new UnrecordedFindings(rounds, placed.size() < left.size(), news);
+    return new UnrecordedFindings(rounds, unplaced, news);
   }
 
   /** {@code entry} of each of these rounds, then {@code stored}, the stored rounds' own entries. */

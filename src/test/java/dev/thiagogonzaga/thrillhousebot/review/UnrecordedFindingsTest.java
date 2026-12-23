@@ -57,6 +57,9 @@ class UnrecordedFindingsTest {
 
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
 
+  /** The head under review. */
+  private static final String HEAD = "now";
+
   /** An open row of {@code finding}, last set by the round {@code setBy}. */
   private static FindingLedger.Row row(ReviewResponse.Finding finding, Long setBy) {
     var subject = FindingLedger.Subject.of(finding);
@@ -90,7 +93,7 @@ class UnrecordedFindingsTest {
   /** The findings handed on for {@code row}. */
   private static List<ReviewResponse.Finding> unrecorded(
       FindingLedger.Row row, List<ReviewResponse> newestFirst, Long... ids) {
-    return UnrecordedFindings.of(List.of(row), stored(newestFirst, ids)).rounds().stream()
+    return UnrecordedFindings.of(List.of(row), stored(newestFirst, ids), HEAD).rounds().stream()
         .flatMap(round -> round.response().unrecordedFindings().stream())
         .toList();
   }
@@ -100,7 +103,8 @@ class UnrecordedFindingsTest {
     var other = finding("src/C.java", "Other");
     var rows = List.of(row(RACE, 2L), row(LEAK, null), row(other, 9L));
 
-    var unrecorded = UnrecordedFindings.of(rows, stored(List.of(raising(), raising()), 5L, 1L));
+    var unrecorded =
+        UnrecordedFindings.of(rows, stored(List.of(raising(), raising()), 5L, 1L), HEAD);
 
     var ids = unrecorded.before(List.of(5L, 1L), UnrecordedFindings.Round::id);
     assertEquals(List.of(5L, 1L), ids.subList(3, 5));
@@ -110,7 +114,7 @@ class UnrecordedFindingsTest {
         Set.of(rows.get(1).key(), rows.get(2).key()),
         Set.copyOf(unrecorded.news()),
         "no stored round has seen these yet");
-    assertFalse(unrecorded.unplaced());
+    assertEquals(List.of(), unrecorded.unplaced());
     assertTrue(
         unrecorded.rounds().stream().allMatch(round -> round.response().findings().isEmpty()),
         "it takes no number of a round");
@@ -236,8 +240,8 @@ class UnrecordedFindingsTest {
         List.of(), unrecorded(row(RACE, 1L).unfinished(FindingLedger.JUSTIFIED), List.of()));
     var noFile =
         UnrecordedFindings.of(
-            List.of(closedByReply(finding(null, "Nowhere"), 1L)), stored(List.of()));
-    assertFalse(noFile.unplaced());
+            List.of(closedByReply(finding(null, "Nowhere"), 1L)), stored(List.of()), HEAD);
+    assertEquals(List.of(), noFile.unplaced());
   }
 
   /** A closed row is not counted again; one with no file is said to be missing. */
@@ -247,9 +251,39 @@ class UnrecordedFindingsTest {
     var noFile = row(finding(null, "Nowhere"), 1L);
 
     assertEquals(List.of(), unrecorded(closed, List.of()));
-    var unrecorded = UnrecordedFindings.of(List.of(noFile), stored(List.of()));
+    var unrecorded = UnrecordedFindings.of(List.of(noFile), stored(List.of()), HEAD);
     assertEquals(List.of(), unrecorded.rounds());
-    assertTrue(unrecorded.unplaced());
+    assertEquals(List.of(noFile.key()), unrecorded.unplaced());
+    assertEquals(List.of(noFile.key()), unrecorded.news());
+  }
+
+  private static ReviewResponse held() {
+    return ReviewResponse.builder().heldForUnreadableRound(true).build();
+  }
+
+  /** What holds the approval for a finding with no file, over {@code rounds} at {@code heads}. */
+  private static List<String> unplaced(
+      Long setBy, List<ReviewResponse> newestFirst, List<String> heads, Long... ids) {
+    var prior = new PriorRounds(newestFirst, heads, List.of(), Arrays.asList(ids));
+    return UnrecordedFindings.of(
+            List.of(row(finding(null, "Nowhere"), setBy)),
+            new StoredRounds(prior, List.of(), BOT),
+            HEAD)
+        .unplaced();
+  }
+
+  /** The hold ends with a push after a review gave it, and with nothing else. */
+  @Test
+  void aFindingWithNoFileIsHeldForUntilAPushAfterAReviewHeldForIt() {
+    var key = List.of(row(finding(null, "Nowhere"), 1L).key());
+
+    assertEquals(List.of(), unplaced(1L, List.of(held()), List.of("then"), 2L));
+    assertEquals(List.of(), unplaced(1L, List.of(held(), held()), List.of(HEAD, "then"), 3L, 2L));
+    assertEquals(List.of(), unplaced(null, List.of(held()), List.of("then"), 2L), "no order");
+    assertEquals(key, unplaced(1L, List.of(held()), List.of(HEAD), 2L), "the same head");
+    assertEquals(key, unplaced(1L, List.of(raising()), List.of("then"), 2L), "no hold");
+    assertEquals(key, unplaced(3L, List.of(held()), List.of("then"), 2L), "held before it");
+    assertEquals(key, unplaced(1L, List.of(held()), List.of(), 2L), "the head is not known");
   }
 
   /** A list that counts how often an entry is read, however it is walked. */
@@ -376,7 +410,8 @@ class UnrecordedFindingsTest {
               round,
               Map.of(row.key(), row),
               closedIn(CLOSED_IN),
-              FindingLedger.markedRoots(read.getKey(), BOT));
+              FindingLedger.markedRoots(read.getKey(), BOT),
+              false);
 
       assertEquals(
           List.of(new AddressedThreads.Left(row.key(), read.getValue())), update.threads());

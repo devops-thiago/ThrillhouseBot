@@ -537,4 +537,61 @@ class OpenRowsAcrossRoundsTest {
 
     assertEquals(Set.of(pr.threadsOf(RACE).getFirst()), pr.handedOn(RACE));
   }
+
+  private static final ReviewResponse.Finding NO_FILE =
+      finding("high", "high", null, 0, "The change has no tests", "None at all.");
+
+  /** Checks that the newest round neither approves over {@link #NO_FILE} nor closes its row. */
+  private void assertHeldForNoFile(ReviewResult round, String when) {
+    assertNotEquals(ReviewState.APPROVE, round.reviewState(), when);
+    assertEquals(FindingLedger.OPEN, pr.states.statusOf(key(NO_FILE)), when);
+  }
+
+  /**
+   * No review can place a finding with no file, so none can say that it was fixed. The approval is
+   * held for it in every review of the head that first said so, and a push after that ends it.
+   */
+  @Test
+  void aFindingWithNoFileWhoseResponseWasLostHoldsTheApprovalUntilAPushAfterTheHold() {
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    notStored(NO_FILE);
+    assertHeldForNoFile(pr.round(List.of()), "the head that raised it");
+    pr.checkOut("H1");
+    assertHeldForNoFile(pr.round(List.of()), "nothing was pushed");
+
+    pr.checkOut("H2");
+
+    assertEquals(ReviewState.APPROVE, pr.round(List.of()).reviewState());
+    assertEquals(FindingLedger.SUPERSEDED, pr.states.statusOf(key(NO_FILE)));
+  }
+
+  /** The push came before any review said that a finding may be missing. */
+  @Test
+  void aPushBeforeTheHoldDoesNotEndIt() {
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    notStored(NO_FILE);
+    pr.checkOut("H2");
+    assertHeldForNoFile(pr.round(List.of()), "the first review to say so");
+    assertHeldForNoFile(pr.round(List.of()), "nothing was pushed since");
+
+    pr.checkOut("H3");
+
+    assertEquals(ReviewState.APPROVE, pr.round(List.of()).reviewState());
+  }
+
+  /** A review with a finding of its own says nothing of the missing one, so the hold waits. */
+  @Test
+  void aReviewThatHeldNothingForItDoesNotEndTheHold() {
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    notStored(NO_FILE);
+    pr.checkOut("H2");
+    pr.round(List.of(LEAK));
+    pr.push("src/Pool.java");
+    pr.answer = ALL_RESOLVED;
+
+    assertHeldForNoFile(pr.round(List.of()), "the first review with nothing else to say");
+  }
 }
