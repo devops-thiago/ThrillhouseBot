@@ -114,7 +114,7 @@ Check these before you upgrade an existing installation:
   a closed finding whose thread could not be resolved has it tried again, and an open finding whose
   round was never stored, which had left the count and the re-check, is counted and checked again.
   Which came last is read from the review that set the row, kept in a new `statusround` column
-  (migration V8), and a finding whose order is not known stays open. A review that cannot read the
+  (migration V9), and a finding whose order is not known stays open. A review that cannot read the
   stored findings holds its approval and says so, where it could approve over one. A "Things to
   double-check" item whose code left the diff in the round that raised it again now gets a status,
   where it left with none. A `resolved` reply that resolves a finding's newest thread closes its row

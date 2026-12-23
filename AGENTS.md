@@ -2769,7 +2769,7 @@ steps that can fail apart, so the next round makes up for any of them. **What ca
 `statusround`, never from a commit**: it is the review session that last set the row or raised its
 finding again (an open row is updated on a re-raise too), and sessions are ordered by id as
 `PRIOR_ROUNDS_QUERY` orders them. One head is reviewed more than once and a force-push brings an old
-one back, so a head proves no order. Where the order is not known (a row from before V8, ids that
+one back, so a head proves no order. Where the order is not known (a row from before V9, ids that
 could not be read) the finding is read as open.
 
 - The round that closes a finding resolves its thread and writes its row, in that order
@@ -2812,8 +2812,8 @@ A finding with no file is counted, with an open row, only while the round that r
 effective previous one and the model reports it: `FollowUpAnalyzer.findingKey` gives it no key, so
 no older round's replay and no backstop holds it. When a round does not count it, that round marks
 its row `superseded`. One whose round was not stored cannot be handed on, so that review holds its
-approval the way an unreadable round does. The known limit of all of this: a round that loses both
-its rows and its response leaves nothing stored that says what it raised.
+approval the way an unreadable round does. The known limit of all of this: a round of
+which neither the rows nor the response was stored leaves nothing here that says what it raised.
 
 ## Why-nots
 

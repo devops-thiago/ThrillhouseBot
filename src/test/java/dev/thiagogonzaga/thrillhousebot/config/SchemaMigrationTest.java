@@ -65,12 +65,12 @@ class SchemaMigrationTest {
 
     var result = flyway.migrate();
 
-    assertEquals(7, result.migrationsExecuted, "only V2 to V8 run on a baselined database");
+    assertEquals(7, result.migrationsExecuted, "only V2 to V9 run on a baselined database");
     var baseline = flyway.info().applied()[0];
     assertEquals(MigrationVersion.fromVersion("1"), baseline.getVersion());
     assertEquals(MigrationState.BASELINE, baseline.getState());
     var current = flyway.info().current();
-    assertEquals(MigrationVersion.fromVersion("8"), current.getVersion());
+    assertEquals(MigrationVersion.fromVersion("9"), current.getVersion());
     assertEquals(MigrationState.SUCCESS, current.getState());
     try (var connection = DriverManager.getConnection(url, "sa", "");
         var rows =
@@ -99,7 +99,7 @@ class SchemaMigrationTest {
 
   /** A row of a release that did not keep the round reads as one whose round is not known. */
   @Test
-  void aFindingRowFromBeforeV8KeepsNoRound() throws Exception {
+  void aFindingRowFromBeforeV9KeepsNoRound() throws Exception {
     var url = freshDatabase();
     Flyway.configure()
         .dataSource(url, "sa", "")

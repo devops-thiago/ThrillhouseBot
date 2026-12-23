@@ -371,7 +371,7 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From the release after v0.10.0 the first start runs three more migrations. V8 adds a
+From the release after v0.10.0 the first start runs the migrations from V6 on. V9 adds a
 nullable `statusround` column to `finding_state`: the review session that last set
 a finding's status, by which a lost write is told from a finding raised again. It
 is null on rows written before it. The next review of an open pull request fills
