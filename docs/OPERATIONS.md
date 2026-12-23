@@ -431,5 +431,6 @@ command under [Backups](#backups) is not enough here: it keeps the tables the
 newer release added, and the next upgrade then fails to create them. The commands
 are in
 [Go back to the previous release](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md#go-back-to-the-previous-release).
-An older release does not start on a database a newer one has migrated.
+Releases from v0.9.0 on do not start on a database a newer one has migrated.
+v0.8.0 does start, and changes the schema and rows, so never run it on one.
 <!-- docs:operations:end -->

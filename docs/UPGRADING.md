@@ -161,8 +161,12 @@ Elsewhere, stop the old process before you start the new one: the bot runs as
 If the bot does not start, the log lists every missing or invalid setting in one
 message. The migrations run before that check, so **a start refused over a
 setting may already have migrated the database**. Correct the settings and start
-the new version again, or go back as described below. The old version does not
-start on the migrated database.
+the new version again, or go back as described below. Releases from v0.9.0 on do
+not start on a database a newer one has migrated.
+
+**Do not start v0.8.0 on a migrated database.** It knows no migrations, so it
+starts, puts back a unique constraint that V2 removed, and changes rows. Restore
+the backup first.
 
 ## Go back to the previous release
 
