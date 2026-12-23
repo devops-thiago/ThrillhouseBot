@@ -167,11 +167,11 @@ final class FindingLedger {
 
     /**
      * Whether the next review may need this row to know its finding ({@link
-     * StoredRounds#leaveToRow}): it is open, a maintainer declined it, or one half of its close is
-     * left. Any other close is over.
+     * StoredRounds#leaveToRow}). A finding whose code left the diff or that another replaced is
+     * over, whoever knows it.
      */
     boolean mayBeUnread() {
-      return OPEN.equals(status.value()) || JUSTIFIED.equals(status.value()) || status.unfinished();
+      return !SUPERSEDED.equals(status.value()) && !REPLACED.equals(status.value());
     }
 
     /** This row with the status {@code round} gives it, set at {@code head}. */

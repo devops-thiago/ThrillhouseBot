@@ -478,6 +478,46 @@ class OpenRowsAcrossRoundsTest {
     assertFalse(pr.lastMoved, "the pull request heard of the decline once");
   }
 
+  /**
+   * The line was rewritten since, so the finding under review is not the one still in the diff. The
+   * maintainer answered it all the same: it is not posted again, stored round or not.
+   */
+  @Test
+  void anAnsweredFindingIsNotPostedAgainOnRewrittenCodeWhetherItsRoundWasStoredOrNot() {
+    var before = RACE.toBuilder().suggestionOld("count = count + 1;").build();
+    var after = RACE.toBuilder().suggestionOld("total.add(order.lines());").build();
+    for (var lost : List.of(false, true)) {
+      var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+      rounds.patches.put(FILE, "@@ -0,0 +10,1 @@\n+" + before.suggestionOld());
+      rounds.losesResponses = lost;
+      rounds.round(List.of(before));
+      rounds.losesResponses = false;
+      rounds.resolvedByReply(before);
+      rounds.push(FILE);
+      rounds.patches.put(FILE, "@@ -0,0 +10,1 @@\n+" + after.suggestionOld());
+
+      rounds.round(List.of(after));
+
+      assertEquals(1, rounds.threadsOn(FILE), "response lost: " + lost);
+    }
+  }
+
+  /** The round that read the reply was not stored either, so the next one reads it again. */
+  @Test
+  void aReplyReadByARoundThatWasNotStoredIsReadAgain() {
+    pr.checksRounds = false;
+    notStored(RACE);
+    pr.resolvedByReply(RACE);
+    pr.losesResponses = true;
+    pr.round(List.of());
+    pr.losesResponses = false;
+
+    assertEquals(ReviewState.APPROVE, pr.round(List.of(RACE)).reviewState());
+
+    assertEquals(1, pr.threadsOn(FILE));
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
   /** The stored rounds closed the finding, and it was raised again by the lost one. */
   @Test
   void aReplyOnAFindingRaisedAgainByALostRoundIsReadByTheNextRound() {
@@ -604,6 +644,18 @@ class OpenRowsAcrossRoundsTest {
 
     assertEquals(ReviewState.APPROVE, pr.round(List.of()).reviewState());
     assertEquals(FindingLedger.SUPERSEDED, pr.states.statusOf(key(NO_FILE)));
+  }
+
+  /** A stored round raised it as well: what the lost one raised on this head is still not fixed. */
+  @Test
+  void aFindingWithNoFileRaisedAgainByALostRoundHoldsTheApprovalToo() {
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    pr.round(List.of(NO_FILE));
+    notStored(NO_FILE);
+    pr.modelReports = false;
+
+    assertHeldForNoFile(pr.round(List.of()), "the head the lost round reviewed");
   }
 
   /** The push came before any review said that a finding may be missing. */

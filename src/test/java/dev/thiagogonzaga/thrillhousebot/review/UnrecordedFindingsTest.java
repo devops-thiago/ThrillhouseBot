@@ -222,6 +222,18 @@ class UnrecordedFindingsTest {
         List.of(RACE), unrecorded(closedByReply(RACE, 1L), closedBefore, null, 1L), "no order");
   }
 
+  /** The round that closed it was not stored, so no stored round knows the finding or the close. */
+  @Test
+  void aRowClosedByARoundThatWasNotStoredIsHandedOn() {
+    var closed = row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "h3", 3L);
+
+    assertEquals(List.of(RACE), unrecorded(closed, List.of(raising()), 2L));
+    assertEquals(List.of(), unrecorded(closed, List.of(raising(RACE)), 1L), "counted");
+    assertEquals(List.of(), unrecorded(closed, List.of(raising()), 4L), "a later round weighed it");
+    var unordered = row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "h3", null);
+    assertEquals(List.of(), unrecorded(unordered, List.of(raising()), 2L), "from before V9");
+  }
+
   /** The rounds count the finding, or one closed it at or after the round that set the row. */
   @Test
   void aRowAReplyOrARoundClosedIsTheStoredRoundsWhenTheyKnowIt() {
@@ -269,7 +281,7 @@ class UnrecordedFindingsTest {
   /** A closed row is not counted again; one with no file is said to be missing. */
   @Test
   void aClosedRowIsLeftOutAndOneWithNoFileIsReportedAsUnplaced() {
-    var closed = row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "h2", 2L);
+    var closed = row(RACE, 1L).withStatus(FindingLedger.SUPERSEDED, "h2", 2L);
     var noFile = row(finding(null, "Nowhere"), 1L);
 
     assertEquals(List.of(), unrecorded(closed, List.of()));

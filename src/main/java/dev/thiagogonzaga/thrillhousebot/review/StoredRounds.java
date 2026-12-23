@@ -155,10 +155,20 @@ final class StoredRounds {
    */
   boolean leaveToRow(FindingLedger.Row row) {
     return switch (row.status().value()) {
-      case FindingLedger.OPEN -> !count(row) && unwritten(row).isEmpty();
+      case FindingLedger.OPEN -> !isKnown(row) && unwritten(row).isEmpty();
       case FindingLedger.JUSTIFIED -> declinedOnlyOn(row);
       default -> awaitsReview(row);
     };
+  }
+
+  /**
+   * Whether the stored rounds count the finding of the open {@code row}. One with no file is
+   * counted only by the round after the one that raised it, so an older copy says nothing of it
+   * once a round that was not stored raised it again.
+   */
+  private boolean isKnown(FindingLedger.Row row) {
+    var raisedBy = row.status().round();
+    return row.subject().file() == null && raisedBy != null ? ids.contains(raisedBy) : count(row);
   }
 
   /**
@@ -178,16 +188,17 @@ final class StoredRounds {
   }
 
   /**
-   * Whether a maintainer's reply closed {@code row} and no review can have read that reply: the
-   * rounds do not count its finding, since the one that raised it is not stored, and none closed it
-   * at or after the round that last set the row. The next review has to read the reply, or it knows
-   * neither the finding nor the answer and may post the finding again. A round that closed a
-   * finding and could not resolve its thread leaves its row unfinished too, and is told apart by
-   * its own close.
+   * Whether {@code row} is closed as resolved and no stored round can say so: the rounds do not
+   * count its finding, since the one that raised it is not stored, none closed it at or after the
+   * round that last set the row, and either a maintainer's reply closed it outside a round or the
+   * round that did was not stored. The next review has to weigh the finding, or it knows neither it
+   * nor the reply on its thread and may post it again. A stored round that closed a finding and
+   * could not resolve its thread leaves its row unfinished too, and is told apart by its own close.
    */
   boolean awaitsReview(FindingLedger.Row row) {
-    return row.status().unfinished()
-        && FindingLedger.RESOLVED.equals(row.status().value())
+    var status = row.status();
+    return FindingLedger.RESOLVED.equals(status.value())
+        && (status.unfinished() || (status.round() != null && !reached(status.round())))
         && row.subject().file() != null
         && !count(row)
         && !closedSince(row);
