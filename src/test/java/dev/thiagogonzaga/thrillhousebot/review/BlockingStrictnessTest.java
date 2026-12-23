@@ -18,7 +18,10 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -103,5 +106,17 @@ class BlockingStrictnessTest {
     var legacy = new Finding(RiskLevel.HIGH, "a.java", 1, "t", "d", null, null);
     assertTrue(BlockingStrictness.BALANCED.isBlocking(legacy));
     assertFalse(BlockingStrictness.BALANCED.withheldByConfidence(legacy));
+  }
+
+  @Test
+  void theModeOfADeploymentIsTheOneItSetsAndBalancedWhenItSetsNone() {
+    var config = mock(ThrillhouseConfig.class);
+    assertEquals(BlockingStrictness.BALANCED, BlockingStrictness.of(config));
+
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    when(config.review()).thenReturn(review);
+    assertEquals(BlockingStrictness.BALANCED, BlockingStrictness.of(config));
+    when(review.blockingStrictness()).thenReturn("strict");
+    assertEquals(BlockingStrictness.STRICT, BlockingStrictness.of(config));
   }
 }

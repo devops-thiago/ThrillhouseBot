@@ -2785,6 +2785,225 @@ class ReviewContextLoaderTest {
       return realAnalyzerLoader().load("auth", request(), session);
     }
 
+    /** The row of a finding on {@link #CARRIED_FILE} no stored round raised, at {@code head}. */
+    private static Map<String, FindingLedger.Row> unrecordedRow(String head) {
+      var subject =
+          new FindingLedger.Subject(
+              CARRIED_FILE, 166, "critical", "high", "Only the row knows it", CARRIED_ANCHOR);
+      return Map.of(
+          subject.key(),
+          new FindingLedger.Row(
+              subject.key(),
+              subject,
+              null,
+              null,
+              new FindingLedger.Status(FindingLedger.OPEN, head, head, 11L),
+              FindingLedger.Thread.NONE));
+    }
+
+    /**
+     * #1437: a round posted its finding and wrote its row, and its response was never stored. The
+     * finding was in neither the count nor the re-check of any later round.
+     */
+    @Test
+    void anOpenRowNoStoredRoundAccountsForIsListedAndHeld() {
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+      when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong()))
+          .thenReturn(List.of(12L, 10L));
+
+      var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+
+      assertTrue(ctx.previousFindings().contains("Only the row knows it"), ctx.previousFindings());
+      assertEquals(List.of(11L, 12L, 10L), ctx.priorRoundIds());
+      assertEquals(3, ctx.priorAiResponses().size());
+      assertTrue(ctx.priorAiResponseJsons().getFirst().contains("Only the row knows it"));
+      assertEquals(
+          List.of(ROUND_TWO_JSON, ROUND_ONE_JSON), ctx.priorAiResponseJsons().subList(1, 3));
+      assertEquals(ROUND_ONE_JSON, ctx.previousAiResponseJson());
+      assertFalse(ctx.priorRoundsUnreadable());
+      assertEquals(1, ctx.previousFindingsList().size(), "and the effective round its numbers");
+      assertTrue(heldTitles(ctx).contains("Only the row knows it"));
+    }
+
+    @Test
+    void anOpenRowOfAPullRequestWithNoStoredRoundIsListedAndHeld() {
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+
+      var ctx = loadRoundThree(List.of());
+
+      assertTrue(ctx.hasContext());
+      assertTrue(ctx.previousFindings().contains("Only the row knows it"), ctx.previousFindings());
+      assertTrue(ctx.previousFindingsList().isEmpty());
+      assertEquals(List.of("Only the row knows it"), heldTitles(ctx));
+    }
+
+    /**
+     * #1437: a maintainer's reply closed the finding of a round whose response was lost. The review
+     * reads that reply, closes the finding with it and tells the model that it was answered.
+     */
+    @Test
+    void aRowAReplyClosedThatNoStoredRoundAccountsForIsReadWithItsReply() {
+      var rows = unrecordedRow("lost");
+      when(findingStates.load(any(), eq(1)))
+          .thenReturn(
+              Map.of(
+                  rows.keySet().iterator().next(),
+                  rows.values().iterator().next().unfinished(FindingLedger.RESOLVED)));
+      stubRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+      when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
+          .thenReturn(
+              List.of(
+                  GitHubReviewClient.PullRequestComment.builder(20L)
+                      .path(CARRIED_FILE)
+                      .body(
+                          "**Only the row knows it**"
+                              + SuggestionFormatter.findingMarker(
+                                  1, CARRIED_FILE, 166, "Only the row knows it"))
+                      .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                      .build(),
+                  GitHubReviewClient.PullRequestComment.builder(21L)
+                      .inReplyToId(20L)
+                      .path(CARRIED_FILE)
+                      .body("@thrillhousebot resolved")
+                      .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+                      .authorAssociation("OWNER")
+                      .build()));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      var ctx = realAnalyzerLoader().load("auth", request(), session);
+
+      var told = ctx.previousFindings();
+      assertTrue(
+          told.indexOf("Only the row knows it") > told.indexOf("Answered in earlier rounds"), told);
+      assertFalse(heldTitles(ctx).contains("Only the row knows it"));
+      assertEquals(3, ctx.priorAiResponses().size());
+    }
+
+    /** #1437: a failed read is not "none": a finding only a row knows may be missing. */
+    @Test
+    void aReviewThatCannotReadTheRowsHoldsItsApprovalOnce() {
+      when(findingStates.load(any(), eq(1)))
+          .thenThrow(new IllegalStateException("db down"))
+          .thenReturn(Map.of());
+
+      var unread = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+      assertEquals(2, unread.priorAiResponses().size());
+      assertTrue(unread.priorRoundsUnreadable());
+
+      assertFalse(
+          loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON)).priorRoundsUnreadable(),
+          "the next review reads them");
+    }
+
+    /** The one earlier round was lost: its review is on the pull request, so it is not a first. */
+    @Test
+    void aReviewWithNoStoredRoundThatCannotReadTheRowsHoldsItsApprovalToo() {
+      when(findingStates.load(any(), eq(1))).thenThrow(new IllegalStateException("db down"));
+
+      assertTrue(loadRoundThree(List.of()).priorRoundsUnreadable());
+    }
+
+    @Test
+    void aFirstReviewThatCannotReadTheRowsHasNothingToHoldFor() {
+      stubRoundThree(List.of());
+      when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
+          .thenReturn(List.of());
+      when(findingStates.load(any(), eq(1))).thenThrow(new IllegalStateException("db down"));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      assertFalse(realAnalyzerLoader().load("auth", request(), session).priorRoundsUnreadable());
+    }
+
+    /** Nothing can place a finding with no file, so the review says one may be missing. */
+    @Test
+    void anOpenRowWithNoFileThatNoRoundAccountsForHoldsTheApproval() {
+      var subject = new FindingLedger.Subject(null, 0, "high", "high", "No tests", null);
+      when(findingStates.load(any(), eq(1)))
+          .thenReturn(
+              Map.of(
+                  subject.key(),
+                  new FindingLedger.Row(
+                      subject.key(),
+                      subject,
+                      null,
+                      null,
+                      new FindingLedger.Status(FindingLedger.OPEN, "lost", "lost", 11L),
+                      FindingLedger.Thread.NONE)));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+
+        assertTrue(ctx.priorRoundsUnreadable());
+        assertEquals(2, ctx.priorAiResponses().size());
+        var said = holdLines(log, Level.WARNING);
+        assertEquals(1, said.size());
+        assertTrue(said.getFirst().endsWith("finding key(s) " + subject.key()), said.getFirst());
+        assertFalse(said.getFirst().contains("No tests"), "never the finding's text");
+        assertEquals(0, accountsWarnings(log), "none of it is counted");
+
+        // The review after one that was stored says why it holds too, and warns no more.
+        when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong()))
+            .thenReturn(List.of(12L, 10L));
+        assertTrue(loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON)).openFindingsUnread());
+        assertEquals(1, holdLines(log, Level.WARNING).size());
+        assertEquals(1, holdLines(log, Level.INFO).size());
+      }
+    }
+
+    private static List<String> holdLines(CapturedLog log, Level level) {
+      return log.at(level).stream().filter(line -> line.contains("Holding the approval")).toList();
+    }
+
+    /** The lines of the step split out of the loader stay where operators filter on them. */
+    @Test
+    void theEarlierRoundsAreLoggedUnderTheLoadersCategory() {
+      assertEquals(EarlierRounds.LOG_CATEGORY, ReviewContextLoader.class.getName());
+    }
+
+    /** The first round to count such a finding warns; the ones after it do not repeat it. */
+    @Test
+    void anUnrecordedFindingIsWarnedAboutOnce() {
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+      when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong()))
+          .thenReturn(List.of(10L, 9L))
+          .thenReturn(List.of(12L, 10L));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+        assertEquals(1, accountsWarnings(log));
+        loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+        assertEquals(1, accountsWarnings(log));
+      }
+    }
+
+    private static long accountsWarnings(CapturedLog log) {
+      return log.at(Level.WARNING).stream()
+          .filter(line -> line.contains("no stored review round accounts for them"))
+          .count();
+    }
+
+    /** What the approve backstop holds open over {@code ctx}. */
+    private List<String> heldTitles(ReviewContextLoader.ReviewContext ctx) {
+      return new FollowUpAnalyzer(TestMappers.strict())
+              .heldPreviousFindings(
+                  ctx,
+                  List.of(),
+                  BotIdentity.from(List.of(BOT_LOGIN)),
+                  Map.of(),
+                  () -> "",
+                  (finding, round) -> false)
+              .stream()
+              .filter(FollowUpAnalyzer.HeldPrevious::holdsOpen)
+              .map(held -> held.finding().title())
+              .toList();
+    }
+
     /** GitHub answers write for {@code keeper} and read for {@code sorter}, both org members. */
     private VerifiedWritersResolver resolverAskingGitHub(GHRepository repository) throws Exception {
       var clientProvider = mock(GitHubClientProvider.class);

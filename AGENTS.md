@@ -509,8 +509,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   `GitHubReviewClient.PullRequestComment.builder(id)` (#1833) takes the id GitHub gave the
   comment. The path and the text are adjacent strings, and the two lines adjacent `Integer`s, so
   each is set by name; left unset a comment is a thread's root with no path, no text, no author,
-  no author association, no line and no original commit. Production never builds one: Jackson
-  reads it through the canonical constructor and its `@JsonProperty` names
+  no author association, no line, no original commit and no creation time. Production never builds
+  one: Jackson reads it through the canonical constructor and its `@JsonProperty` names
   (`PullRequestCommentBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
   `PullRequestCommentBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
   `GitHubReviewClient.ReviewResponse.builder(id)` (#1834) takes the id GitHub gave the review.
@@ -546,7 +546,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   summary banner, the review body, the check-run summary and `heldOnCiOnly` (no CI revisit) read.
   A first review, a readable round that raised nothing, and an unreadable round behind a round
   held for it are not this
-  (`UnconfirmedDeclineAcrossRoundsTest`).
+  (`UnconfirmedDeclineAcrossRoundsTest`). A review that could not read the stored finding rows of a
+  pull request reviewed before is held the same way (`openFindingsUnread`, #1437), for its own read
+  alone. So is one that finds a row with no file whose round was not stored, until a push after the
+  hold ("A finding with no file", below).
 - **A push withdraws the bot's approval of an earlier head, with or without a review.** A
   `pull_request` `synchronize` or `reopened` event (a closed pull request's branch can gain
   commits) queues `ApprovalOnPush.withdraw` through
@@ -872,7 +875,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   The stand-in arm comes after the clear, model-resolved, vanished and conversation-decline arms
   and before the thread-reply one, so a declined or answered finding keeps its state. Each backstop
   status carries `ReviewResult.EarlierRound`; its id is relative to its own round, and
-  `HeadMovedGuard` hands on findings, never statuses, so it is not carried. A `resolved` or `superseded` entry
+  `HeadMovedGuard` hands on findings, never statuses, so it is not carried. An entry the round
+  closed keeps its close when this round's own finding replaces it (`carriedByReplacement`, #1437):
+  dropped, the finding carried in left with no status. A `resolved` or `superseded` entry
   (`PreviousFindingStatus.closesEarlierRound`) also carries its own thread's root
   (`markerRootComment`: marker and own content, no reply required), so `resolveAddressedThreads`
   resolves it; it counts in `ReviewResult.resolvedPreviousCount` and `ClosedFindingNames` names it
@@ -2817,10 +2822,93 @@ database; `FindingStates` reads and writes the rows; `FindingStateLifecycle` clo
 sweeps and deletes them. The rows are inputs, not the status source: statuses are still
 reconciled from the stored responses, and the rows add the blob SHA a file had when a finding was
 raised (`StoredRoundChanges`, ahead of `RoundFileChanges`), the side and own-round match of its
-quote (`DiffLineResolver.isFindingStillPresent`), and whether a round moved anything
-(`FindingStates.Pending.moved`). Nothing may reference a row: the sweep deletes them. A thread id
-is recorded the round after it is posted, from the review comments, with the commit it was posted
-on.
+quote (`DiffLineResolver.isFindingStillPresent`), whether a round moved anything
+(`FindingStates.Pending.moved`), and the open findings no stored round accounts for (below).
+Nothing may reference a row: the sweep deletes them. A thread id is recorded the round after it is
+posted, from the review comments, with the commit it was posted on.
+`EarlierRounds.read` is the one place a round reads the stored rounds, the rows and the review
+comments together; it is apart from `ReviewContextLoader` to keep that class under Sonar's
+dependency limit (java:S6539) and logs under its category (`EarlierRounds.LOG_CATEGORY`).
+
+**A row is open exactly while the rounds count its finding** (#1437). `FollowUpRounds` checks it
+after every round of every multi-round test, and `RandomRoundHistoryTest` over seeded random
+histories with up to two failures, whose oracle is what each round told the pull request: it also
+checks why each finding was closed and which threads were handed on. A round's threads, rows and response are written in three
+steps that can fail apart, so the next round makes up for any of them. **What came last is read from
+`statusround`, never from a commit**: it is the review session that last set the row or raised its
+finding again (an open row is updated on a re-raise too; a close written late names the round that
+closed the finding, not the one that wrote it), and sessions are ordered by id as
+`PRIOR_ROUNDS_QUERY` orders them. One head is reviewed more than once and a force-push brings an old
+one back, so a head proves no order. Where the order is not known (a row from before V9, ids that
+could not be read) the finding is read as open.
+
+- The round that closes a finding resolves its thread and writes its row, in that order
+  (`ReviewOrchestrator`: `ReviewPublisher.resolveAddressedThreads`, then `FindingStates.save`). The
+  thread step (`AddressedThreads`) logs the finding keys whose threads it resolved, never their
+  text. A close whose thread may still be open (a failed or cut-off read of the comments, a failed
+  or throttled call, a resolve GitHub did not confirm) is written with a null `statushead`
+  (`FindingLedger.Status.unfinished`), and the next round tries the thread again. A refusal that
+  would be repeated, such as a missing permission, is not tried again, and a read cut off at the
+  comment limit, which every read is, gets one more look and no more. Only the round that closed the
+  finding warns about it. A later round is handed only the threads that were open at the close
+  (`StoredRounds.openedBeforeClose`: `created_at` before the closing round started). One opened
+  since is the finding raised again, maybe by a round that was killed and stored nothing, so it is
+  never resolved for the old close, nor is one whose time is not known.
+- A row write that was lost leaves an open row whose finding a stored round closed. No later round
+  gives that finding a status, so `LeftOutRows` writes the close and hands on its thread, when the
+  closing round ran after `statusround` (`StoredRounds.unwritten`). An item the stored rounds held
+  open until a later one's finding replaced it is marked `replaced` under the same condition, with
+  no thread handed on. Neither counts as moved.
+- A response that was not stored, or can no longer be read, leaves open rows the stored rounds do
+  not count. `UnrecordedFindings` hands each to the follow-up in a round of its own, put after the
+  stored ones as the newest, so nothing they say closes or replaces it, under
+  `ReviewResponse.unrecordedFindings`: never under `findings`, whose positions are the ids stored
+  statuses use, and never stored. The replays then list, count and close it as any older round's
+  finding, and the round that raises its replacement marks it `replaced`. When that round could not
+  write the row, both stay listed: a later round cannot tell it from one that never knew the item.
+  The first round to hand a finding on warns, the rest do not.
+- The row is all that is left of such a finding after it was closed, too, so
+  `StoredRounds.leaveToRow` hands on three kinds of closed row the stored rounds neither count nor
+  closed since: one a maintainer's reply closed and no round has read, one resolved by a round that
+  was not stored, and one a maintainer declined, in every round, since a decline of an older finding
+  is weighed again each time and stored as no close. The reply is then read, the status recorded and
+  a re-raise dropped as for a stored finding; without that the next round posted it again on a
+  second thread. `dropRepliedDuplicates` reads the finding from its row in that round and from
+  `closedEarlierRound` in the ones after (`FollowUpAnalyzer.closedForUnstored`: closed there while
+  no stored round held it open), and `withoutConversationCleared` does the same for a clear on the
+  conversation while the file is unchanged since the round that closed it. `LeftOutRows` never finishes the first kind: a round that
+  gave it no status could not read the rows.
+- Rows that cannot be read are not "none": on a pull request reviewed before, a round that finds
+  nothing else holds its approval and says so, as for a stored round that cannot be read
+  (`ReviewContext.openFindingsUnread`, `priorRoundsUnreadable`).
+- A finding the backstop closed for the effective previous round (`closedEarlierRound`, when the
+  model said nothing of it) is settled too (`settledPreviousIds`). It was shown to the model again,
+  an `unresolved` opened its row after the thread was resolved, and the next round that said nothing
+  dropped it from the count: a row open for good with no write lost.
+- `@thrillhousebot resolved` replied on a finding's newest thread closes the row with the thread,
+  outside a round (`FindingStates.closeByReply`), also unfinished: the next round reads the same
+  reply and records the close, which counts as moved, or opens the row again when it cannot confirm
+  the author.
+- `/resolve` resolves threads and closes no finding: it names none and gives no reason, so the rows
+  stay open and the next review counts and checks each finding. Its log names the keys.
+
+A finding with no file is counted, with an open row, only while the round that raised it is the
+effective previous one and the model reports it: `FollowUpAnalyzer.findingKey` gives it no key, so
+no older round's replay and no backstop holds it. When a round does not count it, that round marks
+its row `superseded`. One whose round was not stored cannot be handed on, and nothing can show that
+it was dealt with: `ModelStatusScreen` holds a model's `resolved` on a finding with no file, no
+directive can name it and it has no thread. So each review holds its approval for it, the way it does
+for an unreadable round, logs its key, and leaves its row open (`UnrecordedFindings.unplaced`). A
+push ends that, once a stored review that would otherwise have approved held on an earlier head
+(`StoredRounds.heldOnAnotherHead`, read from `heldForUnreadableRound`): that review counts nothing
+for the finding, may approve, and marks the row `superseded`. A review of the same head never ends
+it. This is the one open row that is not counted, and the one hold that outlives its round, so the
+review says that it lasts until a push (`ReviewContext.heldUntilPush`,
+`ReviewResult.priorRoundsNotice`).
+
+The known limit of all of this: a round of which neither the rows nor the response was stored leaves
+nothing here that says what it raised. Its threads stay open, and a later round never resolves them
+for an earlier close.
 
 ## Why-nots
 

@@ -51,6 +51,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -371,6 +372,30 @@ public class FollowUpAnalyzer {
   }
 
   /**
+   * Position of the round a follow-up compares itself with: {@link #effectivePreviousRoundIndex}'s,
+   * else the newest stored round, which raised nothing; {@code 0} when there is neither. A round of
+   * unrecorded findings ({@link UnrecordedFindings}) holds nothing but them. No list or slot is
+   * absent in a review ({@link #parsePreviousResponses} and the context copy see to that); one that
+   * is reads as there: no round, and a round that raised nothing.
+   */
+  public static int previousRoundIndex(List<ReviewResponse> priorAiResponses) {
+    var effective = effectivePreviousRoundIndex(priorAiResponses);
+    if (effective >= 0) {
+      return effective;
+    }
+    if (priorAiResponses == null) {
+      return 0;
+    }
+    for (var i = 0; i < priorAiResponses.size(); i++) {
+      var response = priorAiResponses.get(i);
+      if (response == null || response.unrecordedFindings().isEmpty()) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  /**
    * Ids (1-based positions in the effective previous round) that a <em>newer</em> round already
    * closed with a resolved, justified or superseded status ({@link #closesStoredFinding}), and that
    * therefore must be treated as settled: not re-listed to the model as still open, and never
@@ -391,6 +416,8 @@ public class FollowUpAnalyzer {
     if (index <= 0) {
       return Set.of();
     }
+    var raisedKeys =
+        priorAiResponses.get(index).findings().stream().map(FollowUpAnalyzer::findingKey).toList();
     var settled = new HashSet<Integer>();
     for (var i = 0; i < index; i++) {
       var round = priorAiResponses.get(i);
@@ -402,7 +429,13 @@ public class FollowUpAnalyzer {
           settled.add(status.id());
         }
       }
+      // The backstop closes one of these too, when the model said nothing of it (#1437).
+      for (var closed : round.closedEarlierRound()) {
+        settled.add(raisedKeys.indexOf(findingKey(closed)) + 1);
+      }
     }
+    // A close of an older round's finding is no position in this one.
+    settled.remove(0);
     return settled;
   }
 
@@ -933,13 +966,47 @@ public class FollowUpAnalyzer {
   /**
    * Each prior round's findings, in the order of {@code aiResponseJsons} (newest first). A round
    * that raised none, or that cannot be read, keeps its place with no findings, so a round's
-   * position here is the one {@link DiffLineResolver#fileChangeSince} reads.
+   * position here is the one {@link DiffLineResolver#fileChangeSince} reads. A finding a round
+   * closed for one that is not stored is that round's here ({@link #closedForUnstored}): nothing
+   * else stored says it was raised, and the reply that closed it is on its thread.
    */
   private List<List<ReviewResponse.Finding>> parseAllFindings(List<String> aiResponseJsons) {
-    if (aiResponseJsons == null) {
-      return List.of();
+    var rounds = parsePreviousResponses(aiResponseJsons);
+    var closed = closedForUnstored(rounds);
+    return IntStream.range(0, rounds.size())
+        .mapToObj(
+            i -> Stream.concat(rounds.get(i).findings().stream(), closed.get(i).stream()).toList())
+        .toList();
+  }
+
+  /**
+   * The findings each of {@code rounds} (newest first, as the result is) closed for a round that is
+   * not stored (#1437): those the stored rounds before it did not hold open. One a stored round
+   * raised and another closed may be among them, raised again since by the round that is missing.
+   */
+  private static List<List<ReviewResponse.Finding>> closedForUnstored(List<ReviewResponse> rounds) {
+    var closed = new ArrayList<List<ReviewResponse.Finding>>();
+    var open = new LinkedHashMap<String, OpenFinding>();
+    var reportedRound = List.<ReviewResponse.Finding>of();
+    for (var round : toChronological(rounds)) {
+      var known = Set.copyOf(open.keySet());
+      closed.add(
+          round.closedEarlierRound().stream()
+              .filter(finding -> finding.file() != null && !known.contains(findingKey(finding)))
+              .toList());
+      closeAddressed(open, reportedRound, round.previousFindingsStatus());
+      closeEarlierRound(open, round.closedEarlierRound());
+      addOpenFindings(open, round.findings(), 0, 0);
+      if (!round.findings().isEmpty()) {
+        reportedRound = round.findings();
+      }
     }
-    return aiResponseJsons.stream().map(this::parsePreviousFindings).toList();
+    return closed.reversed();
+  }
+
+  /** {@code round} as a stored round's text, which {@link #parsePreviousResponses} reads back. */
+  String asStoredJson(ReviewResponse round) {
+    return mapper.writeValueAsString(round);
   }
 
   private static ReviewResponse.Finding findRepliedDuplicate(
@@ -976,6 +1043,11 @@ public class FollowUpAnalyzer {
    * <p>A directive covers only the rounds that started before it was written. Once a changed file
    * lets the finding be raised again, an old directive that names the same line and title does not
    * close the new one. A comment or a round with no known time covers nothing.
+   *
+   * <p>The round that raised the finding may not be stored (#1437). The round that closed it then
+   * stands in for it: that round weighed the finding with every directive there was, so any
+   * directive that names it counts, whenever it was written, while the file is unchanged since that
+   * round.
    *
    * @param priorRounds every completed prior round's parsed response, newest first, the order
    *     {@link DiffLineResolver#fileChangeSince} reads
@@ -1035,17 +1107,30 @@ public class FollowUpAnalyzer {
       VerifiedWriters writers) {
     var rounds = Math.min(priorRounds.size(), priorRoundStarts.size());
     var shared = sharedAcrossRounds(priorRounds);
+    var closed = closedForUnstored(priorRounds);
     for (var round = 0; round < rounds; round++) {
+      var position = round;
       var answering = writtenAfter(conversationComments, priorRoundStarts.get(round));
-      for (var prior : priorRounds.get(round).findings()) {
-        // The file comparisons come last: they are the checks that can call GitHub.
-        if (isRepeat(finding, prior)
-            && conversationMayName(prior, shared)
-            && namedByClearDirective(prior, answering, botIdentity, writers)
-            && unchangedSince(round, prior, lineResolver)
-            && !NamedFiles.changedSince(round, prior, lineResolver)) {
-          return prior;
-        }
+      Predicate<ReviewResponse.Finding> repeated =
+          prior -> isRepeat(finding, prior) && conversationMayName(prior, shared);
+      var cleared =
+          Stream.concat(
+                  priorRounds.get(round).findings().stream()
+                      .filter(repeated)
+                      .filter(
+                          prior -> namedByClearDirective(prior, answering, botIdentity, writers)),
+                  closed.get(round).stream()
+                      .filter(repeated)
+                      .filter(
+                          prior ->
+                              namedByClearDirective(
+                                  prior, conversationComments, botIdentity, writers)))
+              // The file comparisons come last: they are the checks that can call GitHub.
+              .filter(prior -> unchangedSince(position, prior, lineResolver))
+              .filter(prior -> !NamedFiles.changedSince(position, prior, lineResolver))
+              .findFirst();
+      if (cleared.isPresent()) {
+        return cleared.get();
       }
     }
     return null;
@@ -1060,14 +1145,21 @@ public class FollowUpAnalyzer {
   }
 
   private static boolean writtenAfter(GitHubCommentClient.IssueComment comment, Instant start) {
-    if (comment.createdAt() == null) {
-      return false;
+    return writtenAt(comment.id(), comment.createdAt())
+        .filter(created -> created.isAfter(start))
+        .isPresent();
+  }
+
+  /** When the comment {@code id} was written; empty when GitHub gave no time that can be read. */
+  static Optional<Instant> writtenAt(long id, String createdAt) {
+    if (createdAt == null) {
+      return Optional.empty();
     }
     try {
-      return Instant.parse(comment.createdAt()).isAfter(start);
+      return Optional.of(Instant.parse(createdAt));
     } catch (DateTimeParseException _) {
-      Log.debugf("Comment %d has an unreadable creation time", comment.id());
-      return false;
+      Log.debugf("Comment %d has an unreadable creation time", id);
+      return Optional.empty();
     }
   }
 
@@ -2140,13 +2232,17 @@ public class FollowUpAnalyzer {
   /**
    * {@link #sharedPostedLocators} over every finding of {@code rounds}: what one directive is read
    * against in a round, by the model path for the previous round and by the backstop for the older
-   * ones. An absent round raised nothing.
+   * ones. A finding a round closed for an earlier one counts among them, since the round that
+   * raised it may not be stored (#1437). An absent round raised nothing.
    */
   static Set<String> sharedAcrossRounds(List<ReviewResponse> rounds) {
     return rounds == null
         ? Set.of()
         : sharedPostedLocators(
-            rounds.stream().filter(Objects::nonNull).flatMap(r -> r.findings().stream()).toList());
+            rounds.stream()
+                .filter(Objects::nonNull)
+                .flatMap(r -> Stream.concat(raisedIn(r).stream(), r.closedEarlierRound().stream()))
+                .toList());
   }
 
   /** {@link #sharedPostedLocators} over findings, those without a file left out. */
@@ -4282,12 +4378,29 @@ public class FollowUpAnalyzer {
       var round = chrono.get(r);
       closeAddressed(open, reportedRound, round.previousFindingsStatus());
       closeEarlierRound(open, round.closedEarlierRound());
-      addOpenFindings(open, round.findings(), r, chrono.size() - 1 - r);
+      addOpenFindings(open, raisedIn(round), r, chrono.size() - 1 - r);
       if (!round.findings().isEmpty()) {
         reportedRound = round.findings();
       }
     }
     return new RoundReplay(open, reportedRound);
+  }
+
+  /**
+   * The findings {@code round} opened: its own, or those a round that was not stored opened in its
+   * place (#1437, {@link UnrecordedFindings}). A round holds one kind or the other.
+   */
+  private static List<ReviewResponse.Finding> raisedIn(ReviewResponse round) {
+    return round.findings().isEmpty() ? round.unrecordedFindings() : round.findings();
+  }
+
+  /**
+   * Whether {@code open} was opened by a round that was not stored. The effective previous round
+   * may hold a copy of it a later round closed, which the prompt does not show, so it is listed as
+   * an older round's finding is.
+   */
+  private static boolean isUnrecorded(List<ReviewResponse> priorAiResponses, OpenFinding open) {
+    return !priorAiResponses.get(open.priorRound()).unrecordedFindings().isEmpty();
   }
 
   /**
@@ -4341,7 +4454,10 @@ public class FollowUpAnalyzer {
     var effective = new HashSet<String>();
     replay.reportedRound().forEach(finding -> effective.add(findingKey(finding)));
     return replay.open().entrySet().stream()
-        .filter(entry -> !effective.contains(entry.getKey()))
+        .filter(
+            entry ->
+                !effective.contains(entry.getKey())
+                    || isUnrecorded(priorAiResponses, entry.getValue()))
         .map(Map.Entry::getValue)
         .filter(
             prior ->
@@ -4749,7 +4865,7 @@ public class FollowUpAnalyzer {
   }
 
   /** The bot's threads on the pull request, with the keys their markers carry read once. */
-  private static final class PostedThreads {
+  static final class PostedThreads {
 
     private final List<GitHubReviewClient.PullRequestComment> inlineComments;
     private final BotIdentity botIdentity;
@@ -4821,7 +4937,7 @@ public class FollowUpAnalyzer {
       if (chrono.get(r) == null) {
         continue;
       }
-      for (var prior : chrono.get(r).findings()) {
+      for (var prior : raisedIn(chrono.get(r))) {
         if (isListedOnly(prior)
             && (threads.laterReplacement(priorAiResponses, chrono, r, prior).isPresent()
                 || currentReplacement(current, prior, threads).isPresent())) {
@@ -4922,6 +5038,19 @@ public class FollowUpAnalyzer {
    */
   private static boolean isListedOnly(ReviewResponse.Finding finding) {
     return !Finding.fromAiResponse(finding).postsInline();
+  }
+
+  /**
+   * Whether {@code prior} is a double-check item a finding of {@code later} replaced: what takes an
+   * item out of the open set of every round after them ({@link #withoutReplacedByLaterRounds}).
+   *
+   * @param later the stored rounds after the one that opened {@code prior}, newest first
+   * @param posted the bot's threads, read once for every item asked about
+   */
+  static boolean isReplacedIn(
+      List<ReviewResponse> later, ReviewResponse.Finding prior, PostedThreads posted) {
+    return isListedOnly(prior)
+        && laterReplacement(toChronological(later), -1, prior, posted::holds).isPresent();
   }
 
   /** The first finding of a stored round after {@code round} that replaces {@code prior}. */
@@ -5046,8 +5175,10 @@ public class FollowUpAnalyzer {
   /**
    * A backstop entry once replacement is applied (#951, #969): the entry as it is when its finding
    * was not replaced; its hold under {@link #REPLACED_NOTE} when this round's own finding replaced
-   * it, so the status table still counts it; {@code null} when a finding replaced it otherwise,
-   * since the replacing finding counts it.
+   * it, so the status table still counts it; its close as it is when the round closed it and raised
+   * the defect again, so the finding carried in still leaves with a status (#1437), as the
+   * effective round's does ({@link #withoutReplaced}); {@code null} when an earlier round's finding
+   * replaced it, since the replacing finding counts it.
    */
   public static HeldPrevious carriedByReplacement(
       HeldPrevious hold,
@@ -5056,8 +5187,11 @@ public class FollowUpAnalyzer {
     if (!replaced.contains(hold.finding())) {
       return hold;
     }
-    if (!hold.holdsOpen() || !replacedNow.containsKey(hold.finding())) {
+    if (!replacedNow.containsKey(hold.finding())) {
       return null;
+    }
+    if (!hold.holdsOpen()) {
+      return hold;
     }
     logPromotion(replacedNow.get(hold.finding()), hold.finding());
     return new HeldPrevious(hold.status().withNote(REPLACED_NOTE), hold.finding());
@@ -5094,7 +5228,7 @@ public class FollowUpAnalyzer {
       if (chrono.get(r) == null) {
         continue;
       }
-      for (var prior : chrono.get(r).findings()) {
+      for (var prior : raisedIn(chrono.get(r))) {
         if (isListedOnly(prior)
             && threads.laterReplacement(priorAiResponses, chrono, r, prior).isEmpty()) {
           currentReplacement(current, prior, threads)
@@ -5717,8 +5851,8 @@ public class FollowUpAnalyzer {
       // The PR text is read once for the listing, however many findings it is asked about.
       var withdrawn = DescriptionClaims.withdrawnIn(prText);
       for (var entry : replay.open().entrySet()) {
-        if (!effectiveKeys.contains(entry.getKey())) {
-          var open = entry.getValue();
+        var open = entry.getValue();
+        if (!effectiveKeys.contains(entry.getKey()) || isUnrecorded(priorAiResponses, open)) {
           tiers
               .get(listingTier(open, lineResolver, inlineComments, botIdentity, writers, withdrawn))
               .add(open);
@@ -6032,7 +6166,7 @@ public class FollowUpAnalyzer {
    * of every later round. That one keeps the finding open, and the backstop then judges it by the
    * code as it judges any open finding.
    */
-  private static boolean closesStoredFinding(ReviewResponse.PreviousFindingStatus status) {
+  static boolean closesStoredFinding(ReviewResponse.PreviousFindingStatus status) {
     return isAddressedVerdict(status.status())
         || (STATUS_SUPERSEDED.equalsIgnoreCase(status.status())
             && status.note() != null

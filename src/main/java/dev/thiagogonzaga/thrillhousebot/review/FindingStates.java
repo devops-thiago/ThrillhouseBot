@@ -29,7 +29,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * The stored finding rows (#1319): read at the start of a round, written once the round is on the
@@ -86,6 +88,11 @@ public class FindingStates implements PanacheRepository<FindingState> {
     public boolean moved(ReviewResult result) {
       return !known || update.statusMoved() || FollowUpDeltaSummary.newFindingCount(result) > 0;
     }
+
+    /** These rows once the round tried the closed findings' threads ({@link AddressedThreads}). */
+    public Pending afterThreads(Set<String> unresolvedKeys) {
+      return new Pending(scope, repository, prNumber, update.afterThreads(unresolvedKeys), known);
+    }
   }
 
   /**
@@ -100,16 +107,33 @@ public class FindingStates implements PanacheRepository<FindingState> {
     var repository = req.owner() + "/" + req.repo();
     try {
       var stored = load(req.scope(), req.prNumber());
+      var round =
+          new FindingLedger.Round(
+              ctx.roundId(),
+              req.commitSha(),
+              result.findings(),
+              FindingLedger.underStoredKeys(
+                  stored,
+                  FindingLedger.statuses(result.previousStatuses(), ctx.previousFindingsList())),
+              headBlobs(ctx.files()),
+              ctx.lineResolver(),
+              FindingLedger.threads(ctx.inlineComments(), botIdentity, req.commitSha()));
       var update =
-          FindingLedger.afterRound(
+          LeftOutRows.complete(
+              FindingLedger.afterRound(stored, round),
+              round,
               stored,
-              new FindingLedger.Round(
-                  req.commitSha(),
-                  result.findings(),
-                  FindingLedger.statuses(result.previousStatuses(), ctx.previousFindingsList()),
-                  headBlobs(ctx.files()),
-                  ctx.lineResolver(),
-                  FindingLedger.threads(ctx.inlineComments(), botIdentity, req.commitSha())));
+              new StoredRounds(
+                  new PriorRounds(
+                      ctx.priorAiResponses(),
+                      List.of(),
+                      ctx.priorRoundStarts(),
+                      ctx.priorRoundIds()),
+                  ctx.inlineComments(),
+                  botIdentity),
+              FindingLedger.markedRoots(ctx.inlineComments(), botIdentity),
+              ctx.openFindingsUnread());
+      logCompleted(req, update);
       return new Pending(req.scope(), repository, req.prNumber(), update, !stored.isEmpty());
     } catch (RuntimeException e) {
       Log.warnf(
@@ -121,6 +145,20 @@ public class FindingStates implements PanacheRepository<FindingState> {
           req.prNumber(),
           new FindingLedger.Update(Map.of(), false),
           false);
+    }
+  }
+
+  private static void logCompleted(
+      ReviewOrchestrator.ReviewRequest req, FindingLedger.Update update) {
+    if (!update.threads().isEmpty()) {
+      Log.infof(
+          "Completing the close an earlier round of %s/%s #%d left unfinished: finding key(s) %s",
+          LogSafe.oneLine(req.owner()),
+          LogSafe.oneLine(req.repo()),
+          req.prNumber(),
+          update.threads().stream()
+              .map(AddressedThreads.Left::key)
+              .collect(Collectors.joining(", ")));
     }
   }
 
@@ -205,6 +243,24 @@ public class FindingStates implements PanacheRepository<FindingState> {
       state.updatedAt = now;
       persist(state);
     }
+  }
+
+  /**
+   * Records that a maintainer's reply closed the open finding under {@code key}, when its thread is
+   * resolved outside a review round (#1437). The close is left unfinished ({@link
+   * FindingLedger.Status#unfinished}): the next round reads the same reply, gives the finding its
+   * status and counts the close, or opens the row again when it cannot confirm the reply.
+   *
+   * @return whether an open row was closed
+   */
+  @Transactional
+  public boolean closeByReply(RepoScope scope, String repository, int prNumber, String key) {
+    var row = load(scope, prNumber).get(key);
+    if (row == null || !FindingLedger.OPEN.equals(row.status().value())) {
+      return false;
+    }
+    save(scope, repository, prNumber, Map.of(key, row.unfinished(FindingLedger.RESOLVED)));
+    return true;
   }
 
   /** Starts the retention period of a closed or merged pull request's rows. */
@@ -313,7 +369,8 @@ public class FindingStates implements PanacheRepository<FindingState> {
                 DiffLineResolver.Side.valueOf(state.anchorSide),
                 Boolean.TRUE.equals(state.anchorMatched)),
         state.blobSha,
-        new FindingLedger.Status(state.status, state.raisedHead, state.statusHead),
+        new FindingLedger.Status(
+            state.status, state.raisedHead, state.statusHead, state.statusRound),
         new FindingLedger.Thread(state.threadId, state.threadHead));
   }
 
@@ -331,6 +388,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
     state.status = row.status().value();
     state.raisedHead = row.status().raisedHead();
     state.statusHead = row.status().changedHead();
+    state.statusRound = row.status().round();
     state.threadId = row.thread().id();
     state.threadHead = row.thread().head();
   }

@@ -2268,7 +2268,13 @@ class SummaryAcrossRoundsTest {
   private void resolveThreads(
       ReviewResult result, List<GitHubReviewClient.PullRequestComment> threads) {
     resolvingPublisher.resolveAddressedThreads(
-        "auth", REQUEST, NEW_ROUND_TWO_ONLY, threads, result.previousStatuses());
+        "auth",
+        REQUEST,
+        new AddressedThreads.Closes(
+            NEW_ROUND_TWO_ONLY,
+            new InlineComments(threads, true),
+            result.previousStatuses(),
+            List.of()));
   }
 
   /**

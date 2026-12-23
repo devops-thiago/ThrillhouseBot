@@ -36,9 +36,9 @@ import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 @ApplicationScoped
@@ -642,20 +642,31 @@ public class ReviewOrchestrator {
                       checkTitle,
                       checkSummary,
                       sessionUrl(session))));
-      var refusedThreads = new ArrayList<String>();
+      // A step that fails whole settles nothing about the threads, so nothing is held back.
+      var threads = new AtomicReference<>(AddressedThreads.Outcome.NONE);
       runPostResultStep(
           doneReq,
           "resolve addressed threads",
           () ->
-              refusedThreads.addAll(
+              threads.set(
                   reviewPublisher.resolveAddressedThreads(
-                      auth, doneReq, previousFindings, inlineComments, result.previousStatuses())));
+                      auth,
+                      doneReq,
+                      new AddressedThreads.Closes(
+                          previousFindings,
+                          inlineCommentsRead,
+                          result.previousStatuses(),
+                          findingRound.update().threads()))));
       runPostResultStep(
           doneReq,
           "hide outdated bot output",
           () ->
               outdatedOutput.hide(
-                  auth, doneReq, startedAt, refusedThreads, result.openPreviousFindings()));
+                  auth,
+                  doneReq,
+                  startedAt,
+                  threads.get().refusedRoots(),
+                  result.openPreviousFindings()));
       runPostResultStep(
           doneReq,
           "capture finding feedback",
@@ -691,7 +702,9 @@ public class ReviewOrchestrator {
           "apply labels",
           () -> reviewPublisher.applyLabels(auth, doneReq, result, aiResponse, ctx));
       runPostResultStep(
-          doneReq, "record the findings' states", () -> findingStates.save(findingRound));
+          doneReq,
+          "record the findings' states",
+          () -> findingStates.save(findingRound.afterThreads(threads.get().unresolvedKeys())));
       runPostResultStep(
           doneReq,
           "complete the session",

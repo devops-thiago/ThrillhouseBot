@@ -143,7 +143,8 @@ not straight away. The bot replies at once to say what that review will
 evaluate, and when the comment names no `path:line` it says that nothing will
 be cleared. A trailing question mark (`@thrillhousebot resolved?`) makes it a
 question, which changes nothing. `resolved` is not `/resolve`: `/resolve`
-resolves review threads and does nothing to a finding that never opened one.
+resolves review threads and closes no finding, so the next review still counts
+and checks each one.
 
 **Learnings.** `/learnings`, `/remember` and `/forget` work only when the
 deployment sets `REVIEW_LEARNINGS_ENABLED=true`; otherwise the bot replies that

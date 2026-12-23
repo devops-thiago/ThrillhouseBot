@@ -345,9 +345,10 @@ a clock that is ahead can then make it miss a comment and post it a second time.
 A review that had posted its verdict before the bot stopped is not run again,
 unless commits were pushed while the bot was down. Its session then carries the
 category `interrupted_after_posting`, and later reviews read its findings like
-any earlier round's. What it would have done after posting is lost: resolving
-the threads of findings it closed, labels, the outgoing notification, and a
-verdict held on pending CI, which needs a manual `/review`.
+any earlier round's. The next review of the pull request resolves the threads of
+the findings it closed. The rest of what it would have done after posting is
+lost: labels, the outgoing notification, and a verdict held on pending CI, which
+needs a manual `/review`.
 
 If GitHub cannot be read, each pull request is tried again after 1, 2, 5, 10 and
 20 minutes, then counted as skipped (`reason=INTERRUPTED_NOT_RERUN`). That does
@@ -420,11 +421,17 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From the release after v0.10.0 the first start runs three more migrations. V8
-adds the `startedby` column to `reviewsession`, which says whether an event, a
-command or a restart started the review. V7 adds
-the `failurecategory` and `degradedreasons` columns to `reviewsession`. All
-three are empty on rows written before them. V6 creates the
+From the release after v0.10.0 the first start runs the migrations from V6 on. V9
+adds a nullable `statusround` column to `finding_state`: the review session that
+last set a finding's status, by which a lost write is told from a finding raised
+again. It is null on rows written before it, and the next review of an open pull
+request fills it on the rows whose finding it counts. An older row still open for
+a finding the stored reviews closed is counted and checked in every review until
+one of them closes it, since nothing shows which came last. V8 adds the
+`startedby` column to `reviewsession`, which says whether an event, a command or
+a restart started the review. V7 adds the `failurecategory` and `degradedreasons`
+columns to `reviewsession`. All three are empty on rows written before them. V6
+creates the
 `dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
 hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
 and are shared by every replica on the database. From this version the bot

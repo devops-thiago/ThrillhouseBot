@@ -215,6 +215,7 @@ class Pr1315ReplayTest {
         FindingLedger.afterRound(
             rows,
             new FindingLedger.Round(
+                null,
                 head,
                 raised,
                 FindingLedger.statuses(statuses, ctx.previousFindingsList()),
@@ -389,6 +390,7 @@ class Pr1315ReplayTest {
         FindingLedger.afterRound(
                 rows,
                 new FindingLedger.Round(
+                    null,
                     HEAD_1,
                     read("round1-findings.json").findings().stream()
                         .map(Finding::fromAiResponse)

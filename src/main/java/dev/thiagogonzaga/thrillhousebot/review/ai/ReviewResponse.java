@@ -50,13 +50,18 @@ public record ReviewResponse(
     // that it was given. Never written by the model: ReviewResponseParser drops the field from
     // every answer, and the orchestrator sets it only after the verdict.
     @JsonInclude(JsonInclude.Include.NON_DEFAULT) @JsonProperty("held_for_unreadable_round")
-        boolean heldForUnreadableRound) {
+        boolean heldForUnreadableRound,
+    // Findings that only their stored rows know, since the round that raised them was not stored
+    // (#1437). UnrecordedFindings hands them to the follow-up as rounds of their own. Every other
+    // response has none, and they are never stored, sent or read from an answer.
+    @JsonIgnore List<Finding> unrecordedFindings) {
   public ReviewResponse {
     findings = List.copyOf(findings != null ? findings : List.of());
     previousFindingsStatus =
         List.copyOf(previousFindingsStatus != null ? previousFindingsStatus : List.of());
     closedEarlierRound = List.copyOf(closedEarlierRound != null ? closedEarlierRound : List.of());
     linkedIssueCriteria = List.copyOf(Summary.withoutNulls(linkedIssueCriteria));
+    unrecordedFindings = List.copyOf(unrecordedFindings != null ? unrecordedFindings : List.of());
   }
 
   /**
@@ -87,7 +92,8 @@ public record ReviewResponse(
         .summary(summary)
         .closedEarlierRound(closedEarlierRound)
         .linkedIssueCriteria(linkedIssueCriteria)
-        .heldForUnreadableRound(heldForUnreadableRound);
+        .heldForUnreadableRound(heldForUnreadableRound)
+        .unrecordedFindings(unrecordedFindings);
   }
 
   /**
@@ -102,6 +108,7 @@ public record ReviewResponse(
     private List<Finding> closedEarlierRound = List.of();
     private List<CriterionVerdict> linkedIssueCriteria = List.of();
     private boolean heldForUnreadableRound;
+    private List<Finding> unrecordedFindings = List.of();
 
     private Builder() {}
 
@@ -137,6 +144,11 @@ public record ReviewResponse(
       return this;
     }
 
+    public Builder unrecordedFindings(List<Finding> unrecordedFindings) {
+      this.unrecordedFindings = List.copyOf(unrecordedFindings);
+      return this;
+    }
+
     public ReviewResponse build() {
       return new ReviewResponse(
           findings,
@@ -144,7 +156,8 @@ public record ReviewResponse(
           summary,
           closedEarlierRound,
           linkedIssueCriteria,
-          heldForUnreadableRound);
+          heldForUnreadableRound,
+          unrecordedFindings);
     }
   }
 

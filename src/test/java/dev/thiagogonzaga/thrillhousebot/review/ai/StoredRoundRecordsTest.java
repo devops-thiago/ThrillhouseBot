@@ -117,7 +117,8 @@ class StoredRoundRecordsTest {
             null,
             List.of(closed),
             List.of(new ReviewResponse.CriterionVerdict("c", "unmet", "e")),
-            true);
+            true,
+            List.of());
 
     var scrubbed = PromptLabelScrubber.scrub(written);
 
