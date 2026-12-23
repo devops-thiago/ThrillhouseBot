@@ -1909,6 +1909,47 @@ class SecurityScanTest {
             .toList());
   }
 
+  /**
+   * The model calls an older round's scan finding resolved on a file that changed, and the scan
+   * still detects it (#1890). The verdict closes the finding, so the detection has to be raised.
+   */
+  @Test
+  void aDetectionIsRaisedAgainInTheRoundThatClosesTheFindingItRepeats() {
+    var files = List.of(added("rust/Dockerfile", "FROM rust:1.80", "USER root"));
+    var s = scan(true, true);
+    var roundOne = s.merge(response(), s.scan(files), List.of(), Set.of());
+    var raised = roundOne.findings().getFirst();
+    var roundTwo =
+        ReviewResponse.builder()
+            .findings(
+                List.of(modelFinding("rust/src/main.rs", 3, "Poller never started", "unwired")))
+            .build();
+    var thread =
+        GitHubReviewClient.PullRequestComment.builder(100L)
+            .path(raised.file())
+            .body(
+                new SuggestionFormatter()
+                    .formatReviewComment(Finding.fromAiResponse(raised), true, 1))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
+    var ctx = context(files, List.of(roundTwo, roundOne), List.of(thread));
+
+    for (var status : List.of("resolved", "unresolved")) {
+      var answer =
+          ReviewResponse.builder()
+              .previousFindingsStatus(
+                  List.of(
+                      new ReviewResponse.PreviousFindingStatus(
+                          2, status, "n", FollowUpRounds.key(raised))))
+              .build();
+
+      assertEquals(
+          "resolved".equals(status) ? List.of(raised) : List.of(),
+          s.merge(answer, ctx, BOT).findings(),
+          status);
+    }
+  }
+
   private static ReviewContextLoader.ReviewContext context(
       List<FileDiff> files,
       List<ReviewResponse> rounds,

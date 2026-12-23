@@ -57,6 +57,10 @@ final class FollowUpRounds {
   static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
 
   private static final ObjectMapper MAPPER = TestMappers.strict();
+
+  /** The stand-in rule runs with the scan off, in the guard as in the verdict. */
+  private static final SecurityScan SCAN = SecurityScan.disabled();
+
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
   private static final GitHubReviewClient.ReviewResponse.User MAINTAINER =
@@ -361,11 +365,10 @@ final class FollowUpRounds {
             writers);
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
         uncleared,
-        ctx.priorAiResponses(),
-        ctx.inlineComments(),
+        ctx,
         lineResolver,
-        VerdictBuilder.renameTargets(ctx.files()),
-        BOT);
+        BOT,
+        (finding, round) -> SCAN.reportsCarriedStandInSecret(finding, round, lineResolver));
   }
 
   /** When each stored round started, newest first. */

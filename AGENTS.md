@@ -409,6 +409,24 @@ also posts a finding through the publisher and finds its thread from the stored 
   same file, line and title), not when it reads like one: left out, the model was never told not
   to raise it again.
   `SecurityScan.merge` applies the same rule to scan detections.
+- **A repeat is dropped only against a finding this round counts as open, or one a maintainer's
+  answer settles** (#1890, `FollowUpAnalyzer.answersForARepeat`). The replay leaves findings open
+  that the verdict does not count, and a drop against one of those counts the defect nowhere, so
+  the round could approve over it. A double-check item a later round replaced is one: the guard
+  follows it to what carries the defect now (`carrying`, the replacement `withoutReplacedByLaterRounds`
+  reads), so an item raised again after the thread that replaced it was closed for its fix is posted
+  and counted, and one raised again while that thread is open is dropped and counted once. So is a
+  finding this very round closes: reported `resolved` by the model (an older round's by its key), its
+  suggested fix landed, or the stand-in rule. A maintainer's answer to the finding, or to the thread
+  that replaced it, still drops the repeat: a decline (recorded `justified`, or named on the
+  conversation) whatever is pushed, and a `resolved` directive while the finding's file and the
+  changed files its text names are unchanged since the round that raised it. `/resolve` closes no
+  finding, so its threads' findings are still counted. `SecurityScan.merge` asks the same question of
+  the older rounds' scan findings, or a detection the model wrongly called resolved left the counts.
+  Any new way for the verdict to close or leave out an open finding has to be read here too
+  (`DuplicateOfClosedFindingTest`, and `RandomRoundHistoryTest.checkDropped` over random histories).
+  The cost: a finding raised again in the round that closes it gets a second thread, and one cleared
+  after a push comes back at once, where it used to come back a round later.
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
   (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
   every other changed file its text names (`NamedFiles`, #1316), unchanged since the round that
@@ -2833,7 +2851,8 @@ dependency limit (java:S6539) and logs under its category (`EarlierRounds.LOG_CA
 **A row is open exactly while the rounds count its finding** (#1437). `FollowUpRounds` checks it
 after every round of every multi-round test, and `RandomRoundHistoryTest` over seeded random
 histories with up to two failures, whose oracle is what each round told the pull request: it also
-checks why each finding was closed and which threads were handed on. A round's threads, rows and response are written in three
+checks why each finding was closed, which threads were handed on, and that every finding the model
+raised is posted, counted under the finding it repeats, or answered by a maintainer (#1890). A round's threads, rows and response are written in three
 steps that can fail apart, so the next round makes up for any of them. **What came last is read from
 `statusround`, never from a commit**: it is the review session that last set the row or raised its
 finding again (an open row is updated on a re-raise too; a close written late names the round that

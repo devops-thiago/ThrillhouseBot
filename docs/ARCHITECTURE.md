@@ -407,7 +407,8 @@ stored session or dashboard view.
 
 The scan also tracks its own findings across rounds:
 
-- A detection that matches a scan finding still open from an earlier round is not raised again.
+- A detection that matches a scan finding still open from an earlier round is not raised again,
+  unless this round closes that finding.
   The scan reports that finding `unresolved` while it still matches and `resolved` once it does
   not.
 - A detection that matches a scan finding a maintainer declined (a round recorded it `justified`)
@@ -478,8 +479,11 @@ again.
    title to be answered again. Six wordings of a MEDIUM one end as two or three threads. A
    duplicate thread can be seen and answered; a dropped blocking finding is neither. The prompt
    lists the open threads as not to be raised again, which is what keeps the model from rewording
-   one. Same defect
-   means, in the same file, the same title, a similar title within
+   one. A repeat is dropped only when this round counts the finding it repeats as open, or a
+   maintainer answered that finding: a decline holds whatever is pushed, a `resolved` directive
+   while the finding's file is unchanged. For an item a thread replaced, the thread is the one
+   asked. A repeat of a finding that is closed, or that this round closes, is posted and counted.
+   Same defect means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file), or one finding citing the other's
