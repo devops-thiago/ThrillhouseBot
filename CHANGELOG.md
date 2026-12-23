@@ -410,6 +410,17 @@ Check these before you upgrade an existing installation:
   this way is listed again, and a gap one title puts another way may now be listed or posted twice:
   "README does not mention KEY" beside "KEY is not documented", or "KEY is missing from the docs"
   beside "KEY is undocumented".
+- **A "Things to double-check" item is replaced by a thread on the same defect a few lines away**
+  (#1630): a thread more than three lines from the item it restates, under a reworded title, was
+  taken for another defect, so the summary listed and counted both. "saveBucket assumes a buckets
+  table that nothing in this change creates", on line 22, stayed listed beside the thread "INSERT
+  targets a buckets table nothing in this change creates" on line 27. The two are now one finding
+  when, in the same file, one description cites a range of up to nine lines the other is on, the
+  titles share at least four words and two thirds of the shorter title, and the descriptions share
+  enough of their words. The name of a setting both titles mention does not count, and findings that
+  do not read as English are compared as before. The same comparison decides when the summary says
+  "Same issue as" and whether a medium or low finding more than nine lines from the open one is its
+  repeat, so such a repeat is no longer posted.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the

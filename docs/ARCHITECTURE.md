@@ -480,8 +480,10 @@ again.
    lists the open threads as not to be raised again, which is what keeps the model from rewording
    one. Same defect
    means, in the same file, the same title, a similar title within
-   three lines, the same line with shared title words or a common identifier, or titles that restate
-   each other; in any file, both titles naming the same key or symbol plus another shared word or
+   three lines, the same line with shared title words or a common identifier, titles that restate
+   each other, or one finding citing a range of up to nine lines that the other is on, with most of
+   their titles' words and enough of their descriptions' in common (findings in English only); in any
+   file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file), or one finding citing the other's
    `file:line` and code under a title that shares more with it than one key's own words. In those
    two cases a word that says where the key appears ("documented", "docs", "parsed", "read") counts

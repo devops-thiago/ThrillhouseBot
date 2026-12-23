@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -56,6 +57,10 @@ import java.util.stream.Stream;
  *       names too;
  *   <li>in the same file, titles that restate each other: a shared run of words and most of the
  *       shorter title's words ({@link SummarySurfaceDeduplicator#titlesRestate});
+ *   <li>in the same file, one finding's description cites a short range of lines the other is on,
+ *       the titles share {@value #SHARED_CITED_WORDS} words that make a claim, two thirds of the
+ *       shorter title's, and the descriptions share as much as those of one finding reworded
+ *       ({@link #restatesCitedLines}, #1630);
  *   <li>in any file, both titles name the same subject (a config key, a symbol, or the class the
  *       other finding's file is named after) and share a claim about it, another content word or a
  *       defect class ("What counts as a claim" below): a restatement on the paired doc or code file
@@ -95,6 +100,10 @@ import java.util.stream.Stream;
  * the docs"; "no code applies the documented KEY", "KEY is not documented") or share a word one of
  * them denies ("never applied", "the default the code applies").
  *
+ * <p>The cited range (#1630) has a cost too: one mistake reported in two places, under titles that
+ * differ by two words in six and descriptions that explain it alike, is read as one defect when one
+ * description also cites the other place as a range.
+ *
  * <p>Two vetoes come first, whatever the arm. Two titles that each name identifiers (a backticked
  * span, an {@code UPPER_SNAKE} or {@code snake_case} name, a {@code camelCase} name) and share none
  * are never the same defect. Nor are two titles that each name a defect class (a race, an
@@ -112,6 +121,9 @@ final class DefectIdentity {
 
   /** Identifiers two titles must both name for a citation between the two to pair them (#1634). */
   static final int SHARED_IDENTIFIERS = 2;
+
+  /** Claim words two titles must share when one finding cites the other's lines (#1630). */
+  static final int SHARED_CITED_WORDS = 4;
 
   /** Long code names two findings must both name before they name one set of sites (#1317). */
   static final int SHARED_SITES = 3;
@@ -275,7 +287,67 @@ final class DefectIdentity {
             || namesIdentifierOf(b.title(), a))) {
       return true;
     }
-    return SummarySurfaceDeduplicator.titlesRestate(a.title(), b.title()) || sharesAnchor(a, b);
+    return SummarySurfaceDeduplicator.titlesRestate(a.title(), b.title())
+        || sharesAnchor(a, b)
+        || restatesCitedLines(a, b);
+  }
+
+  /**
+   * Whether one of two findings in one file cites the lines the other is on and says the same thing
+   * of them (#1630): "saveBucket assumes a buckets table that nothing in this change creates", on
+   * line 22 and citing "store.zig lines 25-31", is the thread on line 27, "INSERT targets a buckets
+   * table nothing in this change creates" (ThrillhouseBot-test#303). A shared word of the titles
+   * counts as in {@link #claimWords}, so neither a key both name nor "documented" does: "{@code
+   * FERRY_MAX_QUEUE} is parsed into MaxQueue but never applied" and "Invalid {@code FERRY_HOLD_TTL}
+   * and {@code FERRY_MAX_QUEUE} values are silently ignored" share only the key, under a range over
+   * the line (ThrillhouseBot-test#304).
+   *
+   * <p>Two thirds of a title is what one mistake made in two places shares too, and a finding also
+   * cites the other place to compare it. So the descriptions have to agree too ({@link
+   * #descriptionsAgree}). A line of code both descriptions quote is no evidence: most of the posted
+   * findings that quote one line and are not paired otherwise are different defects of it. The
+   * words are English, so only findings that read as English are compared.
+   */
+  private static boolean restatesCitedLines(Finding a, Finding b) {
+    return titlesShareMostClaims(a, b)
+        && (citesRangeOver(a, b) || citesRangeOver(b, a))
+        && readAsEnglish(a, b)
+        && descriptionsAgree(a, b);
+  }
+
+  /**
+   * Whether the titles share {@value #SHARED_CITED_WORDS} {@link #claimWords}, the subjects both
+   * name aside, that are two thirds of the shorter title's content words, and do not say the
+   * opposite of each other.
+   */
+  private static boolean titlesShareMostClaims(Finding a, Finding b) {
+    var shared = sharedClaimWords(a, b, sharedSubjects(a, b), LOCATION_WORDS).size();
+    var claim = SummarySurfaceDeduplicator.claim(a.title());
+    var other = SummarySurfaceDeduplicator.claim(b.title());
+    var shorter = Math.min(claim.wordSet().size(), other.wordSet().size());
+    return shared >= SHARED_CITED_WORDS
+        && shared * 3 >= shorter * 2
+        && !SummarySurfaceDeduplicator.contradicts(claim, other);
+  }
+
+  /** Whether {@code citing}'s description cites a {@link CitedLines#isShortRange} over the line. */
+  private static boolean citesRangeOver(Finding citing, Finding cited) {
+    return citedLines(ownDescription(citing), cited.file()).stream()
+        .anyMatch(lines -> lines.isShortRange() && lines.holds(cited.line(), 0));
+  }
+
+  /**
+   * Whether the two {@link #ownDescription own descriptions} share the part of the shorter one's
+   * content words that {@link FindingDeduplicator#sharesContent} asks of one claim reworded. The
+   * titles are left out: they were compared, and would carry a description of a few words.
+   */
+  private static boolean descriptionsAgree(Finding a, Finding b) {
+    var words = SummarySurfaceDeduplicator.claim(ownDescription(a)).wordSet();
+    var otherWords = SummarySurfaceDeduplicator.claim(ownDescription(b)).wordSet();
+    var shorter = Math.min(words.size(), otherWords.size());
+    var shared = words.stream().filter(otherWords::contains).count();
+    return shorter >= FindingDeduplicator.MIN_CONTENT_TOKENS
+        && shared >= shorter * FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD;
   }
 
   /**
@@ -402,13 +474,19 @@ final class DefectIdentity {
     if (!classes.isEmpty()) {
       return true;
     }
+    var locations = english ? LOCATION_WORDS : Map.<String, String>of();
+    return sharedClaimWords(a, b, subjects, locations).size() >= enough;
+  }
+
+  /** The {@link #claimWords} both titles have, those of the {@code subjects} left out. */
+  private static Set<String> sharedClaimWords(
+      Finding a, Finding b, Set<String> subjects, Map<String, String> locations) {
     var subjectWords = new HashSet<String>();
     subjects.forEach(
         subject -> subjectWords.addAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
-    var locations = english ? LOCATION_WORDS : Map.<String, String>of();
     var words = claimWords(a.title(), subjectWords, locations);
     words.retainAll(claimWords(b.title(), subjectWords, locations));
-    return words.size() >= enough;
+    return words;
   }
 
   /** Whether the titles and own descriptions of the two, taken together, read as English. */
@@ -473,9 +551,9 @@ final class DefectIdentity {
     if (description == null || cited.title() == null) {
       return false;
     }
-    var name = cited.file().substring(cited.file().lastIndexOf('/') + 1);
-    if (name.isBlank()
-        || !citesLine(description, cited.file(), name, cited.line())
+    if (citedLines(description, cited.file()).stream()
+            .noneMatch(
+                lines -> lines.holds(cited.line(), FollowUpAnalyzer.DUPLICATE_LINE_TOLERANCE))
         || collectNamed(subjects(cited), description, new HashSet<>()).isEmpty()) {
       return false;
     }
@@ -491,8 +569,30 @@ final class DefectIdentity {
     return names.size() >= SHARED_IDENTIFIERS;
   }
 
-  /** Whether {@code text} cites {@code fileName}{@code :line} or a range covering {@code line}. */
-  private static boolean citesLine(String text, String file, String fileName, int line) {
+  /** The lines a text cites, {@code from} the lower; one line is a range of itself. */
+  private record CitedLines(int from, int to) {
+
+    boolean holds(int line, int tolerance) {
+      return line >= from - tolerance && line <= to + tolerance;
+    }
+
+    /**
+     * Whether these are two lines or more, and few enough to point at one place: a range over a
+     * whole file or table holds every finding in it. {@link FollowUpAnalyzer#REPEAT_WINDOW} is the
+     * reach within which a repeat is told by its content, and 152 of the 161 ranges the posted
+     * findings cite in their own file are no longer.
+     */
+    boolean isShortRange() {
+      return from < to && to - from < FollowUpAnalyzer.REPEAT_WINDOW;
+    }
+  }
+
+  /** The lines of {@code file} that {@code text} cites, by its path or its name alone. */
+  private static List<CitedLines> citedLines(String text, String file) {
+    var fileName = file.substring(file.lastIndexOf('/') + 1);
+    if (text == null || fileName.isBlank()) {
+      return List.of();
+    }
     var path = "((?:[^\\s`\"'(),;:<>]{1,200}/)?" + Pattern.quote(fileName) + ")";
     var range = "(\\d{1,6})(?:\\s{0,2}(?:[-–]|\\.\\.|to)\\s{0,2}(\\d{1,6}))?";
     var citation =
@@ -507,7 +607,7 @@ final class DefectIdentity {
                     + path,
                 Pattern.CASE_INSENSITIVE)
             .matcher(text);
-    var tolerance = FollowUpAnalyzer.DUPLICATE_LINE_TOLERANCE;
+    var cited = new ArrayList<CitedLines>();
     while (citation.find()) {
       var pathGroup = citation.group(1) != null ? 1 : 6;
       var mentionedPath = citation.group(pathGroup).toLowerCase(Locale.ROOT);
@@ -519,11 +619,9 @@ final class DefectIdentity {
       var from = Integer.parseInt(citation.group(first));
       var to =
           citation.group(first + 1) == null ? from : Integer.parseInt(citation.group(first + 1));
-      if (line >= Math.min(from, to) - tolerance && line <= Math.max(from, to) + tolerance) {
-        return true;
-      }
+      cited.add(new CitedLines(Math.min(from, to), Math.max(from, to)));
     }
-    return false;
+    return cited;
   }
 
   /**

@@ -146,6 +146,53 @@ class DefectIdentityTest {
                   + "persist on ingest or serve the events from the tracker's history.")
           .build();
 
+  static final String STORE = "zig/src/store.zig";
+
+  /** ThrillhouseBot-test#303, 2026-10-21: the missing-table defect as a double-check item. */
+  static final ReviewResponse.Finding BUCKETS_ITEM =
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(STORE)
+          .line(22)
+          .title("saveBucket assumes a buckets table that nothing in this change creates")
+          .description(
+              "saveBucket executes `\"sqlite3 {s} \\\"INSERT INTO "
+                  + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES "
+                  + "('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` via `sh -c` (store.zig lines 25-31),"
+                  + " but no added file initializes that schema: the Dockerfile only runs `apk "
+                  + "add --no-cache sqlite`, no migration or CREATE TABLE step appears anywhere"
+                  + " in the diff, and the configured default "
+                  + "`BEEHIVE_DB_PATH=/data/beehive.db` points at a database path this PR also "
+                  + "creates nothing at. On a fresh database the sqlite3 tool exits non-zero "
+                  + "with \"no such table: buckets\", saveBucket returns error.SqliteFailed, and "
+                  + "main.zig aborts on the first bucket. If the schema is provisioned outside "
+                  + "this service, verify and document it; otherwise create the table (IF NOT "
+                  + "EXISTS) before the inserts.")
+          .build();
+
+  /** ThrillhouseBot-test#303, 2026-11-12: the same defect posted as a thread (#1630). */
+  static final ReviewResponse.Finding BUCKETS_THREAD =
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("medium")
+          .file(STORE)
+          .line(27)
+          .title("INSERT targets a buckets table nothing in this change creates")
+          .description(
+              "store.saveBucket runs the statement \"INSERT INTO "
+                  + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES (...)\" through the "
+                  + "sqlite3 CLI, but no file in this pull request creates that table. "
+                  + "store.zig is the only code that touches the database, and main.zig goes "
+                  + "straight from compact() to saveBucket (zig/src/main.zig lines 20-22) with "
+                  + "no setup step. sqlite3 creates a missing database file but not a missing "
+                  + "table, so even once the /data directory problem is addressed, the very "
+                  + "first saveBucket call fails with \"no such table: buckets\" and main exits "
+                  + "with an error before any bucket is stored. Verify whether a migration or "
+                  + "external setup step creates the schema; if not, the INSERT needs a CREATE "
+                  + "TABLE IF NOT EXISTS prefix.")
+          .build();
+
   private static ReviewResponse.Finding at(
       String risk, String confidence, String file, int line, String title, String description) {
     return ReviewResponse.Finding.builder()
@@ -823,50 +870,292 @@ class DefectIdentityTest {
 
   /**
    * ThrillhouseBot-test#303's missing-table thread and the double-check item five lines above it,
-   * with the texts the bot posted. They are one defect. Apart is only what the predicate answers
-   * today: #1630 is to pair them, and this test changes to {@code assertPaired} with it.
+   * with the texts the bot posted. The item cites "store.zig lines 25-31", which holds the thread's
+   * line, and the titles share four of their six words (#1630).
    */
   @Test
   void theBucketsTableItemAndTheThreadFiveLinesBelowIt() {
-    var item =
-        at(
-            "medium",
-            "low",
-            "zig/src/store.zig",
-            22,
-            "saveBucket assumes a buckets table that nothing in this change creates",
-            "saveBucket executes `\"sqlite3 {s} \\\"INSERT INTO "
-                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES "
-                + "('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` via `sh -c` (store.zig lines 25-31),"
-                + " but no added file initializes that schema: the Dockerfile only runs `apk "
-                + "add --no-cache sqlite`, no migration or CREATE TABLE step appears anywhere"
-                + " in the diff, and the configured default "
-                + "`BEEHIVE_DB_PATH=/data/beehive.db` points at a database path this PR also "
-                + "creates nothing at. On a fresh database the sqlite3 tool exits non-zero "
-                + "with \"no such table: buckets\", saveBucket returns error.SqliteFailed, and "
-                + "main.zig aborts on the first bucket. If the schema is provisioned outside "
-                + "this service, verify and document it; otherwise create the table (IF NOT "
-                + "EXISTS) before the inserts.");
-    var thread =
-        at(
-            "medium",
-            "medium",
-            "zig/src/store.zig",
-            27,
-            "INSERT targets a buckets table nothing in this change creates",
-            "store.saveBucket runs the statement \"INSERT INTO "
-                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES (...)\" through the "
-                + "sqlite3 CLI, but no file in this pull request creates that table. "
-                + "store.zig is the only code that touches the database, and main.zig goes "
-                + "straight from compact() to saveBucket (zig/src/main.zig lines 20-22) with "
-                + "no setup step. sqlite3 creates a missing database file but not a missing "
-                + "table, so even once the /data directory problem is addressed, the very "
-                + "first saveBucket call fails with \"no such table: buckets\" and main exits "
-                + "with an error before any bucket is stored. Verify whether a migration or "
-                + "external setup step creates the schema; if not, the INSERT needs a CREATE "
-                + "TABLE IF NOT EXISTS prefix.");
+    assertPaired(BUCKETS_THREAD, BUCKETS_ITEM);
+  }
 
-    assertApart(thread, item);
+  /** The thread takes the item out, in the round that raises it and in every one after (#1630). */
+  @Test
+  void theBucketsTableThreadReplacesTheItem() {
+    var itemRound = ReviewResponse.builder().findings(List.of(BUCKETS_ITEM)).build();
+    var threadRound = ReviewResponse.builder().findings(List.of(BUCKETS_THREAD)).build();
+    var threads =
+        new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+
+    assertEquals(
+        Set.of(BUCKETS_ITEM),
+        FollowUpAnalyzer.replacedPriors(List.of(itemRound), List.of(BUCKETS_THREAD), threads));
+    assertEquals(
+        Set.of(BUCKETS_ITEM),
+        FollowUpAnalyzer.replacedPriors(List.of(threadRound, itemRound), List.of(), threads));
+  }
+
+  private static final String HANDLER = "go/handler.go";
+
+  /** ThrillhouseBot-test#292: the lane filter's item, first listed on 2026-11-12. */
+  private static final ReviewResponse.Finding LANE_ITEM =
+      at(
+          "low",
+          "low",
+          HANDLER,
+          16,
+          "Lane filter that fails sanitization silently widens to all lanes",
+          "sanitizeLane rejects a value by returning \"\" — `if "
+              + "!laneIDPattern.MatchString(id) { return \"\" }` — and handleBookings treats "
+              + "\"\" as no filter: `if lane == \"\" || l == lane`. A query param that is "
+              + "present but the wrong shape therefore returns every lane's bookings, "
+              + "indistinguishable from an unfiltered lookup. Inputs not in the diff that reach "
+              + "this: `lane=a1` (lowercase — the pattern `^[A-Z][0-9]{1,2}$` is "
+              + "case-sensitive, so \"a1\" fails and the wildcard branch runs), `lane=A1 ` "
+              + "(trailing space, fails and widens), while `lane=A1'` is silently accepted "
+              + "after the strip at `id = strings.NewReplacer(\"'\", \"\", \"\\\"\", \"\", "
+              + "\";\", \"\").Replace(id)`. Whether a lane value can legitimately reach this "
+              + "handler in a non-uppercase form depends on the gateway, which is not visible "
+              + "here — verify what the gateway passes through (and whether a rejected filter "
+              + "should 400 rather than widen) before treating wildcard-on-reject as intended.");
+
+  /** ThrillhouseBot-test#292's thread on the same defect, 41 lines down where it is called. */
+  private static final ReviewResponse.Finding LANE_THREAD =
+      at(
+          "medium",
+          "medium",
+          HANDLER,
+          57,
+          "Malformed lane query value silently widens the bookings filter to all lanes",
+          "sanitizeLane turns any value that fails the lane pattern into an empty string, "
+              + "and the consumer then treats empty as 'no filter': go/handler.go:57 reads "
+              + "`lane := sanitizeLane(r.URL.Query().Get(\"lane\"))` and sanitizeLane "
+              + "(go/handler.go:14-20) returns \"\" whenever `!laneIDPattern.MatchString(id)`; "
+              + "the scan loop in go/handler.go:57 then branches on <code>if lane &#61;&#61; "
+              + "&#34;&#34; &#124;&#124; l &#61;&#61; lane &#123;</code>. Inputs not in the "
+              + "diff that belong to this rule's domain, since lane is a client-authored query "
+              + "parameter: `?lane=a1` (lowercase fails ^[A-Z][0-9]{1,2}$), `?lane=A111` (too "
+              + "many digits), and `?lane=%3Bdelete` (all characters stripped, then fails the "
+              + "regex). In every one of these cases the caller asked to filter to a specific "
+              + "lane and instead receives the plate's bookings across EVERY lane and sailing, "
+              + "with no error and no indication the filter was dropped — the filter silently "
+              + "broadens to the inverse of what was requested. Suggest rejecting a "
+              + "present-but-invalid lane with 400 so a bad value cannot silently widen the "
+              + "result set.");
+
+  /** #1630's second pair: the thread cites the function the item is in, 41 lines up. */
+  @Test
+  void theLaneFilterItemAndTheThreadOnItsCaller() {
+    assertPaired(LANE_THREAD, LANE_ITEM);
+  }
+
+  /**
+   * ThrillhouseBot-test#292's third item names another cause, a pattern that is too narrow, and
+   * quotes the same line of code as the other two. So a line both descriptions quote is no rule
+   * here (#1630). This copy cites the lines of the item on 16 as well: the titles still share too
+   * little.
+   */
+  @Test
+  void aThirdItemQuotingTheSameLineWithAnotherCauseStaysApart() {
+    var pattern =
+        at(
+            "low",
+            "low",
+            HANDLER,
+            12,
+            "Lane-filter regex only admits uppercase letter-digit IDs; any other lane silently"
+                + " disables the filter",
+            "The new decision rule makes sanitizeLane (go/handler.go:14-20) return \"\" for any "
+                + "lane value that is not exactly one uppercase letter followed by one or two "
+                + "digits, and the handler then treats that empty value as \"no filter\": `if lane "
+                + "== \"\" || l == lane` (go/handler.go:71) returns every booking. Lane IDs are set "
+                + "by operators through FERRY_LANE_IDS, which accepts arbitrary comma-separated "
+                + "values. A query for such a lane comes back unfiltered instead of returning a 400 "
+                + "or an empty result.");
+    assertApart(LANE_THREAD, pattern);
+    assertApart(LANE_ITEM, pattern);
+  }
+
+  /**
+   * ThrillhouseBot-test#304: one description cites the lines the other finding is on and the titles
+   * share a run of three words, all of them the key's own. Two defects of one setting.
+   */
+  @Test
+  void aCitedRangeUnderTitlesThatShareOnlyAKeysWordsPairsNothing() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            42,
+            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
+            "LoadConfig reads the key at lines 40-42, but MaxQueue is never referenced again: the"
+                + " allocation path accepts any request body with no per-sailing queue limit check,"
+                + " and no handler returns 413.");
+    var ignored =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            33,
+            "Invalid FERRY_HOLD_TTL and FERRY_MAX_QUEUE values are silently ignored",
+            "LoadConfig swallows parse failures for both numeric variables: the conversion error of"
+                + " FERRY_HOLD_TTL (go/config.go:33-34) leaves the default, and the same shape"
+                + " appears for FERRY_MAX_QUEUE (go/config.go:41-42). An invalid value produces no"
+                + " error and no log line.");
+    assertApart(neverApplied, ignored);
+  }
+
+  private static final String REFRESH_TITLE =
+      "Expired session tokens are accepted on the refresh endpoint";
+
+  private static final String LOGIN_TITLE = "Expired session tokens are accepted on the login page";
+
+  /** The refresh finding, 30 lines below the login one, its description ending in {@code cites}. */
+  private static ReviewResponse.Finding refreshFinding(String title, String cites) {
+    return at(
+        "medium",
+        "medium",
+        "src/auth/handlers.py",
+        60,
+        title,
+        "The handler compares the expiry with the time the process started, so a session that"
+            + " expired after the last deploy is accepted until the next restart. "
+            + cites);
+  }
+
+  private static ReviewResponse.Finding loginFinding(String title, String description) {
+    return at("medium", "low", "src/auth/handlers.py", 30, title, description);
+  }
+
+  private static final String SAME_CAUSE =
+      "The handler compares the expiry with the time the process started, so an expired session is"
+          + " accepted until the next restart.";
+
+  /**
+   * The citation, the titles and the descriptions each have to agree. Titles that share two thirds
+   * of their words are common for one mistake made in two places, so the descriptions decide those:
+   * these two give different causes, and the citation only points at the other place.
+   */
+  @Test
+  void aCitedRangeUnderAlikeTitlesWithAnotherCauseStaysApart() {
+    var cites = "The login page is at handlers.py:28-34.";
+    assertPaired(refreshFinding(REFRESH_TITLE, cites), loginFinding(LOGIN_TITLE, SAME_CAUSE));
+    assertApart(
+        refreshFinding(REFRESH_TITLE, cites),
+        loginFinding(
+            LOGIN_TITLE,
+            "verify() is called with leeway=86400, which was meant for clock skew and lets a"
+                + " cookie through for a whole day."));
+    assertApart(refreshFinding(REFRESH_TITLE, cites), loginFinding(LOGIN_TITLE, "Too lenient."));
+    assertApart(refreshFinding(REFRESH_TITLE, cites), loginFinding(LOGIN_TITLE, null));
+  }
+
+  /**
+   * What counts as citing the other finding's lines: a range, no wider than nine lines, over it.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Same as handlers.py:28-34. | true",
+        "Same as src/auth/handlers.py:30-36. | true",
+        "Same as handlers.py, lines 26 to 30. | true",
+        "Same as lines 28-34 of handlers.py. | true",
+        "Same as handlers.py:34-28. | true",
+        "Same as handlers.py:26-34. | true",
+        "Same as handlers.py:25-34. | false",
+        "Same as handlers.py:1-200. | false",
+        "Same as handlers.py:31-36. | false",
+        "Same as handlers.py:24-29. | false",
+        "Same as handlers.py:30. | false",
+        "Same as handlers.py:30-30. | false",
+        "Same as lines 28-34. | false",
+        "Same as admin/handlers.py:28-34. | false",
+        "Same as token.py:28-34. | false",
+        "'' | false"
+      })
+  void onlyAShortRangeOverTheOtherLineLinksTwoFindings(String cites, boolean paired) {
+    var later = refreshFinding(REFRESH_TITLE, cites);
+    var item = loginFinding(LOGIN_TITLE, SAME_CAUSE);
+    if (paired) {
+      assertPaired(later, item);
+    } else {
+      assertApart(later, item);
+    }
+  }
+
+  /** How much of the titles has to agree, with the citation and the descriptions the same. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        // Four of six words, then the same words under two names that differ.
+        "Expired session tokens are accepted on the refresh endpoint"
+            + " | Expired session tokens are accepted on the login page | true",
+        "Expired session tokens are accepted on the `refresh_endpoint`"
+            + " | Expired session tokens are accepted on the `login_page` | false",
+        // Three of six, four of seven, and three of three.
+        "Expired session tokens are accepted on the refresh endpoint"
+            + " | Expired session cookies are accepted on the login page | false",
+        "Expired session tokens are accepted on the public refresh endpoint"
+            + " | Expired session tokens are accepted on the old login page | false",
+        "Expired session tokens are accepted on the refresh endpoint"
+            + " | Expired tokens accepted | false",
+        // Four of six, all of them the words of the key both name.
+        "SESSION_TOKEN_REFRESH_SECONDS has no upper bound"
+            + " | SESSION_TOKEN_REFRESH_SECONDS is parsed as milliseconds | false",
+        // The same words with the opposite claim.
+        "Expired session tokens are accepted on the refresh endpoint"
+            + " | Expired session tokens are not accepted on the endpoint | false"
+      })
+  void aCitedRangeNeedsTwoThirdsOfTheTitle(String title, String itemTitle, boolean paired) {
+    var later = refreshFinding(title, "Same as handlers.py:28-34.");
+    var item = loginFinding(itemTitle, SAME_CAUSE);
+    if (paired) {
+      assertPaired(later, item);
+    } else {
+      assertApart(later, item);
+    }
+  }
+
+  /**
+   * Two rows of one table whose titles name no key, with a range over the table: "documented" says
+   * where the setting appears and not what is wrong with it (#1634), so it is no shared word here
+   * either, and the rows stay two findings (#961).
+   */
+  @Test
+  void twoRowsOfATableNamedInProseStayApartUnderACitedRange() {
+    var description =
+        "The doc row gives the value without saying whether it is seconds or minutes, so an"
+            + " operator guesses. The table is CONFIG-SCALA.md:8-14.";
+    assertApart(
+        at(
+            "medium",
+            "medium",
+            DOC,
+            14,
+            "Poll interval documented without unit or allowed range",
+            description),
+        at(
+            "low",
+            "low",
+            DOC,
+            9,
+            "Cache lifetime documented without unit or allowed range",
+            description));
+  }
+
+  /** The rule reads English titles only: in any other language function words count as content. */
+  @Test
+  void aCitedRangePairsNothingOutsideEnglish() {
+    var cause =
+        "O código compara a validade com o horário em que o processo iniciou, então uma sessão"
+            + " expirada é aceita até a próxima reinicialização. ";
+    assertApart(
+        refreshFinding("Sessão expirada é aceita na rota de renovação", "").toBuilder()
+            .description(cause + "Veja handlers.py:28-34.")
+            .build(),
+        loginFinding("Sessão expirada é aceita na página de entrada", cause));
   }
 
   /** ThrillhouseBot-test#186: a reworded concurrency re-raise two lines away (#972). */

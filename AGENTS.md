@@ -1330,7 +1330,13 @@ also posts a finding through the publisher and finds its thread from the stored 
   timeout";
   in one file, the same flagged line quoted by both
   `suggestion_old`s (one of at least `MIN_FIX_LINE_CHARS` characters) with titles sharing two
-  content words or a class (`sharesAnchor`, #1319: a re-raise on code a push moved); in any file,
+  content words or a class (`sharesAnchor`, #1319: a re-raise on code a push moved); in one file, one
+  description citing a range of two to nine lines that holds the other's line, with titles sharing
+  four claim words that are two thirds of the shorter title's (the words of a key both name and an
+  undenied `LOCATION_WORDS` word do not count) and descriptions sharing
+  `CONTENT_WORD_OVERLAP_THRESHOLD` of their content words, both read as English
+  (`restatesCitedLines`, #1630: #303's item on `store.zig:22`, citing lines 25-31, and its thread on
+  line 27); in any file,
   the same set of sites, at least three long code names (`SITE_NAME`) both name, three quarters of
   the shorter list, with titles sharing two content words or a class (`namesSameSites`, #1317); a subject that is only the class a file is
   named after (common prose) pairs only when one description also names a symbol of the other's
@@ -1344,7 +1350,14 @@ also posts a finding through the publisher and finds its thread from the stored 
   stands in for (#1198). Two
   vetoes come first: titles naming different identifiers (`namesDifferentIdentifiers`), and titles
   naming disjoint defect classes (`classesConflict`: a race is not an off-by-one, #964). A key
-  named only in a description, or common title words, are not identity (`DefectIdentityTest`).
+  named only in a description, or common title words, are not identity (`DefectIdentityTest`). Do
+  not add a rule that one line of code quoted in both descriptions pairs two findings: most posted
+  pairs that quote one are different defects of that line (#292 `go/handler.go:12` and `:16`, a
+  pattern that is too narrow and a failed match that drops the filter). Nor drop the key's words
+  from the count of a cited range: #304's `FERRY_MAX_QUEUE` findings on `go/config.go:42` and `:33`
+  share a run of three words, all of them the key's. The cost of the range rule: one mistake in two
+  places, described alike under titles that differ by two words in six, is one defect when one
+  description cites the other place as a range.
 - **A declined scan finding stays settled while its content is unchanged** (#982). The scan reads
   no learning and is not model output, so it needs its own memory:
   `FollowUpAnalyzer.justifiedPriorFindings` hands every persisted `justified` scan finding to
