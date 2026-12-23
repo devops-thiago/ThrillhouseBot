@@ -53,7 +53,8 @@ import org.junit.jupiter.api.Test;
  *       stands; and one a stored round closed is not counted again unless it is raised again;
  *   <li>a finding the model raises is posted, unless the round counts it or one it repeats as open,
  *       or a maintainer answered one of those (#1890): on its thread, declined on the conversation,
- *       or cleared there while its file is as it was;
+ *       or cleared there while its file is as it was. One that repeats two defects needs an answer
+ *       to both;
  *   <li>no round is handed a live thread to resolve: one of a finding told open, or opened since
  *       the close by a round nothing stored knows of;
  *   <li>no round approves over a finding with no file whose round was not stored, until a push
@@ -75,6 +76,7 @@ class RandomRoundHistoryTest {
 
   private static final String FILE = "src/Orders.java";
   private static final String POOL = "src/Pool.java";
+  private static final String CLIENT = "src/Client.java";
   private static final String COUNTER = "The order counter is never reset";
 
   private static final List<ReviewResponse.Finding> DEFECTS =
@@ -85,7 +87,20 @@ class RandomRoundHistoryTest {
           finding("medium", "high", FILE, 31, COUNTER, "count = count + 2;"),
           finding("low", "high", FILE, 32, COUNTER, "count = count + 3;"),
           finding("high", "high", POOL, 40, "The connection stays open", "open();"),
-          finding("high", "high", null, 0, "The change has no tests", null));
+          finding("high", "high", null, 0, "The change has no tests", null),
+          finding("medium", "low", FILE, 70, "syncSensors drops the last page", "sync(page);"),
+          finding("medium", "low", POOL, 90, "parseSensors drops the last row", "parse(row);"),
+          finding(
+              "medium",
+              "high",
+              CLIENT,
+              80,
+              "syncSensors and parseSensors drop the last page and row",
+              "drop(last);"));
+
+  /** Two items of different defects and, last, the one thread that reports and replaces both. */
+  private static final List<ReviewResponse.Finding> ONE_THREAD_FOR_TWO =
+      DEFECTS.subList(DEFECTS.size() - 3, DEFECTS.size());
 
   private static ReviewResponse.Finding finding(
       String risk, String confidence, String file, int line, String title, String quote) {
@@ -108,7 +123,7 @@ class RandomRoundHistoryTest {
   }
 
   /** The key of the finding with no file. */
-  private static final String NO_FILE = key(DEFECTS.getLast());
+  private static final String NO_FILE = key(DEFECTS.get(DEFECTS.size() - 4));
 
   /** The writes a round can lose. */
   private enum Loss {
@@ -206,7 +221,12 @@ class RandomRoundHistoryTest {
     private boolean unplaced;
 
     private final Set<String> heldAt = new HashSet<>();
+
     private final Set<String> everRaised = new HashSet<>();
+
+    /** Those a stored round raised: nothing tells of the others what a thread replaced. */
+    private final Set<String> everStored = new HashSet<>();
+
     private final List<String> heads = new ArrayList<>();
     private final StringBuilder script = new StringBuilder();
     private final List<ReviewResponse.Finding> defects;
@@ -223,7 +243,10 @@ class RandomRoundHistoryTest {
       lossesLeft = Math.min(2, random.nextInt(5));
       var shuffled = new ArrayList<>(DEFECTS);
       Collections.shuffle(shuffled, random);
-      defects = List.copyOf(shuffled.subList(0, 1 + random.nextInt(3)));
+      defects =
+          chance(0.25)
+              ? ONE_THREAD_FOR_TWO
+              : List.copyOf(shuffled.subList(0, 1 + random.nextInt(3)));
       script.append("seed ").append(seed).append(", losing ").append(lossesLeft);
       pr.checksRounds = false;
       showCode();
@@ -231,7 +254,7 @@ class RandomRoundHistoryTest {
 
     /** The patches of the head under review: each defect's code, unless it left the diff. */
     private void showCode() {
-      for (var file : List.of(FILE, POOL)) {
+      for (var file : List.of(FILE, POOL, CLIENT)) {
         var patch = new StringBuilder("@@ -0,0 +1,1 @@\n+package orders;\n");
         DEFECTS.stream()
             .filter(defect -> file.equals(defect.file()) && !gone.contains(defect))
@@ -349,9 +372,26 @@ class RandomRoundHistoryTest {
                     defect -> defect.file() != null && DefectIdentity.sameDefect(finding, defect))
                 .toList();
         assertTrue(
-            repeats.stream().anyMatch(prior -> counted.contains(key(prior)) || isAnswered(prior)),
+            repeats.stream().anyMatch(prior -> counted.contains(key(prior)))
+                || repeats.stream().anyMatch(prior -> isAnswered(prior) && covers(prior, repeats))
+                || areAnswered(
+                    repeats.stream()
+                        .filter(prior -> !key(prior).equals(key(finding)))
+                        .filter(prior -> everStored.contains(key(prior)))
+                        .toList()),
             "drops " + finding.title() + ":" + finding.line() + " and counts nothing for it");
       }
+    }
+
+    /** Whether a maintainer answered each of {@code parts}, the known findings one repeats. */
+    private boolean areAnswered(List<ReviewResponse.Finding> parts) {
+      return !parts.isEmpty() && parts.stream().allMatch(this::isAnswered);
+    }
+
+    /** Whether {@code prior} is the defect of each of {@code repeats}, not of a part of them. */
+    private static boolean covers(
+        ReviewResponse.Finding prior, List<ReviewResponse.Finding> repeats) {
+      return repeats.stream().allMatch(other -> DefectIdentity.sameDefect(prior, other));
     }
 
     /** Whether a maintainer's answer still settles {@code prior}, on its file as it is now. */
@@ -394,8 +434,16 @@ class RandomRoundHistoryTest {
         checkOut(heads.getLast());
         script.append("same head; ");
       } else if (move < 0.902) {
-        push(chance(0.7) ? FILE : POOL);
+        push(aFile());
       }
+    }
+
+    /** The file a push changes: any of the three when one thread reports two defects. */
+    private String aFile() {
+      if (defects == ONE_THREAD_FOR_TWO) {
+        return defects.get(random.nextInt(defects.size())).file();
+      }
+      return chance(0.7) ? FILE : POOL;
     }
 
     private void checkOut(String head) {
@@ -680,6 +728,9 @@ class RandomRoundHistoryTest {
         stillTold.addAll(raised);
       }
       everRaised.addAll(raised);
+      if (!lost.contains(Loss.RESPONSE)) {
+        everStored.addAll(raised);
+      }
       told.clear();
       told.addAll(stillTold);
     }
