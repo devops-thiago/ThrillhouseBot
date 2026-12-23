@@ -179,6 +179,10 @@ kept as `thrillhouse_migrated`. Do not restore over the migrated database: that
 keeps the tables the new version added, and the next upgrade fails with
 `relation "…" already exists`.
 
+The commands are for the database of the bundled Compose file. If `DATABASE_URL`
+points at your own server, restore the backup into a new database there and point
+`DATABASE_URL` at it instead.
+
 1. Set `IMAGE_TAG` in `.env` to the previous release. Do not start it yet.
 2. Put the name of your own backup file in the first line, then run the whole
    block. A step that fails stops the ones after it, and nothing in use changes
@@ -193,22 +197,24 @@ keeps the tables the new version added, and the next upgrade fails with
      docker compose exec -T db psql -U thrillhouse -d postgres --single-transaction -v ON_ERROR_STOP=1 \
        -c 'ALTER DATABASE thrillhouse RENAME TO thrillhouse_migrated' \
        -c 'ALTER DATABASE thrillhouse_restored RENAME TO thrillhouse' &&
-     docker compose up -d &&
      echo "Restored. The migrated database is kept as thrillhouse_migrated."
    ```
 
    Without that last message, fix what the error names and run the block again.
    If it had already created `thrillhouse_restored`, delete that one first:
    `docker compose exec -T db dropdb -U thrillhouse thrillhouse_restored`.
-3. Check that the previous release runs: `started in` in its log, `UP` at
+3. After that message, run `docker compose up -d`. If it fails, fix the error and
+   run only this command again: the backup is already in place. Do not run the
+   block of step 2 again, and keep `thrillhouse_migrated`.
+4. Check that the previous release runs: `started in` in its log, `UP` at
    `/q/health/ready`, and your reviews on the dashboard.
-4. Only then delete the migrated database:
+5. Only then delete the migrated database:
 
    ```bash
    docker compose exec -T db dropdb -U thrillhouse thrillhouse_migrated
    ```
 
-Before step 4 you can still return to the migrated database. Set `IMAGE_TAG` to
+Before step 5 you can still return to the migrated database. Set `IMAGE_TAG` to
 the newer release again and swap the names back:
 
 ```bash
