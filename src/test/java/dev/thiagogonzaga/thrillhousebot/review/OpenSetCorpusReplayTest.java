@@ -432,8 +432,7 @@ class OpenSetCorpusReplayTest {
    * table nothing in this change creates", key {@code 4b055bd8}) reads like the double-check item
    * on line 22 ("saveBucket assumes a buckets table that nothing in this change creates"), five
    * lines away under another title. The bot first listed the item and dropped the thread, then
-   * listed both. The item cites the thread's lines, so the two are one defect (#1630): the thread
-   * is listed, in the item's place.
+   * listed both. The item cites the thread's lines, so the thread takes its place (#1630).
    */
   @Test
   void pr303ListsTheStoreThreadInPlaceOfTheItemThatReadsLikeIt() throws IOException {
@@ -441,7 +440,7 @@ class OpenSetCorpusReplayTest {
     var thread = finding(pullRequest, "zig/src/store.zig", 27, "INSERT targets a buckets table");
     var item = finding(pullRequest, "zig/src/store.zig", 22, "saveBucket assumes a buckets table");
     assertTrue(FollowUpAnalyzer.isSameFinding(thread, item));
-    assertTrue(DefectIdentity.sameDefect(thread, item));
+    assertFalse(DefectIdentity.sameDefect(thread, item));
 
     var locations = locations(replayNewestRound(pullRequest).manifest());
 

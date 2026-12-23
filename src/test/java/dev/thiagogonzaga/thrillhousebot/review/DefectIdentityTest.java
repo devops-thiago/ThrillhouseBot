@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
@@ -30,9 +32,12 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** #961: a later finding replaces an earlier double-check item only when it is the same defect. */
@@ -44,6 +49,10 @@ class DefectIdentityTest {
     return FollowUpAnalyzer.replaces(
         finding, prior, () -> Finding.fromAiResponse(finding).postsInline());
   }
+
+  /** No thread is posted yet; a finding of the round being built gets one when rated for it. */
+  private static final FollowUpAnalyzer.Threads RATED =
+      new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
   static final String DOC = "docs/CONFIG-SCALA.md";
 
@@ -474,6 +483,29 @@ class DefectIdentityTest {
     assertFalse(replacesWhenRatedForAThread(later, item));
   }
 
+  /**
+   * {@code thread} takes {@code item}'s place, because one cites the lines of the other (#1630),
+   * and that is all: they are no {@link DefectIdentity#sameDefect}, on which the other callers drop
+   * a finding, and a copy that is only listed replaces nothing.
+   */
+  private static void assertOnlyAThreadReplaces(
+      ReviewResponse.Finding thread, ReviewResponse.Finding item) {
+    assertTrue(FollowUpAnalyzer.replaces(thread, item, () -> true), thread.title());
+    assertTrue(FollowUpAnalyzer.replaces(item, thread, () -> true), "symmetric: " + thread.title());
+    assertFalse(FollowUpAnalyzer.replaces(thread, item, () -> false));
+    assertFalse(DefectIdentity.sameDefect(thread, item));
+    assertFalse(DefectIdentity.sameDefect(item, thread));
+  }
+
+  /** Two findings to every caller: neither replaces the other, nor is dropped as its repeat. */
+  private static void assertTwoFindings(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    assertApart(a, b);
+    assertFalse(FollowUpAnalyzer.replaces(a, b, () -> true), a.title());
+    assertFalse(FollowUpAnalyzer.replaces(b, a, () -> true), b.title());
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(a, b));
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(b, a));
+  }
+
   /** ThrillhouseBot-test#151: the same missing key restated on its paired code file (#956). */
   @Test
   void aKeyRestatedOnItsPairedCodeFileIsTheSameDefect() {
@@ -870,12 +902,12 @@ class DefectIdentityTest {
 
   /**
    * ThrillhouseBot-test#303's missing-table thread and the double-check item five lines above it,
-   * with the texts the bot posted. The item cites "store.zig lines 25-31", which holds the thread's
-   * line, and the titles share four of their six words (#1630).
+   * with the texts the bot posted. The item cites "store.zig lines 25-31" in a sentence about
+   * saveBucket, and each description names what only the other title says (#1630).
    */
   @Test
   void theBucketsTableItemAndTheThreadFiveLinesBelowIt() {
-    assertPaired(BUCKETS_THREAD, BUCKETS_ITEM);
+    assertOnlyAThreadReplaces(BUCKETS_THREAD, BUCKETS_ITEM);
   }
 
   /** The thread takes the item out, in the round that raises it and in every one after (#1630). */
@@ -883,15 +915,32 @@ class DefectIdentityTest {
   void theBucketsTableThreadReplacesTheItem() {
     var itemRound = ReviewResponse.builder().findings(List.of(BUCKETS_ITEM)).build();
     var threadRound = ReviewResponse.builder().findings(List.of(BUCKETS_THREAD)).build();
-    var threads =
-        new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
+    var rounds = List.of(threadRound, itemRound);
+    var bot = BotIdentity.from(List.of("thrillhousebot[bot]"));
+    var comment =
+        GitHubReviewClient.PullRequestComment.builder(4_556_536_694L)
+            .path(STORE)
+            .body(
+                "**🟡 MEDIUM — "
+                    + BUCKETS_THREAD.title()
+                    + "**\n\n"
+                    + BUCKETS_THREAD.description()
+                    + "\n\n"
+                    + SuggestionFormatter.findingMarker(1))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
 
     assertEquals(
         Set.of(BUCKETS_ITEM),
-        FollowUpAnalyzer.replacedPriors(List.of(itemRound), List.of(BUCKETS_THREAD), threads));
+        FollowUpAnalyzer.replacedPriors(List.of(itemRound), List.of(BUCKETS_THREAD), RATED));
     assertEquals(
         Set.of(BUCKETS_ITEM),
-        FollowUpAnalyzer.replacedPriors(List.of(threadRound, itemRound), List.of(), threads));
+        FollowUpAnalyzer.replacedPriors(
+            rounds, List.of(), new FollowUpAnalyzer.Threads(List.of(comment), bot, f -> false)));
+    assertEquals(
+        Set.of(),
+        FollowUpAnalyzer.replacedPriors(rounds, List.of(), RATED),
+        "GitHub refused the thread, so the item is listed again");
   }
 
   private static final String HANDLER = "go/handler.go";
@@ -945,7 +994,7 @@ class DefectIdentityTest {
   /** #1630's second pair: the thread cites the function the item is in, 41 lines up. */
   @Test
   void theLaneFilterItemAndTheThreadOnItsCaller() {
-    assertPaired(LANE_THREAD, LANE_ITEM);
+    assertOnlyAThreadReplaces(LANE_THREAD, LANE_ITEM);
   }
 
   /**
@@ -971,8 +1020,8 @@ class DefectIdentityTest {
                 + "by operators through FERRY_LANE_IDS, which accepts arbitrary comma-separated "
                 + "values. A query for such a lane comes back unfiltered instead of returning a 400 "
                 + "or an empty result.");
-    assertApart(LANE_THREAD, pattern);
-    assertApart(LANE_ITEM, pattern);
+    assertTwoFindings(LANE_THREAD, pattern);
+    assertTwoFindings(LANE_ITEM, pattern);
   }
 
   /**
@@ -1002,86 +1051,319 @@ class DefectIdentityTest {
                 + " FERRY_HOLD_TTL (go/config.go:33-34) leaves the default, and the same shape"
                 + " appears for FERRY_MAX_QUEUE (go/config.go:41-42). An invalid value produces no"
                 + " error and no log line.");
-    assertApart(neverApplied, ignored);
+    assertTwoFindings(neverApplied, ignored);
   }
-
-  private static final String REFRESH_TITLE =
-      "Expired session tokens are accepted on the refresh endpoint";
-
-  private static final String LOGIN_TITLE = "Expired session tokens are accepted on the login page";
-
-  /** The refresh finding, 30 lines below the login one, its description ending in {@code cites}. */
-  private static ReviewResponse.Finding refreshFinding(String title, String cites) {
-    return at(
-        "medium",
-        "medium",
-        "src/auth/handlers.py",
-        60,
-        title,
-        "The handler compares the expiry with the time the process started, so a session that"
-            + " expired after the last deploy is accepted until the next restart. "
-            + cites);
-  }
-
-  private static ReviewResponse.Finding loginFinding(String title, String description) {
-    return at("medium", "low", "src/auth/handlers.py", 30, title, description);
-  }
-
-  private static final String SAME_CAUSE =
-      "The handler compares the expiry with the time the process started, so an expired session is"
-          + " accepted until the next restart.";
 
   /**
-   * The citation, the titles and the descriptions each have to agree. Titles that share two thirds
-   * of their words are common for one mistake made in two places, so the descriptions decide those:
-   * these two give different causes, and the citation only points at the other place.
+   * The same mistake in two places, or two mistakes in one, where the later finding cites the other
+   * place to compare it. The titles share most of their words and the descriptions agree, so only
+   * what each says of its own subject tells them apart.
+   */
+  static Stream<Arguments> findingsThatCiteAnotherPlaceToCompareIt() {
+    return Stream.of(
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/billing/handlers.py",
+                88,
+                "Missing authorization check before issuing the refund to customer",
+                "The refund handler loads the invoice by id and issues the refund without "
+                    + "checking that the caller owns the account, so any signed-in user can refund "
+                    + "another customer's invoice. The credit note handler has the same gap "
+                    + "(handlers.py:40-46)."),
+            at(
+                "medium",
+                "low",
+                "src/billing/handlers.py",
+                42,
+                "Missing authorization check before issuing a credit note",
+                "The credit note handler loads the invoice by id and issues the note without "
+                    + "checking that the caller owns the account, so any signed-in user can credit "
+                    + "another customer's invoice.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/config.go",
+                70,
+                "`MAX_RETRIES` accepts zero and negative values without any error",
+                "LoadConfig parses the number and stores it as is, so a zero or negative "
+                    + "value reaches the worker loop and it never runs. The poll interval has the "
+                    + "same gap (config.go:30-35)."),
+            at(
+                "medium",
+                "low",
+                "src/config.go",
+                31,
+                "Poll interval accepts zero and negative values without any error",
+                "LoadConfig parses the number and stores it as is, so a zero or negative "
+                    + "value reaches the ticker and it panics at startup.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "docs/CONFIG-SCALA.md",
+                24,
+                "Poll interval row does not give its unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the scheduler polls far too often. The cache "
+                    + "lifetime row has the same gap (CONFIG-SCALA.md:8-12)."),
+            at(
+                "medium",
+                "low",
+                "docs/CONFIG-SCALA.md",
+                9,
+                "Cache lifetime row does not give its unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the cache keeps entries for far too long.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/routes.ts",
+                140,
+                "DELETE route on projects skips the membership check for guests",
+                "The handler looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a guest can remove a project. Same as the PATCH "
+                    + "route in routes.ts:80-88."),
+            at(
+                "medium",
+                "low",
+                "src/routes.ts",
+                84,
+                "PATCH route on projects skips membership check for viewers",
+                "The handler looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a viewer can rename a project.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/pdf.py",
+                90,
+                "Invoice footer prints tenant address from wrong locale",
+                "`render_invoice` reads `settings.locale` once at import, so a German tenant "
+                    + "gets a US address. The statement header (pdf.py:30-38) reads it at import as "
+                    + "well."),
+            at(
+                "medium",
+                "low",
+                "src/pdf.py",
+                34,
+                "Statement header prints tenant address from wrong locale",
+                "`render_statement` reads `settings.locale` once at import, so a German "
+                    + "tenant gets a US address on every statement.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/queue.go",
+                101,
+                "Consumer retry loop spins without any delay on failure",
+                "`Consume` calls `ch.Get()` again at once after an error, so a broker outage "
+                    + "burns a core. The producer loop (queue.go:44-52) spins the same way on "
+                    + "failure."),
+            at(
+                "medium",
+                "low",
+                "src/queue.go",
+                47,
+                "Producer publish loop spins without any delay on failure",
+                "`Publish` calls `ch.Publish()` again at once after an error, so a broker "
+                    + "outage burns a core. The consumer has the same loop.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/quota.ts",
+                88,
+                "Team quota check ignores pending uploads entirely",
+                "`checkTeamQuota()` sums finished uploads, so like `checkUserQuota()` "
+                    + "(quota.ts:30-36) the team quota ignores the pending ones and two parallel "
+                    + "uploads pass."),
+            at(
+                "medium",
+                "low",
+                "src/quota.ts",
+                33,
+                "User limit check ignores pending uploads entirely",
+                "`checkUserQuota()` sums finished uploads, so two parallel uploads pass the "
+                    + "limit of the user.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/routes.ts",
+                140,
+                "DELETE handler for notes skips tenant check completely",
+                "The delete handler loads the note by id and never compares `tenantId`, so "
+                    + "one tenant removes the notes of another. PATCH (routes.ts:80-88) skips it "
+                    + "too."),
+            at(
+                "medium",
+                "low",
+                "src/routes.ts",
+                84,
+                "PATCH handler for notes skips tenant check silently",
+                "The patch handler loads the note by id and never compares `tenantId`, so one "
+                    + "tenant edits the notes of another.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "ci/build.yml",
+                66,
+                "Release workflow uploads artifact without any checksum file",
+                "The release job uploads the jar alone, so nobody can verify it. The nightly "
+                    + "job (build.yml:20-28) uploads its artifact the same way."),
+            at(
+                "medium",
+                "low",
+                "ci/build.yml",
+                24,
+                "Nightly workflow uploads image without any checksum file",
+                "The nightly job uploads the image alone, so nobody can verify it before a "
+                    + "deploy.")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("findingsThatCiteAnotherPlaceToCompareIt")
+  void aFindingThatCitesAnotherPlaceToCompareItIsNotTheFindingThere(
+      ReviewResponse.Finding later, ReviewResponse.Finding item) {
+    assertTwoFindings(later, item);
+    var round = ReviewResponse.builder().findings(List.of(item)).build();
+    assertEquals(Set.of(), FollowUpAnalyzer.replacedPriors(List.of(round), List.of(later), RATED));
+  }
+
+  /** One thread that cites two other places takes neither item off the list: three defects. */
+  @Test
+  void aThreadThatCitesTwoOtherPlacesReplacesNeitherItem() {
+    var file = "src/billing/handlers.py";
+    var gap =
+        " handler loads the invoice by id and goes on without checking that the caller owns the"
+            + " account, so any signed-in user can act on another customer's invoice.";
+    var creditNote =
+        at(
+            "medium",
+            "low",
+            file,
+            42,
+            "Missing authorization check before issuing a credit note",
+            "The credit note" + gap);
+    var lateFee =
+        at(
+            "medium",
+            "low",
+            file,
+            64,
+            "Missing authorization check before issuing the late fee",
+            "The late fee" + gap);
+    var refund =
+        at(
+            "medium",
+            "medium",
+            file,
+            88,
+            "Missing authorization check before issuing the refund to customer",
+            "The refund" + gap + " The same gap is in handlers.py:40-46 and handlers.py:62-68.");
+    var round = ReviewResponse.builder().findings(List.of(creditNote, lateFee)).build();
+
+    assertEquals(Set.of(), FollowUpAnalyzer.replacedPriors(List.of(round), List.of(refund), RATED));
+  }
+
+  /**
+   * The known limit: the thread compares the other place in the sentence about its own, and the
+   * item names the thread's subject too. No measure of the text tells this from one defect, so the
+   * item leaves the list for a thread that names both places. It costs no finding anywhere else.
    */
   @Test
-  void aCitedRangeUnderAlikeTitlesWithAnotherCauseStaysApart() {
-    var cites = "The login page is at handlers.py:28-34.";
-    assertPaired(refreshFinding(REFRESH_TITLE, cites), loginFinding(LOGIN_TITLE, SAME_CAUSE));
-    assertApart(
-        refreshFinding(REFRESH_TITLE, cites),
-        loginFinding(
-            LOGIN_TITLE,
-            "verify() is called with leeway=86400, which was meant for clock skew and lets a"
-                + " cookie through for a whole day."));
-    assertApart(refreshFinding(REFRESH_TITLE, cites), loginFinding(LOGIN_TITLE, "Too lenient."));
-    assertApart(refreshFinding(REFRESH_TITLE, cites), loginFinding(LOGIN_TITLE, null));
+  void aThreadThatSpeaksOfBothPlacesInOneSentenceReplacesTheItemAndDropsNothing() {
+    var thread =
+        at(
+            "medium",
+            "medium",
+            "src/quota.ts",
+            88,
+            "Team quota check ignores pending uploads entirely",
+            "`checkTeamQuota()` sums finished uploads, so like `checkUserQuota()`, the "
+                + "limit of a user (quota.ts:30-36), the team quota ignores the pending ones "
+                + "and two parallel uploads pass.");
+    var item =
+        at(
+            "medium",
+            "low",
+            "src/quota.ts",
+            33,
+            "User limit check ignores pending uploads entirely",
+            "`checkUserQuota()` sums finished uploads, so two parallel uploads pass the "
+                + "limit of the user; the team quota has the same hole.");
+    assertOnlyAThreadReplaces(thread, item);
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(thread, item));
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(item, thread));
   }
 
-  /**
-   * What counts as citing the other finding's lines: a range, no wider than nine lines, over it.
-   */
+  private static final String JOBS = "src/mail/jobs.py";
+
+  private static final String SENT_AGAIN = "Digest mail is sent again when the worker restarts";
+
+  private static final String LEFT_UNMARKED = "Worker restart leaves the digest mail unmarked";
+
+  private static final String ITEM_CAUSE =
+      "send_digest() sends the mail and marks the row in the next commit, so a restart between the"
+          + " two leaves the row unmarked and the mail goes out again.";
+
+  /** The thread's description, with the lines it cites in the sentence about its own subject. */
+  private static String threadCause(String cites) {
+    return "In "
+        + cites
+        + " the mail is sent before the row is marked, so a restart leaves the row unmarked and the"
+        + " mail goes out again.";
+  }
+
+  private static ReviewResponse.Finding digestThread(String title, String description) {
+    return at("medium", "medium", JOBS, 60, title, description);
+  }
+
+  private static ReviewResponse.Finding digestItem(String title, String description) {
+    return at("medium", "low", JOBS, 30, title, description);
+  }
+
+  private static void assertReplacedByThread(
+      boolean replaced, ReviewResponse.Finding thread, ReviewResponse.Finding item) {
+    if (replaced) {
+      assertOnlyAThreadReplaces(thread, item);
+    } else {
+      assertTwoFindings(thread, item);
+    }
+  }
+
+  /** What counts as citing the item's lines: a range of two to nine lines that holds its line. */
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
       value = {
-        "Same as handlers.py:28-34. | true",
-        "Same as src/auth/handlers.py:30-36. | true",
-        "Same as handlers.py, lines 26 to 30. | true",
-        "Same as lines 28-34 of handlers.py. | true",
-        "Same as handlers.py:34-28. | true",
-        "Same as handlers.py:26-34. | true",
-        "Same as handlers.py:25-34. | false",
-        "Same as handlers.py:1-200. | false",
-        "Same as handlers.py:31-36. | false",
-        "Same as handlers.py:24-29. | false",
-        "Same as handlers.py:30. | false",
-        "Same as handlers.py:30-30. | false",
-        "Same as lines 28-34. | false",
-        "Same as admin/handlers.py:28-34. | false",
-        "Same as token.py:28-34. | false",
-        "'' | false"
+        "jobs.py:28-34 | true",
+        "src/mail/jobs.py:30-36 | true",
+        "jobs.py, lines 26 to 30, | true",
+        "lines 28-34 of jobs.py | true",
+        "jobs.py:34-28 | true",
+        "jobs.py:26-34 | true",
+        "jobs.py:25-34 | false",
+        "jobs.py:1-200 | false",
+        "jobs.py:31-36 | false",
+        "jobs.py:24-29 | false",
+        "jobs.py:30 | false",
+        "jobs.py:30-30 | false",
+        "lines 28-34 | false",
+        "admin/jobs.py:28-34 | false",
+        "token.py:28-34 | false",
+        "the job | false"
       })
-  void onlyAShortRangeOverTheOtherLineLinksTwoFindings(String cites, boolean paired) {
-    var later = refreshFinding(REFRESH_TITLE, cites);
-    var item = loginFinding(LOGIN_TITLE, SAME_CAUSE);
-    if (paired) {
-      assertPaired(later, item);
-    } else {
-      assertApart(later, item);
-    }
+  void onlyAShortRangeOverTheItemsLineLinksAThreadToIt(String cites, boolean replaced) {
+    assertReplacedByThread(
+        replaced,
+        digestThread(SENT_AGAIN, threadCause(cites)),
+        digestItem(LEFT_UNMARKED, ITEM_CAUSE));
   }
 
   /** How much of the titles has to agree, with the citation and the descriptions the same. */
@@ -1089,73 +1371,107 @@ class DefectIdentityTest {
   @CsvSource(
       delimiter = '|',
       value = {
-        // Four of six words, then the same words under two names that differ.
-        "Expired session tokens are accepted on the refresh endpoint"
-            + " | Expired session tokens are accepted on the login page | true",
-        "Expired session tokens are accepted on the `refresh_endpoint`"
-            + " | Expired session tokens are accepted on the `login_page` | false",
-        // Three of six, four of seven, and three of three.
-        "Expired session tokens are accepted on the refresh endpoint"
-            + " | Expired session cookies are accepted on the login page | false",
-        "Expired session tokens are accepted on the public refresh endpoint"
-            + " | Expired session tokens are accepted on the old login page | false",
-        "Expired session tokens are accepted on the refresh endpoint"
-            + " | Expired tokens accepted | false",
+        // Four of six words, then the same words under the two vetoes: other names, other classes.
+        SENT_AGAIN + " | " + LEFT_UNMARKED + " | true",
+        "Digest mail is sent again when the `mail_worker` restarts"
+            + " | Worker restart leaves the `digest_mail` unmarked | false",
+        "Digest mail races again when the worker restarts"
+            + " | Worker restart leaks the digest mail unmarked | false",
+        // Three of four, three of six, and four of seven.
+        "Worker mails digest again | Unmarked digest mail worker | false",
+        SENT_AGAIN + " | Worker restart leaves the weekly mail unmarked | false",
+        "Digest mail is sent again when the old worker restarts"
+            + " | Worker restart leaves the weekly digest mail unmarked | false",
         // Four of six, all of them the words of the key both name.
-        "SESSION_TOKEN_REFRESH_SECONDS has no upper bound"
-            + " | SESSION_TOKEN_REFRESH_SECONDS is parsed as milliseconds | false",
-        // The same words with the opposite claim.
-        "Expired session tokens are accepted on the refresh endpoint"
-            + " | Expired session tokens are not accepted on the endpoint | false"
+        "DIGEST_MAIL_WORKER_RESTART is not sent again"
+            + " | DIGEST_MAIL_WORKER_RESTART leaves rows unmarked | false",
+        // Four of five, one of them "documented", which says where and not what (#1634).
+        "Digest mail is documented again for the worker"
+            + " | Worker leaves the documented digest mail unmarked | false"
       })
-  void aCitedRangeNeedsTwoThirdsOfTheTitle(String title, String itemTitle, boolean paired) {
-    var later = refreshFinding(title, "Same as handlers.py:28-34.");
-    var item = loginFinding(itemTitle, SAME_CAUSE);
-    if (paired) {
-      assertPaired(later, item);
-    } else {
-      assertApart(later, item);
-    }
+  void aCitedRangeNeedsTwoThirdsOfTheTitle(String title, String itemTitle, boolean replaced) {
+    assertReplacedByThread(
+        replaced,
+        digestThread(title, threadCause("jobs.py:28-34")),
+        digestItem(itemTitle, ITEM_CAUSE));
   }
 
   /**
-   * Two rows of one table whose titles name no key, with a range over the table: "documented" says
-   * where the setting appears and not what is wrong with it (#1634), so it is no shared word here
-   * either, and the rows stay two findings (#961).
+   * The citation has to stand in a sentence about the thread's own subject, and each description
+   * has to name what only the other title says: "sent" or "again", "leaves" or "unmarked".
    */
   @Test
-  void twoRowsOfATableNamedInProseStayApartUnderACitedRange() {
-    var description =
-        "The doc row gives the value without saying whether it is seconds or minutes, so an"
-            + " operator guesses. The table is CONFIG-SCALA.md:8-14.";
-    assertApart(
-        at(
-            "medium",
-            "medium",
-            DOC,
-            14,
-            "Poll interval documented without unit or allowed range",
-            description),
-        at(
-            "low",
-            "low",
-            DOC,
-            9,
-            "Cache lifetime documented without unit or allowed range",
-            description));
+  void aCitedRangeNeedsBothDescriptionsToNameTheOthersSubject() {
+    var item = digestItem(LEFT_UNMARKED, ITEM_CAUSE);
+    var thread = digestThread(SENT_AGAIN, threadCause("jobs.py:28-34"));
+    assertOnlyAThreadReplaces(thread, item);
+
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, threadCause("the job") + " The row is at jobs.py:28-34."), item);
+    assertTwoFindings(
+        digestThread(
+            SENT_AGAIN,
+            "The row stays unmarked after a restart in\n- the job, which has sent the mail"
+                + "\n- the row of jobs.py:28-34\n- the mail that goes out again"),
+        item);
+    assertTwoFindings(
+        digestThread(
+            SENT_AGAIN,
+            "In jobs.py:28-34 the mail is sent before the row is marked, so a restart between the"
+                + " two repeats it and the mail goes out again."),
+        item);
+    assertTwoFindings(
+        thread,
+        digestItem(
+            LEFT_UNMARKED,
+            "send_digest() marks the row in the next commit, so a restart between the two leaves"
+                + " the row unmarked and the mail goes out twice."));
+    assertTwoFindings(thread, item.toBuilder().file("src/sms/jobs.py").build());
+    assertTwoFindings(digestThread(SENT_AGAIN, null), item);
+    assertTwoFindings(thread, digestItem(LEFT_UNMARKED, null));
   }
 
-  /** The rule reads English titles only: in any other language function words count as content. */
+  /**
+   * The descriptions have to share 0.41 of the shorter one's content words, as a reworded repeat
+   * does. The second item gives another cause and shares four words of ten, just under it.
+   */
   @Test
-  void aCitedRangePairsNothingOutsideEnglish() {
-    var cause =
-        "O código compara a validade com o horário em que o processo iniciou, então uma sessão"
-            + " expirada é aceita até a próxima reinicialização. ";
-    assertApart(
-        refreshFinding("Sessão expirada é aceita na rota de renovação", "").toBuilder()
-            .description(cause + "Veja handlers.py:28-34.")
-            .build(),
-        loginFinding("Sessão expirada é aceita na página de entrada", cause));
+  void aCitedRangeUnderAlikeTitlesWithAnotherCauseReplacesNothing() {
+    var thread = digestThread(SENT_AGAIN, threadCause("jobs.py:28-34"));
+    assertOnlyAThreadReplaces(thread, digestItem(LEFT_UNMARKED, ITEM_CAUSE));
+    assertTwoFindings(
+        thread,
+        digestItem(
+            LEFT_UNMARKED,
+            "A signal handler exits early, leaves the row alone and mail fails again."));
+  }
+
+  /** The note a fail-open round appends is the same on every finding and says nothing of it. */
+  @Test
+  void theUnverifiedNoteIsNoAgreementOfTwoShortDescriptions() {
+    var thread = "At jobs.py:28-34 it leaves again.";
+    var item = "Leaves it, goes again.";
+    var note = "\n\n" + FindingVerificationService.UNVERIFIED_NOTE;
+    assertTwoFindings(digestThread(SENT_AGAIN, thread), digestItem(LEFT_UNMARKED, item));
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, thread + note), digestItem(LEFT_UNMARKED, item + note));
+    assertOnlyAThreadReplaces(
+        digestThread(SENT_AGAIN, threadCause("jobs.py:28-34") + note),
+        digestItem(LEFT_UNMARKED, ITEM_CAUSE + note));
+  }
+
+  /** The rule reads English only: in any other language function words count as content. */
+  @Test
+  void aCitedRangeReplacesNothingOutsideEnglish() {
+    assertTwoFindings(
+        digestThread(
+            "Sessão expirada é aceita na rota de renovação",
+            "Na rota (jobs.py:28-34) o código compara a validade com o horário em que o processo"
+                + " iniciou, então uma sessão expirada é aceita, como na entrada."),
+        digestItem(
+            "Sessão expirada é aceita na página de entrada",
+            "O código compara a validade com o horário em que o processo iniciou, então uma sessão"
+                + " expirada é aceita, como na rota de renovação."));
   }
 
   /** ThrillhouseBot-test#186: a reworded concurrency re-raise two lines away (#972). */

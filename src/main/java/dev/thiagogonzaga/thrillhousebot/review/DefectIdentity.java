@@ -57,10 +57,6 @@ import java.util.stream.Stream;
  *       names too;
  *   <li>in the same file, titles that restate each other: a shared run of words and most of the
  *       shorter title's words ({@link SummarySurfaceDeduplicator#titlesRestate});
- *   <li>in the same file, one finding's description cites a short range of lines the other is on,
- *       the titles share {@value #SHARED_CITED_WORDS} words that make a claim, two thirds of the
- *       shorter title's, and the descriptions share as much as those of one finding reworded
- *       ({@link #restatesCitedLines}, #1630);
  *   <li>in any file, both titles name the same subject (a config key, a symbol, or the class the
  *       other finding's file is named after) and share a claim about it, another content word or a
  *       defect class ("What counts as a claim" below): a restatement on the paired doc or code file
@@ -100,9 +96,11 @@ import java.util.stream.Stream;
  * the docs"; "no code applies the documented KEY", "KEY is not documented") or share a word one of
  * them denies ("never applied", "the default the code applies").
  *
- * <p>The cited range (#1630) has a cost too: one mistake reported in two places, under titles that
- * differ by two words in six and descriptions that explain it alike, is read as one defect when one
- * description also cites the other place as a range.
+ * <p>One question has a wider answer: whether a thread takes the place of a double-check item.
+ * There {@link #restatesCitedLines} is asked too, for a thread some lines from the item (#1630). It
+ * is not part of {@link #sameDefect}, because text alone does not always tell one defect cited by
+ * its lines from the same mistake in two places, and the other callers drop a finding on the
+ * answer.
  *
  * <p>Two vetoes come first, whatever the arm. Two titles that each name identifiers (a backticked
  * span, an {@code UPPER_SNAKE} or {@code snake_case} name, a {@code camelCase} name) and share none
@@ -231,6 +229,12 @@ final class DefectIdentity {
           "[.,;:]\\s|[()]|\\s[-\u2013\u2014]\\s|\\b(?:and|as|but|while|despite|though|although)\\b",
           Pattern.CASE_INSENSITIVE);
 
+  /**
+   * Where a sentence of a description ends: a line of a list does too, and the dot of a file name
+   * has no space after it.
+   */
+  private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?;])\\s|\\n");
+
   private static String stem(String word) {
     return SummarySurfaceDeduplicator.claim(word).words().getFirst();
   }
@@ -287,63 +291,106 @@ final class DefectIdentity {
             || namesIdentifierOf(b.title(), a))) {
       return true;
     }
-    return SummarySurfaceDeduplicator.titlesRestate(a.title(), b.title())
-        || sharesAnchor(a, b)
-        || restatesCitedLines(a, b);
+    return SummarySurfaceDeduplicator.titlesRestate(a.title(), b.title()) || sharesAnchor(a, b);
   }
 
   /**
    * Whether one of two findings in one file cites the lines the other is on and says the same thing
-   * of them (#1630): "saveBucket assumes a buckets table that nothing in this change creates", on
-   * line 22 and citing "store.zig lines 25-31", is the thread on line 27, "INSERT targets a buckets
-   * table nothing in this change creates" (ThrillhouseBot-test#303). A shared word of the titles
-   * counts as in {@link #claimWords}, so neither a key both name nor "documented" does: "{@code
-   * FERRY_MAX_QUEUE} is parsed into MaxQueue but never applied" and "Invalid {@code FERRY_HOLD_TTL}
-   * and {@code FERRY_MAX_QUEUE} values are silently ignored" share only the key, under a range over
-   * the line (ThrillhouseBot-test#304).
+   * of them (#1630), asked only when a thread may take the place of a double-check item ({@link
+   * FollowUpAnalyzer#replaces}). "saveBucket assumes a buckets table that nothing in this change
+   * creates", on line 22 and citing "store.zig lines 25-31", is the thread on line 27, "INSERT
+   * targets a buckets table nothing in this change creates" (ThrillhouseBot-test#303). The two
+   * {@link #sameDefect vetoes} hold here too, only findings that read as English are compared, and
+   * all of these are needed:
    *
-   * <p>Two thirds of a title is what one mistake made in two places shares too, and a finding also
-   * cites the other place to compare it. So the descriptions have to agree too ({@link
-   * #descriptionsAgree}). A line of code both descriptions quote is no evidence: most of the posted
-   * findings that quote one line and are not paired otherwise are different defects of it. The
-   * words are English, so only findings that read as English are compared.
+   * <ul>
+   *   <li>the titles share {@value #SHARED_CITED_WORDS} {@link #claimWords}, two thirds of the
+   *       shorter title's words. Neither a key both name nor "documented" counts: "{@code
+   *       FERRY_MAX_QUEUE} is parsed into MaxQueue but never applied" and "Invalid {@code
+   *       FERRY_HOLD_TTL} and {@code FERRY_MAX_QUEUE} values are silently ignored" share only the
+   *       key, under a range over the line (ThrillhouseBot-test#304);
+   *   <li>each description names a word that only the other's title has. The thread above says
+   *       "saveBucket", and the item quotes the INSERT;
+   *   <li>one of them {@link #citesAsItsOwn cites the other's line as its own};
+   *   <li>the descriptions {@link #descriptionsAgree agree}.
+   * </ul>
+   *
+   * <p>The second and third tell one defect from the same mistake in two places, which reads alike
+   * and is often cited to compare: "The credit note handler has the same gap (handlers.py:40-46)",
+   * in a finding on the refund handler. They do not always: "like the limit of a user
+   * (quota.ts:30-36), the team quota ignores pending uploads" cites the other place in the sentence
+   * about its own, and takes the item on the user limit off the list when that one names the team
+   * quota too.
    */
-  private static boolean restatesCitedLines(Finding a, Finding b) {
-    return titlesShareMostClaims(a, b)
-        && (citesRangeOver(a, b) || citesRangeOver(b, a))
-        && readAsEnglish(a, b)
-        && descriptionsAgree(a, b);
+  static boolean restatesCitedLines(Finding a, Finding b) {
+    if (a.file() == null
+        || !FilePaths.same(a.file(), b.file())
+        || namesDifferentIdentifiers(a.title(), b.title())
+        || classesConflict(a.title(), b.title())
+        || !titlesShareMostClaims(a, b)
+        || !readAsEnglish(a, b)) {
+      return false;
+    }
+    var onlyInA = wordsOnlyIn(a.title(), b.title());
+    var onlyInB = wordsOnlyIn(b.title(), a.title());
+    var textA = ownDescription(a);
+    var textB = ownDescription(b);
+    return namesAnyOf(onlyInA, textB)
+        && namesAnyOf(onlyInB, textA)
+        && (citesAsItsOwn(textA, onlyInA, b) || citesAsItsOwn(textB, onlyInB, a))
+        && descriptionsAgree(textA, textB);
   }
 
   /**
    * Whether the titles share {@value #SHARED_CITED_WORDS} {@link #claimWords}, the subjects both
-   * name aside, that are two thirds of the shorter title's content words, and do not say the
-   * opposite of each other.
+   * name aside, that are two thirds of the shorter title's content words.
    */
   private static boolean titlesShareMostClaims(Finding a, Finding b) {
     var shared = sharedClaimWords(a, b, sharedSubjects(a, b), LOCATION_WORDS).size();
-    var claim = SummarySurfaceDeduplicator.claim(a.title());
-    var other = SummarySurfaceDeduplicator.claim(b.title());
-    var shorter = Math.min(claim.wordSet().size(), other.wordSet().size());
-    return shared >= SHARED_CITED_WORDS
-        && shared * 3 >= shorter * 2
-        && !SummarySurfaceDeduplicator.contradicts(claim, other);
+    var shorter = Math.min(contentWords(a.title()).size(), contentWords(b.title()).size());
+    return shared >= SHARED_CITED_WORDS && shared * 3 >= shorter * 2;
   }
 
-  /** Whether {@code citing}'s description cites a {@link CitedLines#isShortRange} over the line. */
-  private static boolean citesRangeOver(Finding citing, Finding cited) {
-    return citedLines(ownDescription(citing), cited.file()).stream()
-        .anyMatch(lines -> lines.isShortRange() && lines.holds(cited.line(), 0));
+  /** The content words of {@code title} that {@code otherTitle} does not have. */
+  private static Set<String> wordsOnlyIn(String title, String otherTitle) {
+    var words = new HashSet<>(contentWords(title));
+    words.removeAll(contentWords(otherTitle));
+    return words;
+  }
+
+  private static boolean namesAnyOf(Set<String> words, String text) {
+    return contentWords(text).stream().anyMatch(words::contains);
+  }
+
+  private static Set<String> contentWords(String text) {
+    return SummarySurfaceDeduplicator.claim(text).wordSet();
   }
 
   /**
-   * Whether the two {@link #ownDescription own descriptions} share the part of the shorter one's
+   * Whether {@code description} cites a {@link CitedLines#isShortRange short range} that holds
+   * {@code cited}'s line in a sentence that names one of {@code own}, the words only the title of
+   * the citing finding has. A sentence that cites the lines to compare another place speaks of that
+   * place alone: "The poll interval has the same gap (config.go:30-35)".
+   */
+  private static boolean citesAsItsOwn(String description, Set<String> own, Finding cited) {
+    var citation = citationOf(cited.file());
+    return SENTENCE_END
+        .splitAsStream(description)
+        .filter(
+            sentence ->
+                citedLines(sentence, cited.file(), citation).stream()
+                    .anyMatch(lines -> lines.isShortRange() && lines.holds(cited.line(), 0)))
+        .anyMatch(sentence -> namesAnyOf(own, sentence));
+  }
+
+  /**
+   * Whether two {@link #ownDescription own descriptions} share the part of the shorter one's
    * content words that {@link FindingDeduplicator#sharesContent} asks of one claim reworded. The
    * titles are left out: they were compared, and would carry a description of a few words.
    */
-  private static boolean descriptionsAgree(Finding a, Finding b) {
-    var words = SummarySurfaceDeduplicator.claim(ownDescription(a)).wordSet();
-    var otherWords = SummarySurfaceDeduplicator.claim(ownDescription(b)).wordSet();
+  private static boolean descriptionsAgree(String description, String otherDescription) {
+    var words = contentWords(description);
+    var otherWords = contentWords(otherDescription);
     var shorter = Math.min(words.size(), otherWords.size());
     var shared = words.stream().filter(otherWords::contains).count();
     return shorter >= FindingDeduplicator.MIN_CONTENT_TOKENS
@@ -551,7 +598,7 @@ final class DefectIdentity {
     if (description == null || cited.title() == null) {
       return false;
     }
-    if (citedLines(description, cited.file()).stream()
+    if (citedLines(description, cited.file(), citationOf(cited.file())).stream()
             .noneMatch(
                 lines -> lines.holds(cited.line(), FollowUpAnalyzer.DUPLICATE_LINE_TOLERANCE))
         || collectNamed(subjects(cited), description, new HashSet<>()).isEmpty()) {
@@ -587,26 +634,37 @@ final class DefectIdentity {
     }
   }
 
-  /** The lines of {@code file} that {@code text} cites, by its path or its name alone. */
-  private static List<CitedLines> citedLines(String text, String file) {
-    var fileName = file.substring(file.lastIndexOf('/') + 1);
-    if (text == null || fileName.isBlank()) {
+  private static String fileName(String file) {
+    return file.substring(file.lastIndexOf('/') + 1);
+  }
+
+  /**
+   * What a citation of lines of {@code file} looks like, by its path or its name alone. Groups 1 to
+   * 3 are the path and the lines after it, groups 4 to 6 the lines and the path after them.
+   */
+  private static Pattern citationOf(String file) {
+    var path = "((?:[^\\s`\"'(),;:<>]{1,200}/)?" + Pattern.quote(fileName(file)) + ")";
+    var range = "(\\d{1,6})(?:\\s{0,2}(?:[-–]|\\.\\.|to)\\s{0,2}(\\d{1,6}))?";
+    return Pattern.compile(
+        "(?<![\\w/])"
+            + path
+            + "(?::|,?\\s{1,2}lines?\\s{1,2})"
+            + range
+            + "|\\blines?\\s{1,2}"
+            + range
+            + "\\s{1,2}(?:of|in)\\s{1,2}[`\"']?"
+            + path,
+        Pattern.CASE_INSENSITIVE);
+  }
+
+  /**
+   * The lines of {@code file} that {@code text} cites as {@code pattern}, {@link #citationOf} it.
+   */
+  private static List<CitedLines> citedLines(String text, String file, Pattern pattern) {
+    if (fileName(file).isBlank()) {
       return List.of();
     }
-    var path = "((?:[^\\s`\"'(),;:<>]{1,200}/)?" + Pattern.quote(fileName) + ")";
-    var range = "(\\d{1,6})(?:\\s{0,2}(?:[-–]|\\.\\.|to)\\s{0,2}(\\d{1,6}))?";
-    var citation =
-        Pattern.compile(
-                "(?<![\\w/])"
-                    + path
-                    + "(?::|,?\\s{1,2}lines?\\s{1,2})"
-                    + range
-                    + "|\\blines?\\s{1,2}"
-                    + range
-                    + "\\s{1,2}(?:of|in)\\s{1,2}[`\"']?"
-                    + path,
-                Pattern.CASE_INSENSITIVE)
-            .matcher(text);
+    var citation = pattern.matcher(text);
     var cited = new ArrayList<CitedLines>();
     while (citation.find()) {
       var pathGroup = citation.group(1) != null ? 1 : 6;

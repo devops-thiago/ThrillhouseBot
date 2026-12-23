@@ -462,7 +462,12 @@ again.
    posts it as a thread, at any severity, or rates it at the same or higher severity. The thread
    has to be on the pull request: a copy whose thread was refused or fell past the comment cap
    leaves the item listed. The round that raises the copy goes by what it is set to post (rated
-   for a thread, on a changed file, within the comment cap). The open-thread guard drops a new
+   for a thread, on a changed file, within the comment cap). A thread also replaces an item some
+   lines away in the same file, under a reworded title, when one of the two cites a range of up to
+   nine lines the other is on while describing its own defect, and their titles and descriptions
+   agree (findings in English only). Only this replacement uses that rule, since a finding also cites
+   lines to compare another place. It can still take an item off the list for a thread that
+   describes both places in one sentence. The open-thread guard drops a new
    finding only when it is certainly a repeat of an open thread at no higher severity, and the
    test differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title
    (the same words in the same order, whatever the case and punctuation) within three lines in the
@@ -480,10 +485,8 @@ again.
    lists the open threads as not to be raised again, which is what keeps the model from rewording
    one. Same defect
    means, in the same file, the same title, a similar title within
-   three lines, the same line with shared title words or a common identifier, titles that restate
-   each other, or one finding citing a range of up to nine lines that the other is on, with most of
-   their titles' words and enough of their descriptions' in common (findings in English only); in any
-   file, both titles naming the same key or symbol plus another shared word or
+   three lines, the same line with shared title words or a common identifier, or titles that restate
+   each other; in any file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file), or one finding citing the other's
    `file:line` and code under a title that shares more with it than one key's own words. In those
    two cases a word that says where the key appears ("documented", "docs", "parsed", "read") counts

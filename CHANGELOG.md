@@ -414,13 +414,15 @@ Check these before you upgrade an existing installation:
   (#1630): a thread more than three lines from the item it restates, under a reworded title, was
   taken for another defect, so the summary listed and counted both. "saveBucket assumes a buckets
   table that nothing in this change creates", on line 22, stayed listed beside the thread "INSERT
-  targets a buckets table nothing in this change creates" on line 27. The two are now one finding
-  when, in the same file, one description cites a range of up to nine lines the other is on, the
-  titles share at least four words and two thirds of the shorter title, and the descriptions share
-  enough of their words. The name of a setting both titles mention does not count, and findings that
-  do not read as English are compared as before. The same comparison decides when the summary says
-  "Same issue as" and whether a medium or low finding more than nine lines from the open one is its
-  repeat, so such a repeat is no longer posted.
+  targets a buckets table nothing in this change creates" on line 27. The thread now takes the item's
+  place when, in the same file, one of the two cites a range of up to nine lines the other is on
+  while describing its own defect, and their titles and descriptions agree. A finding that cites
+  another place only to compare it ("the credit note handler has the same gap") replaces nothing, and
+  neither does one that does not read as English. Only the replacement by a thread changes: which new
+  findings are dropped as repeats, what the summary marks "Same issue as", and whether a finding
+  carried over from a superseded run was raised again are decided as before. An item can still be
+  replaced wrongly when the thread describes both places in one sentence and the item names the
+  thread's.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the

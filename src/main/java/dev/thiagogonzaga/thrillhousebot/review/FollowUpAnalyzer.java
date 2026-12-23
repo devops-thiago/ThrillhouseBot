@@ -5093,6 +5093,12 @@ public class FollowUpAnalyzer {
    * with no thread does not replace it either: the prior says more, and the guard drops a listed
    * one ({@link #restatesListed}).
    *
+   * <p>A thread also replaces the item it restates some lines away when one of the two cites the
+   * lines of the other ({@link DefectIdentity#restatesCitedLines}, #1630). Only a thread does, and
+   * no other pass asks that: a wrong answer here takes one low-confidence item off the list, while
+   * a thread that reads like it stands on the pull request; elsewhere it would drop a finding
+   * nobody sees.
+   *
    * <p>Not {@link #isSameFinding}: its content-overlap arm has no line bound and reads two rows of
    * one config table as one defect, so a finding about one key replaced the still-open item about
    * the next (#961). Replacement removes the prior from the counts even when the model reports it
@@ -5100,17 +5106,20 @@ public class FollowUpAnalyzer {
    */
   static boolean replaces(
       ReviewResponse.Finding finding, ReviewResponse.Finding prior, BooleanSupplier threaded) {
-    var raised = Finding.fromAiResponse(finding);
-    var earlier = Finding.fromAiResponse(prior);
-    // The identity test first: the thread is looked up only for the few pairs that pass it.
-    return DefectIdentity.sameDefect(raised, earlier)
-        && (raised.risk().compareTo(earlier.risk()) <= 0 || threaded.getAsBoolean());
+    return replaces(Finding.fromAiResponse(finding), Finding.fromAiResponse(prior), threaded);
   }
 
   /** {@link #replaces(ReviewResponse.Finding, ReviewResponse.Finding, BooleanSupplier)}. */
   static boolean replaces(Finding finding, Finding prior, boolean threaded) {
-    return DefectIdentity.sameDefect(finding, prior)
-        && (threaded || finding.risk().compareTo(prior.risk()) <= 0);
+    return replaces(finding, prior, () -> threaded);
+  }
+
+  private static boolean replaces(Finding finding, Finding prior, BooleanSupplier threaded) {
+    // The identity tests first: the thread is looked up only for the few pairs that pass one.
+    if (DefectIdentity.sameDefect(finding, prior)) {
+      return finding.risk().compareTo(prior.risk()) <= 0 || threaded.getAsBoolean();
+    }
+    return DefectIdentity.restatesCitedLines(finding, prior) && threaded.getAsBoolean();
   }
 
   /**

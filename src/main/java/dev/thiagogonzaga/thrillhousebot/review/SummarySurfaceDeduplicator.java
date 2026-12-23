@@ -528,7 +528,7 @@ final class SummarySurfaceDeduplicator {
    * their content, so "the PR claims X, but the code cannot X" continues to collapse onto the
    * finding that reports X missing.
    */
-  static boolean contradicts(Claim candidate, Claim claim) {
+  private static boolean contradicts(Claim candidate, Claim claim) {
     if (candidate.negated() == claim.negated()) {
       return false;
     }
