@@ -205,6 +205,8 @@ class LineMentionsPlacementTest {
         "`retries > 2` (src/main/Foo.java:42) is never reached.",
         "`Foo.java:42`: `if (customer.isBlank() || retries > 2) {` returns early.",
         "Foo.java:42, e.g. on `retries > 2`, returns early.",
+        "Foo.java:42 (return, e.g.) tests `retries > 2`.",
+        "Foo.java:42 (the guard) tests `retries > 2`.",
         "Foo.java:42 only checks `isBlank`.",
         "Foo.java:42 tests `if(customer.isBlank()||retries>2){` first.",
         "Foo.java:42 tests ``  if  (customer.isBlank()   || retries > 2) {  `` first.",
@@ -248,21 +250,130 @@ class LineMentionsPlacementTest {
 
   /** A sentence mark inside quoted code ends no clause. */
   @Test
-  void aSemicolonInsideTheQuoteDoesNotCutTheClause() {
+  void aSemicolonInsideAQuoteDoesNotCutTheClause() {
+    var description = "Foo.java:42 replaces `lock(); validate(customer);` and tests `retries > 2`.";
+
+    assertEquals(description, movedTo45(description));
+  }
+
+  /** With both lines quoted in one clause, the quote nearest the mention says which it names. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Foo.java:42 calls `save(customer, order.id())` even when `isBlank` is true.",
+        "The write `save(customer, order.id())` (Foo.java:42) is unlike the return on `retries > 2`.",
+        "Unlike the return on `retries > 2`, the line Foo.java:42 calls `save(customer, order.id())`.",
+      })
+  void aMentionBesideTheCodeTheFindingMovedToIsMoved(String description) {
+    assertEquals(description.replace(":42", ":45"), movedTo45(description));
+  }
+
+  @Test
+  void aMentionAsFarFromBothQuotesStays() {
+    var description = "`save(customer, order.id())` at Foo.java:42 or `retries > 2` is wrong.";
+    assertEquals(description, movedTo45(description));
+  }
+
+  /** The two mentions stand in one clause, each beside its own quote. */
+  @Test
+  void eachMentionOfAClauseIsReadByItsOwnNearestQuote() {
+    assertEquals(
+        "`retries > 2` (Foo.java:42) skips the call `save(customer, order.id())` (Foo.java:45).",
+        movedTo45(
+            "`retries > 2` (Foo.java:42) skips the call `save(customer, order.id())`"
+                + " (Foo.java:42)."));
+  }
+
+  /** ThrillhouseBot-test#20, r3763280352, with the line cited two too far. */
+  @Test
+  void theImageNamedBesideTheMentionMovesIt() {
     var patch =
         """
-        @@ -0,0 +1,3 @@
-        +for (int i = 0; i < n; i++) {
-        +  sum += rows[i];
-        +}
+        @@ -0,0 +1,4 @@
+        +FROM alpine:latest AS builder
+        +
+        +RUN apk add --no-cache zig
+        +WORKDIR /src
         """;
-    var description = "A.java:1 loops with `for (int i = 0; i < n; i++) {` past the end.";
+    var description =
+        "Dockerfile:3 `FROM alpine:latest AS builder` is an unpinned supply-chain reference, and"
+            + " line 3 `RUN apk add --no-cache zig` pulls an unpinned package version.";
 
-    assertEquals(
-        description, placed(patch, "A.java", 1, "sum += rows[i];", description).description());
-    assertEquals(
-        "A.java:2 adds.",
-        placed(patch, "A.java", 1, "sum += rows[i];", "A.java:1 adds.").description());
+    var placed = placed(patch, "Dockerfile", 3, "FROM alpine:latest AS builder", description);
+
+    assertEquals(1, placed.line());
+    assertEquals(description.replace("Dockerfile:3", "Dockerfile:1"), placed.description());
+  }
+
+  /** ThrillhouseBot-test#305, r4928984823, with the line cited two too far. */
+  @Test
+  void theDocstringNamedBesideTheMentionMovesIt() {
+    var file = "python/toollib/mailer.py";
+    var patch =
+        """
+        @@ -0,0 +1,5 @@
+        +    def send(self, to, subject, body):
+        +        Raises MailerError when ``to`` is not an email address.
+        +        \"""
+        +        if "@" not in to:
+        +            raise MailerError(to)
+        """;
+    var description =
+        "The docstring states `Raises MailerError when ``to`` is not an email address.`"
+            + " (python/toollib/mailer.py:4), but the only validation is `if \"@\" not in to:` at"
+            + " line 4.";
+
+    var placed =
+        placed(
+            patch,
+            file,
+            4,
+            "        Raises MailerError when ``to`` is not an email address.",
+            description);
+
+    assertEquals(2, placed.line());
+    assertEquals(description.replace(".py:4", ".py:2"), placed.description());
+  }
+
+  /** Line 41 holds what replaced the quoted code, so a quote of either is of the new place. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Foo.java:42 no longer calls `validate(customer, order)` before `save(customer)`.",
+        "Foo.java:42 now calls `process(order)` before `save(customer)`.",
+      })
+  void aFindingOnRemovedCodeTakesTheMentionsBesideItsCode(String description) {
+    var patch =
+        """
+        @@ -40,5 +40,5 @@
+             lock();
+        -    validate(customer, order);
+        +    process(order);
+             save(customer);
+             audit(order);
+             end();
+        """;
+
+    var placed = placed(patch, FILE, 42, "validate(customer, order);", description);
+
+    assertEquals(41, placed.line());
+    assertEquals(description.replace(":42", ":41"), placed.description());
+  }
+
+  /** The mark that ends a sentence may stand inside its brackets, quotes or emphasis. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "(See Foo.java:42.) The guard `retries > 2` is fine.",
+        "**The write at Foo.java:42 is lost.** The guard `retries > 2` does not help.",
+        "_Is Foo.java:42 lost?_ The guard `retries > 2` does not help.",
+        "It says \"write at Foo.java:42.\" The guard `retries > 2` does not help.",
+        "It says “write at Foo.java:42.” The guard `retries > 2` does not help.",
+        "Foo.java:42 writes the order, the audit, etc. The guard `retries > 2` does not help.",
+        "Foo.java:42 writes the order (and the audit, etc.) The guard `retries > 2` is fine.",
+      })
+  void aQuoteInTheNextSentenceDoesNotKeepTheMention(String description) {
+    assertEquals(description.replace(":42", ":45"), movedTo45(description));
   }
 
   /** The finding is about every line it quotes, so code from the second one keeps nothing. */

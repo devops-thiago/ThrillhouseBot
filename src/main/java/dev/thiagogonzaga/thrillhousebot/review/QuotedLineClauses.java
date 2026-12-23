@@ -19,21 +19,26 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans.Span;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 /**
- * The clauses of a finding's description that quote the line the finding was moved off (#1706). A
- * {@code file:line} mention of that line in such a clause names the code really on it, so {@link
- * LineMentions} leaves it as written.
+ * The quotes in a finding's description that tell the line the finding was moved off from the code
+ * it was moved to (#1706), so {@link LineMentions} leaves a {@code file:line} mention that names
+ * the old line's code as written.
  *
- * <p>A clause quotes the old line when one of its code spans is on that line and nowhere on the
- * code the finding was moved to. A quote found on both says nothing, and the mention is moved: the
- * code is on the line it then names too. One clause may hold quotes of both, and the mention stays:
- * a mention wrongly moved cites a line for code it does not hold, and nothing records the number it
- * had, while one wrongly kept is the number the model wrote, for code that is on that line.
+ * <p>A quote is a code span that is on one of the two and not on the other. In the clause of a
+ * mention, the nearest one says which of the two the mention names, and on a tie it names the old
+ * line. A mention with none in its clause is moved.
+ *
+ * <p>Neither mistake is free. A mention wrongly moved cites a line for code it does not hold, and
+ * nothing records the number the model wrote. A mention wrongly kept does the same when the model
+ * had miscounted: it names the new line's code by the old line's number. Nearness is a guess, and
+ * "`new code` feeds Foo.java:42, which then tests `old code`" is read wrong.
  *
  * <p>A quote is compared by its words and marks, so spacing does not count, a part of the line is
  * enough, and a word matches only a whole word. Code left out as "…" or "..." is skipped. A quote
@@ -44,8 +49,11 @@ final class QuotedLineClauses {
   /** Characters a quote needs, blanks and elisions aside, to say which line it is from. */
   static final int MIN_QUOTE_CHARS = 6;
 
-  /** What may end a clause; a period is then read by {@link SentenceBreaks}. */
-  private static final Pattern CLAUSE_MARK = Pattern.compile("[.;!?](?=\\s)|\\R");
+  /**
+   * What may end a clause, with the brackets, quotes and emphasis that close after it; a period is
+   * then read by {@link SentenceBreaks}.
+   */
+  private static final Pattern CLAUSE_MARK = Pattern.compile("[.;!?][)\\]}\"'”’»*_]*+(?=\\s)|\\R");
 
   /** A word, or a mark that is part of none. */
   private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}_$]++|[^\\s\\p{Z}]");
@@ -53,8 +61,18 @@ final class QuotedLineClauses {
   /** Where a quote leaves code out. */
   private static final Pattern ELISION = Pattern.compile("…|\\.\\.\\.");
 
-  /** Where each clause that quotes the old line ends, by where it starts. */
-  private final TreeMap<Integer, Integer> clauses = new TreeMap<>();
+  private static final String ETC = "etc";
+
+  /** How far a line is quoted from a mention when its clause does not quote it. */
+  private static final int NOT_QUOTED = Integer.MAX_VALUE;
+
+  /** A code span that is on one of the two lines only, by where it starts. */
+  private final TreeMap<Integer, Quote> quotes = new TreeMap<>();
+
+  /** Where the clauses start and end. */
+  private final TreeSet<Integer> bounds;
+
+  private record Quote(int start, int end, boolean ofOldLine) {}
 
   /**
    * @param text the description
@@ -63,21 +81,33 @@ final class QuotedLineClauses {
    */
   QuotedLineClauses(String text, String oldLine, String newCode) {
     var spans = CodeSpans.spansByLine(text);
-    var bounds = clauseBounds(text, spans);
+    bounds = clauseBounds(text, spans);
     var oldTokens = tokens(oldLine);
     var newTokens = tokens(newCode);
     for (var span : spans) {
-      var quote = text.substring(span.content(), span.contentEnd());
-      if (quotes(quote, oldTokens) && !quotes(quote, newTokens)) {
-        clauses.put(bounds.floor(span.start()), bounds.ceiling(span.end()));
+      var code = text.substring(span.content(), span.contentEnd());
+      var ofOldLine = quotes(code, oldTokens);
+      if (ofOldLine != quotes(code, newTokens)) {
+        quotes.put(span.start(), new Quote(span.start(), span.end(), ofOldLine));
       }
     }
   }
 
-  /** Whether the clause around the position {@code at} quotes the old line. */
-  boolean contain(int at) {
-    var clause = clauses.floorEntry(at);
-    return clause != null && at < clause.getValue();
+  /** Whether the {@code mention} of the old line, found in the description, names its code. */
+  boolean nameOldLine(MatchResult mention) {
+    var clause =
+        quotes.subMap(bounds.floor(mention.start()), bounds.higher(mention.start())).values();
+    var toOldLine = distance(mention, clause, true);
+    return toOldLine != NOT_QUOTED && toOldLine <= distance(mention, clause, false);
+  }
+
+  /** Characters from {@code mention} to the nearest quote in {@code clause} of the line asked. */
+  private static int distance(MatchResult mention, Collection<Quote> clause, boolean ofOldLine) {
+    return clause.stream()
+        .filter(quote -> quote.ofOldLine() == ofOldLine)
+        .mapToInt(quote -> Math.max(quote.start() - mention.end(), mention.start() - quote.end()))
+        .min()
+        .orElse(NOT_QUOTED);
   }
 
   /** Where the clauses of {@code text} start and end: a mark inside quoted code ends none. */
@@ -85,13 +115,20 @@ final class QuotedLineClauses {
     var bounds = new TreeSet<>(List.of(0, text.length()));
     var marks = CLAUSE_MARK.matcher(text);
     while (marks.find()) {
-      var ends =
-          text.charAt(marks.start()) != '.' || SentenceBreaks.endsSentenceAt(text, marks.end());
-      if (ends && !CodeSpans.inside(marks.start(), spans)) {
+      if (!CodeSpans.inside(marks.start(), spans) && !abbreviates(text, marks.start())) {
         bounds.add(marks.end());
       }
     }
     return bounds;
+  }
+
+  /**
+   * Whether the mark at {@code at} is the period of an abbreviation a clause goes on after, such as
+   * "e.g."; "etc." is read as the end of one, since it closes a list more often than not.
+   */
+  private static boolean abbreviates(String text, int at) {
+    return SentenceBreaks.closesAbbreviation(text, at + 1)
+        && !text.regionMatches(true, at - ETC.length(), ETC, 0, ETC.length());
   }
 
   private static boolean quotes(String quote, String codeTokens) {
