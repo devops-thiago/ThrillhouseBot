@@ -6,7 +6,8 @@ All notable changes to ThrillhouseBot.
 
 ### Breaking changes
 
-Check these before you upgrade an existing installation:
+Check these before you upgrade an existing installation. The
+[upgrade guide](docs/UPGRADING.md) has the steps, and the way back:
 
 - **The bot does not start with dashboard OAuth on and no `DASHBOARD_SESSION_KEY`** (#23): the
   dashboard's sign-ins moved into the database encrypted with that key, so it is required at boot
