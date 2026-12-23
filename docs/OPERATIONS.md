@@ -343,9 +343,13 @@ the restore:
 
 ```bash
 docker compose stop thrillhousebot
-docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse --clean --if-exists < thrillhouse-2026-10-18.dump
+docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse --clean --if-exists --single-transaction < thrillhouse-2026-10-18.dump
 docker compose start thrillhousebot
 ```
+
+Keep `--single-transaction`: with it, a restore that fails, for example on a
+truncated file, leaves the database as it was. Without it, the tables are already
+emptied by then.
 
 Use your `DB_USER` in place of `thrillhouse` after `-U` if you changed it.
 
@@ -421,7 +425,7 @@ To upgrade:
 4. Check the log for the `started in` line and `/q/health/ready` for `UP`.
 
 There is no command to roll a schema change back. To go back to the previous
-release, stop the bot, restore the backup taken before the upgrade into an empty
+release, stop the bot, restore the backup taken before the upgrade into a new
 database, set `IMAGE_TAG` to the previous release and start it again. The restore
 command under [Backups](#backups) is not enough here: it keeps the tables the
 newer release added, and the next upgrade then fails to create them. The commands

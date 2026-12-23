@@ -167,20 +167,54 @@ start on the migrated database.
 ## Go back to the previous release
 
 There is no command that undoes a migration. To go back, restore the backup you
-took before the upgrade. What the new version stored since then is lost.
+took before the upgrade. What the new version stored since then is not in it.
 
-Restore into an empty database. Restoring over the migrated one leaves the
-tables the new version added, and the next upgrade then fails with
+These steps delete nothing until the previous release runs. They restore the
+backup into a new database and then swap the names, so the migrated database is
+kept as `thrillhouse_migrated`. Do not restore over the migrated database: that
+keeps the tables the new version added, and the next upgrade fails with
 `relation "…" already exists`.
 
+1. Set `IMAGE_TAG` in `.env` to the previous release. Do not start it yet.
+2. Put the name of your own backup file in the first line, then run the whole
+   block. A step that fails stops the ones after it, and nothing in use changes
+   until the backup is restored beside it.
+
+   ```bash
+   BACKUP=your-backup.dump
+   docker compose exec -T db pg_restore -f /dev/null < "$BACKUP" &&
+     docker compose exec -T db createdb -U thrillhouse thrillhouse_restored &&
+     docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse_restored --single-transaction < "$BACKUP" &&
+     docker compose stop thrillhousebot &&
+     docker compose exec -T db psql -U thrillhouse -d postgres --single-transaction -v ON_ERROR_STOP=1 \
+       -c 'ALTER DATABASE thrillhouse RENAME TO thrillhouse_migrated' \
+       -c 'ALTER DATABASE thrillhouse_restored RENAME TO thrillhouse' &&
+     docker compose up -d &&
+     echo "Restored. The migrated database is kept as thrillhouse_migrated."
+   ```
+
+   Without that last message, fix what the error names and run the block again.
+   If it had already created `thrillhouse_restored`, delete that one first:
+   `docker compose exec -T db dropdb -U thrillhouse thrillhouse_restored`.
+3. Check that the previous release runs: `started in` in its log, `UP` at
+   `/q/health/ready`, and your reviews on the dashboard.
+4. Only then delete the migrated database:
+
+   ```bash
+   docker compose exec -T db dropdb -U thrillhouse thrillhouse_migrated
+   ```
+
+Before step 4 you can still return to the migrated database. Set `IMAGE_TAG` to
+the newer release again and swap the names back:
+
 ```bash
-docker compose stop thrillhousebot
-docker compose exec -T db dropdb -U thrillhouse --force thrillhouse
-docker compose exec -T db createdb -U thrillhouse thrillhouse
-docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse < thrillhouse-2026-10-18.dump
+docker compose stop thrillhousebot &&
+  docker compose exec -T db psql -U thrillhouse -d postgres --single-transaction -v ON_ERROR_STOP=1 \
+    -c 'ALTER DATABASE thrillhouse RENAME TO thrillhouse_restored' \
+    -c 'ALTER DATABASE thrillhouse_migrated RENAME TO thrillhouse' &&
+  docker compose up -d
 ```
 
-Use your `DB_USER` in place of `thrillhouse` after `-U` if you changed it. Then
-set `IMAGE_TAG` to the previous release and run `docker compose up -d`. The
+Use your `DB_USER` in place of `thrillhouse` after `-U` if you changed it. The
 settings and permissions you added can stay.
 <!-- docs:upgrading:end -->
