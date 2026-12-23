@@ -1201,6 +1201,166 @@ class PurposeConformityTest {
             .prPurpose());
   }
 
+  /**
+   * Facts that are a subject and a verb with no object, or that end on the antecedent of the "as"
+   * or "like" that was cut, are no sentence: it goes instead of being posted as a stub (#1862).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It explains as the issue describes.",
+        "It implements the fee the same way as the issue describes.",
+        "This PR explains as the issue describes.",
+        "This pull request implements as described in the PR body.",
+        "The change implements like the issue asks.",
+        "These changes work as the issue asks.",
+        "They explain as the issue describes.",
+        "They work similarly as the issue describes.",
+        "It implements the fee, the way as the issue describes.",
+        "- Implements as the issue asks.",
+        "This implements as the issue asks.",
+        "This change set documents as the issue asks.",
+        "We apply as the issue asks.",
+        "**It** explains as the issue describes.",
+        "- It explains as the issue describes.",
+        "Overall, it explains as the issue describes.",
+        "It explains, as the issue describes.",
+        "It explains — the features the PR description states.",
+        "It explains as the issue describes.",
+        "It now explains as the issue describes.",
+        "It also correctly explains as the issue describes.",
+        "It explains exactly as the issue describes.",
+        "Now implements as the issue asks.",
+        "It will explain as the issue describes.",
+        "It can now explain as the issue describes.",
+        "It'll explain as the issue describes.",
+        "It has now explained as the issue describes.",
+        "It explains and documents as the issue describes.",
+        "It explains and also documents as the issue describes.",
+        "It does not explain, as the issue describes.",
+        "It implements the fee the same way like the issue asks.",
+        "It implements the fee the same way as described in the PR body.",
+        "It implements the fee the exact same way as the issue describes.",
+        "It implements the fee the same way exactly as the issue describes.",
+        "It implements the fee in the same way as the issue describes.",
+        "It implements the fee in the **same way** as the issue describes.",
+        "It implements the fee in the same manner as the issue describes.",
+        "It implements the fee in a similar way as the issue describes.",
+        "It implements the fee in a way as the issue describes.",
+        "It implements the fee the way as the issue describes.",
+        "It implements the fee in the same way as the issue describes.",
+        "It implements the fee similarly as the issue describes.",
+        "It does not change the API and implements the fee the same way as the issue asks.",
+        "It does not cap, it implements the fee the same way as the issue asks."
+      })
+  void anEnglishCutThatLeavesAFragmentTakesTheSentence(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
+  }
+
+  /** The same English stubs are no sentence in a pt-BR review either (#1862). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It explains as the issue describes.",
+        "It implements the fee the same way as the issue describes."
+      })
+  void anEnglishFragmentInAPortugueseReviewTakesTheSentence(String purpose) {
+    assertEquals(
+        "",
+        PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
+  /** Only the stub goes: the sentence after it stays, behind the computed lead (#1862). */
+  @Test
+  void aSentenceAfterAnEnglishFragmentStays() {
+    assertEquals(
+        "This pull request changes files under src/main/ and src/test/. It adds the tests.",
+        PurposeConformity.screen(
+                answer("It explains as the issue describes. It adds the tests."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds the store. It adds the tests.",
+        PurposeConformity.screen(
+                answer(
+                    "It adds the store. It implements the fee the same way as the issue"
+                        + " describes. It adds the tests."),
+                true,
+                PATHS)
+            .prPurpose());
+  }
+
+  /** Facts with an object or complement are complete and keep the clean cut (#1862). */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "It implements the fee as the issue asks.|It implements the fee.",
+        "It retries twice as the issue asks.|It retries twice.",
+        "It fails closed as the issue asks.|It fails closed.",
+        "It returns 400 as the issue asks.|It returns 400.",
+        "It returns `null` as the issue asks.|It returns `null`.",
+        "It explains the cap and documents as the issue asks.|It explains the cap and documents.",
+        "It explains fees and taxes as the issue asks.|It explains fees and taxes.",
+        "It now retries twice as the issue asks.|It now retries twice.",
+        "It is idempotent as the issue asks.|It is idempotent.",
+        "It is not idempotent as the issue asks.|It is not idempotent.",
+        "It is cached as the issue asks.|It is cached.",
+        "It has pagination as the issue asks.|It has pagination.",
+        "It has seed as the issue asks.|It has seed.",
+        "It does pagination as the issue asks.|It does pagination.",
+        "Capped, it retries as the issue asks.|Capped, it retries.",
+        "This PR's code retries as the issue asks.|This PR's code retries.",
+        "They apply limits as the issue asks.|They apply limits.",
+        "It will only apply limits as the issue asks.|It will only apply limits.",
+        "This changes defaults as the issue asks.|This changes defaults.",
+        "The endpoint paginates as the issue asks.|The endpoint paginates.",
+        "When capped, it retries as the issue asks.|When capped, it retries.",
+        "It adds the fee, and it retries as the issue asks.|It adds the fee, and it retries.",
+        "It adds the fee (v2) as the issue asks.|It adds the fee (v2).",
+        "It treats both the same way, as the issue asks.|It treats both the same way.",
+        "It works in an idempotent way as the issue asks.|It works in an idempotent way.",
+        "It scrolls all the way as the issue asks.|It scrolls all the way.",
+        "It opens the gateway as the issue asks.|It opens the gateway.",
+        "It fixes the highway as the issue asks.|It fixes the highway."
+      })
+  void anEnglishCutThatLeavesCompleteFactsKeepsThem(String purpose, String facts) {
+    assertEquals(facts, PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /** A negation in the stub's own clause denies the claim, so the sentence stays (#1862). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It does not explain as the issue describes.",
+        "It doesn't explain as the issue describes.",
+        "It doesn’t yet explain as the issue describes.",
+        "It never explains as the issue describes.",
+        "It no longer explains as the issue describes.",
+        "It cannot explain as the issue describes.",
+        "It does not implement the fee the same way as the issue describes.",
+        "It adds the store, but does not cap it in the same manner as the issue describes.",
+        "Adds the endpoints the issue requires.",
+        "It implements the fee the same way the issue describes."
+      })
+  void aNegatedEnglishFragmentOrARestrictiveRelativeIsKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /** Thousands of adverbs or comparison words before the claim are read in linear time (#1862). */
+  @ParameterizedTest
+  @ValueSource(strings = {"now ", "and explains ", "the same way ", "the way exactly ", "*_"})
+  void aLongEnglishClauseIsReadForFragmentsInLinearTime(String repeated) {
+    var purpose = "It " + repeated.repeat(5_000) + "explains as the issue describes.";
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(10), () -> PurposeConformity.screen(answer(purpose), true, PATHS));
+  }
+
   @Test
   void anEnglishNegationOfAnEarlierCoordinateVerbDoesNotGovernTheClaim() {
     assertEquals(

@@ -112,7 +112,10 @@ import java.util.stream.Stream;
  * explicar", "para cobrir"), or a preposition contraction and "forma", "jeito", "modo" or "maneira"
  * running straight into the cut "como" ("na forma como", "desse jeito como", "da mesma forma como")
  * drops the sentence instead; after a bare article the noun is a direct object and stands
- * ("Implementa o modo"). A partitive before a generic head claims nothing whole and stays ("none
+ * ("Implementa o modo"). An English cut drops the sentence in the same way when it would leave a
+ * subject and a verb with no object ("It explains"), or a comparison running straight into the cut
+ * "as" or "like" ("the same way as"), and keeps it when a negation governs that stub ({@link
+ * EnglishStubs}, #1862). A partitive before a generic head claims nothing whole and stays ("none
  * of", "two of", "the majority of", "nearly all of the features"), unless its quantifier covers the
  * whole list ("all of", "each of", "both of", "every one of", "the rest of") with no "not",
  * "nearly" or "almost" before it; the same softeners, and Portuguese "quase", "nem" and "não",
@@ -624,6 +627,10 @@ final class PurposeConformity {
               + SPACE
               + "to)\\b");
 
+  /** An "and" that may start a second verb, out of reach of a negation before it. */
+  private static final Pattern COORDINATOR =
+      Pattern.compile(AFTER_SPACE + "and" + SPACE, Pattern.CASE_INSENSITIVE);
+
   /** One line break of any kind, a CRLF counted once. */
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
@@ -745,7 +752,10 @@ final class PurposeConformity {
     factsEnd = TRAILING_BREAK.matcher(sentence.substring(0, factsEnd)).replaceFirst("").length();
     var facts = sentence.substring(0, factsEnd);
     if (!stands(facts)
-        || isFragment(facts, language, runsIntoComo(masked, factsEnd, clauseStart))
+        || isFragment(
+            facts, language, runsInto(PORTUGUESE_COMO_LEAD, masked, factsEnd, clauseStart))
+        || EnglishStubs.isStub(
+            codeSpansAsNounTokens(facts), runsInto(LEAD_WORD, masked, factsEnd, clauseStart))
         || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
       return null;
     }
@@ -803,7 +813,7 @@ final class PurposeConformity {
     var upToLead = codeSpansAsNounTokens(sentence).substring(0, leadEnd(masked, claim));
     var softened = SOFTENED_LEAD.matcher(upToLead);
     return (softened.find() && !claimsWhole(masked.substring(0, softened.start()), language))
-        || claimNegated(masked, claim, clauseStart, language)
+        || claimNegated(masked, upToLead, claim, clauseStart, language)
         || statesDifference(sentence, masked, upToLead.length(), false, language);
   }
 
@@ -836,10 +846,12 @@ final class PurposeConformity {
    * English review a claim led by "as" or "like" is negated only by what stands right before that
    * word; in a pt-BR review a negation anywhere in the clause before the lead governs it, even
    * across an "e" or "mas" that coordinates a second verb (a known difference from English, which
-   * cuts there: keeping a claim is safer than posting a denial the author never wrote).
+   * cuts there: keeping a claim is safer than posting a denial the author never wrote). {@code
+   * nouns} is {@code masked} with its code spans read as nouns, for the English stubs a negation
+   * may govern ({@link #deniesStub}).
    */
   private static boolean claimNegated(
-      String masked, Claim claim, int clauseStart, String language) {
+      String masked, String nouns, Claim claim, int clauseStart, String language) {
     var leadAt = asIntroducing(masked, claim, clauseStart, language);
     if (leadAt < 0) {
       return negates(masked.substring(Math.max(0, clauseStart), claim.start()), language);
@@ -849,7 +861,22 @@ final class PurposeConformity {
     if (ReviewLanguage.isPortuguese(language)) {
       return negates(clause, language);
     }
-    return endsWithMatch(AS_LEAD_NEGATION, clause) || endsWithMatch(PREPOSITIONAL_NEGATION, clause);
+    return endsWithMatch(AS_LEAD_NEGATION, clause)
+        || endsWithMatch(PREPOSITIONAL_NEGATION, clause)
+        || deniesStub(nouns.substring(0, leadAt));
+  }
+
+  /**
+   * Whether {@code facts}, which run into an "as" or "like", are a stub ({@link EnglishStubs}) with
+   * a negation in the clause they end on. With no object or manner of its own to negate, it denies
+   * the claim: "It does not explain as the issue describes". A negation before the last "and"
+   * belongs to an earlier verb.
+   */
+  private static boolean deniesStub(String facts) {
+    var end = facts.length();
+    var from = Math.max(breakBefore(facts, end), lastStart(COORDINATOR, facts, end));
+    return NEGATION.matcher(facts.substring(Math.max(0, from))).find()
+        && EnglishStubs.isStub(facts, true);
   }
 
   /**
@@ -1158,11 +1185,12 @@ final class PurposeConformity {
   }
 
   /**
-   * Whether {@code facts} are no sentence though they {@link #stands stand}: a lone word
-   * ("Implementa"); in a pt-BR review, "para" and one of {@link #PORTUGUESE_DANGLING_INFINITIVES}
-   * ("… para explicar"); or, when {@code beforeComo} (the facts run straight into the cut "como"),
-   * a preposition contraction and a comparison noun, the antecedent of that "como" ("… na forma",
-   * "… da mesma forma").
+   * Whether {@code facts} are no sentence in any language or in Portuguese ({@link EnglishStubs}
+   * reads the English ones), though they {@link #stands stand}: a lone word ("Implementa"); in a
+   * pt-BR review, "para" and one of {@link #PORTUGUESE_DANGLING_INFINITIVES} ("… para explicar");
+   * or, when {@code beforeComo} (the facts run straight into the cut "como"), a preposition
+   * contraction and a comparison noun, the antecedent of that "como" ("… na forma", "… da mesma
+   * forma").
    */
   private static boolean isFragment(String facts, String language, boolean beforeComo) {
     var nouns = Normalizer.normalize(codeSpansAsNounTokens(facts), Normalizer.Form.NFC);
@@ -1191,13 +1219,14 @@ final class PurposeConformity {
   }
 
   /**
-   * Whether the facts ending at {@code factsEnd} run straight into a "como" that opens the cut
-   * clause at {@code clauseStart}, with no punctuation between: "na forma como a issue pede".
+   * Whether the facts ending at {@code factsEnd} run straight into a {@code lead} that opens the
+   * cut clause at {@code clauseStart}, with no punctuation between: "na forma como a issue pede",
+   * "the same way as the issue asks".
    */
-  private static boolean runsIntoComo(String masked, int factsEnd, int clauseStart) {
+  private static boolean runsInto(Pattern lead, String masked, int factsEnd, int clauseStart) {
     return factsEnd <= clauseStart
         && isUnicodeWhitespaceOnly(masked.substring(factsEnd, clauseStart))
-        && PORTUGUESE_COMO_LEAD.matcher(masked).region(clauseStart, masked.length()).lookingAt();
+        && lead.matcher(masked).region(clauseStart, masked.length()).lookingAt();
   }
 
   /**

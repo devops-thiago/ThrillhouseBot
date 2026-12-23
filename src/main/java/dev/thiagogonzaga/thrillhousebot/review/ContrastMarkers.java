@@ -47,7 +47,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
   private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
 
   /** Emphasis markup, which is no part of the words; an underscore inside a name is no markup. */
-  private static final Pattern EMPHASIS =
+  static final Pattern EMPHASIS =
       Pattern.compile("\\*++|(?<![\\p{L}\\p{N}_])_++|_++(?![\\p{L}\\p{N}])");
 
   /**
