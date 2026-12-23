@@ -260,7 +260,7 @@ public class ReviewPublisher {
       return SummaryOutcome.NONE;
     }
     var scrubbed = PromptLabelScrubber.scrub(result);
-    var state = PrSummaryGenerator.currentState(scrubbed, blockingStrictness());
+    var state = PrSummaryGenerator.currentState(scrubbed, BlockingStrictness.of(config));
     var announced =
         announcedThreads(scrubbed, summary.lineResolver(), carriedThread(summary.inlineComments()));
     var manifestLine = FindingsManifest.render(state, announced, commitSha);
@@ -478,7 +478,7 @@ public class ReviewPublisher {
    */
   private void correctManifest(
       PostReviewRequest post, ReviewResult result, ManifestThreads.PostedThreads posted) {
-    var state = PrSummaryGenerator.currentState(result, blockingStrictness());
+    var state = PrSummaryGenerator.currentState(result, BlockingStrictness.of(config));
     var carriedThread = carriedThread(post.inlineComments());
     var announced =
         FindingsManifest.render(
@@ -1419,7 +1419,7 @@ public class ReviewPublisher {
   private String skippedSection(String section, List<Finding> listed, ReviewResult result) {
     return result.reviewState() == ReviewState.REQUEST_CHANGES
         ? VerdictDigest.foldUnlessBlocking(
-            section, listed, WeighedFindings.of(result, blockingStrictness()))
+            section, listed, WeighedFindings.of(result, BlockingStrictness.of(config)))
         : section;
   }
 
@@ -1435,7 +1435,7 @@ public class ReviewPublisher {
     }
     var blocking =
         PromptLabelScrubber.scrubFindings(
-            WeighedFindings.of(result, blockingStrictness()).blocking());
+            WeighedFindings.of(result, BlockingStrictness.of(config)).blocking());
     return VerdictDigest.changesRequested(blocking, threads(post, postedNow));
   }
 
@@ -1455,14 +1455,6 @@ public class ReviewPublisher {
                 ? ReviewResult.CI_UNREADABLE_BESIDE_FINDINGS
                 : ReviewResult.CI_REST_UNREADABLE_BESIDE_FINDINGS);
     return VerdictDigest.with(verdictOpening(result, post, postedNow), ci);
-  }
-
-  private BlockingStrictness blockingStrictness() {
-    var review = config.review();
-    return review == null
-        ? BlockingStrictness.BALANCED
-        : BlockingStrictness.fromString(review.blockingStrictness())
-            .orElse(BlockingStrictness.BALANCED);
   }
 
   /**
