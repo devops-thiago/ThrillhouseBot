@@ -670,13 +670,8 @@ class RandomRoundHistoryTest {
      * could not read the rows raises the thread without knowing of the item, so no status says so.
      */
     private boolean isCarried(String key, Set<String> counted) {
-      return defects.stream()
-          .filter(item -> key.equals(key(item)) && !isThread(item))
-          .anyMatch(
-              item ->
-                  defects.stream()
-                      .filter(by -> counted.contains(key(by)) && isThread(by))
-                      .anyMatch(by -> !by.equals(item) && DefectIdentity.sameDefect(item, by)));
+      return replacedBy.getOrDefault(key, Set.of()).stream()
+          .anyMatch(by -> isThread(by) && counted.contains(key(by)));
     }
 
     private static boolean isThread(ReviewResponse.Finding finding) {

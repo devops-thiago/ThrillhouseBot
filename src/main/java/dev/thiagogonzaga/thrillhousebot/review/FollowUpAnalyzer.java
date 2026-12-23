@@ -115,7 +115,7 @@ public class FollowUpAnalyzer {
   public static List<ReviewResponse.PreviousFindingStatus> asTheModelMayGive(
       List<ReviewResponse.PreviousFindingStatus> given, BotIdentity botIdentity) {
     if (given == null) {
-      return null;
+      return given;
     }
     var declinedNote = conversationDeclinedNote(botIdentity);
     var statuses =
@@ -4850,7 +4850,8 @@ public class FollowUpAnalyzer {
       return response;
     }
     var chrono = toChronological(ctx.priorAiResponses());
-    var statuses = response.previousFindingsStatus();
+    // As the verdict takes them in: a status it discards must not count a finding as open here.
+    var statuses = asTheModelMayGive(response.previousFindingsStatus(), botIdentity);
     var replay = replayRounds(chrono);
     var resolved = resolvedThisRound(replay.reportedRound(), statuses);
     var in = thisRound(ctx, lineResolver, renameTargets, botIdentity, standIns, resolved);

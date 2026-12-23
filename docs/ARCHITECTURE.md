@@ -485,7 +485,8 @@ again.
    posted and counted. Raised again under its own file, line and title, the answer to that
    finding or to the copy that replaced it is enough; any other repeat needs an answer to each
    finding it repeats, those already closed included. One finding can report two defects, and
-   an answer to one of them does not settle the other. Such a finding, raised again under its
+   an answer to one of them does not settle the other, provided an earlier round raised that
+   other one on its own. Such a finding, raised again under its
    own name, stays out once the copy that replaced it for one of the two was answered. A
    `declined` directive, on the conversation or on the copy's thread, holds whatever is pushed,
    and so does a decline an earlier round recorded; a `resolved` directive holds while the file

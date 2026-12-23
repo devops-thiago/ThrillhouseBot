@@ -884,6 +884,43 @@ class DuplicateOfClosedFindingTest {
     assertCounts(raises(item(BOTH)), BOTH);
   }
 
+  /** The verdict discards a second status it cannot read, so it keeps no finding open. */
+  @ParameterizedTest
+  @ValueSource(strings = {"superseded", "acknowledged"})
+  void aStatusTheVerdictDiscardsCountsNoFindingAsOpen(String unknown) {
+    showThePages();
+    raises(PAGES, thread(ROWS));
+    pr.reply(ROWS, "This is intended, we will not change it.");
+    pr.push(PAGES.file());
+    pr.answer =
+        statuses ->
+            statuses.stream()
+                .flatMap(
+                    listed ->
+                        (listed.key().equals(key(PAGES))
+                                ? Stream.of("resolved")
+                                : Stream.of("justified", unknown))
+                            .map(
+                                status ->
+                                    new ReviewResponse.PreviousFindingStatus(
+                                        listed.id(), status, "seen", listed.key())))
+                .toList();
+
+    assertCounts(raises(item(BOTH)), BOTH);
+  }
+
+  /** The declined thread points at code that is gone; the same defect stands at another line. */
+  @Test
+  void aDefectRaisedWhereItsCodeMovedIsCountedThoughTheThreadThatIsGoneWasDeclined() {
+    showThePages();
+    raises(PAGE_THREAD);
+    say("declined", PAGE_THREAD);
+    theThreadsCodeLeaves();
+    var moved = PAGE_THREAD.toBuilder().line(5).suggestionOld("syncAll();").build();
+
+    assertCounts(raises(moved), moved);
+  }
+
   /** The round closes the thread, fixed or gone, so it weighs no reply on it. */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})

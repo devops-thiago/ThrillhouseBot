@@ -444,7 +444,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   title and at any severity, is posted. A finding for two defects raised again under its own name
   stays out once the thread that replaced it for one of them was answered. A second defect raised
   in the very round another replaces the item for both may be dropped while that other one is
-  counted; it is posted when raised after that. A finding raised again in the round that closes it
+  counted; it is posted when raised after that. A finding for two defects raised as an item when
+  only one of the two was ever stored, and that one answered, may be dropped as a rewording of it,
+  with the second defect counted nowhere: nothing stored tells the two cases apart. A reworded
+  thread of a declined finding is posted, and has to be declined again, when an older finding of the
+  same defect was closed without an answer. A finding raised again in the round that closes it
   gets a second thread. One cleared after its file changed comes back in every round that raises
   it.
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
