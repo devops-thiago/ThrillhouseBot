@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
@@ -514,21 +515,9 @@ final class FollowUpRounds {
     content = new HashMap<>(contentAt.getOrDefault(name, content));
   }
 
-  /** A maintainer's reply on the thread of {@code finding}. */
+  /** A maintainer's reply on the first thread of {@code finding}. */
   void reply(ReviewResponse.Finding finding, String body) {
-    var root =
-        comments.stream()
-            .filter(c -> c.inReplyToId() == null && c.body().contains("key=" + key(finding)))
-            .findFirst()
-            .orElseThrow();
-    comments.add(
-        GitHubReviewClient.PullRequestComment.builder(nextId++)
-            .inReplyToId(root.id())
-            .path(finding.file())
-            .body(body)
-            .user(MAINTAINER)
-            .authorAssociation("OWNER")
-            .build());
+    replyOn(threadsOf(finding).getFirst(), finding, body);
   }
 
   /**
@@ -536,16 +525,28 @@ final class FollowUpRounds {
    * closes its row outside a round.
    */
   void resolvedByReply(ReviewResponse.Finding finding) {
-    var root = threadsOf(finding).getLast();
+    replyOnNewest(finding, "@thrillhousebot resolved");
+    try {
+      states.closeByReply(request("reply").scope(), "owner/repo", 1, key(finding));
+    } catch (IllegalStateException e) {
+      assertTrue(states.losesWrites, "only a refused write leaves the row as it was");
+    }
+  }
+
+  /** A maintainer's reply on the newest thread of {@code finding}. */
+  void replyOnNewest(ReviewResponse.Finding finding, String body) {
+    replyOn(threadsOf(finding).getLast(), finding, body);
+  }
+
+  private void replyOn(long root, ReviewResponse.Finding finding, String body) {
     comments.add(
         GitHubReviewClient.PullRequestComment.builder(nextId++)
             .inReplyToId(root)
             .path(finding.file())
-            .body("@thrillhousebot resolved")
+            .body(body)
             .user(MAINTAINER)
             .authorAssociation("OWNER")
             .build());
-    states.closeByReply(request("reply").scope(), "owner/repo", 1, key(finding));
   }
 
   /** The root comments of the threads opened for {@code finding}, oldest first. */
