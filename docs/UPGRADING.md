@@ -69,9 +69,14 @@ notes in the changelog say what else changed.
   sets `stop_grace_period: 45s`, enough for the default
   `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` of 30 seconds.
 - Dashboard users are signed out once and sign in again.
+- Reviews a restart interrupts are run again, once each. That includes the ones
+  this upgrade interrupts: the first start looks at the 20 newest of the last 24
+  hours, and at no older ones. Set `REVIEW_RERUN_INTERRUPTED_ENABLED=false`
+  before you upgrade if you do not want that.
 - Migrations: V6 adds the `dashboard_session` and `dashboard_socket_ticket`
-  tables, and V7 adds the `failurecategory` and `degradedreasons` columns to
-  `reviewsession`, empty on older rows.
+  tables, V7 adds the `failurecategory` and `degradedreasons` columns to
+  `reviewsession`, and V8 adds its `startedby` column. The columns are empty on
+  older rows.
 
 ### v0.10.0
 

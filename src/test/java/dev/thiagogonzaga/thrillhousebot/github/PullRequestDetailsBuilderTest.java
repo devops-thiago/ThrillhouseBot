@@ -28,14 +28,27 @@ class PullRequestDetailsBuilderTest {
   /** Details with every component away from the value the builder starts it at. */
   private static PullRequestDetails full() {
     return new PullRequestDetails(
-        "Title", "Body", new Ref("h1", "feature"), new Ref("b1", "main"), 3, 7, 5, "open", true);
+        "Title",
+        "Body",
+        new Ref("h1", "feature"),
+        new Ref("b1", "main"),
+        3,
+        7,
+        5,
+        "open",
+        true,
+        "octocat",
+        42L,
+        "main");
   }
 
   @Test
   void builtDetailsStartWithNothingKnown() {
     var built = PullRequestDetails.builder().build();
 
-    assertEquals(new PullRequestDetails(null, null, null, null, 0, 0, 0, null, false), built);
+    assertEquals(
+        new PullRequestDetails(null, null, null, null, 0, 0, 0, null, false, null, 0L, null),
+        built);
   }
 
   @Test
@@ -51,6 +64,9 @@ class PullRequestDetailsBuilderTest {
             .deletions(5)
             .state("open")
             .draft(true)
+            .author("octocat")
+            .repositoryId(42L)
+            .defaultBranch("main")
             .build();
 
     assertEquals(full(), built);

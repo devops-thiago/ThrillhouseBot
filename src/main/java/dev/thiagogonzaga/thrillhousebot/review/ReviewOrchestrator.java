@@ -86,6 +86,7 @@ public class ReviewOrchestrator {
 
   private final FindingStates findingStates;
   private final OutdatedOutputHider outdatedOutput;
+  private final InterruptedRounds interruptedRounds;
 
   /**
    * Parameter object for the {@link #review(ReviewRequest)} method.
@@ -110,6 +111,8 @@ public class ReviewOrchestrator {
    *     follow-up review — set by {@code /summary} to regenerate a summary that was deleted from
    *     the PR. Off by every other path, which posts the summary only on the first user-visible
    *     review
+   * @param rerunOf public id of the session a restart interrupted that this review runs again
+   *     (#1879); {@code null} for every other review
    */
   public record ReviewRequest(
       String owner,
@@ -124,7 +127,8 @@ public class ReviewOrchestrator {
       long repositoryId,
       boolean isManualTrigger,
       String baseRef,
-      boolean forceSummary) {
+      boolean forceSummary,
+      String rerunOf) {
 
     /**
      * The title and the description are held with their runs of combining marks bounded ({@link
@@ -152,7 +156,8 @@ public class ReviewOrchestrator {
      *
      * <p>Every other component starts as "not known yet": an empty head, title and base, which
      * {@link ReviewContextLoader#resolveMissingPrDetails} fills, a description the request does not
-     * carry ({@code null}), an automatic trigger and no forced summary.
+     * carry ({@code null}), an automatic trigger, no forced summary and no interrupted review it
+     * runs again.
      */
     public static Builder builder(String owner, String repo, int prNumber) {
       return new Builder(owner, repo, prNumber);
@@ -173,7 +178,8 @@ public class ReviewOrchestrator {
           .repositoryId(repositoryId)
           .manualTrigger(isManualTrigger)
           .baseRef(baseRef)
-          .forceSummary(forceSummary);
+          .forceSummary(forceSummary)
+          .rerunOf(rerunOf);
     }
 
     /** Builds a {@link ReviewRequest} by component name; see {@link ReviewRequest#builder}. */
@@ -192,6 +198,7 @@ public class ReviewOrchestrator {
       private boolean manualTrigger;
       private String baseRef = "";
       private boolean forceSummary;
+      private String rerunOf;
 
       private Builder(String owner, String repo, int prNumber) {
         this.owner = owner;
@@ -251,6 +258,12 @@ public class ReviewOrchestrator {
         return this;
       }
 
+      /** Null, the default, unless the review runs an interrupted one again. */
+      public Builder rerunOf(String rerunOf) {
+        this.rerunOf = rerunOf;
+        return this;
+      }
+
       /**
        * @throws IllegalStateException when the installation id, the repository id or the default
        *     branch was never set
@@ -274,7 +287,8 @@ public class ReviewOrchestrator {
             repositoryId,
             manualTrigger,
             baseRef,
-            forceSummary);
+            forceSummary,
+            rerunOf);
       }
     }
   }
@@ -302,8 +316,10 @@ public class ReviewOrchestrator {
       TicketContextResolver ticketContext,
       ReviewLearnings learnings,
       FindingStates findingStates,
-      OutdatedOutputHider outdatedOutput) {
+      OutdatedOutputHider outdatedOutput,
+      InterruptedRounds interruptedRounds) {
     this.outdatedOutput = outdatedOutput;
+    this.interruptedRounds = interruptedRounds;
     this.config = config;
     this.authClient = authClient;
     this.broadcaster = broadcaster;
@@ -372,17 +388,23 @@ public class ReviewOrchestrator {
         () -> reviewRound(request));
   }
 
-  private Optional<String> reviewRound(ReviewRequest request) {
-    var startedAt = Instant.now();
-    // A request queued without a head, such as a /review, names none until it is read below
-    // (#1768): the line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
-    var namesHead = namesCommit(request.commitSha());
+  /**
+   * A request queued without a head, such as a /review, names none until it is read (#1768): the
+   * line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
+   */
+  private static void logStart(ReviewRequest request, boolean namesHead) {
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
         request.owner(),
         request.repo(),
         request.prNumber(),
         namesHead ? request.commitSha() : "(manual)");
+  }
+
+  private Optional<String> reviewRound(ReviewRequest request) {
+    var startedAt = Instant.now();
+    var namesHead = namesCommit(request.commitSha());
+    logStart(request, namesHead);
     var repository = request.owner() + "/" + request.repo();
     var auth = authClient.getAuthHeader(request.installationId(), request.repo());
 
@@ -393,7 +415,9 @@ public class ReviewOrchestrator {
             request.prNumber(),
             request.prTitle(),
             request.commitSha());
-    sessionPersistence.create(session);
+    if (!interruptedRounds.open(session, request)) {
+      return Optional.empty();
+    }
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(session));
 
     var req = request;
@@ -415,6 +439,8 @@ public class ReviewOrchestrator {
       checkRunId =
           checkRunManager.createCheckRun(
               auth, req.owner(), req.repo(), req.commitSha(), sessionUrl(session));
+      // #1879: what a review a restart interrupted had posted, before the earlier rounds are read.
+      interruptedRounds.settle(auth, req);
       final var ciReq = req;
       // With the CI-failure context (#59) or the static-analysis context (#34) on, the early CI
       // reading feeds the prompt, so it starts alongside the context load and is joined before the
@@ -543,6 +569,9 @@ public class ReviewOrchestrator {
       }
 
       broadcastPhase(session, SessionEventBroadcaster.SessionEvent.Phase.PUBLISH);
+      // #1879: stored before anything of it is posted, for the next review should this one stop.
+      findingPipeline.persistAiResponse(session, result.recordedResponse(aiResponse));
+      interruptedRounds.storeResult(session);
       // #1319: a round that raised nothing new and moved no stored status re-posts neither the
       // summary nor the delta; the summary may still be edited in place, which notifies nobody.
       var findingRound = findingStates.prepare(req, ctx, result);
@@ -853,13 +882,25 @@ public class ReviewOrchestrator {
       if (moved.isPresent()) {
         closeSupersededWhileLoading(auth, req, session, checkRunId, moved.get().currentHead());
       } else {
-        handleReviewFailure(auth, req, session, checkRunId, e);
+        handleReviewFailure(auth, req, session, checkRunId, interrupted ? stoppedByShutdown(e) : e);
       }
     } finally {
       if (interrupted) {
         Thread.currentThread().interrupt();
       }
     }
+  }
+
+  /**
+   * The failure of a run the shutdown drain interrupted, saying so (#1879). A call that was cut off
+   * or gave up its next attempt can end the run with its own error, a refused GitHub call for one,
+   * and the session would then not be one the next start runs again. {@code e} stays in the chain,
+   * so a cause {@link FailureCategory#of} ranks higher still names the failure.
+   */
+  private static RuntimeException stoppedByShutdown(RuntimeException e) {
+    var stopped = new InterruptedException("Review interrupted by the bot's shutdown");
+    stopped.initCause(e);
+    return new IllegalStateException(stopped.getMessage(), stopped);
   }
 
   /**

@@ -399,6 +399,20 @@ describe('SessionsPage', () => {
     expect(screen.getByText('503 Service Unavailable')).toBeInTheDocument();
   });
 
+  it('tells the re-run of an interrupted review from any other review', async () => {
+    await openDetail({ ...mockSessionDetail, id: 5, startedBy: 'restart' });
+
+    expect(
+      screen.getByText('The bot, after a restart interrupted the review')
+    ).toBeInTheDocument();
+  });
+
+  it('does not say what started a review that an event started', async () => {
+    await openDetail({ ...mockSessionDetail, id: 6, startedBy: 'event' });
+
+    expect(screen.queryByText('Started by')).not.toBeInTheDocument();
+  });
+
   it('shows superseded and skipped stand-down messages as a neutral Outcome note rather than an Error box', async () => {
     await openDetail({
       ...mockSessionDetail,

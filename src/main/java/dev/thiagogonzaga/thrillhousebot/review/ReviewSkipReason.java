@@ -68,5 +68,10 @@ public enum ReviewSkipReason {
    * A manual {@code /review} of the same head was posted while this automatic review waited behind
    * it, so the head is not reviewed a second time.
    */
-  ALREADY_REVIEWED
+  ALREADY_REVIEWED,
+  /**
+   * A review a restart interrupted ({@link InterruptedReviewRerun}) was not run again, because its
+   * pull request could not be read: GitHub kept failing, or refused.
+   */
+  INTERRUPTED_NOT_RERUN
 }

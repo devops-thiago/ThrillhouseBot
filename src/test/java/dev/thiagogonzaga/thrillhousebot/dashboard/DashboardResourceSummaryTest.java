@@ -117,6 +117,15 @@ class DashboardResourceSummaryTest {
   }
 
   @Test
+  void toSessionDetailTellsARerunFromAFirstReview() {
+    var session = new ReviewSession();
+    session.id = 10L;
+    session.setStartedBy(ReviewStart.RESTART);
+
+    assertEquals("restart", DashboardResource.toSessionDetail(session).get("startedBy"));
+  }
+
+  @Test
   void toSessionDetailShouldExposeFailureCategoryAndDegradedReasons() {
     var session = new ReviewSession();
     session.id = 10L;

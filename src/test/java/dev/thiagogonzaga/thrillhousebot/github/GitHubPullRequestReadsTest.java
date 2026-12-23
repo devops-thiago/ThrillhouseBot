@@ -56,7 +56,8 @@ class GitHubPullRequestReadsTest {
 
   private static final String ROOT = "/api/v3/repos/o/r";
   private static final String REPOSITORY_BODY =
-      "{\"id\":1,\"name\":\"r\",\"full_name\":\"o/r\",\"owner\":{\"login\":\"o\"}}";
+      "{\"id\":1,\"name\":\"r\",\"full_name\":\"o/r\",\"owner\":{\"login\":\"o\"},"
+          + "\"default_branch\":\"trunk\"}";
   private static final String PULL_BODY =
       "{\"number\":7,\"title\":\"T\",\"body\":\"B\",\"state\":\"open\","
           + "\"mergeable_state\":\"clean\",\"changed_files\":27,\"additions\":975,"
@@ -105,7 +106,7 @@ class GitHubPullRequestReadsTest {
 
   @Test
   void aPullRequestCarriesItsTextRefsTotalsAndState() {
-    given("/pulls/7", PULL_BODY);
+    given("/pulls/7", PULL_BODY.replace("\"title\"", "\"user\":{\"login\":\"octocat\"},\"title\""));
 
     var pr = reads.getPullRequest(AUTH, JSON, "o", "r", 7);
 
@@ -119,6 +120,9 @@ class GitHubPullRequestReadsTest {
             .additions(975)
             .deletions(196)
             .state("open")
+            .author("octocat")
+            .repositoryId(1L)
+            .defaultBranch("trunk")
             .build(),
         pr);
     assertEquals(List.of("GET " + ROOT, "GET " + ROOT + "/pulls/7"), sent());

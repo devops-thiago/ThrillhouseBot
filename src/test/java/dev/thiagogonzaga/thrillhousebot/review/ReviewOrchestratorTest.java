@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
@@ -430,8 +431,18 @@ class ReviewOrchestratorTest {
         ticketContext,
         learnings,
         findingStates,
-        hider);
+        hider,
+        new InterruptedRounds(
+            sessionPersistence,
+            interruptedSessions,
+            new ReviewListing(reviewClient, mock(GitHubGraphQLClient.class), BOT_ID),
+            reviewClient,
+            BOT_ID,
+            mapper));
   }
+
+  /** No interrupted review is waiting on any pull request unless a test says so. */
+  private final InterruptedSessions interruptedSessions = mock(InterruptedSessions.class);
 
   /** The learnings store the orchestrator is built with; a mock that reports off by default. */
   private ReviewLearnings learnings = mock(ReviewLearnings.class);
@@ -3826,8 +3837,9 @@ class ReviewOrchestratorTest {
                 .repositoryId(TestScopes.REPOSITORY_ID)
                 .build());
 
+        // Once before the first post (#1879), and once with the outcome.
         var updater = ArgumentCaptor.forClass(java.util.function.Consumer.class);
-        verify(sessionPersistence).update(eq(1L), updater.capture());
+        verify(sessionPersistence, times(2)).update(eq(1L), updater.capture());
 
         var managed = new ReviewSession();
         updater.getValue().accept(managed);
@@ -14960,6 +14972,144 @@ class ReviewOrchestratorTest {
       verify(checkRunClient)
           .updateCheckRun(any(), any(), any(), any(), anyLong(), checkCaptor.capture());
       assertEquals("neutral", checkCaptor.getValue().conclusion());
+    }
+  }
+
+  /** What a review does for the restart that may interrupt it, or did (#1879). */
+  @Nested
+  class AcrossARestart {
+
+    private final ReviewSession session =
+        ReviewSession.create(
+            new RepoScope(123L, TestScopes.REPOSITORY_ID), "owner/repo", 42, "Test PR", "abcdefgh");
+
+    @BeforeEach
+    void stubTheReads() {
+      when(authClient.getAuthHeader(123L, "repo")).thenReturn("Bearer test");
+      when(checkRunClient.createCheckRun(any(), any(), any(), any(), any()))
+          .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
+      when(prClient.getPullRequestFiles(any(), any(), any(), any(), anyInt()))
+          .thenReturn(List.of(fileDiffWithLine("src/Main.java", 10)));
+      when(prClient.compareCommits(any(), any(), any(), any(), any(), any()))
+          .thenReturn(new GitHubPullRequestClient.CompareResponse(0, List.of()));
+      when(instructionsResolver.resolve(any(), any(), any(), anyLong()))
+          .thenReturn(InstructionsResolver.ResolvedInstructions.EMPTY);
+      when(aiReviewService.review(any(ReviewSession.class), any()))
+          .thenReturn(ReviewResponse.builder().build());
+    }
+
+    private Optional<String> review(String rerunOf) {
+      try (var sessions = mockStatic(ReviewSession.class)) {
+        sessions
+            .when(() -> ReviewSession.create(any(), any(), anyInt(), any(), any()))
+            .thenReturn(session);
+        return orchestrator.review(
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("abcdefgh")
+                .prTitle("Test PR")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(123L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .rerunOf(rerunOf)
+                .build());
+      }
+    }
+
+    @Test
+    void aRerunThatIsNotTheFirstDoesNothing() {
+      when(interruptedSessions.claim(session, "interrupted")).thenReturn(false);
+
+      assertEquals(Optional.empty(), review("interrupted"));
+
+      verify(checkRunClient, never()).createCheckRun(any(), any(), any(), any(), any());
+      verify(aiReviewService, never()).review(any(ReviewSession.class), any());
+      verify(broadcaster, never()).broadcast(any());
+    }
+
+    @Test
+    void aRerunIsClaimedBeforeItDoesAnything() {
+      when(interruptedSessions.claim(session, "interrupted"))
+          .thenAnswer(
+              _ -> {
+                session.id = 43L;
+                return true;
+              });
+
+      assertEquals(Optional.of("abcdefgh"), review("interrupted"));
+
+      var order = inOrder(interruptedSessions, checkRunClient);
+      order.verify(interruptedSessions).claim(session, "interrupted");
+      order.verify(checkRunClient).createCheckRun(any(), any(), any(), any(), any());
+      verify(sessionPersistence, never()).create(any());
+    }
+
+    @Test
+    void anInterruptedReviewIsSettledBeforeTheEarlierRoundsAreRead() {
+      review(null);
+
+      var order = inOrder(interruptedSessions, sessionPersistence);
+      order
+          .verify(interruptedSessions)
+          .unsettled(new RepoScope(123L, TestScopes.REPOSITORY_ID), 42);
+      order.verify(sessionPersistence).findAllPriorAiResponseJsons(any(), anyInt(), anyLong());
+    }
+
+    @Test
+    void theResultIsStoredBeforeAnythingIsPosted() {
+      var stored = new ReviewSession();
+      doAnswer(
+              invocation -> {
+                invocation
+                    .<java.util.function.Consumer<ReviewSession>>getArgument(1)
+                    .accept(stored);
+                return null;
+              })
+          .when(sessionPersistence)
+          .update(anyLong(), any());
+      var storedWhenPosting = new AtomicReference<String>();
+      when(reviewClient.createReview(any(), any(), any(), any(), anyInt(), any()))
+          .thenAnswer(
+              _ -> {
+                storedWhenPosting.set(stored.getAiResponseJson());
+                return GitHubReviewClient.ReviewResponse.builder(1L).build();
+              });
+
+      review(null);
+
+      assertNotNull(storedWhenPosting.get());
+      assertTrue(storedWhenPosting.get().contains("\"findings\""), storedWhenPosting::get);
+    }
+
+    @Test
+    void aCallTheShutdownCutOffRecordsAnInterruptionNotTheCallsFailure() {
+      when(aiReviewService.review(any(ReviewSession.class), any()))
+          .thenAnswer(
+              _ -> {
+                Thread.currentThread().interrupt();
+                throw new jakarta.ws.rs.WebApplicationException(502);
+              });
+
+      try {
+        review(null);
+        assertTrue(Thread.currentThread().isInterrupted());
+      } finally {
+        Thread.interrupted();
+      }
+
+      assertEquals(FailureCategory.INTERRUPTED_SHUTDOWN.wireName(), session.getFailureCategory());
+      assertEquals("Review interrupted by the bot's shutdown", session.getErrorMessage());
+    }
+
+    @Test
+    void theSameFailureWithoutAShutdownKeepsItsOwnCategory() {
+      when(aiReviewService.review(any(ReviewSession.class), any()))
+          .thenThrow(new jakarta.ws.rs.WebApplicationException(502));
+
+      review(null);
+
+      assertNotEquals(
+          FailureCategory.INTERRUPTED_SHUTDOWN.wireName(), session.getFailureCategory());
     }
   }
 }

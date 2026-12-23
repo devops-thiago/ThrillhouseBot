@@ -204,6 +204,36 @@ public final class ReviewDispatcher {
     return enqueue(req, true);
   }
 
+  /**
+   * Queues the re-run of a review a restart interrupted (#1879), unless the pull request has a
+   * review queued or running: an event or a command since the start asked for that one, so the pull
+   * request gets its review and the event's newer head is not replaced. An approval withdrawal is
+   * no review. From here the re-run is like any other: its slot, its rate window and the events
+   * that replace it apply.
+   *
+   * @return whether it was queued
+   */
+  public boolean dispatchRerun(ReviewOrchestrator.ReviewRequest req) {
+    if (reviewExecutor.isShutdown()) {
+      return false;
+    }
+    var key = new PrKey(req.owner(), req.repo(), req.prNumber());
+    var trigger = Span.current().getSpanContext();
+    while (true) {
+      var state = states.computeIfAbsent(key, ignored -> new PerPrState());
+      var result = state.onDispatchRerun(req, trigger);
+      if (result.isEmpty()) {
+        return false;
+      }
+      if (result.get().removeAndRetry()) {
+        states.remove(key, state);
+        continue;
+      }
+      logQueued(req);
+      return !result.get().startWorker() || startWorker(req, key, state);
+    }
+  }
+
   /** What the rate window did with an automatic review. */
   public enum RateWindowHold {
     /** The window is not open: the review goes ahead. */
@@ -1455,6 +1485,20 @@ public final class ReviewDispatcher {
           heldQueuedRuledOut = false;
         }
         return result;
+      }
+    }
+
+    /**
+     * Dispatches the re-run of an interrupted review, unless a worker has anything but approval
+     * withdrawals to do; empty then, with nothing changed.
+     */
+    Optional<DispatchResult> onDispatchRerun(
+        ReviewOrchestrator.ReviewRequest req, SpanContext trigger) {
+      synchronized (lock) {
+        if (running && !(onlyWithdrawing && latestRequest == null)) {
+          return Optional.empty();
+        }
+        return Optional.of(onDispatch(req, trigger));
       }
     }
 

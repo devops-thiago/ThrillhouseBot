@@ -1,0 +1,133 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions.Interrupted;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun.App;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.UpdateCheckRunRequest;
+import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
+
+/** Which check run a killed review left behind, and how it ends (#1879). */
+class LeftOverCheckRunsTest {
+
+  private static final String AUTH = "Bearer t";
+  private static final String HEAD = "abc123";
+  private static final String NAME = CheckRunManager.CHECK_NAME;
+  private static final String RUNNING = "in_progress";
+  private static final String BEFORE = "2026-12-22T09:59:59Z";
+  private static final Instant PROCESS_START = Instant.parse("2026-12-22T10:00:00Z");
+  private static final App OWN = new App(12345L, "thrillhousebot", "ThrillhouseBot");
+  private static final InterruptedRounds.Posted NOTHING = new InterruptedRounds.Posted(null);
+
+  private final GitHubCheckRunClient client = mock(GitHubCheckRunClient.class);
+  private final ThrillhouseConfig config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
+  private final LeftOverCheckRuns leftOver =
+      new LeftOverCheckRuns(client, new CheckRunManager(client), config);
+
+  @BeforeEach
+  void ownApp() {
+    when(config.github().appId()).thenReturn(" 12345 ");
+  }
+
+  private static Interrupted session(String head) {
+    return new Interrupted(
+        5, "id-5", TestScopes.scope("o/r"), "o/r", 7, head, Instant.EPOCH, "event", null);
+  }
+
+  private void onHead(CheckRun... runs) {
+    when(client.getAllCheckRuns(any(), any(), any(), any(), any())).thenReturn(List.of(runs));
+  }
+
+  private static CheckRun run(long id, String name, String status, App app, String startedAt) {
+    return new CheckRun(id, name, status, null, app, null, null, startedAt);
+  }
+
+  private void assertNothingConcluded() {
+    verify(client, never()).updateCheckRun(any(), any(), any(), any(), anyLong(), any());
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "none, cancelled",
+        "COMMENTED, cancelled",
+        "DISMISSED, cancelled",
+        "APPROVED, success",
+        "CHANGES_REQUESTED, failure"
+      })
+  void theCheckRunEndsAsTheReviewDid(String verdict, String conclusion) {
+    onHead(run(11, NAME, RUNNING, OWN, BEFORE));
+
+    leftOver.conclude(AUTH, session(HEAD), new InterruptedRounds.Posted(verdict), PROCESS_START);
+
+    var update = ArgumentCaptor.forClass(UpdateCheckRunRequest.class);
+    verify(client).updateCheckRun(eq(AUTH), any(), eq("o"), eq("r"), eq(11L), update.capture());
+    assertEquals(conclusion, update.getValue().conclusion());
+    assertEquals(LeftOverCheckRuns.TITLE, update.getValue().output().title());
+    assertEquals(
+        verdict != null, update.getValue().output().summary().contains("had posted this review"));
+  }
+
+  @Test
+  void whatIsNotLeftOverIsNotTouched() {
+    onHead(
+        run(1, "build", RUNNING, OWN, BEFORE),
+        run(2, NAME, "completed", OWN, BEFORE),
+        run(3, NAME, RUNNING, new App(9L, "other", "Other"), BEFORE),
+        run(4, NAME, RUNNING, new App(null, "other", "Other"), BEFORE),
+        run(5, NAME, RUNNING, null, BEFORE),
+        // A review of this process runs behind it.
+        run(6, NAME, RUNNING, OWN, "2026-12-22T10:00:00Z"),
+        run(7, NAME, RUNNING, OWN, null),
+        run(8, NAME, RUNNING, OWN, "not a time"));
+
+    leftOver.conclude(AUTH, session(HEAD), NOTHING, PROCESS_START);
+
+    assertNothingConcluded();
+    verify(client).getAllCheckRuns(eq(AUTH), any(), eq("o"), eq("r"), eq(HEAD));
+  }
+
+  @Test
+  void aReviewThatNeverReadAHeadHasNoCheckRun() {
+    leftOver.conclude(AUTH, session(""), NOTHING, PROCESS_START);
+
+    verifyNoInteractions(client);
+    assertTrue(session("").commitSha().isBlank());
+  }
+}

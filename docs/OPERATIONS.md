@@ -305,14 +305,39 @@ Docker sends `SIGKILL` 10 seconds after `SIGTERM` unless told otherwise, so set
 default `terminationGracePeriodSeconds` is 30; the example above sets 45. Raise
 both when you raise `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`.
 
-A review that does not finish is not resumed. A review the drain interrupts
-records itself as failed, as described above. A crash, a `SIGKILL`, or a grace
-period too short for the recording leaves its session and its check run on
-GitHub in progress. On the next start the bot marks every
-session still in progress as failed with "Review interrupted before it finished
+A review that does not finish is not resumed; it is run again from the start.
+A review the drain interrupts records itself as failed, as described above. A
+crash, a `SIGKILL`, or a grace period too short for the recording leaves its
+session and its check run on GitHub in progress. On the next start the bot marks
+every session still in progress as failed with "Review interrupted before it finished
 (bot restart or crash)", keeping the tokens and cost it had spent, and logs how
-many it marked. The check run is not updated. Comment `/review` on the pull
-request to review it again.
+many it marked.
+
+Once it is up, the bot looks at the reviews interrupted either way in the last
+24 hours, the 20 newest at most and one every two seconds, and runs each of
+them again once, as a new session. Neither the start nor the readiness probe
+waits for this. The log names each one: `Running the interrupted review of
+owner/repo #7 again: queued`, or `Not running the interrupted review of
+owner/repo #7 again:` with the reason. A pull request that was closed, paused,
+filtered out or reviewed since is left alone, and so is the re-run of a review
+that is itself interrupted, so a review that takes the bot down with it cannot
+do so more than twice. Run again or not, a check run the interrupted review left
+in progress is concluded: as cancelled, or as the review it had already posted
+says.
+
+A review that had posted its verdict before the bot stopped is not run again,
+unless commits were pushed while the bot was down. Its session then carries the
+category `interrupted_after_posting`, and later reviews read its findings like
+any earlier round's. What it would have done after posting is lost: resolving
+the threads of findings it closed, labels, the outgoing notification, and a
+verdict held on pending CI, which needs a manual `/review`.
+
+If GitHub cannot be read, each pull request is tried again after 1, 2, 5, 10 and
+20 minutes, then counted as skipped (`reason=INTERRUPTED_NOT_RERUN`). That does
+not use up its re-run: the next start tries it again while it is young enough.
+`REVIEW_RERUN_INTERRUPTED_ENABLED=false` turns the re-runs off; the check run is
+then not updated either, and a push or a `/review` reviews the pull request.
+Reviews that were waiting for their turn when the bot stopped are not run again.
 
 Webhooks that arrive while the bot is down fail on GitHub's side and are not
 sent again by themselves. To replay one, redeliver it from the GitHub App's
@@ -378,9 +403,11 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From the release after v0.10.0 the first start runs two more migrations. V7 adds
-the `failurecategory` and `degradedreasons` columns to `reviewsession`, which are
-empty on rows written before it. V6 creates the
+From the release after v0.10.0 the first start runs three more migrations. V8
+adds the `startedby` column to `reviewsession`, which says whether an event, a
+command or a restart started the review. V7 adds
+the `failurecategory` and `degradedreasons` columns to `reviewsession`. All
+three are empty on rows written before them. V6 creates the
 `dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
 hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
 and are shared by every replica on the database. From this version the bot
