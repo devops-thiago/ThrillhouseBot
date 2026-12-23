@@ -136,11 +136,12 @@ Check these before you upgrade an existing installation:
   "Things to double-check" item that a later review posted as a thread was still taken as open once
   that thread was resolved. When the item was raised again it was dropped, nothing counted it, and
   the review could approve with the code unchanged. The same happened to a finding raised again in
-  the review that closed the earlier copy: the model called an older one resolved, its suggested fix
-  was in the diff, or its line held only a placeholder. A detection of the security scan was dropped
-  the same way. A repeat is now dropped only when the review counts the earlier finding as open or a
-  maintainer answered it. A declined one stays out. One cleared with `@thrillhousebot resolved`
-  stays out until its file changes, and is then posted in the same review, not in the one after.
+  the review that closed the earlier copy: the model called an older one resolved, or its suggested
+  fix was in the diff. A detection of the security scan was dropped the same way. A repeat is now
+  dropped only when the review counts the defect as open or a maintainer answered it. A decline of
+  the item, or of the thread that replaced it, keeps the repeat out; so does
+  `@thrillhousebot resolved` until a file of either changes. The repeat is then posted in the same
+  review, not in the one after.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of

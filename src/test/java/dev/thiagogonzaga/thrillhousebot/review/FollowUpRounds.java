@@ -367,6 +367,7 @@ final class FollowUpRounds {
         uncleared,
         ctx,
         lineResolver,
+        VerdictBuilder.renameTargets(ctx.files()),
         BOT,
         (finding, round) -> SCAN.reportsCarriedStandInSecret(finding, round, lineResolver));
   }

@@ -72,7 +72,10 @@ class DuplicateOfClosedFindingTest {
       page("high", CLIENT, "syncSensors fetches only the first page of the registry");
 
   private static ReviewResponse.Finding page(String confidence, String file, String title) {
-    return FollowUpRounds.finding("medium", confidence, file, 3, title, "The rest is never read.");
+    return FollowUpRounds.finding("medium", confidence, file, 3, title, "The rest is never read.")
+        .toBuilder()
+        .suggestionOld("sync(first);")
+        .build();
   }
 
   /** Another defect, which takes the place of the newest round that raised something. */
@@ -260,6 +263,287 @@ class DuplicateOfClosedFindingTest {
     // The round that recorded the decline is stored, so the comment is not needed any more.
     pr.forgetConversation();
     assertStaysOut(raises(PAGE_ITEM));
+  }
+
+  /** The model reports {@code finding} fixed after a push to {@code file}. */
+  private void fixes(String file, ReviewResponse.Finding finding) {
+    pr.push(file);
+    modelReports("resolved", finding);
+    raises();
+    modelStopsResolving();
+  }
+
+  /** The item itself was declined, not the thread that replaced it, which a push then fixed. */
+  @Test
+  void anItemDeclinedAfterAThreadReplacedItStaysOutOnceTheThreadIsFixed() {
+    raises(ITEM);
+    raises(THREAD);
+    say("declined", ITEM);
+    raises();
+    fixes(FILE, THREAD);
+
+    assertStaysOut(raises(ITEM));
+    assertStaysOut(raises(ITEM));
+  }
+
+  @Test
+  void anItemDeclinedBeforeAThreadReplacedItStaysOutOnceTheThreadIsFixed() {
+    raises(ITEM);
+    raises(OTHER);
+    say("declined", ITEM);
+    raises();
+    raises(THREAD);
+    fixes(FILE, THREAD);
+
+    assertCounts(raises(ITEM), OTHER);
+    assertCounts(raises(ITEM), OTHER);
+  }
+
+  @Test
+  void aDeclinedItemStaysOutOnceTheThreadOnAnotherFileIsFixed() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    say("declined", PAGE_ITEM);
+    fixes(CLIENT, PAGE_THREAD);
+
+    assertStaysOut(raises(PAGE_ITEM));
+  }
+
+  /** The decline names the copy between the item and the thread: one the item was replaced by. */
+  @Test
+  void anItemStaysOutWhenTheCopyThatReplacedItWasDeclined() {
+    var first = ITEM.toBuilder().risk("low").build();
+    var between = retry("low", 22);
+    raises(first);
+    raises(between);
+    raises(OTHER);
+    say("declined", between);
+    raises();
+    raises(THREAD);
+    fixes(FILE, THREAD);
+
+    assertCounts(raises(first), OTHER);
+  }
+
+  /** The decline is on record for the first copy, and the later one is what the replay holds. */
+  @Test
+  void anItemStaysOutWhenItsDeclinedCopyWasReplacedAndTheReplacementFixed() {
+    var first = ITEM.toBuilder().risk("low").build();
+    var between = retry("low", 22);
+    raises(first);
+    say("declined", first);
+    assertStaysOut(raises());
+    pr.forgetConversation();
+    raises(between);
+    raises(THREAD);
+    fixes(FILE, THREAD);
+
+    assertStaysOut(raises(first));
+  }
+
+  /**
+   * The maintainer declined the item, and the thread that replaced it is raised again in the round
+   * that reports it fixed: the decline covers a copy no more severe than the item, not a worse one.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"medium", "high"})
+  void aDeclinedItemKeepsAThreadOutUnlessItIsMoreSevere(String risk) {
+    var thread = THREAD.toBuilder().risk(risk).build();
+    raises(ITEM);
+    say("declined", ITEM);
+    raises(thread);
+    pr.push(FILE);
+    modelReports("resolved", thread);
+
+    var again = raises(thread);
+
+    if ("high".equals(risk)) {
+      assertCounts(again, thread);
+    } else {
+      assertStaysOut(again);
+    }
+  }
+
+  /** The item's own clear covers it like a decline, while its file is as it was. */
+  @Test
+  void aClearedItemStaysOutOnceItsThreadOnAnotherFileIsFixedUntilItsOwnFileChanges() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    say("resolved", PAGE_ITEM);
+    fixes(CLIENT, PAGE_THREAD);
+
+    assertStaysOut(raises(PAGE_ITEM));
+    pr.push(PAGE_ITEM.file());
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /**
+   * A comment covers only what was raised before it: this one was written before the item was
+   * raised at all, so it does not answer for the item once the thread that replaced it is fixed.
+   */
+  @Test
+  void aClearWrittenBeforeTheItemWasRaisedKeepsNoRepeatOut() {
+    pr.checkOut("H1");
+    raises(OTHER);
+    say("resolved", ITEM);
+    raises(ITEM, OTHER);
+    pr.push(FILE);
+    raises(THREAD);
+    pr.checkOut("H1");
+    modelReports("resolved", THREAD);
+
+    var again = raises(THREAD);
+
+    assertEquals(
+        Set.of(key(THREAD), key(OTHER)),
+        OpenSetInvariants.openSet(again, BlockingStrictness.BALANCED).keySet());
+  }
+
+  /** With no known start a round's findings cannot be told from what a comment covered. */
+  @Test
+  void aClearKeepsNoRepeatOutWhenTheRoundsStartIsNotKnown() {
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    say("resolved", PAGE_THREAD);
+    var ctx = pr.context(List.of(PAGE_ITEM));
+
+    assertEquals(List.of(), pr.guarded(ctx, List.of(PAGE_ITEM)).findings());
+    assertEquals(
+        List.of(PAGE_ITEM),
+        pr.guarded(ctx.toBuilder().priorRoundStarts(List.of()).build(), List.of(PAGE_ITEM))
+            .findings());
+  }
+
+  /** A clear of the middle copy covers the item too: no other step looks for it there. */
+  @Test
+  void anItemStaysOutWhenTheCopyThatReplacedItWasCleared() {
+    showThePages();
+    var first = PAGE_ITEM.toBuilder().risk("low").build();
+    var between =
+        page("low", "src/Third.java", "syncSensors fetches only the first page of the registry");
+    raises(first);
+    raises(between);
+    raises(PAGE_THREAD);
+    say("resolved", between);
+    fixes(CLIENT, PAGE_THREAD);
+
+    assertStaysOut(raises(first));
+    pr.push("src/Third.java");
+    assertCounts(raises(first), first);
+  }
+
+  /** The lines both pages quote are in the diff, so a push does not make either read as gone. */
+  private void showThePages() {
+    pr.patches.put("src/Main.java", "@@ -0,0 +3,1 @@\n+sync(first);");
+    pr.patches.put("src/Third.java", "@@ -0,0 +3,1 @@\n+sync(first);");
+    pr.patches.put(CLIENT, "@@ -0,0 +3,1 @@\n+sync(first);");
+  }
+
+  /** The clear covered the thread's file; the item's own changed since, and so may its defect. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anItemWhoseOwnFileChangedSinceItsThreadWasClearedIsCounted(boolean onTheThread) {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    if (onTheThread) {
+      pr.reply(PAGE_THREAD, "@thrillhousebot resolved");
+    } else {
+      say("resolved", PAGE_THREAD);
+    }
+    raises();
+    assertStaysOut(raises(PAGE_ITEM));
+    pr.push(PAGE_ITEM.file());
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+    assertCounts(raises(), PAGE_ITEM);
+  }
+
+  /** Raised for the first time on a file that changed since: the clear said nothing of it. */
+  @Test
+  void anItemOnAFileThatChangedSinceTheThreadItRepeatsWasClearedIsCounted() {
+    showThePages();
+    raises(PAGE_THREAD);
+    say("resolved", PAGE_THREAD);
+    pr.push(PAGE_ITEM.file());
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /** The repeat is on a third file: the item it repeats sits on one that changed since. */
+  @Test
+  void anItemOnAnotherFileIsCountedWhenTheFileOfTheOneItRepeatsChangedSinceTheClear() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    say("resolved", PAGE_THREAD);
+    raises();
+    pr.push(PAGE_ITEM.file());
+    var third = page("low", "src/Third.java", PAGE_ITEM.title());
+
+    assertCounts(raises(third), third);
+  }
+
+  /** The very finding that was declined stays out at any grade. */
+  @Test
+  void aDeclinedFindingRaisedAgainAtAHigherGradeStaysOut() {
+    raises(THREAD);
+    say("declined", THREAD);
+
+    assertStaysOut(raises(THREAD.toBuilder().risk("high").build()));
+  }
+
+  /** The decline comes before the landed fix in the verdict, so it does in the guard. */
+  @Test
+  void aDeclinedFindingRaisedAgainInTheRoundItsFixLandsStaysOut() {
+    raises(fixable(THREAD));
+    raises(OTHER);
+    say("declined", THREAD);
+    theFixLands();
+
+    assertCounts(raises(THREAD), OTHER);
+  }
+
+  /** The reply on the thread is a decline the round weighs, whatever landed beside the code. */
+  @Test
+  void anItemWhoseThreadWasAnsweredStaysOutInTheRoundTheFixLands() {
+    showThePages();
+    raises(PAGE_THREAD.toBuilder().suggestionNew("sync(first);\n" + FIX).build());
+    raises(OTHER);
+    pr.reply(PAGE_THREAD, "This is intended, we will not change it.");
+    pr.push(CLIENT);
+    pr.patches.put(CLIENT, "@@ -0,0 +3,2 @@\n+sync(first);\n+" + FIX);
+
+    assertCounts(raises(PAGE_ITEM), OTHER);
+  }
+
+  @Test
+  void anItemRaisedAgainInTheRoundThatReportsItsThreadJustifiedStaysOut() {
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "This is intended, we will not change it.");
+    modelReports("justified");
+
+    assertStaysOut(raises(PAGE_ITEM));
+  }
+
+  /** The comment names two findings alike, so it declines neither, and the fix is what counts. */
+  @Test
+  void aDeclineThatNamesTwoFindingsAlikeKeepsNoRepeatOut() {
+    var twin = THREAD.toBuilder().file("src/`Orders.java").build();
+    raises(THREAD, twin);
+    raises(OTHER);
+    say("declined", THREAD);
+    pr.push(FILE);
+    modelReports("resolved", THREAD);
+
+    assertEquals(
+        List.of(key(THREAD)),
+        raises(THREAD).findings().stream()
+            .map(f -> OpenSetInvariants.key(f.file(), f.line(), f.title()))
+            .toList());
   }
 
   /** An answer to a thread that covered the code it was given for, and only that code. */

@@ -294,6 +294,7 @@ class OpenThreadDuplicateGuardTest {
             .previousFindingsStatus(
                 List.of(
                     new ReviewResponse.PreviousFindingStatus(0, "unresolved", "n"),
+                    new ReviewResponse.PreviousFindingStatus(0, "resolved", "n"),
                     new ReviewResponse.PreviousFindingStatus(9, "unresolved", "n")))
             .build();
 

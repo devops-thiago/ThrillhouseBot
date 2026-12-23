@@ -480,9 +480,11 @@ again.
    duplicate thread can be seen and answered; a dropped blocking finding is neither. The prompt
    lists the open threads as not to be raised again, which is what keeps the model from rewording
    one. A repeat is dropped only when this round counts the finding it repeats as open, or a
-   maintainer answered that finding: a decline holds whatever is pushed, a `resolved` directive
-   while the finding's file is unchanged. For an item a thread replaced, the thread is the one
-   asked. A repeat of a finding that is closed, or that this round closes, is posted and counted.
+   maintainer answered that finding or another copy of it, such as the thread that replaced an
+   item or the item itself: a decline holds whatever is pushed, a `resolved` directive while the
+   file of the cleared copy and the repeat's own file are unchanged. For an item a thread
+   replaced, the thread is the one that has to be counted. A repeat of a finding that is closed,
+   or that this round closes, is posted and counted.
    Same defect means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or

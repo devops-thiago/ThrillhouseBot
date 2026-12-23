@@ -582,6 +582,7 @@ public class SecurityScan {
         FollowUpAnalyzer.openEarlierRoundFindings(
             ctx,
             response.previousFindingsStatus(),
+            VerdictBuilder.renameTargets(ctx.files()),
             botIdentity,
             (finding, round) -> reportsCarriedStandInSecret(finding, round, ctx.lineResolver())),
         new Declines(

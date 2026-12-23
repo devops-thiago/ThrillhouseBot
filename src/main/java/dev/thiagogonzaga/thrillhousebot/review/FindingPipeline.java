@@ -613,6 +613,7 @@ public class FindingPipeline {
                 securityScan.withoutStandInSecrets(cited, lineResolver), ctx, botIdentity),
             ctx,
             lineResolver,
+            VerdictBuilder.renameTargets(ctx.files()),
             botIdentity,
             (finding, round) ->
                 securityScan.reportsCarriedStandInSecret(finding, round, lineResolver)));
