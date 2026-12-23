@@ -1,6 +1,6 @@
 // The releases an upgrade is tested from, oldest first, and the settings each step needs.
 //
-// After a release, add it here (docs/RELEASING.md, "After the release"): its version, the digest
+// After a release, add it here (docs/RELEASING.md, "Adding the release to the upgrade test"): its version, the digest
 // `docker buildx imagetools inspect` prints for its tag, and a seed file for the tables and
 // columns it added. The test fails while a table of the release has no seeded row.
 
@@ -18,7 +18,8 @@ export const GENERATED_KEY = Symbol('generated key');
 /**
  * `settings` is what an installation of that release needs beyond the common ones; `adds` is what
  * docs/UPGRADING.md tells it to add before the upgrade. The candidate has to refuse to start
- * without `adds` and name each of them, and has to start with them.
+ * without `adds` and name each of them, and has to start with them. `adds: {}` is right when the
+ * next release needs no new setting: the candidate then has to start on `settings` alone.
  */
 export const BASELINES = [
   {

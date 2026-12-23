@@ -310,7 +310,9 @@ created:
 - its version, and the digest of its image index:
   `docker buildx imagetools inspect ghcr.io/devops-thiago/thrillhousebot:vX.Y.Z`;
 - in `settings`, what an installation of it needs to start, and in `adds`, what
-  `docs/UPGRADING.md` tells it to set before the next release;
+  `docs/UPGRADING.md` tells it to set before the next release. `adds: {}` is
+  right when the next release needs no new setting, which is the usual case. A
+  later change that adds a required setting fills it in;
 - a `seed-vX.Y.Z.sql` with rows for the tables and columns it added. The test
   names any table or column left without a value.
 

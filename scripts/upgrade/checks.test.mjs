@@ -3,8 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BASELINES, POSTGRES_IMAGE } from './baselines.mjs';
-import { keptProblems, historyProblems, newestMigration, refusalProblems, rowProblems, unseeded } from './checks.mjs';
+import { BASELINES, GENERATED_KEY, POSTGRES_IMAGE } from './baselines.mjs';
+import { historyProblems, keptProblems, newestMigration, oldSettingsProblems, refusalProblems, rowProblems, unseeded, withGeneratedKeys } from './checks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
@@ -70,6 +70,27 @@ test('a refused start must name every setting it is missing', () => {
   assert.deepEqual(refusalProblems(null, '', ['A_KEY']), ['it kept running']);
 });
 
+test('the old settings are tried only when the upgrade needs new ones', async () => {
+  // A candidate that needs nothing new starts on the old settings, so there is no refusal to see.
+  let starts = 0;
+  const start = (result) => async () => {
+    starts += 1;
+    return result;
+  };
+  assert.deepEqual(await oldSettingsProblems({}, start({ exitCode: null, log: '' })), []);
+  assert.equal(starts, 0);
+  assert.deepEqual(await oldSettingsProblems({ A_KEY: 'x' }, start({ exitCode: 1, log: 'set A_KEY' })), []);
+  assert.deepEqual(await oldSettingsProblems({ A_KEY: 'x' }, start({ exitCode: null, log: '' })), ['it kept running']);
+  assert.equal(starts, 2);
+});
+
+test('a generated key is made once, for a baseline that already needs it and for one that adds it', () => {
+  let made = 0;
+  const settings = withGeneratedKeys({ A: 'true', B_KEY: GENERATED_KEY }, () => `key ${(made += 1)}`);
+  assert.deepEqual(settings, { A: 'true', B_KEY: 'key 1' });
+  assert.deepEqual(withGeneratedKeys({}, () => assert.fail('no key was asked for')), {});
+});
+
 test('an answer keeps what the old release answered, and may add to it', () => {
   const before = { total: 2, sessions: [{ id: 1, model: 'm' }] };
   assert.deepEqual(keptProblems(before, { total: 2, sessions: [{ id: 1, model: 'm', added: true }], extra: 1 }), []);
@@ -94,6 +115,11 @@ test('every baseline is a released image pinned by digest, oldest first', () => 
 test('the upgrade test runs on the PostgreSQL image CI uses', () => {
   const pinned = [...readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').matchAll(/image: (postgres@\S+)/g)].map((match) => match[1]);
   assert.deepEqual([...new Set(pinned)], [POSTGRES_IMAGE]);
+});
+
+test('baselines.mjs points at a heading docs/RELEASING.md has', () => {
+  const named = /docs\/RELEASING\.md, "([^"]+)"/.exec(readFileSync(join(here, 'baselines.mjs'), 'utf8'))?.[1];
+  assert.ok(readFileSync(join(root, 'docs/RELEASING.md'), 'utf8').includes(`\n## ${named}\n`), `docs/RELEASING.md has no heading "${named}"`);
 });
 
 test('the upgrade guide lists every setting the test has to add', () => {

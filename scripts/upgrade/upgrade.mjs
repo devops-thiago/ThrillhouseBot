@@ -3,9 +3,9 @@
 //
 //   1. start the released image on an empty database, so it creates its own schema;
 //   2. seed rows in every table, and read them through that release's dashboard;
-//   3. stop it and start the candidate with the old settings: it has to refuse, naming each
-//      setting docs/UPGRADING.md says to add;
-//   4. start the candidate with those settings: it has to become ready, with Flyway at the newest
+//   3. stop it and, when docs/UPGRADING.md says to add settings, start the candidate without them:
+//      it has to refuse and name each one;
+//   4. start the candidate with every setting it needs: it has to become ready, with Flyway at the newest
 //      migration of this checkout;
 //   5. compare every seeded row, then read the rows back through the candidate: the dashboard has
 //      to answer what the old release answered, and signed webhooks have to meet the stored pause,
@@ -31,8 +31,8 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { BASELINES, GENERATED_KEY, NODE_IMAGE, POSTGRES_IMAGE } from './baselines.mjs';
-import { historyProblems, keptProblems, newestMigration, refusalProblems, rowProblems, unseeded } from './checks.mjs';
+import { BASELINES, NODE_IMAGE, POSTGRES_IMAGE } from './baselines.mjs';
+import { historyProblems, keptProblems, newestMigration, oldSettingsProblems, rowProblems, unseeded, withGeneratedKeys } from './checks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrations = join(here, '..', '..', 'src/main/resources/db/migration');
@@ -47,7 +47,8 @@ const SEEN_DELIVERY = '0d6c5e00-0000-11f0-8000-000000000001';
 
 /** What the candidate changes on a seeded row when it starts (docs/OPERATIONS.md, "Restarts and shutdown"). */
 const INTERRUPTED = 'Review interrupted before it finished (bot restart or crash)';
-const CHANGES = [{ table: 'reviewsession', key: { id: 3 }, values: { status: 'failed', errormessage: INTERRUPTED } }];
+const INTERRUPTED_CATEGORY = 'interrupted_shutdown';
+const CHANGES = [{ table: 'reviewsession', key: { id: 3 }, values: { status: 'failed', errormessage: INTERRUPTED, failurecategory: INTERRUPTED_CATEGORY } }];
 
 /** A step of the test that did not hold. Its message is all the report needs, without a stack. */
 class UpgradeError extends Error {}
@@ -147,6 +148,14 @@ class Installation {
       options: ['-p', '127.0.0.1::8080', '-v', `${join(this.directory, 'trust')}:/trust:ro`],
       command: [command[0], ...trust, ...command.slice(1)],
     });
+  }
+
+  /** Starts a bot that is expected to stop by itself: its exit code, null if it did not, and its log. */
+  async attempt(name, image, settings) {
+    const container = this.startBot(name, image, settings);
+    const deadline = Date.now() + START_TIMEOUT_MS;
+    while (this.exitCode(container) === null && Date.now() < deadline) await sleep(500);
+    return { exitCode: this.exitCode(container), log: this.logs(container) };
   }
 
   /** Waits for a bot's readiness and returns its address. */
@@ -258,7 +267,7 @@ async function dashboard(read) {
     summary: { totalReviews, completedReviews, totalCost, topModel },
     costs: { monthCost, costs },
     tokens: { totalTokens, tokens },
-    // The totals only: the native images of v0.9.3 and v0.10.0 answer 500 to `?repository=`.
+    // The totals only: the native images answer 500 to `?repository=` (#1881).
     feedback: await read('feedback'),
     learnings: await read(`learnings?repository=${encodeURIComponent(REPOSITORY.full_name)}`),
   };
@@ -266,7 +275,7 @@ async function dashboard(read) {
 
 /** The old release's answer with the documented change of the interrupted review applied. */
 function withInterruptedClosed(answer) {
-  const close = (session) => (session.status === 'in_progress' ? { ...session, status: 'failed', errorMessage: INTERRUPTED } : session);
+  const close = (session) => (session.status === 'in_progress' ? { ...session, status: 'failed', errorMessage: INTERRUPTED, failureCategory: INTERRUPTED_CATEGORY } : session);
   return { ...answer, sessions: answer.sessions.map(close), details: answer.details.map(close) };
 }
 
@@ -309,9 +318,11 @@ async function webhooks(installation, candidate, address, read) {
   expectNone(keptProblems(skips, counted), 'webhooks meet the stored pauses, delivery id and findings');
 }
 
-async function upgrade({ version, image, seeds, settings, adds }, candidateImage) {
+async function upgrade({ version, image, seeds, adds, ...baseline }, candidateImage) {
   console.log(`\nUpgrade from ${version} to ${candidateImage}`);
   const newest = newestMigration(readdirSync(migrations));
+  const makeKey = () => randomBytes(32).toString('base64');
+  const settings = withGeneratedKeys(baseline.settings, makeKey);
   const installation = new Installation();
   const interrupted = () => {
     installation.close(false);
@@ -333,14 +344,11 @@ async function upgrade({ version, image, seeds, settings, adds }, candidateImage
     expectNone(oldAnswer.total === 3 ? [] : [`it lists ${oldAnswer.total} reviews, not 3`], `the dashboard of ${version} serves the seeded rows`);
     installation.stop(old);
 
-    const refused = installation.startBot('refused', candidateImage, settings);
-    for (const deadline = Date.now() + START_TIMEOUT_MS; installation.exitCode(refused) === null && Date.now() < deadline;) await sleep(500);
-    expectNone(refusalProblems(installation.exitCode(refused), installation.logs(refused), Object.keys(adds)),
-      `with the settings of ${version} the candidate refuses to start and names ${Object.keys(adds).join(' and ')}`);
-    console.log(`  note: the refused start left the schema at version ${installation.history().at(-1).version}`);
+    const needed = Object.keys(adds).join(' and ');
+    expectNone(await oldSettingsProblems(adds, () => installation.attempt('refused', candidateImage, settings)),
+      needed ? `with the settings of ${version} the candidate refuses to start and names ${needed}` : 'no setting to add, so no start to refuse');
 
-    const added = Object.fromEntries(Object.entries(adds).map(([name, value]) => [name, value === GENERATED_KEY ? randomBytes(32).toString('base64') : value]));
-    const candidate = installation.startBot('candidate', candidateImage, { ...settings, ...added });
+    const candidate = installation.startBot('candidate', candidateImage, { ...settings, ...withGeneratedKeys(adds, makeKey) });
     const address = await installation.ready(candidate);
     console.log('  ok: the candidate is ready');
     expectNone(historyProblems(history, installation.history(), newest), `Flyway is at version ${newest}, the newest migration`);

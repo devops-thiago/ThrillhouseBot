@@ -1,4 +1,6 @@
-// What the upgrade test judges, apart from Docker: each function returns the problems it found.
+// What the upgrade test judges, apart from Docker: a function named `...Problems` returns what it found.
+
+import { GENERATED_KEY } from './baselines.mjs';
 
 /** The version of the newest migration among the file names of the migration directory. */
 export function newestMigration(names) {
@@ -74,6 +76,21 @@ export function refusalProblems(exitCode, log, names) {
   const cause = [...log.matchAll(/^Caused by: (.+)$/gm)].at(-1)?.[1];
   return missing.length > 0 && cause ? [...missing, `it stopped over ${cause}`] : missing;
 }
+
+/**
+ * Tries the candidate with the old release's settings and checks that it refuses to start over each
+ * setting in `adds`. `start` starts it and answers `{ exitCode, log }`. With nothing in `adds` the
+ * old settings are enough, so there is no refusal to look for and nothing is started.
+ */
+export async function oldSettingsProblems(adds, start) {
+  if (Object.keys(adds).length === 0) return [];
+  const { exitCode, log } = await start();
+  return refusalProblems(exitCode, log, Object.keys(adds));
+}
+
+/** `settings` with a key from `makeKey` in place of each GENERATED_KEY. */
+export const withGeneratedKeys = (settings, makeKey) =>
+  Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, value === GENERATED_KEY ? makeKey() : value]));
 
 /** Checks that `after` says everything `before` said: added fields are fine, lost ones are not. */
 export function keptProblems(before, after, path = '') {
