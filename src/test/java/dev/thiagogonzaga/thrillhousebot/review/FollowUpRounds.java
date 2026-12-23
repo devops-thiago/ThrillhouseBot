@@ -573,6 +573,11 @@ final class FollowUpRounds {
     conversation.clear();
   }
 
+  /** The review threads as a round sees them once every reply on them was deleted. */
+  void forgetReplies() {
+    comments.removeIf(comment -> comment.inReplyToId() != null);
+  }
+
   /** How many threads the bot has opened on {@code file}. */
   long threadsOn(String file) {
     return comments.stream()

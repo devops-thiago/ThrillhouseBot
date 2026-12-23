@@ -138,10 +138,11 @@ Check these before you upgrade an existing installation:
   the review could approve with the code unchanged. The same happened to a finding raised again in
   the review that closed the earlier copy: the model called an older one resolved, or its suggested
   fix was in the diff. A detection of the security scan was dropped the same way. A repeat is now
-  dropped only when the review counts the defect as open or a maintainer answered it. A decline of
-  the item, or of the thread that replaced it, keeps the repeat out; so does
-  `@thrillhousebot resolved` until a file of either changes. The repeat is then posted in the same
-  review, not in the one after.
+  dropped only when the review counts the defect as open or a maintainer answered it, on the item or
+  on the thread that replaced it. A decline holds at any severity for the finding itself, and for
+  the other copy unless that one is a thread rated higher. `@thrillhousebot resolved` holds until a
+  file of either changes. A plain reply on a thread that is closed by now holds only when a review
+  recorded it as a decline.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of

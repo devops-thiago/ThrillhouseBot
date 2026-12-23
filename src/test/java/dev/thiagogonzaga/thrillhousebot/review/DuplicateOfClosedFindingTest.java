@@ -17,7 +17,9 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
@@ -27,6 +29,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -365,6 +368,18 @@ class DuplicateOfClosedFindingTest {
     }
   }
 
+  /** An item without a thread cannot block, so the grade of the declined thread does not matter. */
+  @Test
+  void aDeclinedThreadKeepsOutTheItemItReplacedThoughTheItemIsRatedHigher() {
+    var lower = THREAD.toBuilder().risk("low").build();
+    raises(ITEM);
+    raises(lower);
+    say("declined", lower);
+    fixes(FILE, lower);
+
+    assertStaysOut(raises(ITEM));
+  }
+
   /** The item's own clear covers it like a decline, while its file is as it was. */
   @Test
   void aClearedItemStaysOutOnceItsThreadOnAnotherFileIsFixedUntilItsOwnFileChanges() {
@@ -544,6 +559,253 @@ class DuplicateOfClosedFindingTest {
         raises(THREAD).findings().stream()
             .map(f -> OpenSetInvariants.key(f.file(), f.line(), f.title()))
             .toList());
+  }
+
+  /** Two defects, and the one thread that reports both and replaces the two items. */
+  private static final ReviewResponse.Finding PAGES =
+      page("low", "src/Main.java", "syncSensors drops the last page");
+
+  private static final ReviewResponse.Finding ROWS =
+      page("low", "src/Third.java", "parseSensors drops the last row");
+  private static final ReviewResponse.Finding BOTH =
+      page("high", CLIENT, "syncSensors and parseSensors drop the last page and row");
+
+  @Test
+  void theTwoDefectsAreEachTheThreadsAndNotOneAnother() {
+    assertTrue(DefectIdentity.sameDefect(PAGES, BOTH));
+    assertTrue(DefectIdentity.sameDefect(ROWS, BOTH));
+    assertFalse(DefectIdentity.sameDefect(PAGES, ROWS));
+  }
+
+  /** Two items an older round left open, those of {@code answered} answered, then their thread. */
+  private void oneThreadReplacesBoth(String directive, ReviewResponse.Finding... answered) {
+    showThePages();
+    raises(PAGES, ROWS);
+    raises(OTHER);
+    for (var item : answered) {
+      say(directive, item);
+    }
+    raises(BOTH);
+  }
+
+  private static void assertCountsBesideOther(ReviewResult round, ReviewResponse.Finding finding) {
+    assertEquals(
+        Set.of(key(finding), key(OTHER)),
+        OpenSetInvariants.openSet(round, BlockingStrictness.BALANCED).keySet());
+  }
+
+  /** The maintainer answered one of the two defects the thread reported: the other is open. */
+  @ParameterizedTest
+  @ValueSource(strings = {"declined", "resolved"})
+  void anAnswerToOneItemSettlesNothingForTheOtherTheSameThreadReplaced(String directive) {
+    oneThreadReplacesBoth(directive, ROWS);
+    fixes(CLIENT, BOTH);
+
+    assertCounts(raises(ROWS), OTHER);
+    assertCountsBesideOther(raises(PAGES), PAGES);
+    assertCountsBesideOther(raises(PAGES), PAGES);
+  }
+
+  /** The repeat is of the thread, in the round that closes it: both its items count. */
+  @ParameterizedTest
+  @CsvSource({"declined, true", "declined, false", "resolved, false"})
+  void aThreadRaisedAgainIsSettledOnlyWhenBothItemsItReplacedWereAnswered(
+      String directive, boolean both) {
+    oneThreadReplacesBoth(
+        directive,
+        both ? new ReviewResponse.Finding[] {ROWS, PAGES} : new ReviewResponse.Finding[] {ROWS});
+    pr.push(CLIENT);
+    modelReports("resolved", BOTH);
+
+    var again = raises(BOTH);
+
+    if (both) {
+      assertCounts(again, OTHER);
+    } else {
+      assertCountsBesideOther(again, BOTH);
+    }
+  }
+
+  /** The item answered is not the one raised, though the thread both match is closing. */
+  @Test
+  void anItemRaisedAgainInTheRoundItsThreadClosesIsNotSettledByTheOtherItem() {
+    oneThreadReplacesBoth("declined", ROWS);
+    pr.push(CLIENT);
+    modelReports("resolved", BOTH);
+
+    assertCountsBesideOther(raises(PAGES), PAGES);
+  }
+
+  /** The thread replaced only the answered item; the one raised was never seen before. */
+  @Test
+  void anItemRaisedForTheFirstTimeIsNotSettledByTheAnswerToWhatItsThreadReplaced() {
+    showThePages();
+    raises(ROWS);
+    raises(OTHER);
+    say("declined", ROWS);
+    raises(BOTH);
+    pr.push(CLIENT);
+    modelReports("resolved", BOTH);
+
+    assertCountsBesideOther(raises(PAGES), PAGES);
+  }
+
+  /** Two threads of one defect close at once: the one declined stays out under its own name. */
+  @Test
+  void aDeclinedFindingStaysOutThoughItAlsoRepeatsOneNobodyAnswered() {
+    var twin = THREAD.toBuilder().line(20).risk("high").build();
+    raises(THREAD, twin);
+    say("declined", THREAD);
+    pr.push(FILE);
+    modelReports("resolved", THREAD, twin);
+
+    assertStaysOut(raises(THREAD));
+  }
+
+  /** The item raised is the one answered, and the thread it also matches is closing. */
+  @Test
+  void anAnsweredItemRaisedAgainInTheRoundItsThreadClosesStaysOut() {
+    oneThreadReplacesBoth("declined", ROWS);
+    pr.push(CLIENT);
+    modelReports("resolved", BOTH);
+
+    assertCounts(raises(ROWS), OTHER);
+  }
+
+  /** One item that repeats both defects at once is left out only when both were answered. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anItemThatRepeatsBothDefectsNeedsAnAnswerToBoth(boolean both) {
+    oneThreadReplacesBoth(
+        "declined",
+        both ? new ReviewResponse.Finding[] {ROWS, PAGES} : new ReviewResponse.Finding[] {ROWS});
+    fixes(CLIENT, BOTH);
+    var listed = BOTH.toBuilder().confidence("low").build();
+
+    var again = raises(listed);
+
+    if (both) {
+      assertCounts(again, OTHER);
+    } else {
+      assertCountsBesideOther(again, listed);
+    }
+  }
+
+  /** The thread's code is gone, so a later round closes it as superseded. */
+  private void theThreadsCodeLeaves() {
+    pr.push(CLIENT);
+    pr.patches.put(CLIENT, "@@ -0,0 +3,1 @@\n+syncAll();");
+  }
+
+  /** The decline written on the thread that replaced the item outlives that thread. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anItemStaysOutWhenItsThreadWasDeclinedByDirectiveAndThenSuperseded(boolean together) {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    raises(OTHER);
+    pr.reply(PAGE_THREAD, "@thrillhousebot declined\nIntended.\nsrc/Page.java:9 reads the rest.");
+    if (!together) {
+      raises();
+    }
+    theThreadsCodeLeaves();
+    raises();
+
+    assertCounts(raises(PAGE_ITEM), OTHER);
+    assertCounts(raises(PAGE_ITEM), OTHER);
+  }
+
+  /** A directive on the thread that names another finding declines that one. */
+  @Test
+  void aDeclineOnTheThreadThatNamesAnotherFindingSettlesNothing() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "@thrillhousebot declined src/Page.java:9\nIntended there.");
+    theThreadsCodeLeaves();
+    raises();
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /** A plain reply counts once a round recorded the decline, whatever a later one records. */
+  @Test
+  void anItemStaysOutWhenItsThreadsDeclineWasRecordedAndTheThreadThenSuperseded() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "This is intended, we will not change it.");
+    modelReports("justified");
+    raises();
+    modelStopsResolving();
+    theThreadsCodeLeaves();
+    raises();
+
+    assertStaysOut(raises(PAGE_ITEM));
+  }
+
+  /** The known limit: nothing says whether a reply no round recorded declined the finding. */
+  @Test
+  void anItemIsCountedWhenItsThreadsPlainReplyWasNeverRecorded() {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "This is intended, we will not change it.");
+    theThreadsCodeLeaves();
+    raises();
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /**
+   * The model called a cleared thread justified, and that is what is stored: a clear all the same,
+   * which covers the item until its file changes.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aThreadRecordedJustifiedAfterAClearCoversTheItemOnlyWhileItsFileIsUnchanged(
+      boolean theReplyStands) {
+    showThePages();
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "@thrillhousebot resolved");
+    modelReports("justified");
+    raises();
+    modelStopsResolving();
+    if (!theReplyStands) {
+      pr.forgetReplies();
+    }
+
+    assertStaysOut(raises(PAGE_ITEM));
+    pr.push(PAGE_ITEM.file());
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /** The same finding, only rated higher, in the round its suggested fix lands: it was declined. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aDeclinedFindingReRatedInTheRoundItsFixLandsStaysOut(boolean older) {
+    raises(fixable(THREAD));
+    if (older) {
+      raises(OTHER);
+    }
+    say("declined", THREAD);
+    theFixLands();
+    if (!older) {
+      modelReports("resolved", THREAD);
+    }
+    var higher = THREAD.toBuilder().risk("high").build();
+
+    var again = raises(higher);
+
+    assertEquals(List.of(), again.findings());
+    if (older) {
+      modelStopsResolving();
+      assertEquals(List.of(), raises(higher).findings());
+      assertEquals(List.of(), raises(higher).findings());
+      assertCounts(raises(higher), OTHER);
+    }
   }
 
   /** An answer to a thread that covered the code it was given for, and only that code. */

@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -1947,6 +1948,23 @@ class SecurityScanTest {
           "resolved".equals(status) ? List.of(raised) : List.of(),
           s.merge(answer, ctx, BOT).findings(),
           status);
+      var declined =
+          ctx.toBuilder()
+              .conversationComments(
+                  List.of(
+                      IssueComments.of(
+                          200L,
+                          "@thrillhousebot declined "
+                              + raised.file()
+                              + ":"
+                              + raised.line()
+                              + " — "
+                              + raised.title(),
+                          new GitHubReviewClient.ReviewResponse.User("maintainer"),
+                          "OWNER",
+                          "2026-01-02T00:00:00Z")))
+              .build();
+      assertEquals(List.of(), s.merge(answer, declined, BOT).findings(), status + ", declined");
     }
   }
 
