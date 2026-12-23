@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -129,6 +130,12 @@ class RandomRoundHistoryTest {
 
     /** Those a round reported declined: the model may still call one of them unresolved later. */
     private final Set<String> declined = new HashSet<>();
+
+    /**
+     * Those whose decline the round being run weighed for a finding it was not asked about: weighed
+     * anew every round, so the stored rounds hold the finding open.
+     */
+    private final Set<String> weighedAnew = new HashSet<>();
 
     /** The findings whose newest thread a maintainer answered. */
     private final Set<String> answered = new HashSet<>();
@@ -517,6 +524,7 @@ class RandomRoundHistoryTest {
       counted.remove(NO_FILE);
       var closed = new HashSet<String>();
       var replaced = new HashSet<String>();
+      weighedAnew.clear();
       for (var status : result.previousStatuses()) {
         var finding = subjectOf(status);
         if (finding.file() == null) {
@@ -529,6 +537,9 @@ class RandomRoundHistoryTest {
           closed.add(key(finding));
           if (FindingLedger.JUSTIFIED.equals(status.status())) {
             declined.add(key(finding));
+            if (status.fromEarlierRound()) {
+              weighedAnew.add(key(finding));
+            }
           }
         }
       }
@@ -617,7 +628,8 @@ class RandomRoundHistoryTest {
             .filter(clearedSinceRaised::contains)
             .filter(key -> knownRaisedOn.get(key).equals(contentOf(key)))
             .forEach(key -> clearedOn.put(key, contentOf(key)));
-        storedOpen.removeAll(closed);
+        storedOpen.removeAll(
+            closed.stream().filter(key -> !weighedAnew.contains(key)).collect(Collectors.toSet()));
       }
       for (var key : raised) {
         if (!lost.contains(Loss.RESPONSE)) {
