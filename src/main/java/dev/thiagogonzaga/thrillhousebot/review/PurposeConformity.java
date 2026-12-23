@@ -112,27 +112,26 @@ import java.util.stream.Stream;
  * explicar", "para cobrir"), or a preposition contraction and "forma", "jeito", "modo" or "maneira"
  * running straight into the cut "como" ("na forma como", "desse jeito como", "da mesma forma como")
  * drops the sentence instead; after a bare article the noun is a direct object and stands
- * ("Implementa o modo"). An English cut drops the sentence in the same way when it would leave a
- * subject and a verb with no object ("It explains"), or a comparison running straight into the cut
- * "as" or "like" ("the same way as"), and keeps it when a negation governs that stub ({@link
- * EnglishStubs}, #1862). A partitive before a generic head claims nothing whole and stays ("none
- * of", "two of", "the majority of", "nearly all of the features"), unless its quantifier covers the
- * whole list ("all of", "each of", "both of", "every one of", "the rest of") with no "not",
- * "nearly" or "almost" before it; the same softeners, and Portuguese "quase", "nem" and "não",
- * before "all", "todos" or "todas" keep the sentence too. Free-relative claims such as "what was
- * asked in issue #N" and "everything the issue requires" are cut. A capitalized one-letter label
- * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
- * description} name a source only immediately after {@code the} or {@code its}; otherwise the
- * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
- * own, so the sentence goes. When the first sentence goes, "What this PR does" opens with a lead
- * computed from the changed files ({@link PurposeLead}), also when no sentence is left (#1844).
- * Nothing else in the summary is touched: findings, gaps and file summaries are carried through as
- * they were.
+ * ("Implementa o modo"). Facts that end on an English stub ({@link EnglishStubs}) are not posted
+ * either: the sentence goes when it says nothing else, and otherwise stays with its claim (#1862).
+ * A degree word before "as" or "like" ("just as", "exactly as") is cut with it. A partitive before
+ * a generic head claims nothing whole and stays ("none of", "two of", "the majority of", "nearly
+ * all of the features"), unless its quantifier covers the whole list ("all of", "each of", "both
+ * of", "every one of", "the rest of") with no "not", "nearly" or "almost" before it; the same
+ * softeners, and Portuguese "quase", "nem" and "não", before "all", "todos" or "todas" keep the
+ * sentence too. Free-relative claims such as "what was asked in issue #N" and "everything the issue
+ * requires" are cut. A capitalized one-letter label such as "module A" is not a dangling article.
+ * Bare {@code body}, {@code title} and {@code description} name a source only immediately after
+ * {@code the} or {@code its}; otherwise the source needs PR or issue context. Facts holding an
+ * unclosed parenthesis do not stand on their own, so the sentence goes. When the first sentence
+ * goes, "What this PR does" opens with a lead computed from the changed files ({@link
+ * PurposeLead}), also when no sentence is left (#1844). Nothing else in the summary is touched:
+ * findings, gaps and file summaries are carried through as they were.
  */
 final class PurposeConformity {
 
   private static final String SPACE_CLASS = "[\\s\\p{Zs}]";
-  private static final String SPACE = SPACE_CLASS + "++";
+  static final String SPACE = SPACE_CLASS + "++";
 
   /** The pull request's own text a claim may credit, with an optional possessive. */
   private static final String PR_SOURCE =
@@ -298,9 +297,18 @@ final class PurposeConformity {
           Pattern.compile("\\(" + OPTIONAL_SPACE),
           Pattern.compile(AFTER_SPACE + "but" + SPACE, Pattern.CASE_INSENSITIVE));
 
+  /** A degree word that belongs to the "as" or "like" after it: "just as", "exactly like". */
+  private static final Pattern LEAD_DEGREE =
+      Pattern.compile("(?:just|exactly|precisely)" + SPACE, Pattern.CASE_INSENSITIVE);
+
+  /** An "as" or "like" that opens a clause, with its degree word. */
+  private static final Pattern AS_LIKE_LEAD =
+      Pattern.compile(
+          "(?:" + LEAD_DEGREE.pattern() + ")?+(?:as|like)" + SPACE, Pattern.CASE_INSENSITIVE);
+
   /** In an English review, the "as" or "like" that opens a clause anywhere before the claim. */
   private static final Pattern AS_LIKE_BREAK =
-      Pattern.compile(AFTER_SPACE + "(?:as|like)" + SPACE, Pattern.CASE_INSENSITIVE);
+      Pattern.compile(AFTER_SPACE + AS_LIKE_LEAD.pattern(), Pattern.CASE_INSENSITIVE);
 
   /** A word that leads into a claim: "as", "like", or in Portuguese "como" and "conforme". */
   private static final Pattern LEAD_WORD =
@@ -314,7 +322,7 @@ final class PurposeConformity {
    */
   private static final Pattern PORTUGUESE_LEAD =
       Pattern.compile(
-          "(?<![\\p{L}\\p{N}_])(?:(?:tal|bem|assim|exatamente|justamente)"
+          "(?<![\\p{L}\\p{N}_])(?:(?:tal|bem|assim|exatamente|justamente|just|exactly|precisely)"
               + SPACE
               + ")?(?:as|like|como|conforme)"
               + SPACE
@@ -409,8 +417,6 @@ final class PurposeConformity {
               + ")[*_]{0,3}+"
               + SPACE
               + "(?:(?:always|sempre)"
-              + SPACE
-              + ")?(?:exactly"
               + SPACE
               + ")?"
               + PORTUGUESE_LEAD.pattern(),
@@ -517,6 +523,9 @@ final class PurposeConformity {
 
   /** Punctuation the facts before a claim may end with, which the cut leaves out. */
   private static final Pattern TRAILING_BREAK = Pattern.compile("[,;:—–\\s\\p{Zs}-]++\\z");
+
+  /** The number of a list item, which the sentence split leaves on its own: "2.". */
+  private static final Pattern LIST_NUMBER = Pattern.compile("\\d{1,3}+\\.");
 
   /** A letter, without which the text before a claim states nothing. */
   private static final Pattern LETTER = Pattern.compile("\\p{L}");
@@ -627,10 +636,6 @@ final class PurposeConformity {
               + SPACE
               + "to)\\b");
 
-  /** An "and" that may start a second verb, out of reach of a negation before it. */
-  private static final Pattern COORDINATOR =
-      Pattern.compile(AFTER_SPACE + "and" + SPACE, Pattern.CASE_INSENSITIVE);
-
   /** One line break of any kind, a CRLF counted once. */
   private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
@@ -687,7 +692,8 @@ final class PurposeConformity {
     var previous = -1;
     for (int at = 0; at < sentences.size(); at++) {
       var sentence = sentences.get(at);
-      var screened = screened(sentence, language);
+      var screened =
+          numbersCutSentence(sentences, at, language) ? null : screened(sentence, language);
       if (screened == null) {
         log("cut purpose sentence", at, sentences.size());
         cut = true;
@@ -710,6 +716,13 @@ final class PurposeConformity {
     var lead = purpose.substring(0, purpose.length() - purpose.stripLeading().length());
     var tail = purpose.substring(purpose.stripTrailing().length());
     return new Screened(lead + kept + tail, true, leadCut);
+  }
+
+  /** Whether the sentence at {@code at} is only the list number of one that goes. */
+  private static boolean numbersCutSentence(List<String> sentences, int at, String language) {
+    return at + 1 < sentences.size()
+        && LIST_NUMBER.matcher(sentences.get(at)).matches()
+        && screened(sentences.get(at + 1), language) == null;
   }
 
   /**
@@ -744,6 +757,21 @@ final class PurposeConformity {
           ? null
           : sentence;
     }
+    return withoutClaim(sentence, masked, claim, clauseStart, generic, language);
+  }
+
+  /**
+   * {@code sentence} up to the clause at {@code clauseStart} that holds {@code claim}, with its
+   * closing mark; {@code null} when those facts do not stand, and {@code sentence} itself when they
+   * would be a stub that may say something else.
+   */
+  private static String withoutClaim(
+      String sentence,
+      String masked,
+      Claim claim,
+      int clauseStart,
+      boolean generic,
+      String language) {
     var factsEnd = clauseStart;
     if (!generic
         && hasRestrictiveNounPhrase(sentence.substring(clauseStart, claim.start()), language)) {
@@ -754,12 +782,26 @@ final class PurposeConformity {
     if (!stands(facts)
         || isFragment(
             facts, language, runsInto(PORTUGUESE_COMO_LEAD, masked, factsEnd, clauseStart))
-        || EnglishStubs.isStub(
-            codeSpansAsNounTokens(facts), runsInto(LEAD_WORD, masked, factsEnd, clauseStart))
         || hasNonRestrictiveClaim(masked.substring(0, factsEnd), language)) {
       return null;
     }
+    var nouns = codeSpansAsNounTokens(facts);
+    if (leavesStub(masked, nouns, clauseStart, language)) {
+      return negates(nouns, language) || !EnglishStubs.isWhole(nouns) ? sentence : null;
+    }
     return facts + terminal(sentence.substring(claim.end()), facts);
+  }
+
+  /**
+   * Whether a cut that keeps {@code facts} posts an English stub ({@link EnglishStubs}), or a
+   * denial of its own: "It does not cap the fee just as the issue asks".
+   */
+  private static boolean leavesStub(String masked, String facts, int clauseStart, String language) {
+    var end = facts.length();
+    return EnglishStubs.endStub(
+            facts, runsInto(AS_LIKE_LEAD, masked, end, clauseStart), end > clauseStart)
+        || (LEAD_DEGREE.matcher(masked).region(clauseStart, masked.length()).lookingAt()
+            && negates(facts, language));
   }
 
   /**
@@ -813,7 +855,7 @@ final class PurposeConformity {
     var upToLead = codeSpansAsNounTokens(sentence).substring(0, leadEnd(masked, claim));
     var softened = SOFTENED_LEAD.matcher(upToLead);
     return (softened.find() && !claimsWhole(masked.substring(0, softened.start()), language))
-        || claimNegated(masked, upToLead, claim, clauseStart, language)
+        || claimNegated(masked, claim, clauseStart, language)
         || statesDifference(sentence, masked, upToLead.length(), false, language);
   }
 
@@ -846,12 +888,10 @@ final class PurposeConformity {
    * English review a claim led by "as" or "like" is negated only by what stands right before that
    * word; in a pt-BR review a negation anywhere in the clause before the lead governs it, even
    * across an "e" or "mas" that coordinates a second verb (a known difference from English, which
-   * cuts there: keeping a claim is safer than posting a denial the author never wrote). {@code
-   * nouns} is {@code masked} with its code spans read as nouns, for the English stubs a negation
-   * may govern ({@link #deniesStub}).
+   * cuts there: keeping a claim is safer than posting a denial the author never wrote).
    */
   private static boolean claimNegated(
-      String masked, String nouns, Claim claim, int clauseStart, String language) {
+      String masked, Claim claim, int clauseStart, String language) {
     var leadAt = asIntroducing(masked, claim, clauseStart, language);
     if (leadAt < 0) {
       return negates(masked.substring(Math.max(0, clauseStart), claim.start()), language);
@@ -861,22 +901,7 @@ final class PurposeConformity {
     if (ReviewLanguage.isPortuguese(language)) {
       return negates(clause, language);
     }
-    return endsWithMatch(AS_LEAD_NEGATION, clause)
-        || endsWithMatch(PREPOSITIONAL_NEGATION, clause)
-        || deniesStub(nouns.substring(0, leadAt));
-  }
-
-  /**
-   * Whether {@code facts}, which run into an "as" or "like", are a stub ({@link EnglishStubs}) with
-   * a negation in the clause they end on. With no object or manner of its own to negate, it denies
-   * the claim: "It does not explain as the issue describes". A negation before the last "and"
-   * belongs to an earlier verb.
-   */
-  private static boolean deniesStub(String facts) {
-    var end = facts.length();
-    var from = Math.max(breakBefore(facts, end), lastStart(COORDINATOR, facts, end));
-    return NEGATION.matcher(facts.substring(Math.max(0, from))).find()
-        && EnglishStubs.isStub(facts, true);
+    return endsWithMatch(AS_LEAD_NEGATION, clause) || endsWithMatch(PREPOSITIONAL_NEGATION, clause);
   }
 
   /**
@@ -1185,12 +1210,11 @@ final class PurposeConformity {
   }
 
   /**
-   * Whether {@code facts} are no sentence in any language or in Portuguese ({@link EnglishStubs}
-   * reads the English ones), though they {@link #stands stand}: a lone word ("Implementa"); in a
-   * pt-BR review, "para" and one of {@link #PORTUGUESE_DANGLING_INFINITIVES} ("… para explicar");
-   * or, when {@code beforeComo} (the facts run straight into the cut "como"), a preposition
-   * contraction and a comparison noun, the antecedent of that "como" ("… na forma", "… da mesma
-   * forma").
+   * Whether {@code facts} are no sentence though they {@link #stands stand}: a lone word
+   * ("Implementa"); in a pt-BR review, "para" and one of {@link #PORTUGUESE_DANGLING_INFINITIVES}
+   * ("… para explicar"); or, when {@code beforeComo} (the facts run straight into the cut "como"),
+   * a preposition contraction and a comparison noun, the antecedent of that "como" ("… na forma",
+   * "… da mesma forma").
    */
   private static boolean isFragment(String facts, String language, boolean beforeComo) {
     var nouns = Normalizer.normalize(codeSpansAsNounTokens(facts), Normalizer.Form.NFC);
@@ -1220,8 +1244,7 @@ final class PurposeConformity {
 
   /**
    * Whether the facts ending at {@code factsEnd} run straight into a {@code lead} that opens the
-   * cut clause at {@code clauseStart}, with no punctuation between: "na forma como a issue pede",
-   * "the same way as the issue asks".
+   * cut clause at {@code clauseStart}, with no punctuation between: "na forma como a issue pede".
    */
   private static boolean runsInto(Pattern lead, String masked, int factsEnd, int clauseStart) {
     return factsEnd <= clauseStart
@@ -1280,8 +1303,7 @@ final class PurposeConformity {
     }
     var opensWithAs =
         clauseStart >= 0
-            && (sentence.regionMatches(true, clauseStart, "as", 0, 2)
-                || sentence.regionMatches(true, clauseStart, "like", 0, 4));
+            && AS_LIKE_LEAD.matcher(sentence).region(clauseStart, sentence.length()).lookingAt();
     return opensWithAs ? clauseStart : -1;
   }
 
