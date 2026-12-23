@@ -43,8 +43,9 @@ final class EnglishStubs {
           Pattern.CASE_INSENSITIVE);
 
   /**
-   * The change and a bare verb or two, or a verb and "the same way" running into the claim. After a
-   * noun the verb ends in "-s", so "The change log" is none; "IT" is no pronoun.
+   * The change and a bare verb or two, or a verb, at most an article and one word, and "the same
+   * way" running into the claim. After a noun the verb ends in "-s", so "The change log" is none;
+   * "IT" is no pronoun.
    */
   private static final Pattern STUB =
       Pattern.compile(
@@ -56,7 +57,7 @@ final class EnglishStubs {
               + SPACE
               + ADVERBS
               + "(?:(?<=will[\\s\\p{Zs}])\\p{L}++|\\p{L}++(?<=s)))"
-              + "(?: and \\p{L}++|(?: (?:the|an?))?(?: ".replace(" ", SPACE)
+              + "(?: and \\p{L}++|(?: (?:the|an?) ".replace(" ", SPACE)
               + WORD
               + ")?(?: in)? the same (?:way|manner)\\z(?= ))?\\z".replace(" ", SPACE));
 
@@ -81,7 +82,7 @@ final class EnglishStubs {
 
   /** Plain words and one closing mark: no markup, quote or bracket a dropped sentence breaks. */
   private static final Pattern PLAIN =
-      Pattern.compile("\\p{L}[\\p{L}\\p{N}\\s\\p{Zs},#/'’—–-]*+[.!?]?");
+      Pattern.compile("\\p{L}[\\p{L}\\p{N}\\s\\p{Zs},#'’—–-]*+[.!?]?");
 
   /** A list number, which would be left alone without the sentence after it. */
   private static final Pattern NUMBERED = Pattern.compile("\\d\\.\\W*+\\z");
@@ -100,12 +101,15 @@ final class EnglishStubs {
     var end = sentence.startsWith(cut) ? cut.length() : cut.length() - 1;
     var facts = ContrastMarkers.EMPHASIS.matcher(sentence.substring(0, end)).replaceAll("");
     var claim = sentence.substring(end);
-    if (DEGREE_LEAD.matcher(sentence).find() || denied(facts, claim, language)) {
+    if (DEGREE_LEAD.matcher(facts + claim).find() || denied(facts, claim, language)) {
       return sentence;
     }
     var stub = ending(STUB, facts, claim);
     if (stub.find()) {
-      var whole = stub.start() == 0 && PLAIN.matcher(sentence).matches();
+      var whole =
+          stub.start() == 0
+              && AS_CLAIM.matcher(claim).lookingAt()
+              && PLAIN.matcher(sentence).matches();
       return whole && !NUMBERED.matcher(before).find() ? null : sentence;
     }
     return ending(COMPARISON, facts, claim).find() ? sentence : cut;
