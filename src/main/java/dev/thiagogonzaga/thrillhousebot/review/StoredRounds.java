@@ -44,8 +44,7 @@ final class StoredRounds {
 
   private final List<ReviewResponse> rounds = new ArrayList<>();
   private final List<Long> ids = new ArrayList<>();
-  private final List<GitHubReviewClient.PullRequestComment> comments;
-  private final BotIdentity bot;
+  private final FollowUpAnalyzer.PostedThreads posted;
   private final Map<String, At<ReviewResponse.Finding>> copies = new HashMap<>();
   private final Map<String, At<String>> closes = new HashMap<>();
 
@@ -61,8 +60,7 @@ final class StoredRounds {
       List<Long> ids,
       List<GitHubReviewClient.PullRequestComment> comments,
       BotIdentity bot) {
-    this.comments = comments;
-    this.bot = bot;
+    this.posted = new FollowUpAnalyzer.PostedThreads(comments, bot);
     for (var i = 0; i < rounds.size(); i++) {
       if (rounds.get(i).unrecordedFindings().isEmpty()) {
         this.rounds.add(rounds.get(i));
@@ -218,6 +216,6 @@ final class StoredRounds {
   }
 
   private boolean isReplaced(ReviewResponse.Finding finding, List<ReviewResponse> later) {
-    return FollowUpAnalyzer.isReplacedIn(later, finding, comments, bot);
+    return FollowUpAnalyzer.isReplacedIn(later, finding, posted);
   }
 }

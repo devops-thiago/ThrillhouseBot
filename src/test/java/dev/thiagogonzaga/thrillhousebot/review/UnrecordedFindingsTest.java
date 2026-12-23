@@ -20,12 +20,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.AbstractList;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -239,6 +244,64 @@ class UnrecordedFindingsTest {
     var unrecorded = UnrecordedFindings.of(List.of(noFile), stored(List.of()));
     assertEquals(List.of(), unrecorded.rounds());
     assertTrue(unrecorded.unplaced());
+  }
+
+  /** A list that counts how often an entry is read, however it is walked. */
+  private static final class CountedReads extends AbstractList<PullRequestComment> {
+    private final List<PullRequestComment> comments;
+    private int reads;
+
+    CountedReads(List<PullRequestComment> comments) {
+      this.comments = comments;
+    }
+
+    @Override
+    public PullRequestComment get(int index) {
+      reads++;
+      return comments.get(index);
+    }
+
+    @Override
+    public int size() {
+      return comments.size();
+    }
+  }
+
+  /** The comments are read once, not once for each open double-check item (#1437). */
+  @Test
+  void theCommentsAreReadOnceHoweverManyItemsAreOpen() {
+    var items =
+        IntStream.range(0, 50)
+            .mapToObj(
+                i ->
+                    finding("src/A.java", "Item " + i).toBuilder()
+                        .risk("medium")
+                        .confidence("low")
+                        .build())
+            .toList();
+    var threads = new ArrayList<PullRequestComment>();
+    for (var i = 0; i < 40; i++) {
+      threads.add(
+          PullRequestComment.builder(i)
+              .path("src/A.java")
+              .body(SuggestionFormatter.findingMarker(1, "src/A.java", i, "Thread " + i))
+              .user(new User("thrillhousebot[bot]"))
+              .build());
+    }
+    var comments = new CountedReads(threads);
+    var stored =
+        new StoredRounds(
+            List.of(raising(LEAK), raising(items.toArray(ReviewResponse.Finding[]::new))),
+            List.of(2L, 1L),
+            comments,
+            BOT);
+
+    for (var item : items) {
+      assertTrue(stored.count(row(item, 1L)));
+      assertTrue(stored.unwritten(row(item, 1L)).isEmpty());
+    }
+
+    assertEquals(threads.size(), comments.reads);
   }
 
   /** A round handed on this way is no stored round. */

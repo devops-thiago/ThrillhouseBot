@@ -4813,7 +4813,7 @@ public class FollowUpAnalyzer {
   }
 
   /** The bot's threads on the pull request, with the keys their markers carry read once. */
-  private static final class PostedThreads {
+  static final class PostedThreads {
 
     private final List<GitHubReviewClient.PullRequestComment> inlineComments;
     private final BotIdentity botIdentity;
@@ -4993,19 +4993,12 @@ public class FollowUpAnalyzer {
    * item out of the open set of every round after them ({@link #withoutReplacedByLaterRounds}).
    *
    * @param later the stored rounds after the one that opened {@code prior}, newest first
+   * @param posted the bot's threads, read once for every item asked about
    */
   static boolean isReplacedIn(
-      List<ReviewResponse> later,
-      ReviewResponse.Finding prior,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      BotIdentity botIdentity) {
+      List<ReviewResponse> later, ReviewResponse.Finding prior, PostedThreads posted) {
     return isListedOnly(prior)
-        && laterReplacement(
-                toChronological(later),
-                -1,
-                prior,
-                new PostedThreads(inlineComments, botIdentity)::holds)
-            .isPresent();
+        && laterReplacement(toChronological(later), -1, prior, posted::holds).isPresent();
   }
 
   /** The first finding of a stored round after {@code round} that replaces {@code prior}. */
