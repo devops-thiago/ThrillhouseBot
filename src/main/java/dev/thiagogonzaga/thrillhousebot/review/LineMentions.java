@@ -1,5 +1,6 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -12,7 +13,9 @@ import java.util.regex.Pattern;
  * <p>Only mentions of the finding's own file at exactly the old line are rewritten: the bare file
  * name, the full path or a tail of it, or an absolute path ending in it, followed by {@code :line}
  * and no further digit, range or list ({@code 42-50}, {@code 42..50}, {@code 42,44}, {@code 42 to
- * 50}). Mentions of other files and of ranges are left alone.
+ * 50}). Mentions of other files and of ranges are left alone, and so is a mention of the old line
+ * whose clause quotes the code that is on it ({@link QuotedLineClauses}, #1706): the model can cite
+ * the line where a defect shows and quote another one for the fix.
  */
 final class LineMentions {
 
@@ -20,6 +23,14 @@ final class LineMentions {
 
   /** {@code text} with each mention of {@code file} at line {@code from} moved to {@code to}. */
   static String moved(String text, String file, int from, int to) {
+    return moved(text, file, from, to, at -> false);
+  }
+
+  /**
+   * {@code text} with each mention of {@code file} at line {@code from} moved to {@code to}, but
+   * the ones that start at a position {@code stays} accepts.
+   */
+  static String moved(String text, String file, int from, int to, IntPredicate stays) {
     if (text == null || file == null || from == to || from <= 0 || to <= 0) {
       return text;
     }
@@ -44,15 +55,19 @@ final class LineMentions {
     while (matcher.find()) {
       String path = matcher.group(1);
       String replacement =
-          path.equals(name)
-                  || file.endsWith("/" + path)
-                  || file.equals(path)
-                  || path.endsWith("/" + file)
+          namesFile(path, file, name) && !stays.test(matcher.start())
               ? path + ":" + to
               : matcher.group();
       matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
     }
     matcher.appendTail(out);
     return out.toString();
+  }
+
+  private static boolean namesFile(String path, String file, String name) {
+    return path.equals(name)
+        || file.endsWith("/" + path)
+        || file.equals(path)
+        || path.endsWith("/" + file);
   }
 }

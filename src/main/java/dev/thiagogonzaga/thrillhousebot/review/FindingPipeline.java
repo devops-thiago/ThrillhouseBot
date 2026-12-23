@@ -1262,7 +1262,7 @@ public class FindingPipeline {
       var finding =
           onCommentableLine(
               SuggestionAnchor.place(lineResolver.withDiffPath(cited), lineResolver), lineResolver);
-      finding = withLineMentionsMoved(finding, cited.line());
+      finding = withLineMentionsMoved(finding, cited.line(), lineResolver);
       changed |= finding != cited;
       if (finding.suggestionOld() == null || finding.suggestionOld().isBlank()) {
         String fallback = lineResolver.getLineText(finding.file(), finding.line());
@@ -1317,14 +1317,35 @@ public class FindingPipeline {
     return atLine(finding, line.getAsInt(), finding.description());
   }
 
-  /** {@code finding} with its own {@code file:line} mentions following a move from {@code from}. */
+  /**
+   * {@code finding} with its own {@code file:line} mentions following a move from {@code from}. A
+   * mention beside a quote of the code on that line stays (#1706); when the diff does not show the
+   * line, nothing tells what is on it and every mention follows.
+   */
   private static ReviewResponse.Finding withLineMentionsMoved(
-      ReviewResponse.Finding finding, int from) {
+      ReviewResponse.Finding finding, int from, DiffLineResolver lineResolver) {
+    var text = finding.description();
+    if (text == null || from == finding.line()) {
+      return finding;
+    }
+    var oldLine = lineResolver.getLineText(finding.file(), from);
     var description =
-        LineMentions.moved(finding.description(), finding.file(), from, finding.line());
-    return Objects.equals(description, finding.description())
-        ? finding
-        : atLine(finding, finding.line(), description);
+        oldLine == null
+            ? LineMentions.moved(text, finding.file(), from, finding.line())
+            : LineMentions.moved(
+                text,
+                finding.file(),
+                from,
+                finding.line(),
+                new QuotedLineClauses(text, oldLine, placedCode(finding, lineResolver))::contain);
+    return description.equals(text) ? finding : atLine(finding, finding.line(), description);
+  }
+
+  /** The code {@code finding} sits on: the line it is placed on and the lines it quotes. */
+  private static String placedCode(ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
+    return Objects.toString(finding.suggestionOld(), "")
+        + "\n"
+        + Objects.toString(lineResolver.getLineText(finding.file(), finding.line()), "");
   }
 
   private static ReviewResponse.Finding atLine(
