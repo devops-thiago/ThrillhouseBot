@@ -701,45 +701,15 @@ public class ReviewContextLoader {
     var priorReviews = listedReviews.orElse(List.of());
     // isFirstVisibleReview keys off the summary comment directly, not reviews alone: a first
     // round held back only by pending CI posts the summary comment but no review.
-    List<String> priorAiResponseJsons =
-        sessionPersistence.findAllPriorAiResponseJsons(req.scope(), req.prNumber(), session.id);
-    // Read right beside the responses, from the same history in the same order, so each response's
-    // head is known; the supersede guard needs the head of the round this review reports on (#932).
-    List<String> priorCommitShas =
-        sessionPersistence.findAllPriorCommitShas(req.scope(), req.prNumber(), session.id);
-    var priorRoundStarts =
-        sessionPersistence.findAllPriorStartTimes(req.scope(), req.prNumber(), session.id);
     var isFirstVisibleReview =
         priorReviews.stream()
                 .noneMatch(r -> r.user() != null && botIdentity.matches(r.user().login()))
             && !botSummaryCommentExists(auth, req.owner(), req.repo(), req.prNumber());
-    // Deserialize each prior response once for the whole review — context formatting, unresolved
-    // gate, approve backstop, and later thread matching all reuse these objects.
-    List<ReviewResponse> storedAiResponses =
-        followUpAnalyzer.parsePreviousResponses(priorAiResponseJsons);
-    // #1437: the open findings only the stored rows hold, each in a round of its own put before the
-    // stored ones, as the newest.
-    var openRows = openFindingRows(req);
-    var reviewedBefore = !priorAiResponseJsons.isEmpty() || !isFirstVisibleReview;
-    var hasContext =
-        !priorAiResponseJsons.isEmpty() || openRows.filter(rows -> !rows.isEmpty()).isPresent();
-    // A first review has no earlier finding whose thread could be looked for, so it reads none.
-    var inlineCommentsRead =
-        hasContext
-            ? fetchPullRequestComments(auth, req.owner(), req.repo(), req.prNumber())
-            : InlineComments.NONE;
-    var inlineComments = inlineCommentsRead.comments();
-    var storedIds = sessionPersistence.findAllPriorIds(req.scope(), req.prNumber(), session.id);
-    var unrecorded =
-        UnrecordedFindings.of(
-            openRows.orElse(List.of()),
-            new StoredRounds(storedAiResponses, storedIds, inlineComments, botIdentity));
-    logUnrecorded(req, unrecorded);
-    List<String> roundJsons = unrecorded.before(priorAiResponseJsons, round -> "");
-    List<ReviewResponse> priorAiResponses =
-        unrecorded.before(storedAiResponses, UnrecordedFindings.Round::response);
-    List<String> priorRoundHeads =
-        unrecorded.before(priorCommitShas, UnrecordedFindings.Round::head);
+    var earlier = earlierRounds(auth, req, session.id, isFirstVisibleReview);
+    List<ReviewResponse> priorAiResponses = earlier.rounds().responses();
+    var priorRoundHeads = earlier.rounds().heads();
+    var hasContext = earlier.hasContext();
+    var inlineComments = earlier.inlineComments().comments();
     // A run of this pull request that stood down for this head (#806) left its verified findings
     // behind; the pipeline adds them to this round's own (#1411). The superseded session itself
     // enters history as SUPERSEDED (#1372) and never enters the persisted completed-round queries
@@ -765,8 +735,7 @@ public class ReviewContextLoader {
     // raised anything there is nothing to skip past, and the newest round keeps both roles exactly
     // as before.
     var previousRoundIndex = FollowUpAnalyzer.previousRoundIndex(priorAiResponses);
-    String previousAiResponseJson =
-        priorAiResponseJsons.isEmpty() ? null : roundJsons.get(previousRoundIndex);
+    String previousAiResponseJson = earlier.storedJson(previousRoundIndex);
     List<ReviewResponse> olderAiResponses =
         previousRoundIndex + 1 < priorAiResponses.size()
             ? priorAiResponses.subList(previousRoundIndex + 1, priorAiResponses.size())
@@ -801,7 +770,7 @@ public class ReviewContextLoader {
     List<ReviewResponse.Finding> openEarlier = List.of();
     var answeredEarlier = olderAiResponses;
     var earlierListed = "";
-    if (hasContext && !(olderAiResponses.isEmpty() && unrecorded.rounds().isEmpty())) {
+    if (!olderAiResponses.isEmpty() || !earlier.unrecorded().rounds().isEmpty()) {
       // #1319: an older round's open finding whose file changed since is numbered for a status;
       // the unnumbered list keeps the rest. #1701: so is one whose quoted claim the PR text the
       // review call is given no longer holds, read here from the same title and description.
@@ -866,11 +835,11 @@ public class ReviewContextLoader {
             .omittedFiles(omittedFiles)
             .priorReviews(priorReviews)
             .priorReviewsRead(listedReviews.isPresent())
-            .priorAiResponseJsons(roundJsons)
+            .priorAiResponseJsons(earlier.jsons())
             .priorAiResponses(priorAiResponses)
             .roundId(session.id)
-            .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
-            .openFindingsUnread((reviewedBefore && openRows.isEmpty()) || unrecorded.unplaced())
+            .priorRoundIds(earlier.rounds().ids())
+            .openFindingsUnread(earlier.openFindingsUnread())
             .firstVisibleReview(isFirstVisibleReview)
             .hasContext(hasContext)
             .previousAiResponseJson(previousAiResponseJson)
@@ -891,14 +860,84 @@ public class ReviewContextLoader {
             .coverageArtifactRefusal(patchCoverage.artifactRefusal())
             .previousRoundHeadUnchanged(
                 headUnchanged(
-                    previousRoundHeadSha(priorRoundHeads, roundJsons.size(), previousRoundIndex),
+                    previousRoundHeadSha(
+                        priorRoundHeads, earlier.jsons().size(), previousRoundIndex),
                     req.commitSha()))
             .verifiedWriters(verifiedWriters)
-            .priorRoundStarts(unrecorded.before(priorRoundStarts, round -> Instant.EPOCH))
+            .priorRoundStarts(earlier.rounds().starts())
             .repoSettings(repoSettings)
-            .inlineCommentsComplete(inlineCommentsRead.complete())
+            .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)
             .build());
+  }
+
+  /**
+   * What the earlier rounds left for this one to read.
+   *
+   * @param rounds the stored rounds, behind the findings only a stored row holds (#1437)
+   * @param jsons the stored text of each of {@code rounds}
+   * @param unrecorded the findings only a stored row holds
+   * @param inlineComments the pull request's review comments; none on a first review
+   * @param hasContext whether anything is left from an earlier round
+   * @param openFindingsUnread as {@link ReviewContext#openFindingsUnread}
+   */
+  private record Earlier(
+      PriorRounds rounds,
+      List<String> jsons,
+      UnrecordedFindings unrecorded,
+      InlineComments inlineComments,
+      boolean hasContext,
+      boolean openFindingsUnread) {
+
+    /** The stored text of the round at {@code index}; {@code null} when no round is stored. */
+    String storedJson(int index) {
+      return jsons.size() > unrecorded.rounds().size() ? jsons.get(index) : null;
+    }
+  }
+
+  /**
+   * Reads the stored rounds, the stored rows and the review comments, and puts the findings only a
+   * row holds before the rounds, as the newest (#1437).
+   *
+   * @param firstVisible whether the pull request shows no earlier review
+   */
+  private Earlier earlierRounds(
+      String auth, ReviewOrchestrator.ReviewRequest req, long sessionId, boolean firstVisible) {
+    var scope = req.scope();
+    var pr = req.prNumber();
+    var storedJsons = sessionPersistence.findAllPriorAiResponseJsons(scope, pr, sessionId);
+    // Each response is parsed once for the whole review: the context, the unresolved gate, the
+    // approve backstop and the thread matching all reuse these objects. The heads, starts and ids
+    // come from the same history in the same order; the supersede guard needs the head of the round
+    // this review reports on (#932).
+    var stored =
+        new PriorRounds(
+            followUpAnalyzer.parsePreviousResponses(storedJsons),
+            sessionPersistence.findAllPriorCommitShas(scope, pr, sessionId),
+            sessionPersistence.findAllPriorStartTimes(scope, pr, sessionId),
+            sessionPersistence.findAllPriorIds(scope, pr, sessionId));
+    var openRows = openFindingRows(req);
+    var hasRounds = !storedJsons.isEmpty();
+    var hasContext = hasRounds || openRows.filter(rows -> !rows.isEmpty()).isPresent();
+    // A first review has no earlier finding whose thread could be looked for, so it reads none.
+    var inlineComments =
+        hasContext
+            ? fetchPullRequestComments(auth, req.owner(), req.repo(), pr)
+            : InlineComments.NONE;
+    var unrecorded =
+        UnrecordedFindings.of(
+            openRows.orElse(List.of()),
+            new StoredRounds(
+                stored.responses(), stored.ids(), inlineComments.comments(), botIdentity));
+    logUnrecorded(req, unrecorded);
+    var reviewedBefore = hasRounds || !firstVisible;
+    return new Earlier(
+        stored.behind(unrecorded),
+        unrecorded.before(storedJsons, round -> ""),
+        unrecorded,
+        inlineComments,
+        hasContext,
+        (reviewedBefore && openRows.isEmpty()) || unrecorded.unplaced());
   }
 
   /**
