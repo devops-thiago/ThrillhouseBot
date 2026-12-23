@@ -2585,6 +2585,13 @@ structured command replies, and generator output) must preserve these invariants
   `review/ai/ReviewResponse` and `github/GitHubLabelClient.Label`. Code that only needs a fixed
   wire shape can build it on Jackson's tree model instead and need no metadata
   (`notification/NotificationPayloads`).
+  Quarkus registers by itself only what a REST method declares as its return or body type, not a
+  record behind a `Response`, a `Map<String, Object>` or an `ObjectMapper` call.
+  `nativeimage/JsonReflectionRegistrationTest` finds those types with the compiler and fails when
+  one is not registered (#1881); the Javadoc of `JsonBoundTypes` says what it cannot see. To list
+  what a build registers without a native toolchain, run `./mvnw package -DskipTests
+  -Dquarkus.native.enabled=true -Dquarkus.native.sources-only=true` and read
+  `META-INF/native-image/reflect` in the runner jar under `target/native-sources`.
 - Classes holding a static `SecureRandom` are initialized at run time
   (`quarkus.native.additional-build-args` in `application.properties`). Add a new one there.
 - Classpath resources read at run time must be listed in `quarkus.native.resources.includes`
