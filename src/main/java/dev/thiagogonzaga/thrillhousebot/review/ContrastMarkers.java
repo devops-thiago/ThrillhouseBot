@@ -47,7 +47,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
   private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
 
   /** Emphasis markup, which is no part of the words; an underscore inside a name is no markup. */
-  private static final Pattern EMPHASIS =
+  static final Pattern EMPHASIS =
       Pattern.compile("\\*++|(?<![\\p{L}\\p{N}_])_++|_++(?![\\p{L}\\p{N}])");
 
   /**
@@ -63,7 +63,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
   private static final String CONTRADIZER =
       "contradi(?:z(?:em|er|erem|endo|iam?)?|sse(?:ram|r|rem|ssem?)?|gam?|r(?:á|ão|iam?))";
 
-  private static final ContrastMarkers ENGLISH =
+  static final ContrastMarkers ENGLISH =
       new ContrastMarkers(
           words(
               "(?<verb>contradict(?:s|ed|ing)?)",
@@ -175,7 +175,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
    * where {@code \z} matches, while a lookahead still reads the marker itself (transparent bounds).
    * So "from" counts only when an "-ing" marker follows it, not in "from billing and differs from".
    */
-  private boolean denies(String text, int start) {
+  boolean denies(String text, int start) {
     return denier.matcher(text).region(0, start).useTransparentBounds(true).find();
   }
 
