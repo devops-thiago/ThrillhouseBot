@@ -51,6 +51,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -966,25 +967,41 @@ public class FollowUpAnalyzer {
    * Each prior round's findings, in the order of {@code aiResponseJsons} (newest first). A round
    * that raised none, or that cannot be read, keeps its place with no findings, so a round's
    * position here is the one {@link DiffLineResolver#fileChangeSince} reads. A finding a round
-   * closed for an earlier one that is not stored is that round's here (#1437): nothing else stored
-   * says it was raised, and the reply that closed it is on its thread.
+   * closed for one that is not stored is that round's here ({@link #closedForUnstored}): nothing
+   * else stored says it was raised, and the reply that closed it is on its thread.
    */
   private List<List<ReviewResponse.Finding>> parseAllFindings(List<String> aiResponseJsons) {
     var rounds = parsePreviousResponses(aiResponseJsons);
-    var raised =
-        rounds.stream()
-            .flatMap(round -> round.findings().stream())
-            .map(FollowUpAnalyzer::findingKey)
-            .collect(Collectors.toSet());
-    return rounds.stream()
-        .map(
-            round ->
-                Stream.concat(
-                        round.findings().stream(),
-                        round.closedEarlierRound().stream()
-                            .filter(closed -> !raised.contains(findingKey(closed))))
-                    .toList())
+    var closed = closedForUnstored(rounds);
+    return IntStream.range(0, rounds.size())
+        .mapToObj(
+            i -> Stream.concat(rounds.get(i).findings().stream(), closed.get(i).stream()).toList())
         .toList();
+  }
+
+  /**
+   * The findings each of {@code rounds} (newest first, as the result is) closed for a round that is
+   * not stored (#1437): those the stored rounds before it did not hold open. One a stored round
+   * raised and another closed may be among them, raised again since by the round that is missing.
+   */
+  private static List<List<ReviewResponse.Finding>> closedForUnstored(List<ReviewResponse> rounds) {
+    var closed = new ArrayList<List<ReviewResponse.Finding>>();
+    var open = new LinkedHashMap<String, OpenFinding>();
+    var reportedRound = List.<ReviewResponse.Finding>of();
+    for (var round : toChronological(rounds)) {
+      var known = Set.copyOf(open.keySet());
+      closed.add(
+          round.closedEarlierRound().stream()
+              .filter(finding -> finding.file() != null && !known.contains(findingKey(finding)))
+              .toList());
+      closeAddressed(open, reportedRound, round.previousFindingsStatus());
+      closeEarlierRound(open, round.closedEarlierRound());
+      addOpenFindings(open, round.findings(), 0, 0);
+      if (!round.findings().isEmpty()) {
+        reportedRound = round.findings();
+      }
+    }
+    return closed.reversed();
   }
 
   /** {@code round} as a stored round's text, which {@link #parsePreviousResponses} reads back. */
@@ -1026,6 +1043,11 @@ public class FollowUpAnalyzer {
    * <p>A directive covers only the rounds that started before it was written. Once a changed file
    * lets the finding be raised again, an old directive that names the same line and title does not
    * close the new one. A comment or a round with no known time covers nothing.
+   *
+   * <p>The round that raised the finding may not be stored (#1437). The round that closed it then
+   * stands in for it: that round weighed the finding with every directive there was, so any
+   * directive that names it counts, whenever it was written, while the file is unchanged since that
+   * round.
    *
    * @param priorRounds every completed prior round's parsed response, newest first, the order
    *     {@link DiffLineResolver#fileChangeSince} reads
@@ -1085,17 +1107,30 @@ public class FollowUpAnalyzer {
       VerifiedWriters writers) {
     var rounds = Math.min(priorRounds.size(), priorRoundStarts.size());
     var shared = sharedAcrossRounds(priorRounds);
+    var closed = closedForUnstored(priorRounds);
     for (var round = 0; round < rounds; round++) {
+      var position = round;
       var answering = writtenAfter(conversationComments, priorRoundStarts.get(round));
-      for (var prior : priorRounds.get(round).findings()) {
-        // The file comparisons come last: they are the checks that can call GitHub.
-        if (isRepeat(finding, prior)
-            && conversationMayName(prior, shared)
-            && namedByClearDirective(prior, answering, botIdentity, writers)
-            && unchangedSince(round, prior, lineResolver)
-            && !NamedFiles.changedSince(round, prior, lineResolver)) {
-          return prior;
-        }
+      Predicate<ReviewResponse.Finding> repeated =
+          prior -> isRepeat(finding, prior) && conversationMayName(prior, shared);
+      var cleared =
+          Stream.concat(
+                  priorRounds.get(round).findings().stream()
+                      .filter(repeated)
+                      .filter(
+                          prior -> namedByClearDirective(prior, answering, botIdentity, writers)),
+                  closed.get(round).stream()
+                      .filter(repeated)
+                      .filter(
+                          prior ->
+                              namedByClearDirective(
+                                  prior, conversationComments, botIdentity, writers)))
+              // The file comparisons come last: they are the checks that can call GitHub.
+              .filter(prior -> unchangedSince(position, prior, lineResolver))
+              .filter(prior -> !NamedFiles.changedSince(position, prior, lineResolver))
+              .findFirst();
+      if (cleared.isPresent()) {
+        return cleared.get();
       }
     }
     return null;
@@ -2197,13 +2232,17 @@ public class FollowUpAnalyzer {
   /**
    * {@link #sharedPostedLocators} over every finding of {@code rounds}: what one directive is read
    * against in a round, by the model path for the previous round and by the backstop for the older
-   * ones. An absent round raised nothing.
+   * ones. A finding a round closed for an earlier one counts among them, since the round that
+   * raised it may not be stored (#1437). An absent round raised nothing.
    */
   static Set<String> sharedAcrossRounds(List<ReviewResponse> rounds) {
     return rounds == null
         ? Set.of()
         : sharedPostedLocators(
-            rounds.stream().filter(Objects::nonNull).flatMap(r -> raisedIn(r).stream()).toList());
+            rounds.stream()
+                .filter(Objects::nonNull)
+                .flatMap(r -> Stream.concat(raisedIn(r).stream(), r.closedEarlierRound().stream()))
+                .toList());
   }
 
   /** {@link #sharedPostedLocators} over findings, those without a file left out. */

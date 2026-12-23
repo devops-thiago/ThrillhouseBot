@@ -113,7 +113,7 @@ Check these before you upgrade an existing installation:
   not be written: the next review writes the missing close. The other failures are made up for too:
   a closed finding whose thread could not be resolved has it tried again, and an open finding whose
   round was never stored, which had left the count and the re-check, is counted and checked again,
-  or closed by the maintainer's reply on its thread. One with no file, which no review can check,
+  or closed by the maintainer's reply on its thread or on the conversation. One with no file, which no review can check,
   holds the approval until a push after a review said so.
   Which came last is read from the review that set the row, kept in a new `statusround` column
   (migration V9), and a finding whose order is not known stays open. A review that cannot read the

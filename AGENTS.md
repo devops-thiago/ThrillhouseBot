@@ -2822,7 +2822,9 @@ could not be read) the finding is read as open.
   is weighed again each time and stored as no close. The reply is then read, the status recorded and
   a re-raise dropped as for a stored finding; without that the next round posted it again on a
   second thread. `dropRepliedDuplicates` reads the finding from its row in that round and from
-  `closedEarlierRound` in the ones after. `LeftOutRows` never finishes the first kind: a round that
+  `closedEarlierRound` in the ones after (`FollowUpAnalyzer.closedForUnstored`: closed there while
+  no stored round held it open), and `withoutConversationCleared` does the same for a clear on the
+  conversation while the file is unchanged since the round that closed it. `LeftOutRows` never finishes the first kind: a round that
   gave it no status could not read the rows.
 - Rows that cannot be read are not "none": on a pull request reviewed before, a round that finds
   nothing else holds its approval and says so, as for a stored round that cannot be read
@@ -2848,7 +2850,9 @@ for an unreadable round, logs its key, and leaves its row open (`UnrecordedFindi
 push ends that, once a stored review that would otherwise have approved held on an earlier head
 (`StoredRounds.heldOnAnotherHead`, read from `heldForUnreadableRound`): that review counts nothing
 for the finding, may approve, and marks the row `superseded`. A review of the same head never ends
-it. This is the one open row that is not counted, and the one hold that outlives its round.
+it. This is the one open row that is not counted, and the one hold that outlives its round, so the
+review says that it lasts until a push (`ReviewContext.heldUntilPush`,
+`ReviewResult.priorRoundsNotice`).
 
 The known limit of all of this: a round of which neither the rows nor the response was stored leaves
 nothing here that says what it raised. Its threads stay open, and a later round never resolves them

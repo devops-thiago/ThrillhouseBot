@@ -47,8 +47,9 @@ import org.junit.jupiter.api.Test;
  *       status, and no round approves over it;
  *   <li>a round closes one only when the model said resolved in that round, a maintainer answered
  *       it or its file changed since it was raised;
- *   <li>one a maintainer answered gets no new thread, and one a stored round closed is not counted
- *       again unless it is raised again;
+ *   <li>one a maintainer answered on its thread is not posted again, nor one a maintainer cleared
+ *       on the conversation while its file is as it was raised and closed on and the comment
+ *       stands; and one a stored round closed is not counted again unless it is raised again;
  *   <li>no round is handed a live thread to resolve: one of a finding told open, or opened since
  *       the close by a round nothing stored knows of;
  *   <li>no round approves over a finding with no file whose round was not stored, until a push
@@ -141,6 +142,15 @@ class RandomRoundHistoryTest {
     /** The files' content when each finding was last raised, or first told open. */
     private final Map<String, Integer> raisedOn = new HashMap<>();
 
+    /**
+     * The same as the stored rounds tell it. While they hold a finding open, raising it again in a
+     * round that is not stored leaves them with the copy they have, on the file as it was then.
+     */
+    private final Map<String, Integer> knownRaisedOn = new HashMap<>();
+
+    /** The findings the stored rounds hold open. */
+    private final Set<String> storedOpen = new HashSet<>();
+
     /** The content of each file at the head under review, and at every head reviewed. */
     private Map<String, Integer> content = new HashMap<>();
 
@@ -152,10 +162,17 @@ class RandomRoundHistoryTest {
     private final Map<String, Set<ReviewResponse.Finding>> goneAt = new HashMap<>();
     private int pushes;
 
-    /** What the model called resolved, and what a maintainer cleared, in the round being run. */
+    /** What the model called resolved in the round being run. */
     private final Set<String> modelResolved = new HashSet<>();
 
+    /** The findings a comment still on the conversation clears. */
     private final Set<String> cleared = new HashSet<>();
+
+    /** Those of them the comment was written about: told open then, and not raised since. */
+    private final Set<String> clearedSinceRaised = new HashSet<>();
+
+    /** Those a stored round closed for that on the file they were raised on, with its content. */
+    private final Map<String, Integer> clearedOn = new HashMap<>();
 
     /** Whether the finding with no file is known by its row alone, and the heads held for it. */
     private boolean unplaced;
@@ -261,7 +278,6 @@ class RandomRoundHistoryTest {
 
       var result = pr.round(raised);
 
-      pr.forgetConversation();
       heads.add(pr.lastHead);
       contentAt.put(pr.lastHead, content);
       goneAt.put(pr.lastHead, gone);
@@ -275,6 +291,14 @@ class RandomRoundHistoryTest {
           .append(", ")
           .append(result.previousStatuses().stream().map(this::told).toList());
       check(result, lost);
+      if (chance(0.3)) {
+        // A comment that was deleted answers nothing from then on.
+        script.append(", then the conversation is deleted");
+        pr.forgetConversation();
+        cleared.clear();
+        clearedSinceRaised.clear();
+        clearedOn.clear();
+      }
     }
 
     /** What {@code status} says of which finding. */
@@ -342,7 +366,6 @@ class RandomRoundHistoryTest {
 
     /** What a maintainer says before the round: on the conversation, or on a finding's thread. */
     private void maintainerAnswers() {
-      cleared.clear();
       var defect = defects.get(random.nextInt(defects.size()));
       if (defect.file() == null) {
         return;
@@ -350,6 +373,9 @@ class RandomRoundHistoryTest {
       if (chance(0.15)) {
         script.append("clears ").append(name(defect)).append("; ");
         cleared.add(key(defect));
+        if (told.contains(key(defect))) {
+          clearedSinceRaised.add(key(defect));
+        }
         pr.say(
             "@thrillhousebot resolved "
                 + defect.file()
@@ -463,6 +489,15 @@ class RandomRoundHistoryTest {
       takeIn(lost, closed, replaced, raised, stillTold);
     }
 
+    /** The content, at the head under review, of the file the finding under {@code key} is on. */
+    private Integer contentOf(String key) {
+      return defects.stream()
+          .filter(defect -> key.equals(key(defect)))
+          .map(defect -> content.getOrDefault(defect.file(), 0))
+          .findFirst()
+          .orElseThrow();
+    }
+
     /** Whether something shows that {@code finding} may be closed in this round. */
     private boolean mayClose(ReviewResponse.Finding finding) {
       var key = key(finding);
@@ -485,11 +520,12 @@ class RandomRoundHistoryTest {
             "hands on the live thread of " + left.key());
       }
       for (var finding : result.findings()) {
+        var key = OpenSetInvariants.key(finding.file(), finding.line(), finding.title());
+        var again = "posts " + finding.title() + ":" + finding.line() + " again after its ";
         assertFalse(
-            !lost.contains(Loss.READ)
-                && knownAnswered.contains(
-                    OpenSetInvariants.key(finding.file(), finding.line(), finding.title())),
-            "posts " + finding.title() + ":" + finding.line() + " again after its answer");
+            !lost.contains(Loss.READ) && knownAnswered.contains(key), again + "answered thread");
+        assertNotEquals(
+            content.getOrDefault(finding.file(), 0), clearedOn.get(key), again + "clear");
       }
     }
 
@@ -500,6 +536,23 @@ class RandomRoundHistoryTest {
         Set<String> raised,
         Set<String> stillTold) {
       live.keySet().removeAll(closed);
+      if (!lost.contains(Loss.RESPONSE)) {
+        closed.stream()
+            .filter(clearedSinceRaised::contains)
+            .filter(key -> knownRaisedOn.get(key).equals(contentOf(key)))
+            .forEach(key -> clearedOn.put(key, contentOf(key)));
+        storedOpen.removeAll(closed);
+      }
+      for (var key : raised) {
+        if (!lost.contains(Loss.RESPONSE)) {
+          storedOpen.add(key);
+          knownRaisedOn.put(key, contentOf(key));
+        } else if (!storedOpen.contains(key)) {
+          knownRaisedOn.put(key, contentOf(key));
+        }
+      }
+      clearedSinceRaised.removeAll(raised);
+      clearedOn.keySet().removeAll(raised);
       answered.removeAll(raised);
       knownAnswered.removeAll(raised);
       settled.removeAll(raised);
@@ -535,8 +588,11 @@ class RandomRoundHistoryTest {
      */
     private void checkUnplaced(ReviewResult result, Set<Loss> lost, Set<String> counted) {
       if (keysOf(result).contains(NO_FILE)) {
-        unplaced = lost.contains(Loss.RESPONSE) && (unplaced || !lost.contains(Loss.ROWS));
-        heldAt.clear();
+        // Nothing stored knows of a round that lost both, so it neither starts nor renews a hold.
+        if (!lost.contains(Loss.ROWS) || !lost.contains(Loss.RESPONSE)) {
+          unplaced = lost.contains(Loss.RESPONSE);
+          heldAt.clear();
+        }
         return;
       }
       if (!unplaced) {

@@ -618,6 +618,74 @@ class OpenRowsAcrossRoundsTest {
     assertEquals(Set.of(pr.threadsOf(RACE).getFirst()), pr.handedOn(RACE));
   }
 
+  /** A maintainer's directive on the conversation that names {@code finding}. */
+  private void clearedInConversation(ReviewResponse.Finding finding) {
+    pr.say(
+        "@thrillhousebot resolved "
+            + finding.file()
+            + ":"
+            + finding.line()
+            + " — "
+            + finding.title());
+  }
+
+  /**
+   * The round that raised the finding was not stored, and a maintainer cleared it on the
+   * conversation. Nothing was pushed since, so no later round posts it again, thread or not.
+   */
+  @Test
+  void aFindingClearedOnTheConversationIsNotPostedAgainWhenItsResponseWasLost() {
+    for (var finding : List.of(RACE, ITEM)) {
+      for (var lost : List.of(false, true)) {
+        var when = finding.title() + ", response lost: " + lost;
+        var rounds = new OpenRowsAcrossRoundsTest();
+        rounds.pr.checksRounds = false;
+        rounds.pr.losesResponses = lost;
+        rounds.pr.round(List.of(finding));
+        rounds.pr.losesResponses = false;
+        rounds.clearedInConversation(finding);
+
+        for (var round = 2; round < 6; round++) {
+          var result = rounds.pr.round(List.of(finding));
+
+          assertEquals(List.of(), result.findings(), when + ", round " + round);
+          assertEquals(ReviewState.APPROVE, result.reviewState(), when + ", round " + round);
+        }
+      }
+    }
+  }
+
+  /**
+   * A stored round raised it too, on the file as it was before, and it was closed since. What the
+   * lost round raised is a new finding, and the clear that answered that one stands.
+   */
+  @Test
+  void aFindingRaisedAgainByALostRoundAndClearedIsNotPostedAgain() {
+    pr.checksRounds = false;
+    pr.round(List.of(RACE));
+    fixedBy(FILE);
+    notStored(RACE);
+    clearedInConversation(RACE);
+    pr.round(List.of());
+
+    var result = pr.round(List.of(RACE));
+
+    assertEquals(List.of(), result.findings());
+    assertEquals(ReviewState.APPROVE, result.reviewState());
+  }
+
+  /** A change to the file can bring the defect back, and the old directive does not answer that. */
+  @Test
+  void aFindingClearedOnTheConversationIsPostedAgainOnceItsFileChanged() {
+    pr.checksRounds = false;
+    notStored(RACE);
+    clearedInConversation(RACE);
+    pr.round(List.of());
+    pr.push(FILE);
+
+    assertEquals(1, pr.round(List.of(RACE)).findings().size());
+  }
+
   private static final ReviewResponse.Finding NO_FILE =
       finding("high", "high", null, 0, "The change has no tests", "None at all.");
 
@@ -636,7 +704,15 @@ class OpenRowsAcrossRoundsTest {
     pr.checksRounds = false;
     pr.checkOut("H1");
     notStored(NO_FILE);
-    assertHeldForNoFile(pr.round(List.of()), "the head that raised it");
+    var held = pr.round(List.of());
+    assertHeldForNoFile(held, "the head that raised it");
+    // The hold outlives the round and has no thread to look at, and both texts say so.
+    assertTrue(
+        held.summaryMarkdown().startsWith(ReviewResult.PRIOR_ROUNDS_HELD_UNTIL_PUSH_NOTICE),
+        held.summaryMarkdown());
+    assertEquals(
+        "No new issues found. " + ReviewResult.PRIOR_ROUNDS_HELD_UNTIL_PUSH_BRIEF,
+        CheckSummaries.of(held));
     pr.checkOut("H1");
     assertHeldForNoFile(pr.round(List.of()), "nothing was pushed");
 
@@ -656,6 +732,23 @@ class OpenRowsAcrossRoundsTest {
     pr.modelReports = false;
 
     assertHeldForNoFile(pr.round(List.of()), "the head the lost round reviewed");
+  }
+
+  /** Rows that could not be read hold the approval for that round alone. */
+  @Test
+  void aRoundThatCouldNotReadTheRowsSaysItsHoldIsForThatRound() {
+    pr.checksRounds = false;
+    pr.round(List.of());
+    pr.losesReads = true;
+
+    var held = pr.round(List.of());
+
+    assertTrue(
+        held.summaryMarkdown().startsWith(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE),
+        held.summaryMarkdown());
+    assertEquals(
+        "No new issues found. " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF,
+        CheckSummaries.of(held));
   }
 
   /** The push came before any review said that a finding may be missing. */
