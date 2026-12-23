@@ -71,8 +71,7 @@ public class ReviewSessionPersistence {
   @Transactional
   public List<String> findAllPriorAiResponseJsons(
       RepoScope scope, int prNumber, long excludeSessionId) {
-    return priorRounds(scope, prNumber, excludeSessionId)
-        .stream()
+    return priorRounds(scope, prNumber, excludeSessionId).stream()
         .map(ReviewSession::getAiResponseJson)
         .toList();
   }
@@ -85,8 +84,7 @@ public class ReviewSessionPersistence {
    */
   @Transactional
   public List<String> findAllPriorCommitShas(RepoScope scope, int prNumber, long excludeSessionId) {
-    return priorRounds(scope, prNumber, excludeSessionId)
-        .stream()
+    return priorRounds(scope, prNumber, excludeSessionId).stream()
         .map(ReviewSession::getCommitSha)
         .toList();
   }
@@ -97,8 +95,7 @@ public class ReviewSessionPersistence {
    */
   @Transactional
   public List<Long> findAllPriorIds(RepoScope scope, int prNumber, long excludeSessionId) {
-    return priorRounds(scope, prNumber, excludeSessionId)
-        .stream()
+    return priorRounds(scope, prNumber, excludeSessionId).stream()
         .map(session -> session.id)
         .toList();
   }
@@ -110,13 +107,14 @@ public class ReviewSessionPersistence {
   @Transactional
   public List<Instant> findAllPriorStartTimes(
       RepoScope scope, int prNumber, long excludeSessionId) {
-    return priorRounds(scope, prNumber, excludeSessionId)
-        .stream()
+    return priorRounds(scope, prNumber, excludeSessionId).stream()
         .map(ReviewSession::getTimestamp)
         .toList();
   }
 
-  /** The sessions {@link #PRIOR_ROUNDS_QUERY} selects: what every list of prior rounds is read of. */
+  /**
+   * The sessions {@link #PRIOR_ROUNDS_QUERY} selects: what every list of prior rounds is read of.
+   */
   private PanacheQuery<ReviewSession> priorRounds(
       RepoScope scope, int prNumber, long excludeSessionId) {
     return repository.find(
