@@ -2963,7 +2963,7 @@ class ReviewContextLoaderTest {
     /** The lines of the step split out of the loader stay where operators filter on them. */
     @Test
     void theEarlierRoundsAreLoggedUnderTheLoadersCategory() {
-      assertEquals(ReviewContextLoader.class.getName(), EarlierRounds.LOG_CATEGORY);
+      assertEquals(EarlierRounds.LOG_CATEGORY, ReviewContextLoader.class.getName());
     }
 
     /** The first round to count such a finding warns; the ones after it do not repeat it. */
