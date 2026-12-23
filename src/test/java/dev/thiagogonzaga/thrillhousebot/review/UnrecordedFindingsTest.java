@@ -23,11 +23,13 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -67,8 +69,12 @@ class UnrecordedFindingsTest {
         FindingLedger.Thread.NONE);
   }
 
+  private static PriorRounds rounds(List<ReviewResponse> newestFirst, Long... ids) {
+    return new PriorRounds(newestFirst, List.of(), List.of(), Arrays.asList(ids));
+  }
+
   private static StoredRounds stored(List<ReviewResponse> newestFirst, Long... ids) {
-    return new StoredRounds(newestFirst, Arrays.asList(ids), List.of(), BOT);
+    return new StoredRounds(rounds(newestFirst, ids), List.of(), BOT);
   }
 
   private static ReviewResponse raising(ReviewResponse.Finding... findings) {
@@ -291,8 +297,10 @@ class UnrecordedFindingsTest {
     var comments = new CountedReads(threads);
     var stored =
         new StoredRounds(
-            List.of(raising(LEAK), raising(items.toArray(ReviewResponse.Finding[]::new))),
-            List.of(2L, 1L),
+            rounds(
+                List.of(raising(LEAK), raising(items.toArray(ReviewResponse.Finding[]::new))),
+                2L,
+                1L),
             comments,
             BOT);
 
@@ -302,6 +310,77 @@ class UnrecordedFindingsTest {
     }
 
     assertEquals(threads.size(), comments.reads);
+  }
+
+  /** A bot thread for {@link #RACE}, posted at {@code createdAt}. */
+  private static PullRequestComment thread(long id, String createdAt) {
+    return PullRequestComment.builder(id)
+        .path("src/A.java")
+        .body(SuggestionFormatter.findingMarker(1, "src/A.java", 3, "Race"))
+        .user(new User("thrillhousebot[bot]"))
+        .createdAt(createdAt)
+        .build();
+  }
+
+  private static final Instant CLOSED_IN = Instant.parse("2026-01-02T00:00:00Z");
+
+  /** The rounds that raised and closed {@link #RACE}, the closing one started at {@code start}. */
+  private static StoredRounds closedIn(Instant start) {
+    return new StoredRounds(
+        new PriorRounds(
+            List.of(reporting(1, "resolved", "n"), raising(RACE)),
+            List.of(),
+            Arrays.asList(start, Instant.EPOCH),
+            List.of(2L, 1L)),
+        List.of(),
+        BOT);
+  }
+
+  @Test
+  void onlyAThreadPostedBeforeTheClosingRoundStartedWasOpenAtTheClose() {
+    var row = row(RACE, 1L);
+
+    assertTrue(closedIn(CLOSED_IN).openedBeforeClose(row, thread(1, "2026-01-01T23:59:59Z")));
+    assertFalse(closedIn(CLOSED_IN).openedBeforeClose(row, thread(1, "2026-01-02T00:00:00Z")));
+    assertFalse(closedIn(CLOSED_IN).openedBeforeClose(row, thread(1, "2026-01-03T00:00:00Z")));
+  }
+
+  @Test
+  void aThreadWhoseOrderIsNotKnownIsNotSaidToBeTheClosedOne() {
+    var before = thread(1, "2026-01-01T00:00:00Z");
+
+    assertFalse(closedIn(CLOSED_IN).openedBeforeClose(row(RACE, 1L), thread(1, null)));
+    assertFalse(closedIn(CLOSED_IN).openedBeforeClose(row(RACE, 1L), thread(1, "yesterday")));
+    assertFalse(closedIn(null).openedBeforeClose(row(RACE, 1L), before));
+    assertFalse(
+        closedIn(CLOSED_IN).openedBeforeClose(row(LEAK, 1L), before), "no stored round closed it");
+  }
+
+  /** The thread the row recorded is tried when it was not read, and by its own time when it was. */
+  @Test
+  void aCloseHandsOnTheThreadsThatWereOpenAndTheRecordedOneItCouldNotRead() {
+    var row = row(RACE, 1L).withThread(new FindingLedger.Thread(1L, "head"));
+    var round = new FindingLedger.Round(3L, "h3", List.of(), Map.of(), Map.of(), null, Map.of());
+
+    for (var read :
+        Map.of(
+                List.<PullRequestComment>of(), Set.of(1L),
+                List.of(thread(1, "2026-01-01T00:00:00Z")), Set.of(1L),
+                List.of(thread(1, "2026-01-05T00:00:00Z")), Set.<Long>of(),
+                List.of(thread(7, "2026-01-01T00:00:00Z"), thread(9, "2026-01-05T00:00:00Z")),
+                    Set.of(1L, 7L))
+            .entrySet()) {
+      var update =
+          LeftOutRows.complete(
+              new FindingLedger.Update(Map.of(), false),
+              round,
+              Map.of(row.key(), row),
+              closedIn(CLOSED_IN),
+              FindingLedger.markedRoots(read.getKey(), BOT));
+
+      assertEquals(
+          List.of(new AddressedThreads.Left(row.key(), read.getValue())), update.threads());
+    }
   }
 
   /** A round handed on this way is no stored round. */

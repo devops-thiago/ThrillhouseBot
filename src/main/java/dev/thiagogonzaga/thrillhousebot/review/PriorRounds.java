@@ -31,6 +31,11 @@ import java.util.List;
 record PriorRounds(
     List<ReviewResponse> responses, List<String> heads, List<Instant> starts, List<Long> ids) {
 
+  /** What {@code known} says of the round at {@code index}; {@code null} when it is not known. */
+  <T> T of(List<T> known, int index) {
+    return known.size() == responses.size() ? known.get(index) : null;
+  }
+
   /** These rounds with the findings only a stored row holds put before them, as the newest. */
   PriorRounds behind(UnrecordedFindings unrecorded) {
     return new PriorRounds(

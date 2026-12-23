@@ -124,7 +124,13 @@ public class FindingStates implements PanacheRepository<FindingState> {
               round,
               stored,
               new StoredRounds(
-                  ctx.priorAiResponses(), ctx.priorRoundIds(), ctx.inlineComments(), botIdentity),
+                  new PriorRounds(
+                      ctx.priorAiResponses(),
+                      List.of(),
+                      ctx.priorRoundStarts(),
+                      ctx.priorRoundIds()),
+                  ctx.inlineComments(),
+                  botIdentity),
               FindingLedger.markedRoots(ctx.inlineComments(), botIdentity));
       logCompleted(req, update);
       return new Pending(req.scope(), repository, req.prNumber(), update, !stored.isEmpty());

@@ -928,8 +928,7 @@ public class ReviewContextLoader {
     var unrecorded =
         UnrecordedFindings.of(
             openRows.orElse(List.of()),
-            new StoredRounds(
-                stored.responses(), stored.ids(), inlineComments.comments(), botIdentity));
+            new StoredRounds(stored, inlineComments.comments(), botIdentity));
     logUnrecorded(req, unrecorded);
     var reviewedBefore = hasRounds || !firstVisible;
     return new Earlier(

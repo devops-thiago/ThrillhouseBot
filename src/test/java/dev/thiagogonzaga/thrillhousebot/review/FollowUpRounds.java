@@ -40,6 +40,7 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import tools.jackson.databind.ObjectMapper;
 
@@ -84,6 +85,14 @@ final class FollowUpRounds {
   /** The threads the newest round was handed from earlier closes. */
   List<AddressedThreads.Left> lastThreads = List.of();
 
+  /** The root comments of the threads the newest round was handed for {@code finding}. */
+  Set<Long> handedOn(ReviewResponse.Finding finding) {
+    return lastThreads.stream()
+        .filter(left -> key(finding).equals(left.key()))
+        .flatMap(left -> left.rootIds().stream())
+        .collect(Collectors.toSet());
+  }
+
   /** Whether the newest round had anything to tell the pull request. */
   boolean lastMoved;
 
@@ -95,6 +104,12 @@ final class FollowUpRounds {
 
   /** The review session of each stored round: ids only ever grow, and a lost round uses one up. */
   private final List<Long> ids = new ArrayList<>();
+
+  /** When each stored round started. */
+  private final List<Instant> starts = new ArrayList<>();
+
+  /** The rounds so far, stored or not: one a day. */
+  private int days;
 
   /** Past every round stored as given. */
   private static final long FIRST_ID = 1000;
@@ -201,6 +216,7 @@ final class FollowUpRounds {
     stored.add(round);
     heads.add("stored " + stored.size());
     ids.add((long) stored.size());
+    starts.add(nextRoundStart());
     contentAt.put(heads.getLast(), Map.copyOf(content));
     post(round.findings());
   }
@@ -230,7 +246,10 @@ final class FollowUpRounds {
     var unrecorded =
         UnrecordedFindings.of(
             losesReads ? List.of() : states.rows.values(),
-            new StoredRounds(storedRounds, storedIds, comments, BOT));
+            new StoredRounds(
+                new PriorRounds(storedRounds, storedHeads, roundStarts(), storedIds),
+                comments,
+                BOT));
     var priorRounds = unrecorded.before(storedRounds, UnrecordedFindings.Round::response);
     var roundJsons = unrecorded.before(jsons, round -> analyzer.asStoredJson(round.asRaised()));
     var paths = new TreeSet<String>();
@@ -278,6 +297,7 @@ final class FollowUpRounds {
         .firstVisibleReview(priorRounds.isEmpty())
         .roundId((long) results.size() + FIRST_ID)
         .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
+        .priorRoundStarts(unrecorded.before(roundStarts(), round -> Instant.EPOCH))
         .openFindingsUnread(losesReads || unrecorded.unplaced())
         .hasContext(!priorRounds.isEmpty())
         .previousAiResponseJson(
@@ -327,7 +347,7 @@ final class FollowUpRounds {
         FollowUpAnalyzer.withoutConversationCleared(
             unanswered,
             ctx.priorAiResponses(),
-            roundStarts(),
+            ctx.priorRoundStarts(),
             ctx.conversationComments(),
             lineResolver,
             BOT,
@@ -341,22 +361,29 @@ final class FollowUpRounds {
         BOT);
   }
 
-  /** When each stored round started, newest first: one a day. */
+  /** When each stored round started, newest first. */
   private List<Instant> roundStarts() {
-    var starts = new ArrayList<Instant>();
-    for (var round = stored.size() - 1; round >= 0; round--) {
-      starts.add(FIRST_ROUND.plus(round, ChronoUnit.DAYS));
-    }
-    return starts;
+    return new ArrayList<>(starts).reversed();
+  }
+
+  /** When the next round starts, from which on it is one of the rounds so far. */
+  private Instant nextRoundStart() {
+    return FIRST_ROUND.plus(days++, ChronoUnit.DAYS);
   }
 
   private static final Instant FIRST_ROUND = Instant.parse("2026-01-01T00:00:00Z");
+
+  /** So many hours before the next round starts, and after every round so far did. */
+  private String beforeNextRound(int hours) {
+    return FIRST_ROUND.plus(days, ChronoUnit.DAYS).minus(hours, ChronoUnit.HOURS).toString();
+  }
 
   /** Runs one round raising {@code raised}, posts its threads and stores it. */
   ReviewResult round(List<ReviewResponse.Finding> raised) {
     var at = "round " + (results.size() + 1);
     var reviewed = head == null ? at : head;
     contentAt.put(reviewed, Map.copyOf(content));
+    var start = nextRoundStart();
     var ctx = context(raised);
     var guarded = guarded(ctx, raised);
     var result = build(ctx, guarded);
@@ -382,6 +409,7 @@ final class FollowUpRounds {
       stored.add(result.recordedResponse(guarded));
       heads.add(reviewed);
       ids.add((long) results.size() + FIRST_ID);
+      starts.add(start);
     }
     results.add(result);
     return result;
@@ -456,6 +484,7 @@ final class FollowUpRounds {
                         + SuggestionFormatter.findingMarker(
                             i + 1, finding.file(), finding.line(), finding.title()))
                 .user(BOT_USER)
+                .createdAt(beforeNextRound(2))
                 .build());
       }
     }
@@ -524,16 +553,7 @@ final class FollowUpRounds {
   /** A maintainer's comment on the pull request conversation. */
   void say(String body) {
     // Written after the newest stored round started, as a comment on its review is.
-    conversation.add(
-        IssueComments.of(
-            nextId++,
-            body,
-            MAINTAINER,
-            "OWNER",
-            FIRST_ROUND
-                .plus(stored.size(), ChronoUnit.DAYS)
-                .minus(1, ChronoUnit.HOURS)
-                .toString()));
+    conversation.add(IssueComments.of(nextId++, body, MAINTAINER, "OWNER", beforeNextRound(1)));
   }
 
   /** The conversation as a round sees it once its comments were deleted. */

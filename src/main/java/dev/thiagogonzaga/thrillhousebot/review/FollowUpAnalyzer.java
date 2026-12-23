@@ -1104,14 +1104,21 @@ public class FollowUpAnalyzer {
   }
 
   private static boolean writtenAfter(GitHubCommentClient.IssueComment comment, Instant start) {
-    if (comment.createdAt() == null) {
-      return false;
+    return writtenAt(comment.id(), comment.createdAt())
+        .filter(created -> created.isAfter(start))
+        .isPresent();
+  }
+
+  /** When the comment {@code id} was written; empty when GitHub gave no time that can be read. */
+  static Optional<Instant> writtenAt(long id, String createdAt) {
+    if (createdAt == null) {
+      return Optional.empty();
     }
     try {
-      return Instant.parse(comment.createdAt()).isAfter(start);
+      return Optional.of(Instant.parse(createdAt));
     } catch (DateTimeParseException _) {
-      Log.debugf("Comment %d has an unreadable creation time", comment.id());
-      return false;
+      Log.debugf("Comment %d has an unreadable creation time", id);
+      return Optional.empty();
     }
   }
 

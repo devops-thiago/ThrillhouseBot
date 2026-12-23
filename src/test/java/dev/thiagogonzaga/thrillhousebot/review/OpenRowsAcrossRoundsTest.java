@@ -496,4 +496,45 @@ class OpenRowsAcrossRoundsTest {
     assertEquals(1, closes(pr.round(List.of(RACE)), RACE));
     assertEquals(1, pr.threadsOn(FILE));
   }
+
+  /** The round raised the finding on a new thread, and was killed before it wrote anything else. */
+  private void raisedByAKilledRound(ReviewResponse.Finding finding) {
+    pr.states.losesWrites = true;
+    notStored(finding);
+    pr.states.losesWrites = false;
+  }
+
+  /**
+   * The close left its thread open for the next review to resolve. The thread opened since is a
+   * finding raised again, and stays open whatever became of the round that opened it.
+   */
+  @Test
+  void aThreadOpenedAfterTheCloseIsNotTriedWithTheOneTheCloseLeft() {
+    pr.checksRounds = false;
+    pr.round(List.of(RACE));
+    pr.unresolvedThreads = Set.of(key(RACE));
+    fixedBy(FILE);
+    pr.unresolvedThreads = Set.of();
+    raisedByAKilledRound(RACE);
+    assertEquals(2, pr.threadsOf(RACE).size());
+
+    pr.round(List.of());
+
+    assertEquals(Set.of(pr.threadsOf(RACE).getFirst()), pr.handedOn(RACE));
+  }
+
+  /** The same after a close whose row could not be written. */
+  @Test
+  void aThreadOpenedAfterACloseWrittenLateIsNotTried() {
+    pr.checksRounds = false;
+    pr.round(List.of(RACE));
+    pr.states.losesWrites = true;
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+    raisedByAKilledRound(RACE);
+
+    pr.round(List.of());
+
+    assertEquals(Set.of(pr.threadsOf(RACE).getFirst()), pr.handedOn(RACE));
+  }
 }

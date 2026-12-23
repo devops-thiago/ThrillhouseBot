@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -44,27 +45,24 @@ final class StoredRounds {
 
   private final List<ReviewResponse> rounds = new ArrayList<>();
   private final List<Long> ids = new ArrayList<>();
+  private final List<Instant> starts = new ArrayList<>();
   private final FollowUpAnalyzer.PostedThreads posted;
   private final Map<String, At<ReviewResponse.Finding>> copies = new HashMap<>();
   private final Map<String, At<String>> closes = new HashMap<>();
 
   /**
-   * @param rounds the prior rounds' responses, newest first; one that only hands on unrecorded
-   *     findings ({@link UnrecordedFindings}) is no stored round and is passed over
-   * @param ids the review session each of {@code rounds} ran as, in the same order; read as not
-   *     known when the two lists differ in length
+   * @param prior the prior rounds, newest first; one that only hands on unrecorded findings ({@link
+   *     UnrecordedFindings}) is no stored round and is passed over
    * @param comments the pull request's review comments, for whether a finding has its thread
    */
   StoredRounds(
-      List<ReviewResponse> rounds,
-      List<Long> ids,
-      List<GitHubReviewClient.PullRequestComment> comments,
-      BotIdentity bot) {
+      PriorRounds prior, List<GitHubReviewClient.PullRequestComment> comments, BotIdentity bot) {
     this.posted = new FollowUpAnalyzer.PostedThreads(comments, bot);
-    for (var i = 0; i < rounds.size(); i++) {
-      if (rounds.get(i).unrecordedFindings().isEmpty()) {
-        this.rounds.add(rounds.get(i));
-        this.ids.add(ids.size() == rounds.size() ? ids.get(i) : null);
+    for (var i = 0; i < prior.responses().size(); i++) {
+      if (prior.responses().get(i).unrecordedFindings().isEmpty()) {
+        rounds.add(prior.responses().get(i));
+        ids.add(prior.of(prior.ids(), i));
+        starts.add(prior.of(prior.starts(), i));
       }
     }
     replay();
@@ -183,6 +181,21 @@ final class StoredRounds {
     }
     var closedBy = ids.get(close.position());
     return closedBy != null && closedBy >= setBy;
+  }
+
+  /**
+   * Whether the thread under {@code root} was open when a stored round closed {@code row}'s
+   * finding: it was posted before that round started. One posted since is the finding raised again,
+   * maybe by a round that stored nothing, and the old close says nothing about it. Without both
+   * times nothing shows which it is, and a thread left open costs less than a live one resolved.
+   */
+  boolean openedBeforeClose(FindingLedger.Row row, GitHubReviewClient.PullRequestComment root) {
+    var close = closes.get(row.key());
+    var closedIn = close == null ? null : starts.get(close.position());
+    return closedIn != null
+        && FollowUpAnalyzer.writtenAt(root.id(), root.createdAt())
+            .filter(created -> created.isBefore(closedIn))
+            .isPresent();
   }
 
   /** How many stored rounds ran after the round {@code id}; those are the first ones. */

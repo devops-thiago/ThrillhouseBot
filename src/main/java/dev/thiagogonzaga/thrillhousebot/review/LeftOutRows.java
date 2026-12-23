@@ -42,6 +42,9 @@ import java.util.stream.Collectors;
  *       round no longer counts it.
  * </ul>
  *
+ * <p>Only the threads that were open at the close are handed on: one opened since is a finding
+ * raised again ({@link StoredRounds#openedBeforeClose}).
+ *
  * <p>Any other open row stays open. None of this moves a status the pull request has not seen, so a
  * round with nothing else to say still posts nothing.
  */
@@ -70,7 +73,7 @@ final class LeftOutRows {
       if (status.isPresent()) {
         rows.put(row.key(), row.withStatus(status.get(), round.head(), round.id()));
         if (row.subject().file() != null && !FindingLedger.REPLACED.equals(status.get())) {
-          threads.add(new AddressedThreads.Left(row.key(), threadsOf(row, roots)));
+          threads.add(new AddressedThreads.Left(left.key(), threadsOf(left, rounds, roots)));
         }
       }
     }
@@ -100,14 +103,24 @@ final class LeftOutRows {
         .toList();
   }
 
-  /** The root comments of every thread posted for {@code row}'s finding, the recorded one too. */
+  /**
+   * The root comments of the threads that were open when {@code row}'s finding was closed ({@link
+   * StoredRounds#openedBeforeClose}), and the one the row recorded when it is not among the
+   * comments that were read.
+   */
   private static Set<Long> threadsOf(
-      FindingLedger.Row row, Map<String, List<GitHubReviewClient.PullRequestComment>> roots) {
+      FindingLedger.Row row,
+      StoredRounds rounds,
+      Map<String, List<GitHubReviewClient.PullRequestComment>> roots) {
+    var read = roots.getOrDefault(row.key(), List.of());
     var ids = new LinkedHashSet<Long>();
-    if (row.thread().id() != null) {
-      ids.add(row.thread().id());
+    var recorded = row.thread().id();
+    if (recorded != null && read.stream().noneMatch(root -> root.id() == recorded)) {
+      ids.add(recorded);
     }
-    roots.getOrDefault(row.key(), List.of()).forEach(comment -> ids.add(comment.id()));
+    read.stream()
+        .filter(root -> rounds.openedBeforeClose(row, root))
+        .forEach(root -> ids.add(root.id()));
     return ids;
   }
 }

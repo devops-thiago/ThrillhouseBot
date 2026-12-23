@@ -508,8 +508,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   `GitHubReviewClient.PullRequestComment.builder(id)` (#1833) takes the id GitHub gave the
   comment. The path and the text are adjacent strings, and the two lines adjacent `Integer`s, so
   each is set by name; left unset a comment is a thread's root with no path, no text, no author,
-  no author association, no line and no original commit. Production never builds one: Jackson
-  reads it through the canonical constructor and its `@JsonProperty` names
+  no author association, no line, no original commit and no creation time. Production never builds
+  one: Jackson reads it through the canonical constructor and its `@JsonProperty` names
   (`PullRequestCommentBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
   `PullRequestCommentBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
   `GitHubReviewClient.ReviewResponse.builder(id)` (#1834) takes the id GitHub gave the review.
