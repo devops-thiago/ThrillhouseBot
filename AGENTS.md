@@ -1314,9 +1314,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   `LOCATION_WORDS`) counts only when both titles deny it, by a negator before it in the same clause
   or as "undocumented", so "is not documented" and "has no docs" pair while a wrong documented
   default is kept beside "parsed and documented but never applied"; every other shared word counts,
-  and the documentation class never does. A pair with a finding that reads as Portuguese
-  (`ProseLanguage`, title and description) is compared on all its words, since the words and
-  negators are English. The cost, both ways: "README does not mention KEY" beside "KEY is not
+  and the documentation class never does. The words and negators are English, so the rule is used
+  only for two findings that together read as English (`ProseLanguage`, titles and descriptions);
+  any others are compared on all their words, as before it. The cost, both ways: "README does not mention KEY" beside "KEY is not
   documented", or "missing from the docs" beside "undocumented", is two findings; "has no unit in
   the docs" and "has no default in the docs", or "never applied" and "the default the code applies"
   (ThrillhouseBot-test#304), still pair. Do not add a rule that a word one title denies and the

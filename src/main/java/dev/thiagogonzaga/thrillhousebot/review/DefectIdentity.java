@@ -25,6 +25,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Whether two findings describe the same defect. One predicate answers it for every surface that
@@ -82,7 +84,8 @@ import java.util.regex.Pattern;
  * other finding: a shared word that says where a setting appears ("documented", "docs", "readme",
  * "parsed", "defined", "read") counts only when both titles deny it, by a negator before it in the
  * same clause or as "undocumented"; every other shared word counts, and the documentation class
- * never does. A finding that reads as Portuguese is compared without this rule, on all its words.
+ * never does. The rule holds for two findings that together read as English, titles and
+ * descriptions; any others are compared on all their words, as before it.
  *
  * <p>The rule has a cost both ways. A gap one title puts without such a denial is listed twice:
  * "README does not mention HOLD_TTL" or "HOLD_TTL is missing from the docs" beside "HOLD_TTL is not
@@ -193,9 +196,8 @@ final class DefectIdentity {
    *
    * <p>The words are English, as the negators {@code claim} knows are. Portuguese has neither here:
    * "não" and "nunca" deny nothing, and "no" ("in the") reads as the English negator, so "não está
-   * no README" and "ausente do README" would share no claim. A pair with a finding that reads as
-   * Portuguese is therefore judged without them ({@link #sharesClaim}). A title with too few
-   * Portuguese words to tell, and no description, is judged as English.
+   * no README" and "ausente do README" would share no claim. They are therefore used only for two
+   * findings that together read as English ({@link #readAsEnglish}).
    */
   private static final Map<String, String> LOCATION_WORDS =
       Map.of(
@@ -214,7 +216,8 @@ final class DefectIdentity {
   /** Where a negator stops reaching: "never applied, as documented" denies nothing of the docs. */
   private static final Pattern CLAUSE_BREAK =
       Pattern.compile(
-          "[.,;:]\\s|[()]|\\s[-\u2013\u2014]\\s|\\b(?:and|as|but|while|despite|though|although)\\b");
+          "[.,;:]\\s|[()]|\\s[-\u2013\u2014]\\s|\\b(?:and|as|but|while|despite|though|although)\\b",
+          Pattern.CASE_INSENSITIVE);
 
   private static String stem(String word) {
     return SummarySurfaceDeduplicator.claim(word).words().getFirst();
@@ -387,13 +390,13 @@ final class DefectIdentity {
   /**
    * Whether the titles share {@code enough} {@link #claimWords}, the words of the {@code subjects}
    * they both name aside, or a defect class that makes a claim: any but {@link #DOCUMENTATION}.
-   * When either finding reads as Portuguese every word and class counts, as before #1634: the
-   * {@link #LOCATION_WORDS} are English.
+   * Unless the two {@link #readAsEnglish read as English}, every word and class counts, as before
+   * #1634.
    */
   private static boolean sharesClaim(Finding a, Finding b, Set<String> subjects, int enough) {
-    var portuguese = readsAsPortuguese(a) || readsAsPortuguese(b);
+    var english = readAsEnglish(a, b);
     var classes = sharedClasses(a.title(), b.title());
-    if (!portuguese) {
+    if (english) {
       classes.remove(DOCUMENTATION);
     }
     if (!classes.isEmpty()) {
@@ -402,17 +405,19 @@ final class DefectIdentity {
     var subjectWords = new HashSet<String>();
     subjects.forEach(
         subject -> subjectWords.addAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
-    var locations = portuguese ? Map.<String, String>of() : LOCATION_WORDS;
+    var locations = english ? LOCATION_WORDS : Map.<String, String>of();
     var words = claimWords(a.title(), subjectWords, locations);
     words.retainAll(claimWords(b.title(), subjectWords, locations));
     return words.size() >= enough;
   }
 
-  /** Whether {@code finding}'s title and own description read as Portuguese. */
-  private static boolean readsAsPortuguese(Finding finding) {
+  /** Whether the titles and own descriptions of the two, taken together, read as English. */
+  private static boolean readAsEnglish(Finding a, Finding b) {
     var text =
-        Objects.toString(finding.title(), "") + " " + Objects.toString(ownDescription(finding), "");
-    return ProseLanguage.of(text) == ProseLanguage.PORTUGUESE;
+        Stream.of(a.title(), ownDescription(a), b.title(), ownDescription(b))
+            .filter(Objects::nonNull)
+            .collect(Collectors.joining("\n"));
+    return ProseLanguage.of(text) == ProseLanguage.ENGLISH;
   }
 
   /**
@@ -460,7 +465,8 @@ final class DefectIdentity {
    * and paired the docs finding on its missing separator with the one on the loaded value nothing
    * uses, whose line it cites (#1634). Two titles that name {@value #SHARED_IDENTIFIERS} of the
    * same identifiers do pair: the later thread on {@code hive_ids} and {@code flush_interval} is
-   * the earlier item on those two.
+   * the earlier item on those two. Where the findings do not read as English, a key's own words
+   * count, as before #1634.
    */
   private static boolean citesLocation(Finding citing, Finding cited) {
     var description = ownDescription(citing);
@@ -473,8 +479,8 @@ final class DefectIdentity {
         || collectNamed(subjects(cited), description, new HashSet<>()).isEmpty()) {
       return false;
     }
-    var shared = sharedSubjects(citing, cited);
-    return sharesClaim(citing, cited, shared, SHARED_TITLE_WORDS)
+    var aside = readAsEnglish(citing, cited) ? sharedSubjects(citing, cited) : Set.<String>of();
+    return sharesClaim(citing, cited, aside, SHARED_TITLE_WORDS)
         || sharesIdentifiers(citing.title(), cited.title());
   }
 

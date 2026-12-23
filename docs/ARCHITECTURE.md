@@ -485,8 +485,8 @@ again.
    defect class (a restatement on the paired doc or code file), or one finding citing the other's
    `file:line` and code under a title that shares more with it than one key's own words. In those
    two cases a word that says where the key appears ("documented", "docs", "parsed", "read") counts
-   only when both titles deny it ("is not documented", "has no docs"); a pair with a finding written
-   in Portuguese is compared on all its words. So a gap that one title puts another way ("README
+   only when both titles deny it ("is not documented", "has no docs"); findings that do not read as
+   English are compared on all the words of their titles. So a gap that one title puts another way ("README
    does not mention KEY" beside "KEY is not documented") is listed twice, and two gaps in one place
    ("has no unit in the docs", "has no default in the docs") are still taken for one. Two titles
    that name different identifiers, or different defect classes (a race and an off-by-one), are

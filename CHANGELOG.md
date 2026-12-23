@@ -375,8 +375,8 @@ Check these before you upgrade an existing installation:
   "parsed", "defined" and "read" now count only when both titles deny them: the new item above is
   listed, and "is undocumented" and "has no docs" are still one finding. Nor does a finding that
   cites the open one's line repeat it when their titles share only the setting's own words: the
-  missing separator of `HIVE_IDS` is not the finding that nothing uses its value. Findings written
-  in Portuguese are still compared on all the words of their titles. The same comparison decides
+  missing separator of `HIVE_IDS` is not the finding that nothing uses its value. Findings that
+  do not read as English are still compared on all the words of their titles. The same comparison decides
   when a finding replaces a double-check item, when the summary says "Same issue as", whether a
   medium or low finding more than nine lines from the open one is its repeat, and whether a finding
   carried over from a superseded run is one the new run raised again. So an item that was replaced

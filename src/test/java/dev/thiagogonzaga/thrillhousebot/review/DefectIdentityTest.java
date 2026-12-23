@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.HashSet;
@@ -554,6 +555,10 @@ class DefectIdentityTest {
             "d"));
   }
 
+  /** A description that names nothing, in the two findings of a pair whose titles are compared. */
+  private static final String ENGLISH_TEXT =
+      "This is new in the change, and an operator has to look at the code to find it.";
+
   /** A word that says where a key appears is no shared claim, in any of the forms it is written. */
   @ParameterizedTest
   @CsvSource(
@@ -590,11 +595,12 @@ class DefectIdentityTest {
         "RAIL_API_TOKEN is never applied despite being documented"
             + "|RAIL_API_TOKEN does not use the documented default 'none'",
         "README does not mention HOLD_TTL|HOLD_TTL is not documented",
+        "HOLD_TTL Is Never Applied But Documented|HOLD_TTL Is Not Documented",
       })
   void aWordSayingWhereAKeyAppearsIsNoSharedClaim(String title, String other) {
     assertApart(
-        at("medium", "low", "docs/CONFIG.md", 8, title, "d"),
-        at("low", "low", "src/config.rs", 24, other, "d"));
+        at("medium", "low", "docs/CONFIG.md", 8, title, ENGLISH_TEXT),
+        at("low", "low", "src/config.rs", 24, other, ENGLISH_TEXT));
   }
 
   /**
@@ -624,8 +630,8 @@ class DefectIdentityTest {
       })
   void aWordBothTitlesDenyOfAKeyIsAClaim(String title, String other) {
     assertPaired(
-        at("medium", "low", "Dockerfile", 15, title, "d"),
-        at("medium", "low", "src/config.rs", 24, other, "d"));
+        at("medium", "low", "Dockerfile", 15, title, ENGLISH_TEXT),
+        at("medium", "low", "src/config.rs", 24, other, ENGLISH_TEXT));
   }
 
   /**
@@ -704,13 +710,73 @@ class DefectIdentityTest {
     assertPaired(
         at("medium", "low", "docs/CONFIG.md", 9, title, README_GAP),
         at("medium", "low", "src/config.rs", 24, other, README_GAP));
-    // One finding that reads as Portuguese is enough, whichever of the two it is.
+    // The two are read together: one description is enough, whichever finding it belongs to.
     assertPaired(
         at("medium", "low", "docs/CONFIG.md", 9, title, README_GAP),
         at("medium", "low", "src/config.rs", 24, other, null));
     assertPaired(
         at("medium", "low", "docs/CONFIG.md", 9, title, null),
         at("medium", "low", "src/config.rs", 24, other, README_GAP));
+  }
+
+  /** Portuguese too short to be told is not English either, and is compared as before #1634. */
+  @Test
+  void aShortPortuguesePairIsNotReadAsEnglish() {
+    var item =
+        at(
+            "medium",
+            "low",
+            "docs/CONFIG.md",
+            9,
+            "HOLD_TTL falta no README",
+            "A tabela de configuração do README omite HOLD_TTL, lida em config.rs. Operadores ficam"
+                + " sem saber da opção.");
+    var thread =
+        at(
+            "medium",
+            "high",
+            "docs/CONFIG.md",
+            24,
+            "HOLD_TTL ausente da tabela do README",
+            "O README omite HOLD_TTL na tabela de configuração. Inclua uma linha com o nome, o"
+                + " valor padrão e a unidade.");
+
+    assertPaired(thread, item);
+    assertTrue(replacesWhenRatedForAThread(thread, item));
+  }
+
+  /** The note the bot adds to an unscreened finding is English whatever the finding is in. */
+  @Test
+  void theUnverifiedNoteDoesNotMakeAPortuguesePairEnglish() {
+    assertPaired(
+        at(
+            "medium",
+            "low",
+            "docs/CONFIG.md",
+            9,
+            "HOLD_TTL não está no README",
+            README_GAP + FindingVerificationService.UNVERIFIED_NOTE),
+        at(
+            "medium",
+            "low",
+            "src/config.rs",
+            24,
+            "HOLD_TTL ausente do README",
+            README_GAP + FindingVerificationService.UNVERIFIED_NOTE));
+  }
+
+  /** Beside a citation a key's own words count too, as before #1634. */
+  @Test
+  void aPortugueseCitationPairsOnTheWordsOfTheKey() {
+    assertPaired(
+        at(
+            "medium",
+            "low",
+            "docs/CONFIG.md",
+            9,
+            "HIVE_IDS nunca é usado",
+            "O valor lido em config.rs:24 não chega a HIVE_IDS quando a coleta começa."),
+        at("medium", "low", "src/config.rs", 24, "Valor de HIVE_IDS é ignorado", PLAIN_TEXT));
   }
 
   /** "No log" and "no Dockerfile" say where a token is, and deny nothing. */
@@ -1140,8 +1206,7 @@ class DefectIdentityTest {
   @Test
   void theUnverifiedNoteNeverPairsTwoFindings() {
     var description =
-        "The handler rejects the request.\n\n"
-            + dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService.UNVERIFIED_NOTE;
+        "The handler rejects the request.\n\n" + FindingVerificationService.UNVERIFIED_NOTE;
     var later = at("high", "medium", MAIN, 46, "Request rejected on retry", description);
     var prior = at("low", "low", MAIN, 46, "Is the `audit` table created?", "d");
 
