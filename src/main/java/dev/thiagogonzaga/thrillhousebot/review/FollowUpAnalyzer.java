@@ -5012,10 +5012,10 @@ public class FollowUpAnalyzer {
    * <ul>
    *   <li>an answer to a copy covers everything it replaced, through any number of rounds: a thread
    *       that was declined settles the item it was raised for;
-   *   <li>an answer to an item covers what replaced it as far as {@code raised} is that item's
-   *       defect too: of the items a copy replaced, every one that is must be covered. One thread
-   *       can report two defects and replace an item for each, so an answer to one of them settles
-   *       neither the thread nor the other item.
+   *   <li>an answer to an item covers the copy that replaced it only when every other finding
+   *       raised by then that {@code raised} is the defect of is covered too, replaced by that copy
+   *       or not. One thread can report two defects and replace an item for each, so an answer to
+   *       one of them settles neither the thread nor the other item.
    * </ul>
    */
   private static boolean isSettled(
@@ -5037,12 +5037,14 @@ public class FollowUpAnalyzer {
       }
     }
     for (var copy : copies) {
-      var replaced =
-          copies.stream()
-              .filter(earlier -> replaces.test(copy, earlier))
-              .filter(earlier -> DefectIdentity.sameDefect(raised, earlier.finding()))
+      var parts =
+          stored.stream()
+              .filter(one -> one.round() <= copy.round())
+              .filter(one -> !sameKey(one.finding(), copy.finding()))
+              .filter(one -> DefectIdentity.sameDefect(raised, one.finding()))
               .toList();
-      if (!replaced.isEmpty() && settled.containsAll(replaced)) {
+      if (parts.stream().anyMatch(part -> replaces.test(copy, part))
+          && settled.containsAll(parts)) {
         settled.add(copy);
       }
     }

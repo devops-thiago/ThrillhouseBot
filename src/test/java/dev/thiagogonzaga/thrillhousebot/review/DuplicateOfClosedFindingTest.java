@@ -636,6 +636,24 @@ class DuplicateOfClosedFindingTest {
     assertCountsBesideOther(raises(PAGES), PAGES);
   }
 
+  /**
+   * The thread replaced the answered item, and came in one round with an item for the other defect,
+   * which it did not replace: that one was fixed, and nobody answered it.
+   */
+  @Test
+  void aThreadRaisedAgainIsNotSettledWhileAnItemRaisedBesideItWasNotAnswered() {
+    showThePages();
+    raises(PAGES);
+    raises(ROWS, BOTH);
+    raises(OTHER);
+    say("declined", PAGES);
+    fixes(ROWS.file(), ROWS);
+    pr.push(CLIENT);
+    modelReports("resolved", BOTH);
+
+    assertCountsBesideOther(raises(BOTH), BOTH);
+  }
+
   /** One item reported both defects, and a thread for each replaced it: they are siblings too. */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})

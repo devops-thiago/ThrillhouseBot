@@ -422,26 +422,26 @@ also posts a finding through the publisher and finds its thread from the stored 
   never to a sibling (another item its thread replaced, another thread that replaced its item):
   `sameDefect` is not transitive, so one finding can report two defects and stand on both lines. An
   answer to a copy covers everything it replaced; an answer to an item covers the copy that
-  replaced it only when every item that copy replaced, and that the repeat is the defect of, is
-  covered. A finding raised again under its own file, line and title is asked about as that
-  finding; any other needs an answer to each finding it repeats (`settledRepeat`). A decline
-  (`isDeclined`) holds whatever is pushed: a `declined` directive on the conversation or on the
-  copy's own thread, or a stored `justified`, even when a later round stored `superseded` or
-  `resolved`. A plain reply on a thread is a decline only once a round stored it, which happens
-  only for a finding of the newest round that raised any: before that nothing tells it from a
-  promise to fix. The model reports a cleared thread `justified` too, so a stored one counts as a
-  decline only under the bot's own note, or while a reply that is no clear stands on the thread;
-  otherwise it has the limits of a clear. A `resolved` directive covers a repeat while the files of
-  the cleared copy, of the finding repeated and of the repeat, and the changed files the cleared
-  copy's text names, are unchanged since the round that raised the cleared copy (`isAsCleared`),
-  and only when written after that round started or on the copy's own thread
-  (`isClearedSinceRaised`). A finding's own answer covers it at any grade; another copy's does not
-  cover a finding rated for a thread and more severe than that copy (`isAnswered`). The guard is
-  only reached through a finding no stored round closed: one whose own decline a round recorded,
-  with no other copy left open, can still come back. `/resolve` closes no finding, so its threads'
-  findings are still counted. `SecurityScan.merge` asks the same question of the older rounds' scan
-  findings, or a detection the model wrongly called resolved left the counts. Any new way for the
-  verdict to close or leave out an open finding has to be read here too
+  replaced it only when every other finding raised by then that the repeat is the defect of is
+  covered too, replaced by that copy or not. A finding raised again under its own file, line and
+  title is asked about as that finding; any other needs an answer to each finding it repeats
+  (`settledRepeat`). A decline (`isDeclined`) holds whatever is pushed: a `declined` directive on
+  the conversation or on the copy's own thread, or a stored `justified`, even when a later round
+  stored `superseded` or `resolved`. A plain reply on a thread is a decline only once a round
+  stored it, which happens only for a finding of the newest round that raised any: before that
+  nothing tells it from a promise to fix. The model reports a cleared thread `justified` too, so a
+  stored one counts as a decline only under the bot's own note, or while a reply that is no clear
+  stands on the thread; otherwise it has the limits of a clear. A `resolved` directive covers a
+  repeat while the files of the cleared copy, of the finding repeated and of the repeat, and the
+  changed files the cleared copy's text names, are unchanged since the round that raised the
+  cleared copy (`isAsCleared`), and only when written after that round started or on the copy's own
+  thread (`isClearedSinceRaised`). A finding's own answer covers it at any grade; another copy's
+  does not cover a finding rated for a thread and more severe than that copy (`isAnswered`). The
+  guard is only reached through a finding no stored round closed: one whose own decline a round
+  recorded, with no other copy left open, can still come back. `/resolve` closes no finding, so its
+  threads' findings are still counted. `SecurityScan.merge` asks the same question of the older
+  rounds' scan findings, or a detection the model wrongly called resolved left the counts. Any new
+  way for the verdict to close or leave out an open finding has to be read here too
   (`DuplicateOfClosedFindingTest`, and `RandomRoundHistoryTest.checkDropped` over random
   histories). The cost: a finding raised again in the round that closes it gets a second thread,
   and one cleared after a push comes back at once, where it used to come back a round later.
