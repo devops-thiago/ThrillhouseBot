@@ -34,6 +34,7 @@ import jakarta.enterprise.inject.spi.ObserverMethod;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
@@ -45,7 +46,10 @@ class InterruptedSessionsTest extends ReviewSessionTestSupport {
   private static final String REPOSITORY = "owner/repo";
   private static final RepoScope SCOPE = TestScopes.scope(REPOSITORY);
   private static final int PR = 7;
-  private static final Instant NOW = Instant.now();
+
+  /** Whole milliseconds: the timestamp column keeps no nanoseconds, which Linux clocks have. */
+  private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
   private static final Instant DAY_AGO = NOW.minus(Duration.ofDays(1));
 
   @Inject InterruptedSessions sessions;
