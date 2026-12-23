@@ -19,10 +19,10 @@ Check these before you upgrade an existing installation. The
   expects PostgreSQL 16, and it refuses to start against an older server. The
   `docker-compose.yml` database is already `postgres:16`; upgrade a managed database before
   upgrading the bot.
-- **The first start changes the database** (#23, #1372, #1879): it runs three migrations. V6 adds
-  the `dashboard_session` and `dashboard_socket_ticket` tables, and V7 and V8 add three columns to
-  `reviewsession`. Going back to 0.10.0 on the migrated database is not supported, so back it up
-  before you upgrade.
+- **The first start changes the database** (#23, #1372, #1879, #1437): it runs four migrations. V6
+  adds the `dashboard_session` and `dashboard_socket_ticket` tables, V7 and V8 add three columns to
+  `reviewsession`, and V9 adds one to `finding_state`. Going back to 0.10.0 on the migrated database
+  is not supported, so back it up before you upgrade.
 - **Dashboard users sign in again once** (#23): 0.10.0 kept their sessions in memory.
 - **`thrillhouse.reviews.total` has more outcomes** (#1372): a review posted with a disclosed
   gap, such as a failed summary call, now counts as `outcome="completed_degraded"` and no longer
