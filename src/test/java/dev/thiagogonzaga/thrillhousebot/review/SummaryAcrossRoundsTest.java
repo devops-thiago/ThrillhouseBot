@@ -51,6 +51,7 @@ import java.util.function.IntFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -3995,24 +3996,33 @@ class SummaryAcrossRoundsTest {
    */
   @Test
   void aThreadThatOnlyComparesTheItemsPlacesLeavesThemOpenAfterItIsResolved() {
-    var lines = IntStream.range(40, 98).mapToObj(n -> "+    line_" + n + " = load(" + n + ")");
+    assertItemsOutliveTheThread(
+        DefectIdentityTest.REFUND, DefectIdentityTest.CREDIT_NOTE, DefectIdentityTest.LATE_FEE);
+  }
+
+  /** #1630: the same for a thread that restates the item's defect in a sentence of its own. */
+  @Test
+  void aThreadThatRestatesTheItemsDefectBesideItsOwnLeavesItOpenAfterItIsResolved() {
+    assertItemsOutliveTheThread(DefectIdentityTest.REPLICA, DefectIdentityTest.PRIMARY);
+  }
+
+  /** Raises {@code items}, then {@code raised} as a thread, then resolves the thread. */
+  private void assertItemsOutliveTheThread(
+      ReviewResponse.Finding raised, ReviewResponse.Finding... items) {
+    var lines = IntStream.range(30, 98).mapToObj(n -> "+    line_" + n + " = load(" + n + ")");
     patches =
-        Map.of(
-            DefectIdentityTest.BILLING,
-            "@@ -40,0 +40,58 @@\n" + lines.collect(Collectors.joining("\n")));
-    var creditNote = DefectIdentityTest.CREDIT_NOTE;
-    var lateFee = DefectIdentityTest.LATE_FEE;
-    var refund = DefectIdentityTest.REFUND;
-    var items = ReviewResponse.builder().findings(List.of(creditNote, lateFee)).build();
-    var ctx = followUp(List.of(items), List.of());
-    var posting = guardedRound(List.of(refund), 2, List.of(items), ctx);
+        Map.of(raised.file(), "@@ -30,0 +30,68 @@\n" + lines.collect(Collectors.joining("\n")));
+    var listed = ReviewResponse.builder().findings(List.of(items)).build();
+    var ctx = followUp(List.of(listed), List.of());
+    var posting = guardedRound(List.of(raised), items.length, List.of(listed), ctx);
 
     var posted = builder.build(ctx, posting, CI_CLEAR, plan);
 
-    assertEquals(3, OpenSetInvariants.openSet(posted, BlockingStrictness.BALANCED).size());
-    var priors = List.of(posted.recordedResponse(posting), items);
-    var next = followUp(priors, List.of(rootComment(22L, refund, 1)), "");
-    assertEquals(refund.title(), next.previousFindingsList().get(0).title());
+    assertEquals(
+        items.length + 1, OpenSetInvariants.openSet(posted, BlockingStrictness.BALANCED).size());
+    var priors = List.of(posted.recordedResponse(posting), listed);
+    var next = followUp(priors, List.of(rootComment(22L, raised, 1)), "");
+    assertEquals(raised.title(), next.previousFindingsList().get(0).title());
     var fixed =
         ReviewResponse.builder()
             .previousFindingsStatus(
@@ -4021,7 +4031,8 @@ class SummaryAcrossRoundsTest {
 
     var result = builder.build(next, fixed, CI_CLEAR, plan);
 
-    assertEquals(List.of(creditNote.title(), lateFee.title()), openTitles(result));
+    assertEquals(
+        Stream.of(items).map(ReviewResponse.Finding::title).sorted().toList(), openTitles(result));
     assertEquals(1, result.resolvedPreviousCount());
     assertEquals(ReviewState.COMMENT, result.reviewState());
   }

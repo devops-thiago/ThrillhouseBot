@@ -311,17 +311,17 @@ final class DefectIdentity {
    *       key, under a range over the line (ThrillhouseBot-test#304);
    *   <li>each description names a word that only the other's title has. The thread above says
    *       "saveBucket", and the item quotes the INSERT;
-   *   <li>one of them {@link #restatesWhereItCites cites the other's line in a sentence that states
-   *       the defect there};
-   *   <li>the descriptions {@link #descriptionsAgree agree}.
+   *   <li>the descriptions {@link #descriptionsAgree agree};
+   *   <li>one of them {@link #restatesWhereItCites cites the other's line} in a sentence that says
+   *       what is wrong there and names its own subject.
    * </ul>
    *
-   * <p>The second and third tell one defect from the same mistake in two places, which reads alike
-   * and is often cited to compare: "The credit note handler has the same gap (handlers.py:40-46)",
-   * in a finding on the refund handler. They do not always: "like the limit of a user
-   * (quota.ts:30-36), the team quota ignores pending uploads" compares the other place in the
-   * sentence that states its own defect, and replaces the item on the user limit when that one
-   * names the team quota too.
+   * <p>The second and the last tell one defect from the same mistake in two places, which reads
+   * alike and is often cited to compare. They do not always: any sentence of either finding that
+   * cites the other place, says what is wrong there and names the citing finding's own subject
+   * passes. "Like the limit of a user (quota.ts:30-36), the team quota ignores pending uploads", in
+   * a finding on the team quota, replaces the item on the user limit when that one names the team
+   * quota too.
    */
   static boolean restatesCitedLines(Finding a, Finding b) {
     if (!FilePaths.same(a.file(), b.file())
@@ -335,10 +335,13 @@ final class DefectIdentity {
     var onlyInB = wordsOnlyIn(b.title(), a.title());
     var textA = ownDescription(a);
     var textB = ownDescription(b);
-    return namesAnyOf(onlyInA, textB)
-        && namesAnyOf(onlyInB, textA)
-        && (restatesWhereItCites(textA, b, textB) || restatesWhereItCites(textB, a, textA))
-        && descriptionsAgree(textA, textB);
+    var wordsA = contentWords(textA);
+    var wordsB = contentWords(textB);
+    return namesAnyOf(onlyInA, wordsB)
+        && namesAnyOf(onlyInB, wordsA)
+        && descriptionsAgree(wordsA, wordsB)
+        && (restatesWhereItCites(textA, onlyInA, b, wordsB)
+            || restatesWhereItCites(textB, onlyInB, a, wordsA));
   }
 
   /**
@@ -358,8 +361,8 @@ final class DefectIdentity {
     return words;
   }
 
-  private static boolean namesAnyOf(Set<String> words, String text) {
-    return contentWords(text).stream().anyMatch(words::contains);
+  private static boolean namesAnyOf(Set<String> subject, Set<String> words) {
+    return subject.stream().anyMatch(words::contains);
   }
 
   private static Set<String> contentWords(String text) {
@@ -368,12 +371,15 @@ final class DefectIdentity {
 
   /**
    * Whether a sentence of {@code description} that cites a {@link CitedLines#isShortRange short
-   * range} over {@code cited}'s line {@link #descriptionsAgree agrees} by itself with what that
-   * finding says. A sentence that only points at another place to compare it does not: "The credit
-   * note handler has the same gap (handlers.py:40-46)" says nothing of the gap.
+   * range} over {@code cited}'s line {@link #descriptionsAgree agrees} by itself with {@code
+   * citedWords}, those of what that finding says, and names one of {@code own}, the words only the
+   * title of the citing finding has. A sentence that compares another place mostly fails one of the
+   * two: "The credit note handler has the same gap (handlers.py:40-46)" says nothing of the gap,
+   * and "The primary (rds.tf:30-38) does not set storage_encrypted either, so its disk is in clear
+   * text too" says nothing of the replica the finding is on.
    */
   private static boolean restatesWhereItCites(
-      String description, Finding cited, String citedDescription) {
+      String description, Set<String> own, Finding cited, Set<String> citedWords) {
     var citation = citationOf(cited.file());
     return SENTENCE_END
         .splitAsStream(description)
@@ -381,17 +387,17 @@ final class DefectIdentity {
             sentence ->
                 citedLines(sentence, cited.file(), citation).stream()
                     .anyMatch(lines -> lines.isShortRange() && lines.holds(cited.line(), 0)))
-        .anyMatch(sentence -> descriptionsAgree(sentence, citedDescription));
+        .map(DefectIdentity::contentWords)
+        .anyMatch(words -> namesAnyOf(own, words) && descriptionsAgree(words, citedWords));
   }
 
   /**
-   * Whether two {@link #ownDescription own descriptions} share the part of the shorter one's
-   * content words that {@link FindingDeduplicator#sharesContent} asks of one claim reworded. The
-   * titles are left out: they were compared, and would carry a description of a few words.
+   * Whether the content words of two {@link #ownDescription own descriptions}, or of a sentence of
+   * one, share the part of the shorter side's that {@link FindingDeduplicator#sharesContent} asks
+   * of one claim reworded. The titles are left out: they were compared, and would carry a
+   * description of a few words.
    */
-  private static boolean descriptionsAgree(String description, String otherDescription) {
-    var words = contentWords(description);
-    var otherWords = contentWords(otherDescription);
+  private static boolean descriptionsAgree(Set<String> words, Set<String> otherWords) {
     var shorter = Math.min(words.size(), otherWords.size());
     var shared = words.stream().filter(otherWords::contains).count();
     return shorter >= FindingDeduplicator.MIN_CONTENT_TOKENS

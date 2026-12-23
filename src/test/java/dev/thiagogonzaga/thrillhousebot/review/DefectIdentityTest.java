@@ -32,6 +32,8 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -238,6 +240,32 @@ class DefectIdentityTest {
               + NO_OWNER_CHECK
               + " The credit note handler has the same gap (handlers.py:40-46). So has the late fee"
               + " handler (handlers.py:62-68).");
+
+  /** An item on one database, and a thread on another whose last sentence restates the item. */
+  static final ReviewResponse.Finding PRIMARY =
+      at(
+          "medium",
+          "low",
+          "infra/rds.tf",
+          33,
+          "Database storage of the primary instance lacks encryption",
+          "`storage_encrypted` is not set on the primary, so it defaults to false and "
+              + "customer data is written to disk in clear text, and every replica inherits "
+              + "that. Changing it later forces a new instance, so it is cheap now and "
+              + "expensive after the first deploy.");
+
+  static final ReviewResponse.Finding REPLICA =
+      at(
+          "medium",
+          "medium",
+          "infra/rds.tf",
+          88,
+          "Replica instance: database storage has encryption switched off",
+          "`storage_encrypted` is not set on the replica, so it defaults to false and "
+              + "the snapshots taken from it are readable by anyone with access to the backup "
+              + "account. Changing it later forces a new instance. The primary (rds.tf:30-38) "
+              + "does not set storage_encrypted either, so its disk and its snapshots are in "
+              + "clear text too.");
 
   private static ReviewResponse.Finding at(
       String risk, String confidence, String file, int line, String title, String description) {
@@ -1102,10 +1130,58 @@ class DefectIdentityTest {
   /**
    * The same mistake in two places, or two mistakes in one, where the later finding cites the other
    * place to compare it. The titles share most of their words and the descriptions agree, so only
-   * whether the citing sentence itself states the defect tells them apart.
+   * whether the citing sentence states the defect of its own subject tells them apart.
    */
   static Stream<Arguments> findingsThatCiteAnotherPlaceToCompareIt() {
     return Stream.of(
+        // The sentence that compares says what is wrong at the other place and nothing of its own.
+        Arguments.of(REPLICA, PRIMARY),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "app/exports.py",
+                140,
+                "Formula characters in customer names reach the invoice export",
+                "The invoice writer passes `customer.name` to the cell as it is, so a "
+                    + "customer who calls himself `=HYPERLINK(...)` runs a formula on the "
+                    + "accountant's machine when the file is opened. The ticket export in "
+                    + "app/exports.py:80-88 writes the customer name to the cell without escaping "
+                    + "it either, so a name that is a formula runs there too. Prefix such values "
+                    + "with an apostrophe in one shared helper."),
+            at(
+                "medium",
+                "low",
+                "app/exports.py",
+                84,
+                "Ticket export passes customer names with formula characters",
+                "The ticket writer passes `customer.name` to the cell as it is, so a customer "
+                    + "who calls himself `=HYPERLINK(...)` runs a formula on the support agent's "
+                    + "machine when the file is opened. Support agents open these files daily. "
+                    + "Prefix such values with an apostrophe before they reach the writer, as an "
+                    + "invoice would need as well.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/api/users.kt",
+                128,
+                "Client page size reaches the search query with no bound",
+                "`size` goes from the query string to `LIMIT` with no upper bound, so "
+                    + "`?size=1000000` loads a million users with their roles into memory and takes "
+                    + "the pod down; an export of that size does the same. Clamp it to 100, and "
+                    + "return 400 for zero and negative values."),
+            at(
+                "medium",
+                "low",
+                "src/api/users.kt",
+                88,
+                "Export query takes client page size without a bound",
+                "`size` goes from the query string to `LIMIT` with no upper bound, so one "
+                    + "request streams the whole users table and the read transaction stays open "
+                    + "for minutes. The search endpoint (users.kt:120-128) puts the size from the "
+                    + "query string into `LIMIT` with no upper bound as well, and loads the users "
+                    + "into memory. Clamp both.")),
         // The sentence that compares names a noun of the finding's own title: "handler", "route",
         // "section", "row", "stage" and "endpoint".
         Arguments.of(REFUND, CREDIT_NOTE),
@@ -1507,8 +1583,9 @@ class DefectIdentityTest {
   }
 
   /**
-   * The sentence that cites the lines has to state the defect itself, and each description has to
-   * name what only the other title says: "sent" or "again", "leaves" or "unmarked".
+   * The sentence that cites the lines has to state the defect of its own subject, and each
+   * description has to name what only the other title says: "sent" or "again", "leaves" or
+   * "unmarked".
    */
   @Test
   void aCitedRangeNeedsBothDescriptionsToNameTheOthersSubject() {
@@ -1518,10 +1595,12 @@ class DefectIdentityTest {
 
     assertTwoFindings(
         digestThread(SENT_AGAIN, threadCause("the job") + " The row is at jobs.py:28-34."), item);
-    assertTwoFindings(
-        digestThread(
-            SENT_AGAIN, threadCause("the job").replace(".", "; the row is at jobs.py:28-34.")),
-        item);
+    for (var end : List.of("; the", "? The", "! The")) {
+      assertTwoFindings(
+          digestThread(
+              SENT_AGAIN, threadCause("the job").replace(".", end + " row is at jobs.py:28-34.")),
+          item);
+    }
     assertTwoFindings(
         digestThread(
             SENT_AGAIN,
@@ -1573,6 +1652,9 @@ class DefectIdentityTest {
     assertTwoFindings(
         digestThread(SENT_AGAIN, threadCause("jobs.py:28-34")),
         digestItem(LEFT_UNMARKED, "A restart leaves the row unmarked, so mail goes again." + note));
+    assertOnlyAThreadReplaces(
+        digestThread(SENT_AGAIN, threadCause("jobs.py:28-34")),
+        digestItem(LEFT_UNMARKED, "A restart leaves the row unmarked, so old mail goes again."));
     // The citing sentence shares four of its eight words; the whole descriptions, only the note.
     var longThread =
         "In jobs.py:28-34 the mail leaves again before its row is marked. The scheduler polls a"
@@ -1586,6 +1668,22 @@ class DefectIdentityTest {
     assertOnlyAThreadReplaces(
         digestThread(SENT_AGAIN, threadCause("jobs.py:28-34") + note),
         digestItem(LEFT_UNMARKED, ITEM_CAUSE + note));
+  }
+
+  /** The words of the cited description are read once, not again for every sentence citing it. */
+  @Test
+  void manySentencesThatCiteTheItemAreReadInTime() {
+    var thread =
+        digestThread(SENT_AGAIN, "The row is unmarked. " + "See jobs.py:28-34 now. ".repeat(4000));
+    var words =
+        IntStream.range(0, 12_000)
+            .mapToObj(n -> Integer.toString(n, 26).replaceAll("\\d", "q") + "word")
+            .collect(Collectors.joining(" "));
+    var item = digestItem(LEFT_UNMARKED, "send_digest() sends the mail again. " + words);
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(5),
+        () -> assertFalse(FollowUpAnalyzer.replaces(thread, item, () -> true)));
   }
 
   /** The rule reads English only: in any other language function words count as content. */

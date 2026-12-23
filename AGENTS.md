@@ -1349,17 +1349,20 @@ also posts a finding through the publisher and finds its thread from the stored 
   Replacing an item asks one more test when a later round's finding has a thread, and nothing else
   asks it (`restatesCitedLines`, #1630: #303's item on `store.zig:22`, citing lines 25-31, and its
   thread on line 27). An item and a thread raised in one round both stay listed. In one file, one of
-  the two cites a range of two to nine lines that holds the other's line, in a sentence that by
-  itself agrees with the other's description (both have eight content words and share
-  `CONTENT_WORD_OVERLAP_THRESHOLD` of the shorter one's), as the two whole descriptions do; the titles share four claim words, two thirds of the shorter
+  the two cites a range of two to nine lines that holds the other's line, in a sentence that names a
+  word only its own title has and by itself agrees with the other's description: both have at least
+  eight content words and share `CONTENT_WORD_OVERLAP_THRESHOLD` of the shorter one's. The two whole
+  descriptions agree the same way; the titles share four claim words, two thirds of the shorter
   title's (the words of a key both name and an undenied `LOCATION_WORDS` word do not count); each
   description names a word only the other's title has; and the two together read as English. Do not
   move it into `sameDefect`, where the open-thread guard, `restatesListed` and the carryover would
   drop a finding on it. A range is cited as often to compare another place, and no measure of the
-  text always tells that apart: "The credit note handler has the same gap (handlers.py:40-46)" says
-  nothing of the gap and replaces nothing, but a thread that compares the other place in the
-  sentence that states its own defect can replace the item there. The item is then no longer
-  counted, so once the thread closes the review can approve with the item's defect unfixed. Do not
+  text always tells that apart: any citing sentence, of the thread or of the item, that says what is
+  wrong at the other place and names the citing finding's own subject passes. The item is then
+  replaced wrongly and no longer counted, so once the thread closes the review can approve with the
+  item's defect unfixed. Both checks on the sentence are needed: "The credit note handler has the
+  same gap (handlers.py:40-46)" fails the second, "The primary (rds.tf:30-38) does not set
+  storage_encrypted either, so its disk is in clear text too" the first. Do not
   add a rule that one line of code quoted in both descriptions pairs two findings either: most
   posted pairs that quote one are different defects of that line (#292 `go/handler.go:12` and
   `:16`, a pattern that is too narrow and a failed match that drops the filter).

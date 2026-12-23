@@ -414,7 +414,8 @@ Check these before you upgrade an existing installation:
   (#1630): the summary listed and counted both when the thread was more than three lines off and
   worded differently. The thread now takes the item's place when one of the two describes the defect
   at the other's lines. New findings, and findings carried over from a superseded run, are dropped
-  as repeats only by the rules they had.
+  as repeats only by the rules they had. An item can still be replaced wrongly, by a thread on
+  another place when one of the two also describes the other's; it is then no longer counted.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
