@@ -50,6 +50,7 @@ import java.util.function.BiFunction;
 import java.util.function.IntFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -3984,5 +3985,44 @@ class SummaryAcrossRoundsTest {
       assertFalse(summary.contains(item.title()), summary);
     }
     assertEquals(0, FollowUpDeltaSummary.newFindingCount(results.get(2)));
+  }
+
+  /**
+   * #1630: a thread on the refund handler says the credit note and the late fee handlers have the
+   * same gap, and cites their lines. The items on those two are other defects: they stay listed
+   * beside the thread, and once the thread is resolved they are what is left, so the review does
+   * not approve.
+   */
+  @Test
+  void aThreadThatOnlyComparesTheItemsPlacesLeavesThemOpenAfterItIsResolved() {
+    var lines = IntStream.range(40, 98).mapToObj(n -> "+    line_" + n + " = load(" + n + ")");
+    patches =
+        Map.of(
+            DefectIdentityTest.BILLING,
+            "@@ -40,0 +40,58 @@\n" + lines.collect(Collectors.joining("\n")));
+    var creditNote = DefectIdentityTest.CREDIT_NOTE;
+    var lateFee = DefectIdentityTest.LATE_FEE;
+    var refund = DefectIdentityTest.REFUND;
+    var items = ReviewResponse.builder().findings(List.of(creditNote, lateFee)).build();
+    var ctx = followUp(List.of(items), List.of());
+    var posting = guardedRound(List.of(refund), 2, List.of(items), ctx);
+
+    var posted = builder.build(ctx, posting, CI_CLEAR, plan);
+
+    assertEquals(3, OpenSetInvariants.openSet(posted, BlockingStrictness.BALANCED).size());
+    var priors = List.of(posted.recordedResponse(posting), items);
+    var next = followUp(priors, List.of(rootComment(22L, refund, 1)), "");
+    assertEquals(refund.title(), next.previousFindingsList().get(0).title());
+    var fixed =
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "checked now")))
+            .build();
+
+    var result = builder.build(next, fixed, CI_CLEAR, plan);
+
+    assertEquals(List.of(creditNote.title(), lateFee.title()), openTitles(result));
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(ReviewState.COMMENT, result.reviewState());
   }
 }

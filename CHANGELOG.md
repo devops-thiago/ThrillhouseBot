@@ -411,18 +411,10 @@ Check these before you upgrade an existing installation:
   "README does not mention KEY" beside "KEY is not documented", or "KEY is missing from the docs"
   beside "KEY is undocumented".
 - **A "Things to double-check" item is replaced by a thread on the same defect a few lines away**
-  (#1630): a thread more than three lines from the item it restates, under a reworded title, was
-  taken for another defect, so the summary listed and counted both. "saveBucket assumes a buckets
-  table that nothing in this change creates", on line 22, stayed listed beside the thread "INSERT
-  targets a buckets table nothing in this change creates" on line 27. The thread now takes the item's
-  place when, in the same file, one of the two cites a range of up to nine lines the other is on
-  while describing its own defect, and their titles and descriptions agree. A finding that cites
-  another place only to compare it ("the credit note handler has the same gap") replaces nothing, and
-  neither does one that does not read as English. Only the replacement by a thread changes: which new
-  findings are dropped as repeats, what the summary marks "Same issue as", and whether a finding
-  carried over from a superseded run was raised again are decided as before. An item can still be
-  replaced wrongly when the thread describes both places in one sentence and the item names the
-  thread's.
+  (#1630): the summary listed and counted both when the thread was more than three lines off and
+  worded differently. The thread now takes the item's place when one of the two describes the defect
+  at the other's lines. New findings, and findings carried over from a superseded run, are dropped
+  as repeats only by the rules they had.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the

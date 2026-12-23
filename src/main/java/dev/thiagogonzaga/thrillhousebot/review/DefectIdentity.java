@@ -311,20 +311,20 @@ final class DefectIdentity {
    *       key, under a range over the line (ThrillhouseBot-test#304);
    *   <li>each description names a word that only the other's title has. The thread above says
    *       "saveBucket", and the item quotes the INSERT;
-   *   <li>one of them {@link #citesAsItsOwn cites the other's line as its own};
+   *   <li>one of them {@link #restatesWhereItCites cites the other's line in a sentence that states
+   *       the defect there};
    *   <li>the descriptions {@link #descriptionsAgree agree}.
    * </ul>
    *
    * <p>The second and third tell one defect from the same mistake in two places, which reads alike
    * and is often cited to compare: "The credit note handler has the same gap (handlers.py:40-46)",
    * in a finding on the refund handler. They do not always: "like the limit of a user
-   * (quota.ts:30-36), the team quota ignores pending uploads" cites the other place in the sentence
-   * about its own, and takes the item on the user limit off the list when that one names the team
-   * quota too.
+   * (quota.ts:30-36), the team quota ignores pending uploads" compares the other place in the
+   * sentence that states its own defect, and replaces the item on the user limit when that one
+   * names the team quota too.
    */
   static boolean restatesCitedLines(Finding a, Finding b) {
-    if (a.file() == null
-        || !FilePaths.same(a.file(), b.file())
+    if (!FilePaths.same(a.file(), b.file())
         || namesDifferentIdentifiers(a.title(), b.title())
         || classesConflict(a.title(), b.title())
         || !titlesShareMostClaims(a, b)
@@ -337,7 +337,7 @@ final class DefectIdentity {
     var textB = ownDescription(b);
     return namesAnyOf(onlyInA, textB)
         && namesAnyOf(onlyInB, textA)
-        && (citesAsItsOwn(textA, onlyInA, b) || citesAsItsOwn(textB, onlyInB, a))
+        && (restatesWhereItCites(textA, b, textB) || restatesWhereItCites(textB, a, textA))
         && descriptionsAgree(textA, textB);
   }
 
@@ -367,12 +367,13 @@ final class DefectIdentity {
   }
 
   /**
-   * Whether {@code description} cites a {@link CitedLines#isShortRange short range} that holds
-   * {@code cited}'s line in a sentence that names one of {@code own}, the words only the title of
-   * the citing finding has. A sentence that cites the lines to compare another place speaks of that
-   * place alone: "The poll interval has the same gap (config.go:30-35)".
+   * Whether a sentence of {@code description} that cites a {@link CitedLines#isShortRange short
+   * range} over {@code cited}'s line {@link #descriptionsAgree agrees} by itself with what that
+   * finding says. A sentence that only points at another place to compare it does not: "The credit
+   * note handler has the same gap (handlers.py:40-46)" says nothing of the gap.
    */
-  private static boolean citesAsItsOwn(String description, Set<String> own, Finding cited) {
+  private static boolean restatesWhereItCites(
+      String description, Finding cited, String citedDescription) {
     var citation = citationOf(cited.file());
     return SENTENCE_END
         .splitAsStream(description)
@@ -380,7 +381,7 @@ final class DefectIdentity {
             sentence ->
                 citedLines(sentence, cited.file(), citation).stream()
                     .anyMatch(lines -> lines.isShortRange() && lines.holds(cited.line(), 0)))
-        .anyMatch(sentence -> namesAnyOf(own, sentence));
+        .anyMatch(sentence -> descriptionsAgree(sentence, citedDescription));
   }
 
   /**

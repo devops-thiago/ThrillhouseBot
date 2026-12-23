@@ -202,6 +202,43 @@ class DefectIdentityTest {
                   + "TABLE IF NOT EXISTS prefix.")
           .build();
 
+  static final String BILLING = "src/billing/handlers.py";
+
+  private static final String NO_OWNER_CHECK =
+      " handler loads the invoice by id and goes on without checking that the caller owns the"
+          + " account, so any signed-in user can act on another invoice.";
+
+  /** Three handlers with one mistake: two items, and a thread that cites both to compare. */
+  static final ReviewResponse.Finding CREDIT_NOTE =
+      at(
+          "medium",
+          "low",
+          BILLING,
+          42,
+          "Credit note never checks the caller owns the invoice",
+          "The credit note" + NO_OWNER_CHECK);
+
+  static final ReviewResponse.Finding LATE_FEE =
+      at(
+          "medium",
+          "low",
+          BILLING,
+          64,
+          "Late fee never checks the caller owns the invoice",
+          "The late fee" + NO_OWNER_CHECK);
+
+  static final ReviewResponse.Finding REFUND =
+      at(
+          "medium",
+          "medium",
+          BILLING,
+          88,
+          "Refund handler never checks the caller owns the invoice",
+          "The refund"
+              + NO_OWNER_CHECK
+              + " The credit note handler has the same gap (handlers.py:40-46). So has the late fee"
+              + " handler (handlers.py:62-68).");
+
   private static ReviewResponse.Finding at(
       String risk, String confidence, String file, int line, String title, String description) {
     return ReviewResponse.Finding.builder()
@@ -941,6 +978,14 @@ class DefectIdentityTest {
         Set.of(),
         FollowUpAnalyzer.replacedPriors(rounds, List.of(), RATED),
         "GitHub refused the thread, so the item is listed again");
+    assertEquals(
+        Set.of(),
+        FollowUpAnalyzer.replacedPriors(
+            List.of(
+                ReviewResponse.builder().findings(List.of(BUCKETS_THREAD, BUCKETS_ITEM)).build()),
+            List.of(),
+            new FollowUpAnalyzer.Threads(List.of(comment), bot, f -> false)),
+        "raised in one round, both stay listed");
   }
 
   private static final String HANDLER = "go/handler.go";
@@ -1057,10 +1102,102 @@ class DefectIdentityTest {
   /**
    * The same mistake in two places, or two mistakes in one, where the later finding cites the other
    * place to compare it. The titles share most of their words and the descriptions agree, so only
-   * what each says of its own subject tells them apart.
+   * whether the citing sentence itself states the defect tells them apart.
    */
   static Stream<Arguments> findingsThatCiteAnotherPlaceToCompareIt() {
     return Stream.of(
+        // The sentence that compares names a noun of the finding's own title: "handler", "route",
+        // "section", "row", "stage" and "endpoint".
+        Arguments.of(REFUND, CREDIT_NOTE),
+        Arguments.of(REFUND, LATE_FEE),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/routes.ts",
+                140,
+                "DELETE route on projects skips the membership check",
+                "The handler looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a guest can remove a project. The PATCH route "
+                    + "in routes.ts:80-88 does the same."),
+            at(
+                "medium",
+                "low",
+                "src/routes.ts",
+                84,
+                "PATCH handler on projects skips membership check",
+                "The route looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a viewer can rename a project.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "docs/ops.md",
+                40,
+                "Backup section names no user to run the script",
+                "The backup section names the script but no user, so an operator runs it as "
+                    + "root. The restore section (ops.md:20-26) has the same omission."),
+            at(
+                "medium",
+                "low",
+                "docs/ops.md",
+                23,
+                "Restore chapter names no user to run the script",
+                "The restore section names the script but no user, so an operator runs it as "
+                    + "root and the restored files end up unreadable.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "docs/CONFIG.md",
+                24,
+                "Poll interval row gives no unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the scheduler polls far too often. The cache "
+                    + "lifetime row has the same gap (CONFIG.md:8-12)."),
+            at(
+                "medium",
+                "low",
+                "docs/CONFIG.md",
+                9,
+                "Cache lifetime gives no unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the cache keeps entries for far too long.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "Dockerfile",
+                30,
+                "Runtime stage installs packages with unpinned versions",
+                "The runtime stage runs apk add with no versions, so two builds of one commit "
+                    + "can differ. The build stage repeats this (Dockerfile:8-14)."),
+            at(
+                "medium",
+                "low",
+                "Dockerfile",
+                10,
+                "Build image installs packages with unpinned versions",
+                "The build stage runs apk add with no versions, so two builds of one commit "
+                    + "can differ.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/users.py",
+                125,
+                "Update endpoint leaves duplicate email error unhandled",
+                "The update endpoint writes the email without catching IntegrityError, so a "
+                    + "duplicate returns a 500 instead of a 409. The create endpoint has the same "
+                    + "gap in users.py:66-74."),
+            at(
+                "medium",
+                "low",
+                "src/users.py",
+                70,
+                "Create user leaves duplicate email error unhandled",
+                "The create endpoint writes the email without catching IntegrityError, so a "
+                    + "duplicate returns a 500 instead of a 409.")),
         Arguments.of(
             at(
                 "medium",
@@ -1238,43 +1375,16 @@ class DefectIdentityTest {
   /** One thread that cites two other places takes neither item off the list: three defects. */
   @Test
   void aThreadThatCitesTwoOtherPlacesReplacesNeitherItem() {
-    var file = "src/billing/handlers.py";
-    var gap =
-        " handler loads the invoice by id and goes on without checking that the caller owns the"
-            + " account, so any signed-in user can act on another customer's invoice.";
-    var creditNote =
-        at(
-            "medium",
-            "low",
-            file,
-            42,
-            "Missing authorization check before issuing a credit note",
-            "The credit note" + gap);
-    var lateFee =
-        at(
-            "medium",
-            "low",
-            file,
-            64,
-            "Missing authorization check before issuing the late fee",
-            "The late fee" + gap);
-    var refund =
-        at(
-            "medium",
-            "medium",
-            file,
-            88,
-            "Missing authorization check before issuing the refund to customer",
-            "The refund" + gap + " The same gap is in handlers.py:40-46 and handlers.py:62-68.");
-    var round = ReviewResponse.builder().findings(List.of(creditNote, lateFee)).build();
+    var round = ReviewResponse.builder().findings(List.of(CREDIT_NOTE, LATE_FEE)).build();
 
-    assertEquals(Set.of(), FollowUpAnalyzer.replacedPriors(List.of(round), List.of(refund), RATED));
+    assertEquals(Set.of(), FollowUpAnalyzer.replacedPriors(List.of(round), List.of(REFUND), RATED));
   }
 
   /**
    * The known limit: the thread compares the other place in the sentence about its own, and the
    * item names the thread's subject too. No measure of the text tells this from one defect, so the
-   * item leaves the list for a thread that names both places. It costs no finding anywhere else.
+   * item is replaced and no longer counted: once the thread closes, the review can approve with the
+   * item's defect still there. No other caller drops a finding for it.
    */
   @Test
   void aThreadThatSpeaksOfBothPlacesInOneSentenceReplacesTheItemAndDropsNothing() {
@@ -1397,8 +1507,8 @@ class DefectIdentityTest {
   }
 
   /**
-   * The citation has to stand in a sentence about the thread's own subject, and each description
-   * has to name what only the other title says: "sent" or "again", "leaves" or "unmarked".
+   * The sentence that cites the lines has to state the defect itself, and each description has to
+   * name what only the other title says: "sent" or "again", "leaves" or "unmarked".
    */
   @Test
   void aCitedRangeNeedsBothDescriptionsToNameTheOthersSubject() {
@@ -1408,6 +1518,10 @@ class DefectIdentityTest {
 
     assertTwoFindings(
         digestThread(SENT_AGAIN, threadCause("the job") + " The row is at jobs.py:28-34."), item);
+    assertTwoFindings(
+        digestThread(
+            SENT_AGAIN, threadCause("the job").replace(".", "; the row is at jobs.py:28-34.")),
+        item);
     assertTwoFindings(
         digestThread(
             SENT_AGAIN,
@@ -1448,13 +1562,27 @@ class DefectIdentityTest {
 
   /** The note a fail-open round appends is the same on every finding and says nothing of it. */
   @Test
-  void theUnverifiedNoteIsNoAgreementOfTwoShortDescriptions() {
+  void theUnverifiedNoteIsNoAgreementOfTwoDescriptions() {
     var thread = "At jobs.py:28-34 it leaves again.";
     var item = "Leaves it, goes again.";
     var note = "\n\n" + FindingVerificationService.UNVERIFIED_NOTE;
     assertTwoFindings(digestThread(SENT_AGAIN, thread), digestItem(LEFT_UNMARKED, item));
     assertTwoFindings(
         digestThread(SENT_AGAIN, thread + note), digestItem(LEFT_UNMARKED, item + note));
+    // Seven words, one short of enough to compare; the note on the item alone does not add any.
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, threadCause("jobs.py:28-34")),
+        digestItem(LEFT_UNMARKED, "A restart leaves the row unmarked, so mail goes again." + note));
+    // The citing sentence shares four of its eight words; the whole descriptions, only the note.
+    var longThread =
+        "In jobs.py:28-34 the mail leaves again before its row is marked. The scheduler polls a"
+            + " queue every minute, takes a batch, opens an SMTP connection and writes a log entry.";
+    var longItem =
+        "Again and again a signal handler exits early, leaves some row alone, and support has to"
+            + " explain double mail to angry customers.";
+    assertTwoFindings(digestThread(SENT_AGAIN, longThread), digestItem(LEFT_UNMARKED, longItem));
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, longThread + note), digestItem(LEFT_UNMARKED, longItem + note));
     assertOnlyAThreadReplaces(
         digestThread(SENT_AGAIN, threadCause("jobs.py:28-34") + note),
         digestItem(LEFT_UNMARKED, ITEM_CAUSE + note));

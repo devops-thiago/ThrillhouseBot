@@ -1287,7 +1287,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   - *Dropping a new double-check item that restates an open one* (`restatesListed`), *replacing
     a double-check item* (`replaces`) and *the "Same issue as" note* (`restatedBy`):
     `sameDefect`. These pair a listed item with one other finding and the item stays visible as
-    that finding, so the anchored test that reaches across files is the right one.
+    that finding, so the anchored test that reaches across files is the right one. `replaces` also
+    asks `restatesCitedLines` when the later finding has a thread (#1630, below).
   - *Counting* (`heldEntries`): no test. Nothing is merged at count time.
 
   The accepted cost is threads, and at a blocking grade it grows with the number of wordings:
@@ -1345,22 +1346,23 @@ also posts a finding through the publisher and finds its thread from the stored 
   vetoes come first: titles naming different identifiers (`namesDifferentIdentifiers`), and titles
   naming disjoint defect classes (`classesConflict`: a race is not an off-by-one, #964). A key
   named only in a description, or common title words, are not identity (`DefectIdentityTest`).
-  Replacing an item asks one more test when the later finding has a thread, and nothing else asks
-  it (`restatesCitedLines`, #1630: #303's item on `store.zig:22`, citing lines 25-31, and its
-  thread on line 27). In one file, one of the two cites a range of two to nine lines that holds the
-  other's line, in a sentence that names a word only its own title has; the titles share four claim
-  words, two thirds of the shorter title's (the words of a key both name and an undenied
-  `LOCATION_WORDS` word do not count); each description names a word only the other's title has;
-  the descriptions share `CONTENT_WORD_OVERLAP_THRESHOLD` of their content words; and both read as
-  English. Do not move it into `sameDefect`. A range is cited as often to compare another place
-  ("the credit note handler has the same gap (handlers.py:40-46)"), and no measure of the text
-  always tells the two apart: a finding on the other place would be dropped unseen by the
-  open-thread guard, `restatesListed` or the carryover, where here one double-check item leaves the
-  list for a thread that names both places. That still happens when the thread cites the item's
-  lines in the sentence about its own place and the item names the thread's. Do not add a rule that
-  one line of code quoted in both descriptions pairs two findings either: most posted pairs that
-  quote one are different defects of that line (#292 `go/handler.go:12` and `:16`, a pattern that
-  is too narrow and a failed match that drops the filter).
+  Replacing an item asks one more test when a later round's finding has a thread, and nothing else
+  asks it (`restatesCitedLines`, #1630: #303's item on `store.zig:22`, citing lines 25-31, and its
+  thread on line 27). An item and a thread raised in one round both stay listed. In one file, one of
+  the two cites a range of two to nine lines that holds the other's line, in a sentence that by
+  itself agrees with the other's description (both have eight content words and share
+  `CONTENT_WORD_OVERLAP_THRESHOLD` of the shorter one's), as the two whole descriptions do; the titles share four claim words, two thirds of the shorter
+  title's (the words of a key both name and an undenied `LOCATION_WORDS` word do not count); each
+  description names a word only the other's title has; and the two together read as English. Do not
+  move it into `sameDefect`, where the open-thread guard, `restatesListed` and the carryover would
+  drop a finding on it. A range is cited as often to compare another place, and no measure of the
+  text always tells that apart: "The credit note handler has the same gap (handlers.py:40-46)" says
+  nothing of the gap and replaces nothing, but a thread that compares the other place in the
+  sentence that states its own defect can replace the item there. The item is then no longer
+  counted, so once the thread closes the review can approve with the item's defect unfixed. Do not
+  add a rule that one line of code quoted in both descriptions pairs two findings either: most
+  posted pairs that quote one are different defects of that line (#292 `go/handler.go:12` and
+  `:16`, a pattern that is too narrow and a failed match that drops the filter).
 - **A declined scan finding stays settled while its content is unchanged** (#982). The scan reads
   no learning and is not model output, so it needs its own memory:
   `FollowUpAnalyzer.justifiedPriorFindings` hands every persisted `justified` scan finding to
