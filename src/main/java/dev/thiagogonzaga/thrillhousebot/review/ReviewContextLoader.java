@@ -42,7 +42,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
-import org.jboss.logging.Logger;
 
 /**
  * Loads everything a review reads from GitHub and persistence before the AI is called — the diff,
@@ -706,7 +705,15 @@ public class ReviewContextLoader {
         priorReviews.stream()
                 .noneMatch(r -> r.user() != null && botIdentity.matches(r.user().login()))
             && !botSummaryCommentExists(auth, req.owner(), req.repo(), req.prNumber());
-    var earlier = earlierRounds(auth, req, session.id, isFirstVisibleReview);
+    var earlier =
+        EarlierRounds.read(
+            sessionPersistence,
+            findingStates,
+            followUpAnalyzer,
+            botIdentity,
+            () -> fetchPullRequestComments(auth, req.owner(), req.repo(), req.prNumber()),
+            req,
+            session.id);
     List<ReviewResponse> priorAiResponses = earlier.rounds().responses();
     var priorRoundHeads = earlier.rounds().heads();
     var hasContext = earlier.hasContext();
@@ -769,8 +776,7 @@ public class ReviewContextLoader {
     // Findings the rounds before the effective one left open are listed too, or a round after one
     // that raised something new is shown them as never reported and raises them again (#939).
     List<ReviewResponse.Finding> openEarlier = List.of();
-    var answeredEarlier =
-        earlier.unrecorded().before(olderAiResponses, UnrecordedFindings.Round::asRaised);
+    var answeredEarlier = earlier.withUnrecorded(olderAiResponses);
     var earlierListed = "";
     if (!answeredEarlier.isEmpty()) {
       // #1319: an older round's open finding whose file changed since is numbered for a status;
@@ -841,7 +847,7 @@ public class ReviewContextLoader {
             .priorAiResponses(priorAiResponses)
             .roundId(session.id)
             .priorRoundIds(earlier.rounds().ids())
-            .openFindingsUnread(earlier.openFindingsUnread())
+            .openFindingsUnread(earlier.openFindingsUnread(isFirstVisibleReview))
             .firstVisibleReview(isFirstVisibleReview)
             .hasContext(hasContext)
             .previousAiResponseJson(previousAiResponseJson)
@@ -871,128 +877,6 @@ public class ReviewContextLoader {
             .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)
             .build());
-  }
-
-  /**
-   * What the earlier rounds left for this one to read.
-   *
-   * @param rounds the stored rounds, behind the findings only a stored row holds (#1437)
-   * @param jsons the stored text of each of {@code rounds}
-   * @param unrecorded the findings only a stored row holds
-   * @param inlineComments the pull request's review comments; none on a first review
-   * @param hasContext whether anything is left from an earlier round
-   * @param openFindingsUnread as {@link ReviewContext#openFindingsUnread}
-   */
-  private record Earlier(
-      PriorRounds rounds,
-      List<String> jsons,
-      UnrecordedFindings unrecorded,
-      InlineComments inlineComments,
-      boolean hasContext,
-      boolean openFindingsUnread) {
-
-    /** The stored text of the round at {@code index}; {@code null} when no round is stored. */
-    String storedJson(int index) {
-      return jsons.size() > unrecorded.rounds().size() ? jsons.get(index) : null;
-    }
-  }
-
-  /**
-   * Reads the stored rounds, the stored rows and the review comments, and puts the findings only a
-   * row holds before the rounds, as the newest (#1437).
-   *
-   * @param firstVisible whether the pull request shows no earlier review
-   */
-  private Earlier earlierRounds(
-      String auth, ReviewOrchestrator.ReviewRequest req, long sessionId, boolean firstVisible) {
-    var scope = req.scope();
-    var pr = req.prNumber();
-    var storedJsons = sessionPersistence.findAllPriorAiResponseJsons(scope, pr, sessionId);
-    // Each response is parsed once for the whole review: the context, the unresolved gate, the
-    // approve backstop and the thread matching all reuse these objects. The heads, starts and ids
-    // come from the same history in the same order; the supersede guard needs the head of the round
-    // this review reports on (#932).
-    var stored =
-        new PriorRounds(
-            followUpAnalyzer.parsePreviousResponses(storedJsons),
-            sessionPersistence.findAllPriorCommitShas(scope, pr, sessionId),
-            sessionPersistence.findAllPriorStartTimes(scope, pr, sessionId),
-            sessionPersistence.findAllPriorIds(scope, pr, sessionId));
-    var openRows = openFindingRows(req);
-    var hasRounds = !storedJsons.isEmpty();
-    var hasContext = hasRounds || openRows.filter(rows -> !rows.isEmpty()).isPresent();
-    // A first review has no earlier finding whose thread could be looked for, so it reads none.
-    var inlineComments =
-        hasContext
-            ? fetchPullRequestComments(auth, req.owner(), req.repo(), pr)
-            : InlineComments.NONE;
-    var unrecorded =
-        UnrecordedFindings.of(
-            openRows.orElse(List.of()),
-            new StoredRounds(stored, inlineComments.comments(), botIdentity),
-            req.commitSha());
-    logUnrecorded(req, unrecorded);
-    var reviewedBefore = hasRounds || !firstVisible;
-    return new Earlier(
-        stored.behind(unrecorded),
-        unrecorded.before(storedJsons, round -> followUpAnalyzer.asStoredJson(round.asRaised())),
-        unrecorded,
-        inlineComments,
-        hasContext,
-        (reviewedBefore && openRows.isEmpty()) || !unrecorded.unplaced().isEmpty());
-  }
-
-  /**
-   * The pull request's stored rows whose finding the stored rounds may not know ({@link
-   * FindingLedger.Row#mayBeUnread}), or empty when they could not be read: that is never taken for
-   * none, so a review that finds nothing else then holds its approval (#1437).
-   */
-  private Optional<List<FindingLedger.Row>> openFindingRows(ReviewOrchestrator.ReviewRequest req) {
-    try {
-      return Optional.of(
-          findingStates.load(req.scope(), req.prNumber()).values().stream()
-              .filter(FindingLedger.Row::mayBeUnread)
-              .toList());
-    } catch (RuntimeException e) {
-      Log.warnf(
-          "Could not read the stored findings of %s/%s #%d; one no stored review round accounts for"
-              + " may be missing from this review: %s",
-          req.owner(), req.repo(), req.prNumber(), LogSafe.oneLine(e.toString()));
-      return Optional.empty();
-    }
-  }
-
-  /**
-   * Names the findings a stored row alone knows: those counted from it, and those with no file the
-   * approval is held for. Each is a warning the first time and quiet after that, though a held
-   * approval always says why.
-   */
-  private static void logUnrecorded(
-      ReviewOrchestrator.ReviewRequest req, UnrecordedFindings unrecorded) {
-    var unplaced = unrecorded.unplaced();
-    if (!unplaced.isEmpty()) {
-      Log.logf(
-          Collections.disjoint(unplaced, unrecorded.news()) ? Logger.Level.INFO : Logger.Level.WARN,
-          "Holding the approval of %s/%s #%d: no stored review round accounts for finding(s) that"
-              + " have no file, so no review can check them; a push after a review held for them"
-              + " ends the hold: finding key(s) %s",
-          req.owner(),
-          req.repo(),
-          req.prNumber(),
-          String.join(", ", unplaced));
-    }
-    var counted = unrecorded.keys();
-    var news = counted.stream().filter(unrecorded.news()::contains).toList();
-    if (!news.isEmpty()) {
-      Log.warnf(
-          "Finding(s) of %s/%s #%d are stored and no stored review round accounts for them;"
-              + " counting and checking them again: finding key(s) %s",
-          req.owner(), req.repo(), req.prNumber(), String.join(", ", news));
-    } else if (!counted.isEmpty()) {
-      Log.debugf(
-          "Still counting finding(s) of %s/%s #%d from their stored rows alone: finding key(s) %s",
-          req.owner(), req.repo(), req.prNumber(), String.join(", ", counted));
-    }
   }
 
   /**

@@ -2774,6 +2774,9 @@ quote (`DiffLineResolver.isFindingStillPresent`), whether a round moved anything
 (`FindingStates.Pending.moved`), and the open findings no stored round accounts for (below).
 Nothing may reference a row: the sweep deletes them. A thread id is recorded the round after it is
 posted, from the review comments, with the commit it was posted on.
+`EarlierRounds.read` is the one place a round reads the stored rounds, the rows and the review
+comments together; it is apart from `ReviewContextLoader` to keep that class under Sonar's
+dependency limit (java:S6539) and logs under its category (`EarlierRounds.LOG_CATEGORY`).
 
 **A row is open exactly while the rounds count its finding** (#1437). `FollowUpRounds` checks it
 after every round of every multi-round test, and `RandomRoundHistoryTest` over seeded random

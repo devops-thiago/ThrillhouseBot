@@ -2960,6 +2960,12 @@ class ReviewContextLoaderTest {
       return log.at(level).stream().filter(line -> line.contains("Holding the approval")).toList();
     }
 
+    /** The lines of the step split out of the loader stay where operators filter on them. */
+    @Test
+    void theEarlierRoundsAreLoggedUnderTheLoadersCategory() {
+      assertEquals(ReviewContextLoader.class.getName(), EarlierRounds.LOG_CATEGORY);
+    }
+
     /** The first round to count such a finding warns; the ones after it do not repeat it. */
     @Test
     void anUnrecordedFindingIsWarnedAboutOnce() {
