@@ -154,6 +154,8 @@ public class ReviewContextLoader {
    * @param openFindingsUnread whether findings a stored row holds open may be missing here: the
    *     rows could not be read on a pull request reviewed before, or one of no stored round has no
    *     file, so nothing can place it ({@link UnrecordedFindings#unplaced}, #1437)
+   * @param heldUntilPush whether {@code openFindingsUnread} is for such a finding with no file: the
+   *     hold then lasts until the pull request is pushed to, not for this round alone
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -191,7 +193,8 @@ public class ReviewContextLoader {
       boolean priorReviewsRead,
       Long roundId,
       List<Long> priorRoundIds,
-      boolean openFindingsUnread) {
+      boolean openFindingsUnread,
+      boolean heldUntilPush) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -279,7 +282,8 @@ public class ReviewContextLoader {
           .priorReviewsRead(priorReviewsRead)
           .roundId(roundId)
           .priorRoundIds(priorRoundIds)
-          .openFindingsUnread(openFindingsUnread);
+          .openFindingsUnread(openFindingsUnread)
+          .heldUntilPush(heldUntilPush);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -318,6 +322,7 @@ public class ReviewContextLoader {
       private Long roundId;
       private List<Long> priorRoundIds = List.of();
       private boolean openFindingsUnread;
+      private boolean heldUntilPush;
       private RepoSettings repoSettings = RepoSettings.EMPTY;
       private boolean inlineCommentsComplete = true;
       private CitedLocationResolver.RepositoryListing repositoryListing =
@@ -527,6 +532,11 @@ public class ReviewContextLoader {
         return this;
       }
 
+      public Builder heldUntilPush(boolean heldUntilPush) {
+        this.heldUntilPush = heldUntilPush;
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -564,7 +574,8 @@ public class ReviewContextLoader {
             priorReviewsRead,
             roundId,
             priorRoundIds,
-            openFindingsUnread);
+            openFindingsUnread,
+            heldUntilPush);
       }
     }
 
@@ -848,6 +859,7 @@ public class ReviewContextLoader {
             .roundId(session.id)
             .priorRoundIds(earlier.rounds().ids())
             .openFindingsUnread(earlier.openFindingsUnread(isFirstVisibleReview))
+            .heldUntilPush(earlier.heldUntilPush())
             .firstVisibleReview(isFirstVisibleReview)
             .hasContext(hasContext)
             .previousAiResponseJson(previousAiResponseJson)

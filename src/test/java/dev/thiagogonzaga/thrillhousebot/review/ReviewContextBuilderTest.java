@@ -93,6 +93,7 @@ class ReviewContextBuilderTest {
             true,
             null,
             List.of(),
+            false,
             false),
         built);
   }
@@ -175,6 +176,7 @@ class ReviewContextBuilderTest {
             false,
             7L,
             Collections.singletonList(null),
+            true,
             true);
 
     var copy = original.toBuilder().build();

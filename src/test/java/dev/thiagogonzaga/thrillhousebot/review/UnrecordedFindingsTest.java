@@ -320,6 +320,27 @@ class UnrecordedFindingsTest {
     assertEquals(key, unplaced(1L, List.of(held()), List.of(), 2L), "the head is not known");
   }
 
+  /** Which findings with no file are news to an operator, over {@code newestFirst}. */
+  private static List<String> news(Long setBy, List<ReviewResponse> newestFirst, Long... ids) {
+    return UnrecordedFindings.of(
+            List.of(row(finding(null, "Nowhere"), setBy)), stored(newestFirst, ids), HEAD)
+        .news();
+  }
+
+  /**
+   * An operator is warned of a finding until a stored round has read it. A row from before V9 names
+   * no round, so there a review that held for it is what shows that one has.
+   */
+  @Test
+  void aFindingWithNoFileIsNewsUntilAStoredRoundHasReadIt() {
+    var key = List.of(row(finding(null, "Nowhere"), 1L).key());
+
+    assertEquals(key, news(null, List.of(raising()), 2L));
+    assertEquals(List.of(), news(null, List.of(raising(), held()), 3L, 2L));
+    assertEquals(key, news(3L, List.of(held()), 2L), "held before it");
+    assertEquals(List.of(), news(1L, List.of(raising()), 2L));
+  }
+
   /** A list that counts how often an entry is read, however it is walked. */
   private static final class CountedReads extends AbstractList<PullRequestComment> {
     private final List<PullRequestComment> comments;

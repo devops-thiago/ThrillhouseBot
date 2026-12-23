@@ -1365,8 +1365,7 @@ public class ReviewPublisher {
             : "";
     // A round held because an earlier stored round could not be read has nothing else to say why
     // it did not approve, and a follow-up posts no new summary comment to carry the banner.
-    var priorRounds =
-        result.priorRoundsUnreadable() ? ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE : "";
+    var priorRounds = result.priorRoundsNotice();
     var summary = post.summaryNotUpdated() ? SUMMARY_NOT_UPDATED_NOTICE : "";
     return ReadBackMarkers.markedAsStatus(truncation + priorRounds + summary);
   }

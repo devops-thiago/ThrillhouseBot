@@ -304,6 +304,7 @@ final class FollowUpRounds {
         .roundId((long) results.size() + FIRST_ID)
         .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
         .priorRoundStarts(unrecorded.before(roundStarts(), round -> Instant.EPOCH))
+        .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())
         .previousAiResponseJson(

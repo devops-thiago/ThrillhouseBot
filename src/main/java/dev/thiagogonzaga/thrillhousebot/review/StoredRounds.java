@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * What the stored rounds say of the finding of an open row (#1437): whether they still count it,
@@ -238,16 +239,28 @@ final class StoredRounds {
    * pushed to since. A row whose round is not known takes any such hold.
    */
   boolean heldOnAnotherHead(FindingLedger.Row row, String head) {
+    return holdsSince(row)
+        .mapToObj(heads::get)
+        .anyMatch(heldAt -> heldAt != null && !heldAt.equals(head));
+  }
+
+  /** The positions of the rounds that held their approval after the one that last set the row. */
+  private IntStream holdsSince(FindingLedger.Row row) {
     var setBy = row.status().round();
-    var after = setBy == null ? rounds.size() : after(setBy);
-    for (var i = 0; i < after; i++) {
-      if (rounds.get(i).heldForUnreadableRound()
-          && heads.get(i) != null
-          && !heads.get(i).equals(head)) {
-        return true;
-      }
-    }
-    return false;
+    return IntStream.range(0, setBy == null ? rounds.size() : after(setBy))
+        .filter(position -> rounds.get(position).heldForUnreadableRound());
+  }
+
+  /**
+   * Whether a stored round has read {@code row} already, so an operator was told of its finding: a
+   * round ran after the one that last set the row. That round is not known on a row with no file
+   * from before it was kept, where a hold given since is the only sign.
+   */
+  boolean hasRead(FindingLedger.Row row) {
+    var setBy = row.status().round();
+    return setBy == null
+        ? row.subject().file() == null && holdsSince(row).findAny().isPresent()
+        : reached(setBy);
   }
 
   /** How many stored rounds ran after the round {@code id}; those are the first ones. */

@@ -73,7 +73,8 @@ public record ReviewResult(
           new Verdict(
               ReviewState.fromHighestRisk(highestRisk),
               verdict.priorRoundsUnreadable(),
-              verdict.checkRunSettings());
+              verdict.checkRunSettings(),
+              verdict.heldUntilPush());
     }
   }
 
@@ -91,9 +92,18 @@ public record ReviewResult(
 
   @RegisterForReflection
   public record Verdict(
-      ReviewState reviewState, boolean priorRoundsUnreadable, CheckRunSettings checkRunSettings) {
+      ReviewState reviewState,
+      boolean priorRoundsUnreadable,
+      CheckRunSettings checkRunSettings,
+      boolean heldUntilPush) {
     public Verdict {
       checkRunSettings = checkRunSettings == null ? CheckRunSettings.DEFAULT : checkRunSettings;
+    }
+
+    /** A verdict whose hold on unreadable rounds, if it has one, is for this round alone. */
+    public Verdict(
+        ReviewState reviewState, boolean priorRoundsUnreadable, CheckRunSettings checkRunSettings) {
+      this(reviewState, priorRoundsUnreadable, checkRunSettings, false);
     }
 
     /**
@@ -111,6 +121,27 @@ public record ReviewResult(
 
   public boolean priorRoundsUnreadable() {
     return verdict.priorRoundsUnreadable();
+  }
+
+  /**
+   * The banner of a round held for an earlier one that could not be read, or an empty string when
+   * it is not: it says how long the hold lasts, and names the threads only when what is missing may
+   * have one.
+   */
+  String priorRoundsNotice() {
+    if (!priorRoundsUnreadable()) {
+      return "";
+    }
+    return verdict.heldUntilPush()
+        ? PRIOR_ROUNDS_HELD_UNTIL_PUSH_NOTICE
+        : PRIOR_ROUNDS_UNREADABLE_NOTICE;
+  }
+
+  /** The one-sentence check-run form of {@link #priorRoundsNotice} for a held round. */
+  String priorRoundsBrief() {
+    return verdict.heldUntilPush()
+        ? PRIOR_ROUNDS_HELD_UNTIL_PUSH_BRIEF
+        : PRIOR_ROUNDS_UNREADABLE_BRIEF;
   }
 
   public CheckRunSettings checkRunSettings() {
@@ -944,6 +975,22 @@ public record ReviewResult(
   static final String PRIOR_ROUNDS_UNREADABLE_BRIEF =
       "An earlier review round on this pull request could not be read — holding approval"
           + " for this round.";
+
+  /**
+   * {@link #PRIOR_ROUNDS_UNREADABLE_NOTICE} for a finding with no file (#1437): no review can check
+   * it, so the hold is given on every review of this head, and it has no thread to look at.
+   */
+  static final String PRIOR_ROUNDS_HELD_UNTIL_PUSH_NOTICE =
+      PRIOR_ROUNDS_UNREADABLE_LEAD_IN
+          + " The stored result of an earlier review of this pull request could not be"
+          + " read. It raised a finding that names no file, so no review can confirm that it is"
+          + " closed, and approval is held until a new commit is pushed. Check what the earlier"
+          + " reviews raised before merging.\n\n";
+
+  /** The one-sentence check-run form of {@link #PRIOR_ROUNDS_HELD_UNTIL_PUSH_NOTICE}. */
+  static final String PRIOR_ROUNDS_HELD_UNTIL_PUSH_BRIEF =
+      "An earlier review round on this pull request could not be read, and a finding it raised"
+          + " names no file — holding approval until a new commit is pushed.";
 
   /** Lead-in of {@link #truncationNotice(int, TruncationDetail)}'s partial-review banner. */
   static final String TRUNCATION_NOTICE_LEAD_IN = "> ⚠️ **Large PR — partial review.**";

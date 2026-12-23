@@ -116,6 +116,11 @@ record EarlierRounds(
     return unrecorded.before(older, UnrecordedFindings.Round::asRaised);
   }
 
+  /** As {@link ReviewContextLoader.ReviewContext#heldUntilPush}. */
+  boolean heldUntilPush() {
+    return !unrecorded.unplaced().isEmpty();
+  }
+
   /**
    * As {@link ReviewContextLoader.ReviewContext#openFindingsUnread}.
    *
@@ -123,7 +128,7 @@ record EarlierRounds(
    */
   boolean openFindingsUnread(boolean firstVisible) {
     var reviewedBefore = hasStoredRound() || !firstVisible;
-    return (reviewedBefore && !rowsRead) || !unrecorded.unplaced().isEmpty();
+    return (reviewedBefore && !rowsRead) || heldUntilPush();
   }
 
   /**
@@ -149,8 +154,8 @@ record EarlierRounds(
 
   /**
    * Names the findings a stored row alone knows: those counted from it, and those with no file the
-   * approval is held for. Each is a warning the first time and quiet after that, though a held
-   * approval always says why.
+   * approval is held for. Each is a warning until a stored round has read it ({@link
+   * StoredRounds#hasRead}) and quiet after that, though a held approval always says why.
    */
   private static void logUnrecorded(
       ReviewOrchestrator.ReviewRequest req, UnrecordedFindings unrecorded) {

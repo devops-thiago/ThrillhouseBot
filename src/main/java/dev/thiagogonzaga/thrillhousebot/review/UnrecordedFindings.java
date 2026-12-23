@@ -95,10 +95,7 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
             ? List.<String>of()
             : noFile.stream().map(FindingLedger.Row::key).toList();
     var news =
-        left.stream()
-            .filter(row -> !stored.reached(row.status().round()))
-            .map(FindingLedger.Row::key)
-            .toList();
+        left.stream().filter(row -> !stored.hasRead(row)).map(FindingLedger.Row::key).toList();
     return new UnrecordedFindings(rounds, unplaced, news);
   }
 
