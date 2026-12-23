@@ -1357,13 +1357,29 @@ also posts a finding through the publisher and finds its thread from the stored 
   one file, the same title, a similar title or a title-vs-description phrase within three lines,
   the same line with two shared title words or a common identifier, or titles that restate each
   other (shared phrase and 0.75 overlap); in any file, a key or symbol named by both titles plus
-  another shared title word or defect class (#956); in one file, the same flagged line quoted by both
+  another shared title word or defect class (#956) that makes a claim (`sharesClaim`, #1634): a word
+  that says where the key appears ("documented", "docs", "readme", "parsed", "defined", "read";
+  `LOCATION_WORDS`) counts only when both titles deny it, by a negator before it in the same clause
+  or as "undocumented", so "is not documented" and "has no docs" pair while a wrong documented
+  default is kept beside "parsed and documented but never applied"; every other shared word counts,
+  and the documentation class never does. The words and negators are English, so the rule is used
+  only for two findings that together read as English (`ProseLanguage`, titles and descriptions);
+  any others are compared on all their words, as before it. The cost, both ways: "README does not mention KEY" beside "KEY is not
+  documented", or "missing from the docs" beside "undocumented", is two findings; "has no unit in
+  the docs" and "has no default in the docs", or "never applied" and "the default the code applies"
+  (ThrillhouseBot-test#304), still pair. Do not add a rule that a word one title denies and the
+  other only says is no claim: it parted "Missing timeout on `fetchUser`" from "`fetchUser` has no
+  timeout";
+  in one file, the same flagged line quoted by both
   `suggestion_old`s (one of at least `MIN_FIX_LINE_CHARS` characters) with titles sharing two
   content words or a class (`sharesAnchor`, #1319: a re-raise on code a push moved); in any file,
   the same set of sites, at least three long code names (`SITE_NAME`) both name, three quarters of
   the shorter list, with titles sharing two content words or a class (`namesSameSites`, #1317); a subject that is only the class a file is
   named after (common prose) pairs only when one description also names a symbol of the other's
-  title; or a description citing the other's `file:line` and naming a symbol of its title. A qualified
+  title; or a description citing the other's `file:line` and naming a symbol of its title, with
+  titles sharing two such claim words or a class, or two of the same identifiers. The words of a
+  key both titles name are not counted (#1634: `HIVE_IDS` alone brings two, and its missing
+  separator read as the loaded value nothing uses). A qualified
   citation must match its directory too; a shared basename alone cannot bind another directory
   (#1100). The arms across files never pair a finding on a test file with one on production code
   (`ReviewDiffFormatter.isTestFile`): a test double's fidelity is not the defect of the type it
