@@ -171,15 +171,36 @@ final class DefectIdentity {
           classPattern("null|nil|npe|nullpointer\\w{0,9}|nullable|dereferenc\\w{0,4}"));
 
   /**
-   * Content words that say where a setting appears, not what is wrong with it, as {@link
-   * SummarySurfaceDeduplicator#claim} stems them. "RAIL_ZONES and RAIL_API_TOKEN are parsed and
+   * The words that say where a setting appears, not what is wrong with it, each with the place it
+   * names; every word for the docs names one place. "RAIL_ZONES and RAIL_API_TOKEN are parsed and
    * documented but never applied" and "RAIL_API_TOKEN documented default is 'none' but the code
-   * falls back to a built-in token" are two defects of one key (#1634). "Read" is not one of them:
-   * a setting "never read" is a claim, and the only word two titles of one defect shared beside the
-   * key on ThrillhouseBot-test#69.
+   * falls back to a built-in token" are two defects of one key (#1634), while a place both titles
+   * deny ("undocumented", "has no docs"; "never read", "no code ever reads it") is one defect.
+   * Stemmed as {@link SummarySurfaceDeduplicator#claim} stems a word. The words and the negators
+   * are English: in a Portuguese title "documentado" and "lido" are words like any other, as before
+   * #1634.
    */
-  private static final Set<String> LOCATION_WORDS =
-      SummarySurfaceDeduplicator.claim("documented documentation docs parsed defined").wordSet();
+  private static final Map<String, String> LOCATION_WORDS =
+      Map.of(
+          stem("documented"), "docs",
+          stem("documentation"), "docs",
+          stem("docs"), "docs",
+          stem("readme"), "docs",
+          stem("undocumented"), "docs",
+          stem("parsed"), "parser",
+          stem("defined"), "definition",
+          stem("read"), "reader");
+
+  /** The one location word that denies its place by itself. */
+  private static final String UNDOCUMENTED = stem("undocumented");
+
+  /** Where a negator stops reaching: "never applied, as documented" denies nothing of the docs. */
+  private static final Pattern CLAUSE_BREAK =
+      Pattern.compile("[.,;:]\\s|\\b(?:and|as|but|while)\\b", Pattern.CASE_INSENSITIVE);
+
+  private static String stem(String word) {
+    return SummarySurfaceDeduplicator.claim(word).words().getFirst();
+  }
 
   private static Pattern classPattern(String words) {
     return Pattern.compile("(?<![a-z0-9_])(?:" + words + ")(?![a-z0-9_])");
@@ -346,31 +367,42 @@ final class DefectIdentity {
     return collectNamed(subjects(b), a.title(), shared);
   }
 
-  /** The {@link #claimWords} of both titles that are no part of the {@code subjects} they name. */
+  /** The {@link #claimWords} of both titles, the words of the {@code subjects} they name aside. */
   private static Set<String> sharedClaimWords(
       String title, String otherTitle, Set<String> subjects) {
-    var words = claimWords(title);
-    words.retainAll(claimWords(otherTitle));
+    var subjectWords = new HashSet<String>();
     subjects.forEach(
-        subject -> words.removeAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
+        subject -> subjectWords.addAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
+    var words = claimWords(title, subjectWords);
+    words.retainAll(claimWords(otherTitle, subjectWords));
     return words;
   }
 
   /**
-   * The content words of {@code title} that can say what is wrong with the setting it names: all
-   * but the {@link #LOCATION_WORDS}, and those too where a negator comes directly before them. "Is
-   * documented" says where a key appears, "is not documented" is a defect.
+   * What {@code title} says of the setting it names: its content words, except that one of the
+   * {@link #LOCATION_WORDS} counts only where the title denies it, after a negator in the same
+   * clause or as "undocumented", and then as its place denied. So "is not documented" and "has no
+   * docs" say one thing, and "is documented" says nothing. The {@code subjectWords} are left out.
    */
-  private static Set<String> claimWords(String title) {
-    var claim = SummarySurfaceDeduplicator.claim(title);
-    var words = new HashSet<String>();
-    for (var i = 0; i < claim.words().size(); i++) {
-      var word = claim.words().get(i);
-      if (!LOCATION_WORDS.contains(word) || claim.negatedAt().contains(i)) {
-        words.add(word);
+  private static Set<String> claimWords(String title, Set<String> subjectWords) {
+    var said = new HashSet<String>();
+    for (var clause : CLAUSE_BREAK.split(Objects.toString(title, ""))) {
+      var claim = SummarySurfaceDeduplicator.claim(clause);
+      var words = claim.words();
+      var deniedFrom = claim.negatedAt().stream().min(Integer::compare).orElse(words.size());
+      for (var i = 0; i < words.size(); i++) {
+        var word = words.get(i);
+        var place = LOCATION_WORDS.get(word);
+        var denied = i >= deniedFrom || UNDOCUMENTED.equals(word);
+        if (place == null) {
+          said.add(word);
+        } else if (denied && !subjectWords.contains(word)) {
+          said.add("not in " + place);
+        }
       }
     }
-    return words;
+    said.removeAll(subjectWords);
+    return said;
   }
 
   /** Whether {@code text} names a symbol of {@code other}'s title. */

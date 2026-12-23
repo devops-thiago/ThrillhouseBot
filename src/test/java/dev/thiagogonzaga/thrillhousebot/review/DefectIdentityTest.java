@@ -564,6 +564,11 @@ class DefectIdentityTest {
         "HOLD_TTL documentation omits the unit|HOLD_TTL is absent from the documentation index",
         "HOLD_TTL is defined twice|HOLD_TTL defines a limit nothing enforces",
         "HOLD_TTL is documented in hours|HOLD_TTL is not documented for operators",
+        "HOLD_TTL README row has the wrong default|HOLD_TTL is in the README but never applied",
+        "HOLD_TTL is read as seconds, the table says minutes|HOLD_TTL is read but never applied",
+        "HOLD_TTL has no upper bound and is documented as seconds|HOLD_TTL is not documented",
+        "HOLD_TTL is never applied as documented|HOLD_TTL is not documented",
+        "HOLD_TTL is documented, never applied|HOLD_TTL is not documented",
       })
   void aWordSayingWhereAKeyAppearsIsNoSharedClaim(String title, String other) {
     assertApart(
@@ -572,9 +577,10 @@ class DefectIdentityTest {
   }
 
   /**
-   * The same words are the claim where both titles deny them. "Read" is always one: the setting
-   * nothing reads was raised on ThrillhouseBot-test#69 from the image and from the code, and "read"
-   * is all the two titles share beside the key.
+   * The same words are the claim where both titles deny them, anywhere after a negator in one
+   * clause, and every word for the docs is one word there. The first pair is
+   * ThrillhouseBot-test#69's, posted on the image and on the code: "read" is all its two titles
+   * share beside the key.
    */
   @ParameterizedTest
   @CsvSource(
@@ -585,11 +591,43 @@ class DefectIdentityTest {
             + " configured",
         "HOLD_TTL is not documented|HOLD_TTL was never documented for operators",
         "HOLD_TTL is undocumented|Operators cannot find HOLD_TTL, an undocumented limit",
+        "HOLD_TTL is undocumented|HOLD_TTL is not documented",
+        "HOLD_TTL is not documented|New setting HOLD_TTL has no documentation",
+        "HOLD_TTL is not documented|HOLD_TTL has no docs",
+        "HOLD_TTL is not documented|HOLD_TTL is not in the README",
+        "HOLD_TTL is not in the docs|HOLD_TTL is not mentioned in the docs",
+        "HOLD_TTL is not yet documented|HOLD_TTL is not documented",
+        "HOLD_TTL is documented but never parsed|No code parses HOLD_TTL",
+        "HOLD_TTL is documented but no code ever parses it|HOLD_TTL is never parsed",
+        "HOLD_TTL is used but never defined|No file defines HOLD_TTL",
       })
   void aWordBothTitlesDenyOfAKeyIsAClaim(String title, String other) {
     assertPaired(
         at("medium", "low", "Dockerfile", 15, title, "d"),
         at("medium", "low", "src/config.rs", 24, other, "d"));
+  }
+
+  /**
+   * A gap reworded further down one file under the same description is still its repeat (#1634).
+   */
+  @Test
+  void anUndocumentedKeyRaisedAgainFurtherDownIsARepeat() {
+    var description =
+        "The new HOLD_TTL setting controls how many seconds a hold lives before the sweeper"
+            + " releases it, and the configuration table lists every other key except this one, so"
+            + " operators cannot find it.";
+    assertTrue(
+        FollowUpAnalyzer.isRepeat(
+            at("medium", "high", "docs/CONFIG.md", 30, "HOLD_TTL is not documented", description),
+            at("medium", "high", "docs/CONFIG.md", 9, "HOLD_TTL is undocumented", description)));
+  }
+
+  /** A location word that is part of the name both titles give is the name, denied or not. */
+  @Test
+  void aLocationWordInsideTheSharedNameIsNoClaim() {
+    assertApart(
+        at("medium", "low", "docs/API.md", 9, "Nothing retries `read` on a timeout", "d"),
+        at("medium", "low", "src/client.rs", 24, "No caller closes the stream `read` opens", "d"));
   }
 
   /**
