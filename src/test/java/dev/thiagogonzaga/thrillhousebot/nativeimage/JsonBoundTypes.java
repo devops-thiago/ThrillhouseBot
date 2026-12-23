@@ -64,7 +64,7 @@ import javax.tools.ToolProvider;
  * </ul>
  *
  * <p>From each of those types the scan goes on to what Jackson reads from it: record components,
- * getters, public fields and the permitted subclasses of a sealed type.
+ * getters, public fields, its superclass and, for a sealed type, the permitted subclasses.
  *
  * <p>It does not follow values, so it misses a type that is gone from the static type before one of
  * those calls:
@@ -72,7 +72,7 @@ import javax.tools.ToolProvider;
  * <ul>
  *   <li>a variable, parameter or method result declared as {@code Object}, {@code List<?>} or a
  *       type variable, such as the {@code Class<T>} of {@code TruncatedResponseSalvager};
- *   <li>a value a stream collector puts in a {@code Map<String, Object>};
+ *   <li>a value a stream collector or a constructor puts in a collection of {@code Object};
  *   <li>a subclass of a type that is not sealed;
  *   <li>a type of a library.
  * </ul>
@@ -168,8 +168,12 @@ final class JsonBoundTypes extends TreePathScanner<Void, Void> {
 
   private void bind(TypeElement type) {
     if (found.putIfAbsent(type.getQualifiedName().toString(), isRegistered(type)) == null) {
-      Stream.concat(propertiesOf(type), type.getPermittedSubclasses().stream())
-          .flatMap(property -> oursIn(property).stream())
+      Stream.of(
+              propertiesOf(type),
+              Stream.of(type.getSuperclass()),
+              type.getPermittedSubclasses().stream())
+          .flatMap(types -> types)
+          .flatMap(next -> oursIn(next).stream())
           .forEach(this::bind);
     }
   }

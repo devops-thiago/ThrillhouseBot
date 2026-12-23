@@ -64,7 +64,8 @@ class JsonReflectionRegistrationTest {
         record Row(int id) {}
         record Other(int id) {}
         record Outer(List<Row> rows, @JsonIgnore Other ignored) {}
-        static class Bean {
+        static class Base {}
+        static class Bean extends Base {
           public Row[] field;
           Other hidden;
           public static Other constant() { return null; }
@@ -135,7 +136,8 @@ class JsonReflectionRegistrationTest {
     assertEquals(
         List.of("Outer", "Row"), unregisteredIn("mapper.writeValueAsString((Outer) null)"));
     assertEquals(
-        List.of("Bean", "Level", "Row"), unregisteredIn("mapper.writeValueAsString(new Bean())"));
+        List.of("Base", "Bean", "Level", "Row"),
+        unregisteredIn("mapper.writeValueAsString(new Bean())"));
     assertEquals(
         List.of("Shape", "Square"), unregisteredIn("mapper.writeValueAsString((Shape) null)"));
   }
