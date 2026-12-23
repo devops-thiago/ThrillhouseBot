@@ -104,8 +104,15 @@ same diff.
   annotated tag from an account in `RELEASE_TAG_SIGNERS`, on `main`, matching `pom.xml`. The
   release workflow runs the copy on `main`, never the tag's, and its `verify` job builds
   nothing from the tagged tree. Every check fails closed.
-- Both suites run with `node --test` in the `frontend` CI job. `docs/RELEASING.md` lists the
-  repository settings the release checks assume.
+- `scripts/upgrade/upgrade.mjs` upgrades a database that a released image created and used to the
+  candidate image (#1376): old schema, seeded rows, then the candidate on the same database. It
+  builds nothing and runs on images other jobs built: the JVM image in `docker-pr` for a pull
+  request, the published native image in `upgrade-test` on `main`, and the digest about to be
+  released in `release.yml`, where `promote` waits for it. `baselines.mjs` names the starting
+  releases by digest, with the settings `docs/UPGRADING.md` says to add; the candidate must refuse
+  to start without them and name them. What it judges is in `checks.mjs`, tested without Docker.
+- The three suites (`release`, `workflows`, `upgrade`) run with `node --test` in the `frontend` CI
+  job. `docs/RELEASING.md` lists the repository settings the release checks assume.
 - A job that runs a pull request's build holds a read-only token and no registry login; it hands
   results on as artifacts. Pass workflow inputs through `env:` and validate them in the script.
 
@@ -2644,7 +2651,12 @@ every profile, and Hibernate only validates the entities against them
 schema (PostgreSQL mode) from the same scripts. Never edit a released migration. Keep the SQL
 portable between PostgreSQL and H2, and give a new NOT NULL column on an existing table a
 default or a backfill in the same script. A database from before Flyway is baselined at V1, the
-v0.8.0 schema (`SchemaMigrationTest`).
+v0.8.0 schema (`SchemaMigrationTest`). From 1.0.0 until 2.0.0 a migration only adds (new tables,
+nullable or defaulted columns, indexes); a drop, a rename or a narrower type waits for 2.0.0
+(`docs/VERSIONING.md`, "Database changes in 1.x"). A migration, or a setting the bot does not start
+without, also goes into the next release's part of `docs/UPGRADING.md`; such a setting goes into
+`adds` in `scripts/upgrade/baselines.mjs` too, or the upgrade test fails. When the bot changes a
+stored row at start-up on purpose, `CHANGES` in `scripts/upgrade/upgrade.mjs` says so.
 
 `webhook_delivery` and the dashboard login tables (below) are the tables not
 scoped by installation and repository; every other stored row is scoped by

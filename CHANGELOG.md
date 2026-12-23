@@ -120,6 +120,14 @@ Check these before you upgrade an existing installation:
   where it left with none. A `resolved` reply that resolves a finding's newest thread closes its row
   at once, and the log names the key of every finding whose thread the bot resolves, `/resolve`
   included. `/resolve` still closes no finding, and the README now says so.
+- **The documented way back to an earlier release no longer blocks the next upgrade**: the operations
+  guide restored the backup over the migrated database, which kept the tables the newer release had
+  added. The earlier release ran, but the next upgrade stopped with `relation … already exists`. The
+  new [upgrade guide](docs/UPGRADING.md) restores into a new database and keeps the migrated one until
+  the earlier release runs. (#1376)
+- **The documented restore no longer empties the database when the backup is truncated** (#1376): the
+  command in the operations guide dropped the tables before it had read the whole file. It now runs in
+  one transaction, so a restore that fails changes nothing.
 - **The startup warning about ignored per-model variables names the variable that works** (#1871):
   the bot chose between one and two underscores in `THRILLHOUSEBOT_AI_MODELS_…` from the characters
   of the model name, but the configuration library chooses from whether the key is quoted. For a
