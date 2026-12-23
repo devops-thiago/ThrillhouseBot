@@ -65,6 +65,9 @@ public class GitHubPullRequestReads implements GitHubPullRequestClient {
               .deletions(pr.getDeletions())
               .state(pr.getState().name().toLowerCase(Locale.ROOT))
               .draft(pr.isDraft())
+              .author(pr.getUser() == null ? null : pr.getUser().getLogin())
+              .repositoryId(repository.getId())
+              .defaultBranch(repository.getDefaultBranch())
               .build();
         });
   }

@@ -136,6 +136,7 @@ same diff.
 |---|---|
 | Dispatch, per-PR serialization, coalescing, the per-PR window and the per-repository slots for automatic reviews, and the reviews those limits hold back | `review/ReviewDispatcher` (with `AutoReviewRateLimiter`, `AutoReviewSlots`, `DeferredReviews`, `DeferredReviewRelease`) |
 | Top-level run: check run, context, plan, pipeline, verdict, publish | `review/ReviewOrchestrator` |
+| Re-run, once, of the reviews a restart interrupted, and what they had posted (#1879) | `review/InterruptedReviewRerun` (timer), `review/InterruptedReviewCheck` (which ones), `review/InterruptedRounds` (stored result, settled before every review), `review/LeftOverCheckRuns`, over `dashboard/InterruptedSessions` |
 | Tidying after a posted review (`REVIEW_HIDE_OUTDATED_ENABLED`, on by default): minimize the bot's superseded reviews, summaries, status notices and the roots of addressed threads GitHub would not resolve. Only the bot's own entries, never a delete; a new notice or acknowledgement is built from an opening there (a constant `NOTICE_OPENINGS` lists, or a function of the bot's name the hider matches under the installation's name and under `ThrillhouseBot`, which every notice carried before), or is pinned in a test | `review/OutdatedOutputHider.hide`, the last write step in `ReviewOrchestrator` and after the held approval in `CiHoldRevisit`, over `github/CommentVisibilityService` |
 | Stand down before the first write: a chain of `review/PrePublishGuard`s run in order, first stand-down wins, shared consequences (skip counted, check run skipped) applied once. Order: head moved (#704, with the #806 carry-over), then a rejecting label gate (#1021). A new guard is added to the coordinator's list, not to the orchestrator. A head that moved while the context loaded (`ReviewContextLoader.StaleReviewException.headMoved`) gets the same consequences and is not a failure; it stashes nothing, and an entry it was due to take stays for the next review of the pull request (#1576; `SupersededFindingsCarryover.take` hands the entry to a review of any head and does not use it up, `ReviewStandDown.published` does once a review is posted, so a run that fails, is label-gated or never starts loses nothing: only a run that stands down for a moved head replaces the entry, and a run that ends without posting for any other reason leaves it as it found it but for the doubts it cast on carried findings, which are written to the entry when cast (`NotGot.doubted`, under "A run whose head moved stands down before its first write" below); do not drop the entry for a head again, and do not write it back from a run that was not superseded. The entry is keyed by installation id, repository id and number, never by name, and goes on closure. No head is compared: what a carried finding may claim is decided for each finding against the code the review has, by the rule under "A run whose head moved stands down before its first write" below): no failure notice, failed-outcome metric or failure notification (#1412), and the session/metric record `superseded` (`FailureCategory.SUPERSEDED`) rather than `failed` (pre-publish label gates record `skipped` via `ReviewOrchestrator.closeStoodDownSession`, #1372); an unreadable head stays a failure | `review/ReviewStandDown.beforeFirstWrite` over `HeadMovedGuard` (with `SupersededFindingsCarryover`), `LabelGateGuard` (with `PullRequestLabelGate`); `ReviewStandDown.supersededWhileLoading` from `ReviewOrchestrator.closeSupersededWhileLoading` |
 | Load diff, every earlier round (from the stored `ReviewSession.aiResponseJson`), threads and conversation, instructions, labels, project stack, config-key and patch-coverage context | `review/ReviewContextLoader` (with `PatchCoverageResolver`, `ConfigKeyContextResolver`, `BugFixContextResolver`, `SupersededFindingsCarryover`) |
@@ -2623,6 +2624,10 @@ structured command replies, and generator output) must preserve these invariants
   facts and suffix end are shared per line, so many candidate operators do not rescan the prefix
   or allocate whole suffixes. Keep spaced/unspaced parity and long-input controls when changing
   this reader.
+- **`restart/RestartEndToEndTest`** packages the application and runs it as a process against a
+  loopback GitHub and model, so a test can stop it with `SIGTERM` or `SIGKILL` and start it again
+  on the same database (#1879). It costs one packaging for the class and no Quarkus test profile.
+  `FakeGitHub` keeps what the bot posts; its log is `target/restart-bot/bot.log`.
 - **Streaming test doubles** live in `src/test/java/.../review/ai/`, one `TokenStream` per shape:
   `FakeTokenStream` (fixed payload), `CompleteOnlyTokenStream`, `DelayedChunkTokenStream`,
   `ErrorTokenStream`, `PartialThenErrorTokenStream`, `LateErrorTokenStream`, `HangingTokenStream`,
@@ -2675,7 +2680,8 @@ A matched name is not proof that a row belongs to the repository (a rename or a 
 its creation date), so a session is filled only when `ScopeBackfillCommits` finds its reviewed
 commit in that repository, and feedback and learnings only when every earlier session of their
 pull request was filled for it; never fill a legacy row on the name and dates alone. The
-startup maintenance passes (`InterruptedSessionReconciler`, `SessionCostBackfill`) read every
+startup maintenance passes (`InterruptedSessionReconciler`, `SessionCostBackfill`, and
+`InterruptedSessions.since` for the interrupted ones) read every
 session by design. The repository configuration caches are keyed by installation too.
 
 Entities: `ReviewSession` (dashboard), `PausedPr` (webhook), `FindingFeedback` (review, table
@@ -2742,6 +2748,42 @@ store throws
 `dashboard/DashboardSessionStoreException`, mapped to a 503 without the cause's detail by
 `DashboardSessionStoreExceptionMapper`.
 
+**A review a restart interrupted is run again once** (#1879, `review/InterruptedReviewRerun`). Only
+the category `interrupted_shutdown` (or `interrupted_after_posting`) makes a session one, so a run
+the drain interrupted must be recorded with it whatever call it was cut off in
+(`ReviewOrchestrator.stoppedByShutdown`), and nothing else may write it. The claim is the re-run's
+own session row, written before it does any work: `InterruptedSessions.claim` derives its
+`public_id`, which is unique, from the interrupted session's. Do not move the claim to where the
+re-run is only planned: a GitHub outage would use it up, and a review waiting for a slot would lose
+it to the next restart. `startedby` (`ReviewStart`, V8: `event`, `command`, `restart`) keeps a re-run
+from being run again and a command's re-run bypassing the filters; `ReviewRequest.rerunOf` carries
+the interrupted id there, through `DeferredReviews` too. `ReviewDispatcher.ruleOut` stops a re-run
+that has not started (`PerPrState.rerunUnstarted`), one of a command only for a pause or a closure.
+The orchestrator reaches all of this through `ReviewStandDown`, not through a field of its own: it
+is at Sonar's limit of dependencies. A leftover check run ends as a success only when it links to
+the session whose approval was posted (`LeftOverCheckRuns`): another pull request can have the same
+head. One that links to a session still to be looked at is left to it, so the order changes nothing,
+and one GitHub failed to conclude is tried again apart from the re-run. A review of this process is
+told by its stored session (`InterruptedSessions.createdSince`), never by GitHub's time against this
+host's while the check run has a link. List check runs for this with
+`getNamedCheckRuns`: the plain listing gives only the newest of a name. The bounds (24 hours, 20 a start, 2 seconds
+apart) are constants. The start must stay free of GitHub calls and of the wait for them.
+**A review writes its result to its row before its first post** (`InterruptedRounds.storeResult`),
+and every review settles the interrupted ones before it (`InterruptedRounds.settle`) before
+`ReviewContextLoader` reads the earlier rounds. The stored result alone proves nothing: only the
+bot's own review of that head, submitted while the session ran, or its comments carrying the
+findings' keys, on that head and posted while it ran, make it an earlier round
+(`PRIOR_ROUNDS_QUERY`). A key alone proves nothing: a finding raised again has the key of the thread
+an earlier round opened and closed. The run opens at the `started_at` of the review's own check run,
+GitHub's own time and after everything earlier reviews posted, a CI-held approval included; without
+a check run that links to the session (no `DASHBOARD_URL`) it opens at the session's start by this
+host's clock, with no allowance. Only its end, where the next review started, allows a minute
+(`InterruptedRounds.CLOCK_DIFFERENCE`).
+A verdict GitHub refused is found by the marker its comment opens with
+(`ReadBackMarkers.REFUSED_REVIEW`), not by its visible text. With no verdict, only the findings that
+have a thread are kept. A read that fails there fails the review: going on could approve over
+threads it does not know of. Keep a new write to the pull request after `storeResult`.
+
 A `ReviewSession` row's `status` (`completed`, `completed_degraded`, `failed`, `superseded`,
 `skipped`), `failurecategory` (`notification/FailureCategory`, V7), `degradedreasons`
 (comma-joined `review/DegradationReason`, V7), `errorMessage` and `durationMs` are the review's
@@ -2753,7 +2795,8 @@ final outcome (#1372), shared with `observability/ReviewOutcomeMetrics`
 `timestamp`, and a completed row (clean or degraded) has no `errorMessage`.
 `ReviewSessionPersistence.PRIOR_ROUNDS_QUERY` selects both `completed` and `completed_degraded`
 so degraded rounds stay in follow-up history while `failed`, `superseded`, `skipped` and
-`in_progress` stay excluded; `DashboardResource` aggregates cost/token/completed stats across
+`in_progress` stay excluded, but for a `failed` row with the category `interrupted_after_posting`;
+`DashboardResource` aggregates cost/token/completed stats across
 both completed statuses while keeping `superseded` and `skipped` out of `failedReviews`.
 Per-call writes from `OtelObservabilityListener` through
 `ReviewSessionUpdater` add tokens and cost (`recordModelUsage`) and count a failed call

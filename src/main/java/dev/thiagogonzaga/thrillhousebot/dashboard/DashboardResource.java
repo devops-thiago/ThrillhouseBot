@@ -284,6 +284,7 @@ public class DashboardResource {
     detail.put("mediumFindings", session.getMediumFindings());
     detail.put("lowFindings", session.getLowFindings());
     detail.put(FIELD_STATUS, session.getStatus());
+    detail.put("startedBy", session.getStartedBy());
     detail.put("failureCategory", session.getFailureCategory());
     detail.put("degradedReasons", session.getDegradedReasons());
     detail.put("errorMessage", session.getErrorMessage());

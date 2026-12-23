@@ -43,6 +43,16 @@ This release needs no new GitHub App permission or webhook event.
 
 ### Added
 
+- **A review a restart interrupted is run again after the next start** (#1879): a review that
+  outlasted `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`, or that a crash or a kill cut off, left its pull request
+  without a verdict until someone pushed or commented `/review`. The bot now runs each one again,
+  once, within 24 hours and at most 20 for each start, when the pull request is still open, not
+  paused and not reviewed since. The re-run reviews the current head, a `/review` stays one, and an
+  automatic review passes the usual filters and limits. Nothing the interrupted review had posted is
+  posted again, and a check run it left in progress is concluded. A verdict it had posted stands, and
+  its findings are now known to the next review, which could approve over their open threads before.
+  Turn it off with `REVIEW_RERUN_INTERRUPTED_ENABLED=false`.
+
 - **Custom App name and separate webhook/dashboard hosts in the installer** (#1460): the offline
   (`install.html`), hosted (`website/public/install.html`) and bundled
   (`src/main/resources/META-INF/resources/install.html`) installers now accept optional **App

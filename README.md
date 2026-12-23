@@ -592,6 +592,35 @@ was converted to a draft while it waited and drafts are skipped
 (`reason=DRAFT`; marking the PR ready reviews it). A kept review that a newer
 push of the same PR replaces is not counted: the newer push is reviewed.
 
+### Reviews a restart interrupts
+
+A review that is still running when the bot stops, whether on `SIGTERM` past
+the drain time or in a crash, is run again after the next start, once
+(`REVIEW_RERUN_INTERRUPTED_ENABLED`, default `true`). Only an interruption
+counts, never a review that failed for another reason, and only one from the
+last 24 hours; at most the 20 newest are looked at, two seconds apart. A re-run
+that is interrupted too is not run a third time.
+
+The pull request is read first. It is left alone when it was closed, merged or
+paused, when its account is no longer served, or when any review of it started
+since. An automatic review also passes the draft, label, author and base-branch
+filters again and takes a slot like any other. A `/review` keeps bypassing
+them. Commits pushed while the bot was down are part of the re-run: it reviews
+the current head.
+
+What the interrupted review had already posted is not posted again. A verdict
+that reached the pull request stands, and nothing is re-run unless commits were
+pushed since. Findings that got their thread are read as an earlier round's, so
+the re-run posts only the rest. A check run left in progress is concluded as
+cancelled, or, when `DASHBOARD_URL` is set, as the posted review says.
+
+If GitHub cannot be read, the bot tries again for about 40 minutes. After that,
+or at once when GitHub refuses, the review is counted as skipped
+(`reason=INTERRUPTED_NOT_RERUN`), and the next start tries again within those
+24 hours. Set `REVIEW_RERUN_INTERRUPTED_ENABLED=false` to leave interrupted
+reviews to the next push or `/review`. A review that was only waiting for its
+turn when the bot stopped is not run again.
+
 ### Dimension routing
 
 Every review call carries a system prompt made of a core plus ten review
@@ -2176,7 +2205,9 @@ admin on the repository.
 A review cut off by a restart or crash would stay marked as running, so on
 startup every session still in progress is marked failed with the reason
 "Review interrupted before it finished (bot restart or crash)". The tokens and
-cost it had already spent stay on the session.
+cost it had already spent stay on the session. The bot then
+[runs the review again](#reviews-a-restart-interrupts), as a session of its own
+that says a restart started it.
 
 | | |
 |---|---|
@@ -2428,7 +2459,8 @@ notifications:
   retries), `ai_timeout`, `ai_context_window_exceeded`, `ai_response_truncated`,
   `token_spend_ceiling`, `ai_error`, `github_auth`, `publish_failed`, `github_api`,
   `interrupted_shutdown` (interrupted by a shutdown, or found unfinished on the next start),
-  `superseded` (session/metric only, never sent
+  `interrupted_after_posting` (session only: an interrupted review that had started posting its
+  result), `superseded` (session/metric only, never sent
   on `review.failed`), `budget_skipped` (metric-only for auto-review rate window or repository
   queue full), `internal`.
 - **`reason` (`degraded_reasons` / `degradedreasons`):** `verifier_failed_open`,
@@ -2616,6 +2648,10 @@ reason in the dashboard summary
 11. **Already reviewed by a `/review`** (`reason=ALREADY_REVIEWED`): a manual `/review` of the
     same commit was posted while the automatic review waited, so the commit was not reviewed a
     second time. Nothing to do.
+12. **Interrupted and not run again** (`reason=INTERRUPTED_NOT_RERUN`): a restart interrupted the
+    review, and GitHub could not be read, or refused, when the bot wanted to run it again. Push
+    again or comment `/review`. See
+    [Reviews a restart interrupts](#reviews-a-restart-interrupts).
 
 A review that seems slow to start may be waiting for one of the repository's
 `AUTO_REVIEW_MAX_CONCURRENT_PER_REPO` slots.

@@ -785,6 +785,10 @@ public interface ThrillhouseConfig {
     @WithName("hide-outdated")
     HideOutdatedConfig hideOutdated();
 
+    /** The re-run at startup of the reviews a restart interrupted (#1879). */
+    @WithName("rerun-interrupted")
+    RerunInterruptedConfig rerunInterrupted();
+
     /** The summary's folded list of the findings the round closed (#1449). */
     @WithName("summary-closed-list")
     SummaryClosedListConfig summaryClosedList();
@@ -1264,6 +1268,21 @@ public interface ThrillhouseConfig {
    */
   interface HideOutdatedConfig {
     /** Minimize the bot's superseded comments and reviews after posting a review. */
+    @WithDefault("true")
+    boolean enabled();
+  }
+
+  /**
+   * After a start, the reviews a shutdown or a crash interrupted run again, once each (#1879). On
+   * by default.
+   */
+  interface RerunInterruptedConfig {
+    /**
+     * After a start, run again, once each, the reviews that a shutdown or a crash interrupted in
+     * the last 24 hours, 20 at most. A pull request that was closed, paused, filtered out or
+     * reviewed since is left alone. {@code false} leaves them all to the next push or {@code
+     * /review}.
+     */
     @WithDefault("true")
     boolean enabled();
   }

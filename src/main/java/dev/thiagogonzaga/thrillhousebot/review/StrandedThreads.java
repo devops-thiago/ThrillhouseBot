@@ -29,8 +29,9 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 /**
  * Settles the inline comments a round posted on their own, outside a pending review, when the
  * review post that should follow them fails (#1767). A failed round is stored as failed and no
- * later round reads its findings, so a comment it leaves keeps a finding marker nothing tracks. A
- * bean, injected into {@link ReviewPublisher}.
+ * later round reads its findings, so a comment it leaves keeps a finding marker nothing tracks. The
+ * exception is a round a shutdown interrupted: the next one finds its comments ({@link
+ * InterruptedRounds}). A bean, injected into {@link ReviewPublisher}.
  *
  * <p>A refused review whose body the comment fallback posts is no failure: the round counts as
  * posted, and its comments stay as that round's threads. Only a failure that may have landed the

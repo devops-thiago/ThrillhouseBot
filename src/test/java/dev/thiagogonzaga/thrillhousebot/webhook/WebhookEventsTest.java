@@ -841,7 +841,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("push-paused", "synchronize", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55));
+    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55), eq(ReviewSkipReason.PAUSED));
   }
 
   @Test
@@ -852,7 +852,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("push-draft", "synchronize", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55));
+    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55), eq(ReviewSkipReason.DRAFT));
     verify(reviewDispatcher, never()).holdForRateWindow(any());
   }
 
@@ -1024,7 +1024,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("to-draft", "converted_to_draft", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher, never()).ruleOut(any(), anyInt());
+    verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any());
     verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any(), any());
   }
 
