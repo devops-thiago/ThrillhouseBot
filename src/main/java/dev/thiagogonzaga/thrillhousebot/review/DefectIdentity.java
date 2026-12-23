@@ -60,7 +60,9 @@ import java.util.regex.Pattern;
  *       restatement on the paired doc or code file (#956) or on the file that calls the code
  *       (#972);
  *   <li>in any file, one finding's description cites the other's {@code file:line} and names a
- *       symbol from its title, and the titles share two content words or a defect class;
+ *       symbol from its title, and the titles share two content words or a defect class that make a
+ *       claim as above (the words of a key both titles name are not a claim, #1634), or name
+ *       {@value #SHARED_IDENTIFIERS} of the same identifiers;
  *   <li>in the same file, both quote one line of code of at least {@link
  *       FollowUpAnalyzer#MIN_FIX_LINE_CHARS} characters in their {@code suggestion_old}, and the
  *       titles share two content words or a defect class: the same flagged code, raised again at a
@@ -91,6 +93,9 @@ final class DefectIdentity {
 
   /** Content words two same-line titles must share when neither names a common identifier. */
   static final int SHARED_TITLE_WORDS = 2;
+
+  /** Identifiers two titles must both name for a citation between the two to pair them (#1634). */
+  static final int SHARED_IDENTIFIERS = 2;
 
   /** Long code names two findings must both name before they name one set of sites (#1317). */
   static final int SHARED_SITES = 3;
@@ -319,9 +324,7 @@ final class DefectIdentity {
    * names).
    */
   private static boolean sharesSubject(Finding a, Finding b) {
-    var shared = new HashSet<String>();
-    collectNamed(subjects(a), b.title(), shared);
-    collectNamed(subjects(b), a.title(), shared);
+    var shared = sharedSubjects(a, b);
     if (shared.isEmpty()) {
       return false;
     }
@@ -334,6 +337,13 @@ final class DefectIdentity {
     return shared.stream().anyMatch(symbols::contains)
         || namesSymbolOf(ownDescription(a), b)
         || namesSymbolOf(ownDescription(b), a);
+  }
+
+  /** The {@link #subjects} of either finding that both titles name. */
+  private static Set<String> sharedSubjects(Finding a, Finding b) {
+    var shared = new HashSet<String>();
+    collectNamed(subjects(a), b.title(), shared);
+    return collectNamed(subjects(b), a.title(), shared);
   }
 
   /** The {@link #claimWords} of both titles that are no part of the {@code subjects} they name. */
@@ -372,8 +382,15 @@ final class DefectIdentity {
    * Whether {@code citing}'s description cites {@code cited}'s location — its file name followed by
    * a line, or a line range, within {@link FollowUpAnalyzer#DUPLICATE_LINE_TOLERANCE} of it — and
    * names a symbol of {@code cited}'s title, while the two titles share {@value
-   * #SHARED_TITLE_WORDS} content words or a defect class. A finding that explains its defect by
-   * quoting the earlier finding's own code is restating it from the caller's side (#972).
+   * #SHARED_TITLE_WORDS} words or a defect class that make a claim ({@link #claimWords}). A finding
+   * that explains its defect by quoting the earlier finding's own code is restating it from the
+   * caller's side (#972).
+   *
+   * <p>The words of a subject both titles name are not counted: {@code HIVE_IDS} alone brings two,
+   * and paired the docs finding on its missing separator with the one on the loaded value nothing
+   * uses, whose line it cites (#1634). Two titles that name {@value #SHARED_IDENTIFIERS} of the
+   * same identifiers do pair: the later thread on {@code hive_ids} and {@code flush_interval} is
+   * the earlier item on those two.
    */
   private static boolean citesLocation(Finding citing, Finding cited) {
     var description = ownDescription(citing);
@@ -386,8 +403,17 @@ final class DefectIdentity {
         || collectNamed(subjects(cited), description, new HashSet<>()).isEmpty()) {
       return false;
     }
-    return sharedTitleWords(citing.title(), cited.title()) >= SHARED_TITLE_WORDS
-        || sharesClass(citing.title(), cited.title());
+    var shared = sharedSubjects(citing, cited);
+    return sharedClaimWords(citing.title(), cited.title(), shared).size() >= SHARED_TITLE_WORDS
+        || sharesClaimClass(citing.title(), cited.title())
+        || sharesIdentifiers(citing.title(), cited.title());
+  }
+
+  /** Whether both titles name {@value #SHARED_IDENTIFIERS} of the same identifiers. */
+  private static boolean sharesIdentifiers(String title, String otherTitle) {
+    var names = identifiers(title);
+    names.retainAll(identifiers(otherTitle));
+    return names.size() >= SHARED_IDENTIFIERS;
   }
 
   /** Whether {@code text} cites {@code fileName}{@code :line} or a range covering {@code line}. */

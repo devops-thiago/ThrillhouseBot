@@ -372,7 +372,9 @@ Check these before you upgrade an existing installation:
   what is wrong with it. "RAIL_API_TOKEN documented default is 'none' but the code falls back to a
   built-in token" was dropped as a repeat of "RAIL_ZONES and RAIL_API_TOKEN are parsed and
   documented but never applied", and no other finding reported it. Such a word now counts only where
-  both titles deny it ("not documented"), so the new item is listed. The same comparison decides
+  both titles deny it ("not documented"), so the new item is listed. Nor does a finding that cites
+  the open one's line repeat it when their titles share only the setting's own words: the missing
+  separator of `HIVE_IDS` is not the finding that nothing uses its value. The same comparison decides
   when a finding replaces a double-check item and when the summary says "Same issue as", so an item
   that was replaced this way is listed again. Two wordings of one gap that share no other word
   ("undocumented" and "missing from the docs") may now be listed as two items.

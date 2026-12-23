@@ -484,7 +484,8 @@ again.
    each other; in any file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file; "documented", "parsed" and the like,
    which say where the key appears and not what is wrong with it, do not count), or one finding
-   citing the other's `file:line` and code. Two titles that name different identifiers, or different
+   citing the other's `file:line` and code under a title that shares more with it than one key's
+   own words. Two titles that name different identifiers, or different
    defect classes (a race and an off-by-one), are never the same defect. The summary's "Same issue
    as" note on a double-check item uses the same test.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that

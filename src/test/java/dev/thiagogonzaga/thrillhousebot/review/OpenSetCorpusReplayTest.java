@@ -1106,6 +1106,48 @@ class OpenSetCorpusReplayTest {
         guardedBesideThread(pullRequest, neverApplied, wrongDefault).findings());
   }
 
+  /**
+   * ThrillhouseBot-test#303's two findings on {@code hive_ids} (#1634): the docs leave out its
+   * separator, and nothing uses the loaded value. The docs finding cites the config line the other
+   * one is on, and the words their titles share are only the key's own, "hive" and "ids". Both are
+   * listed items of one round; the docs one is kept when it is raised after the other.
+   */
+  @Test
+  void pr303sListSeparatorIsKeptBesideTheItemOnTheKeyNeverUsed() throws IOException {
+    var pullRequest = load(303);
+    var neverUsed = finding(pullRequest, "zig/src/config.zig", 23, "hive_ids, flush_interval");
+    var separator = finding(pullRequest, "docs/CONFIG-ZIG.md", 9, "Config table omits DB_PATH");
+    var priorRounds = List.of(ReviewResponse.builder().findings(List.of(neverUsed)).build());
+    var ctx = context(priorRounds, List.of(separator), List.of());
+
+    var guarded =
+        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+            ReviewResponse.builder().findings(List.of(separator)).build(),
+            priorRounds,
+            List.of(),
+            ctx.lineResolver(),
+            Map.of(),
+            BOT);
+
+    assertEquals(List.of(separator), guarded.findings());
+    assertFalse(DefectIdentity.sameDefect(neverUsed, separator));
+    assertFalse(DefectIdentity.sameDefect(separator, neverUsed));
+  }
+
+  /**
+   * The thread ThrillhouseBot-test#303 later got for the same item still replaces it: the two name
+   * two settings in common, {@code hive_ids} and {@code flush_interval}, and say nothing uses them.
+   */
+  @Test
+  void pr303sThreadOnTheSameTwoKeysIsTheSameDefectAsTheItem() throws IOException {
+    var pullRequest = load(303);
+    var item = finding(pullRequest, "zig/src/config.zig", 23, "hive_ids, flush_interval");
+    var thread = finding(pullRequest, "zig/src/config.zig", 29, "hive_ids and flush_interval");
+
+    assertTrue(DefectIdentity.sameDefect(thread, item));
+    assertTrue(DefectIdentity.sameDefect(item, thread));
+  }
+
   /** Every pull request of the corpus run: ThrillhouseBot-test#292 to #307. */
   private static final List<Integer> CORPUS_PULL_REQUESTS =
       IntStream.rangeClosed(292, 307).boxed().toList();

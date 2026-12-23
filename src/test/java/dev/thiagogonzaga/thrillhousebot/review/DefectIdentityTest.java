@@ -1072,6 +1072,44 @@ class DefectIdentityTest {
         "one shared defect class (crash) is enough beside the citation");
   }
 
+  /**
+   * ThrillhouseBot-test#304, posted titles: a citation is no evidence for two findings whose titles
+   * share only the key's own words (#1634). {@code FERRY_MAX_QUEUE} alone brings three of them.
+   */
+  @Test
+  void aCitationDoesNotPairTwoDefectsOfTheKeyBothTitlesName() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            42,
+            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
+            "d");
+    var citing =
+        "The definition, go/config.go lines 40-42, establishes an integer type for FERRY_MAX_QUEUE.";
+
+    assertApart(
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE docs omit type and default",
+            citing),
+        neverApplied);
+    // Nor does a word that says where the key appears.
+    assertApart(
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE is parsed as an integer, which the docs leave out",
+            citing),
+        neverApplied);
+  }
+
   /** A citation worded in prose counts as one in the file:line form does. */
   @Test
   void aCitationMayBeWorded() {

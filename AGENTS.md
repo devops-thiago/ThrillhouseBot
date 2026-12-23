@@ -1320,7 +1320,10 @@ also posts a finding through the publisher and finds its thread from the stored 
   the same set of sites, at least three long code names (`SITE_NAME`) both name, three quarters of
   the shorter list, with titles sharing two content words or a class (`namesSameSites`, #1317); a subject that is only the class a file is
   named after (common prose) pairs only when one description also names a symbol of the other's
-  title; or a description citing the other's `file:line` and naming a symbol of its title. A qualified
+  title; or a description citing the other's `file:line` and naming a symbol of its title, with
+  titles sharing two such claim words or a class, or two of the same identifiers. The words of a
+  key both titles name are not counted (#1634: `HIVE_IDS` alone brings two, and its missing
+  separator read as the loaded value nothing uses). A qualified
   citation must match its directory too; a shared basename alone cannot bind another directory
   (#1100). The arms across files never pair a finding on a test file with one on production code
   (`ReviewDiffFormatter.isTestFile`): a test double's fidelity is not the defect of the type it
