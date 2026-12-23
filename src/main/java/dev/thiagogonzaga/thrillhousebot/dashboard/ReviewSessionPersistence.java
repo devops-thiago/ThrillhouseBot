@@ -115,6 +115,26 @@ public class ReviewSessionPersistence {
   }
 
   /**
+   * Ids of the same sessions {@link #findAllPriorAiResponseJsons} returns, in the same newest-first
+   * order: the order the rounds ran in, which the stored findings are read against (#1437).
+   */
+  @Transactional
+  public List<Long> findAllPriorIds(RepoScope scope, int prNumber, long excludeSessionId) {
+    return this.repository
+        .find(
+            PRIOR_ROUNDS_QUERY,
+            scope.installationId(),
+            scope.repositoryId(),
+            prNumber,
+            excludeSessionId,
+            ReviewSession.STATUS_COMPLETED,
+            ReviewSession.STATUS_COMPLETED_DEGRADED)
+        .stream()
+        .map(session -> session.id)
+        .toList();
+  }
+
+  /**
    * Start times of the same sessions {@link #findAllPriorAiResponseJsons} returns, in the same
    * newest-first order, so a follow-up can tell which prior rounds a comment was written after.
    */

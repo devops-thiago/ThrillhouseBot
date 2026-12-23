@@ -32,7 +32,6 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -2798,7 +2797,7 @@ class ReviewContextLoaderTest {
               subject,
               null,
               null,
-              new FindingLedger.Status(FindingLedger.OPEN, head, head),
+              new FindingLedger.Status(FindingLedger.OPEN, head, head, 11L),
               FindingLedger.Thread.NONE));
     }
 
@@ -2809,15 +2808,17 @@ class ReviewContextLoaderTest {
     @Test
     void anOpenRowNoStoredRoundAccountsForIsListedAndHeld() {
       when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
-      when(sessionPersistence.findAllPriorCommitShas(any(), eq(1), anyLong()))
-          .thenReturn(List.of("h2", "h1"));
+      when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong()))
+          .thenReturn(List.of(12L, 10L));
 
       var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
 
       assertTrue(ctx.previousFindings().contains("Only the row knows it"), ctx.previousFindings());
-      assertEquals(Arrays.asList("h2", "h1", "lost"), ctx.priorRoundHeads());
+      assertEquals(List.of(11L, 12L, 10L), ctx.priorRoundIds());
       assertEquals(3, ctx.priorAiResponses().size());
-      assertEquals(2, ctx.priorAiResponseJsons().size(), "the stored rounds keep their positions");
+      assertEquals(List.of("", ROUND_TWO_JSON, ROUND_ONE_JSON), ctx.priorAiResponseJsons());
+      assertEquals(ROUND_ONE_JSON, ctx.previousAiResponseJson());
+      assertFalse(ctx.priorRoundsUnreadable());
       assertEquals(1, ctx.previousFindingsList().size(), "and the effective round its numbers");
       assertTrue(heldTitles(ctx).contains("Only the row knows it"));
     }
@@ -2834,13 +2835,86 @@ class ReviewContextLoaderTest {
       assertEquals(List.of("Only the row knows it"), heldTitles(ctx));
     }
 
+    /** #1437: a failed read is not "none": a finding only a row knows may be missing. */
     @Test
-    void rowsThatCannotBeReadLeaveTheStoredRoundsAlone() {
+    void aReviewThatCannotReadTheRowsHoldsItsApprovalOnce() {
+      when(findingStates.load(any(), eq(1)))
+          .thenThrow(new IllegalStateException("db down"))
+          .thenReturn(Map.of());
+
+      var unread = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+      assertEquals(2, unread.priorAiResponses().size());
+      assertTrue(unread.priorRoundsUnreadable());
+
+      assertFalse(
+          loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON)).priorRoundsUnreadable(),
+          "the next review reads them");
+    }
+
+    /** The one earlier round was lost: its review is on the pull request, so it is not a first. */
+    @Test
+    void aReviewWithNoStoredRoundThatCannotReadTheRowsHoldsItsApprovalToo() {
       when(findingStates.load(any(), eq(1))).thenThrow(new IllegalStateException("db down"));
+
+      assertTrue(loadRoundThree(List.of()).priorRoundsUnreadable());
+    }
+
+    @Test
+    void aFirstReviewThatCannotReadTheRowsHasNothingToHoldFor() {
+      stubRoundThree(List.of());
+      when(reviewClient.listReviews(any(), any(), eq("owner"), eq("repo"), eq(1)))
+          .thenReturn(List.of());
+      when(findingStates.load(any(), eq(1))).thenThrow(new IllegalStateException("db down"));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      assertFalse(realAnalyzerLoader().load("auth", request(), session).priorRoundsUnreadable());
+    }
+
+    /** Nothing can place a finding with no file, so the review says one may be missing. */
+    @Test
+    void anOpenRowWithNoFileThatNoRoundAccountsForHoldsTheApproval() {
+      var subject = new FindingLedger.Subject(null, 0, "high", "high", "No tests", null);
+      when(findingStates.load(any(), eq(1)))
+          .thenReturn(
+              Map.of(
+                  subject.key(),
+                  new FindingLedger.Row(
+                      subject.key(),
+                      subject,
+                      null,
+                      null,
+                      new FindingLedger.Status(FindingLedger.OPEN, "lost", "lost", 11L),
+                      FindingLedger.Thread.NONE)));
 
       var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
 
+      assertTrue(ctx.priorRoundsUnreadable());
       assertEquals(2, ctx.priorAiResponses().size());
+    }
+
+    /** The first round to count such a finding warns; the ones after it do not repeat it. */
+    @Test
+    void anUnrecordedFindingIsWarnedAboutOnce() {
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+      when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong()))
+          .thenReturn(List.of(10L, 9L))
+          .thenReturn(List.of(12L, 10L));
+
+      try (var log = CapturedLog.of(ReviewContextLoader.class)) {
+        loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+        assertEquals(1, accountsWarnings(log));
+        loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+        assertEquals(1, accountsWarnings(log));
+      }
+    }
+
+    private static long accountsWarnings(CapturedLog log) {
+      return log.at(Level.WARNING).stream()
+          .filter(line -> line.contains("no stored review round accounts for them"))
+          .count();
     }
 
     /** What the approve backstop holds open over {@code ctx}. */

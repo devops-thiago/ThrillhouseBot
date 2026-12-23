@@ -180,6 +180,33 @@ class AddressedThreadsTest {
     verifyNoInteractions(service);
   }
 
+  /** Past the page limit every read is cut off, so a second look is the last one. */
+  @Test
+  void aReadThatIsCutOffIsLookedAtAgainOnceAndAFailedOneUntilItWorks() {
+    var cutOff = new InlineComments(List.of(root(900L, finding(9, "Other"))), false);
+    var left = new AddressedThreads.Left(key(FIRST), Set.of());
+
+    assertEquals(Set.of(key(FIRST), key(SECOND)), resolve(cutOff, BOTH_RESOLVED).unresolvedKeys());
+    assertEquals(Set.of(), resolve(cutOff, List.of(), left).unresolvedKeys());
+    assertEquals(
+        Set.of(key(FIRST)), resolve(InlineComments.UNREAD, List.of(), left).unresolvedKeys());
+  }
+
+  @Test
+  void aThreadStillOpenIsWarnedAboutOnlyInTheRoundThatClosedItsFinding() {
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      resolve(InlineComments.UNREAD, BOTH_RESOLVED);
+      assertEquals(1, log.at(Level.WARNING).size());
+
+      resolve(
+          InlineComments.UNREAD,
+          List.of(),
+          new AddressedThreads.Left(key(FIRST), Set.of()),
+          new AddressedThreads.Left(key(SECOND), Set.of()));
+      assertEquals(1, log.at(Level.WARNING).size());
+    }
+  }
+
   @Test
   void whatAnEarlierCloseLeftIsTriedOnEveryThreadOfItsFinding() {
     openThreads();

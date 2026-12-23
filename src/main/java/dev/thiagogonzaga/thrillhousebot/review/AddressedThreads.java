@@ -25,6 +25,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import java.util.stream.Collectors;
+import org.jboss.logging.Logger;
 
 /**
  * Resolves the GitHub threads of the findings a round closed, and says which it could not, so their
@@ -63,8 +65,13 @@ final class AddressedThreads {
     static final Outcome NONE = new Outcome(List.of(), Set.of());
   }
 
-  /** One closed finding's thread; {@code reply} when a conversation directive cleared it. */
-  private record Target(String key, Long rootId, boolean reply) {}
+  /**
+   * One closed finding's thread.
+   *
+   * @param reply whether a conversation directive cleared the finding, so its thread gets a reply
+   * @param retried whether an earlier round closed the finding and left the thread
+   */
+  private record Target(String key, Long rootId, boolean reply, boolean retried) {}
 
   /** What the threads tried so far came to. */
   private static final class Tried {
@@ -103,16 +110,25 @@ final class AddressedThreads {
     for (var target : targets(closes)) {
       if (target.rootId() != null) {
         located.add(target);
-      } else if (!closes.inlineComments().complete()) {
-        // A failed or cut-off read of the comments does not say the finding has no thread.
+      } else if (worthAnotherLook(target, closes.inlineComments())) {
         tried.unresolvedKeys.add(target.key());
       }
     }
     if (!located.isEmpty()) {
       resolveLocated(auth, req, located, clearReply, tried);
     }
-    logOutcome(req, tried);
+    logOutcome(req, tried, closes.left().stream().map(Left::key).collect(Collectors.toSet()));
     return tried.outcome();
+  }
+
+  /**
+   * Whether a thread that was not found may be found next round. A read of the comments that failed
+   * does not say the finding has none. One cut off at the page limit does not either, but the next
+   * is cut off too: the next round looks once more, by the thread the finding's row may know, and
+   * that is the last time.
+   */
+  private static boolean worthAnotherLook(Target target, InlineComments comments) {
+    return comments.failed() || (!comments.complete() && !target.retried());
   }
 
   /** Tries each of {@code located} in turn; a failure other than a refusal ends the attempts. */
@@ -181,8 +197,13 @@ final class AddressedThreads {
     }
   }
 
-  /** Names the closed findings by key, so a thread the bot resolved can be traced to its round. */
-  private static void logOutcome(ReviewOrchestrator.ReviewRequest req, Tried tried) {
+  /**
+   * Names the closed findings by key, so a thread the bot resolved can be traced to its round. A
+   * thread that may still be open is warned about in the round that closed its finding, not again
+   * for each round that tries it ({@code retried}).
+   */
+  private static void logOutcome(
+      ReviewOrchestrator.ReviewRequest req, Tried tried, Set<String> retried) {
     if (!tried.resolvedKeys.isEmpty()) {
       Log.infof(
           "Resolved %d addressed review thread(s) on %s/%s #%d: finding key(s) %s",
@@ -193,7 +214,8 @@ final class AddressedThreads {
           String.join(", ", new LinkedHashSet<>(tried.resolvedKeys)));
     }
     if (!tried.unresolvedKeys.isEmpty()) {
-      Log.warnf(
+      Log.logf(
+          retried.containsAll(tried.unresolvedKeys) ? Logger.Level.DEBUG : Logger.Level.WARN,
           "%d closed finding(s) on %s/%s #%d may still have an open thread; the next review tries"
               + " again: finding key(s) %s",
           tried.unresolvedKeys.size(),
@@ -226,9 +248,9 @@ final class AddressedThreads {
     }
     for (var left : closes.left()) {
       if (left.rootIds().isEmpty()) {
-        targets.add(new Target(left.key(), null, false));
+        targets.add(new Target(left.key(), null, false, true));
       }
-      left.rootIds().forEach(rootId -> targets.add(new Target(left.key(), rootId, false)));
+      left.rootIds().forEach(rootId -> targets.add(new Target(left.key(), rootId, false, true)));
     }
     return targets;
   }
@@ -252,6 +274,7 @@ final class AddressedThreads {
     return new Target(
         FindingLedger.Subject.of(finding).key(),
         rootId,
-        FollowUpAnalyzer.conversationClearedNote(botIdentity).equals(status.note()));
+        FollowUpAnalyzer.conversationClearedNote(botIdentity).equals(status.note()),
+        false);
   }
 }

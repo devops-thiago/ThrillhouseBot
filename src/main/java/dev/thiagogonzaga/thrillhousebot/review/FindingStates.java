@@ -109,6 +109,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
       var stored = load(req.scope(), req.prNumber());
       var round =
           new FindingLedger.Round(
+              ctx.roundId(),
               req.commitSha(),
               result.findings(),
               FindingLedger.underStoredKeys(
@@ -121,12 +122,10 @@ public class FindingStates implements PanacheRepository<FindingState> {
           LeftOutRows.complete(
               FindingLedger.afterRound(stored, round),
               round,
-              new LeftOutRows.Sources(
-                  stored,
-                  ctx.priorAiResponses(),
-                  ctx.priorRoundHeads(),
-                  ctx.inlineCommentsRead(),
-                  botIdentity));
+              stored,
+              new StoredRounds(
+                  ctx.priorAiResponses(), ctx.priorRoundIds(), ctx.inlineComments(), botIdentity),
+              FindingLedger.markedRoots(ctx.inlineComments(), botIdentity));
       logCompleted(req, update);
       return new Pending(req.scope(), repository, req.prNumber(), update, !stored.isEmpty());
     } catch (RuntimeException e) {
@@ -253,7 +252,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
     if (row == null || !FindingLedger.OPEN.equals(row.status().value())) {
       return false;
     }
-    save(scope, repository, prNumber, Map.of(key, row.withStatus(FindingLedger.RESOLVED, null)));
+    save(scope, repository, prNumber, Map.of(key, row.unfinished(FindingLedger.RESOLVED)));
     return true;
   }
 
@@ -363,7 +362,8 @@ public class FindingStates implements PanacheRepository<FindingState> {
                 DiffLineResolver.Side.valueOf(state.anchorSide),
                 Boolean.TRUE.equals(state.anchorMatched)),
         state.blobSha,
-        new FindingLedger.Status(state.status, state.raisedHead, state.statusHead),
+        new FindingLedger.Status(
+            state.status, state.raisedHead, state.statusHead, state.statusRound),
         new FindingLedger.Thread(state.threadId, state.threadHead));
   }
 
@@ -381,6 +381,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
     state.status = row.status().value();
     state.raisedHead = row.status().raisedHead();
     state.statusHead = row.status().changedHead();
+    state.statusRound = row.status().round();
     state.threadId = row.thread().id();
     state.threadHead = row.thread().head();
   }

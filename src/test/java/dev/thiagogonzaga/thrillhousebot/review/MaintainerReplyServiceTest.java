@@ -277,6 +277,41 @@ class MaintainerReplyServiceTest {
     assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
   }
 
+  /**
+   * The finding was raised again after this thread closed: it is open on its newer thread, which is
+   * the one the next review reads a clear on, so a reply on the old one closes nothing.
+   */
+  @Test
+  void aClearDirectiveOnAnOlderThreadOfTheFindingLeavesItsRowOpen() {
+    authorize();
+    var marker = SuggestionFormatter.findingMarker(1, "src/Foo.java", 10, "possible NPE");
+    var older =
+        GitHubReviewClient.PullRequestComment.builder(99L)
+            .path("src/Foo.java")
+            .body(marker)
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .line(10)
+            .build();
+    var newer =
+        GitHubReviewClient.PullRequestComment.builder(150L)
+            .path("src/Foo.java")
+            .body(marker)
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .line(10)
+            .build();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(older, newer, comment(1000L, 99L, "octocat", "@thrillhousebot resolved")));
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", true)));
+    var stored = openRowInMemory();
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(FindingLedger.OPEN, stored.statusOf(NPE_KEY));
+  }
+
   /** The row stays open while the thread does. */
   @Test
   void aClearDirectiveWhoseThreadStaysOpenLeavesTheRowOpen() {
@@ -315,7 +350,7 @@ class MaintainerReplyServiceTest {
             new FindingLedger.Subject("src/Foo.java", 10, "high", "high", "possible NPE", null),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.OPEN, "h1", "h1"),
+            new FindingLedger.Status(FindingLedger.OPEN, "h1", "h1", null),
             FindingLedger.Thread.NONE));
     service = serviceWith(diffFormatter, BotIdentity.from(null), stored);
     return stored;
@@ -1436,7 +1471,7 @@ class MaintainerReplyServiceTest {
         new FindingLedger.Subject(file, line, "medium", "high", title, null),
         null,
         null,
-        new FindingLedger.Status(status, null, null),
+        new FindingLedger.Status(status, null, null, null),
         null);
   }
 
@@ -1494,7 +1529,7 @@ class MaintainerReplyServiceTest {
                     "src/ab.java", 10, "medium", "high", "SQL injection", null),
                 null,
                 null,
-                new FindingLedger.Status("open", null, null),
+                new FindingLedger.Status("open", null, null, null),
                 null));
 
     assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
@@ -1513,7 +1548,7 @@ class MaintainerReplyServiceTest {
                     "src/ab.java", 10, "medium", "high", "SQL injection", null),
                 null,
                 null,
-                new FindingLedger.Status("resolved", null, null),
+                new FindingLedger.Status("resolved", null, null, null),
                 null),
             storedFinding(null, 10, "File-level finding", "resolved"));
 
@@ -1603,7 +1638,7 @@ class MaintainerReplyServiceTest {
                 new FindingLedger.Subject("src/A.java", 10, "medium", "high", null, null),
                 null,
                 null,
-                new FindingLedger.Status("open", null, null),
+                new FindingLedger.Status("open", null, null, null),
                 null),
             storedFinding("src/A.java", 10, " ", "open"));
 

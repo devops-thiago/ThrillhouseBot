@@ -15,9 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
-import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -33,12 +31,13 @@ import java.util.stream.Collectors;
  * open for good, with its finding out of the count and its thread resolved.
  *
  * <ul>
- *   <li>An open row whose finding a stored round closed after the row was opened ({@link
- *       StoredDispositions#unwrittenClose}) gets that status, and its thread is looked at again.
- *   <li>An open row of a double-check item a stored round's finding replaced is {@link
- *       FindingLedger#REPLACED}.
+ *   <li>An open row whose finding a stored round closed or replaced after the row was last set
+ *       ({@link StoredRounds#unwritten}) gets that status. A close hands on its thread.
  *   <li>A close left unfinished because its thread could not be resolved ({@link
  *       FindingLedger.Status#unfinished}) has its thread tried again.
+ *   <li>An open row of a finding with no file is {@link FindingLedger#SUPERSEDED}: no round holds
+ *       such a finding but the one right after it, and only while the model reports it, so this
+ *       round no longer counts it.
  * </ul>
  *
  * <p>Any other open row stays open. None of this moves a status the pull request has not seen, so a
@@ -49,55 +48,41 @@ final class LeftOutRows {
   private LeftOutRows() {}
 
   /**
-   * What the round was read from.
+   * {@code update}, what {@code round} changed, with the rows it left out completed.
    *
    * @param stored the pull request's rows
-   * @param rounds the prior rounds' responses, newest first
-   * @param heads the head each of {@code rounds} reviewed, in the same order
-   * @param inlineComments the pull request's review comments, read before the round posted its own
+   * @param rounds what the stored rounds say of them
+   * @param roots the bot's finding threads, by key ({@link FindingLedger#markedRoots})
    */
-  record Sources(
-      Map<String, FindingLedger.Row> stored,
-      List<ReviewResponse> rounds,
-      List<String> heads,
-      InlineComments inlineComments,
-      BotIdentity bot) {}
-
-  /** {@code update}, what {@code round} changed, with the rows it left out completed. */
   static FindingLedger.Update complete(
-      FindingLedger.Update update, FindingLedger.Round round, Sources from) {
-    var left = leftOut(round, from.stored());
-    if (left.isEmpty()) {
-      return update;
-    }
-    var dispositions = new StoredDispositions(from.rounds(), from.heads());
-    var replaced = replacedKeys(from);
-    var roots = FindingLedger.markedRoots(from.inlineComments().comments(), from.bot());
+      FindingLedger.Update update,
+      FindingLedger.Round round,
+      Map<String, FindingLedger.Row> stored,
+      StoredRounds rounds,
+      Map<String, List<GitHubReviewClient.PullRequestComment>> roots) {
     var rows = new LinkedHashMap<>(update.rows());
     var threads = new ArrayList<AddressedThreads.Left>();
-    for (var stored : left) {
-      var row = rows.getOrDefault(stored.key(), stored);
-      closingStatus(row, dispositions, replaced)
-          .ifPresent(
-              status -> {
-                rows.put(row.key(), row.withStatus(status, round.head()));
-                threads.add(new AddressedThreads.Left(row.key(), threadsOf(row, roots)));
-              });
+    for (var left : leftOut(round, stored)) {
+      var row = rows.getOrDefault(left.key(), left);
+      var status = closingStatus(row, rounds);
+      if (status.isPresent()) {
+        rows.put(row.key(), row.withStatus(status.get(), round.head(), round.id()));
+        if (row.subject().file() != null && !FindingLedger.REPLACED.equals(status.get())) {
+          threads.add(new AddressedThreads.Left(row.key(), threadsOf(row, roots)));
+        }
+      }
     }
     return new FindingLedger.Update(rows, update.statusMoved(), threads);
   }
 
   /** The status {@code row} is closed with, or empty when nothing closed its finding. */
-  private static Optional<String> closingStatus(
-      FindingLedger.Row row, StoredDispositions dispositions, Set<String> replaced) {
+  private static Optional<String> closingStatus(FindingLedger.Row row, StoredRounds rounds) {
     if (row.status().unfinished()) {
       return Optional.of(row.status().value());
     }
-    return dispositions
-        .unwrittenClose(row)
-        .or(
-            () ->
-                Optional.of(FindingLedger.REPLACED).filter(status -> replaced.contains(row.key())));
+    return row.subject().file() == null
+        ? Optional.of(FindingLedger.SUPERSEDED)
+        : rounds.unwritten(row);
   }
 
   /** The rows open or unfinished that {@code round} neither gave a status nor raised again. */
@@ -111,18 +96,6 @@ final class LeftOutRows {
         .filter(row -> FindingLedger.OPEN.equals(row.status().value()) || row.status().unfinished())
         .filter(row -> !round.statuses().containsKey(row.key()) && !raised.contains(row.key()))
         .toList();
-  }
-
-  /** The double-check items a later stored round's finding replaced. */
-  private static Set<String> replacedKeys(Sources from) {
-    var threads =
-        new FollowUpAnalyzer.Threads(
-            from.inlineComments().comments(),
-            from.bot(),
-            List.<ReviewResponse.Finding>of()::contains);
-    return FollowUpAnalyzer.replacedPriors(from.rounds(), List.of(), threads).stream()
-        .map(finding -> FindingLedger.Subject.of(finding).key())
-        .collect(Collectors.toSet());
   }
 
   /** The root comments of every thread posted for {@code row}'s finding, the recorded one too. */

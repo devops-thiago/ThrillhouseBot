@@ -318,14 +318,14 @@ class OutdatedOutputHiderTest {
                 new FindingLedger.Subject("src/R.java", 10, "medium", "high", "Resolved one", null),
                 null,
                 null,
-                new FindingLedger.Status(FindingLedger.OPEN, null, null),
+                new FindingLedger.Status(FindingLedger.OPEN, null, null, null),
                 null),
             new FindingLedger.Row(
                 "d",
                 new FindingLedger.Subject("src/D.java", 20, "medium", "high", "Declined one", null),
                 null,
                 null,
-                new FindingLedger.Status(FindingLedger.OPEN, null, null),
+                new FindingLedger.Status(FindingLedger.OPEN, null, null, null),
                 null));
     var bothMatched =
         DirectiveFeedback.ack(
@@ -375,7 +375,7 @@ class OutdatedOutputHiderTest {
             new FindingLedger.Subject("src/Open.java", 10, "medium", "high", "Open issue", null),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.OPEN, null, null),
+            new FindingLedger.Status(FindingLedger.OPEN, null, null, null),
             null);
     var closed =
         new FindingLedger.Row(
@@ -384,7 +384,7 @@ class OutdatedOutputHiderTest {
                 "src/Closed.java", 20, "medium", "high", "Closed issue", null),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.RESOLVED, null, null),
+            new FindingLedger.Status(FindingLedger.RESOLVED, null, null, null),
             null);
     var closedTwo =
         new FindingLedger.Row(
@@ -392,7 +392,7 @@ class OutdatedOutputHiderTest {
             new FindingLedger.Subject("src/Closed2.java", 30, "medium", "high", "Closed two", null),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.JUSTIFIED, null, null),
+            new FindingLedger.Status(FindingLedger.JUSTIFIED, null, null, null),
             null);
     var mixedMatched =
         DirectiveFeedback.ack(

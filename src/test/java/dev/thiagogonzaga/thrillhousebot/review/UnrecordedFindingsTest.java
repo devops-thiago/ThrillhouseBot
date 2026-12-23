@@ -16,12 +16,16 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -44,17 +48,22 @@ class UnrecordedFindingsTest {
         .build();
   }
 
-  /** An open row of {@code finding}, raised at {@code raisedHead} and last set at {@code setAt}. */
-  private static FindingLedger.Row row(
-      ReviewResponse.Finding finding, String raisedHead, String setAt) {
+  private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
+
+  /** An open row of {@code finding}, last set by the round {@code setBy}. */
+  private static FindingLedger.Row row(ReviewResponse.Finding finding, Long setBy) {
     var subject = FindingLedger.Subject.of(finding);
     return new FindingLedger.Row(
         subject.key(),
         subject,
         null,
         null,
-        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, setAt),
+        new FindingLedger.Status(FindingLedger.OPEN, "head", "head", setBy),
         FindingLedger.Thread.NONE);
+  }
+
+  private static StoredRounds stored(List<ReviewResponse> newestFirst, Long... ids) {
+    return new StoredRounds(newestFirst, Arrays.asList(ids), List.of(), BOT);
   }
 
   private static ReviewResponse raising(ReviewResponse.Finding... findings) {
@@ -67,46 +76,50 @@ class UnrecordedFindingsTest {
         .build();
   }
 
+  /** The findings handed on for {@code row}. */
   private static List<ReviewResponse.Finding> unrecorded(
-      FindingLedger.Row row, List<ReviewResponse> newestFirst, String... heads) {
-    return UnrecordedFindings.of(List.of(row), newestFirst, Arrays.asList(heads)).rounds().stream()
-        .flatMap(round -> round.unrecordedFindings().stream())
+      FindingLedger.Row row, List<ReviewResponse> newestFirst, Long... ids) {
+    return UnrecordedFindings.of(List.of(row), stored(newestFirst, ids)).rounds().stream()
+        .flatMap(round -> round.response().unrecordedFindings().stream())
         .toList();
   }
 
   @Test
-  void aFindingNoStoredRoundRaisedIsHandedOnAsTheRowKeepsIt() {
-    var rows = List.of(row(RACE, "lost", "lost"), row(LEAK, null, "lost"));
+  void eachFindingComesBeforeTheStoredRoundsWhereNothingTheySayReachesIt() {
+    var other = finding("src/C.java", "Other");
+    var rows = List.of(row(RACE, 2L), row(LEAK, null), row(other, 9L));
 
-    var unrecorded =
-        UnrecordedFindings.of(
-            rows, List.of(raising(finding("src/C.java", "Other"))), List.of("h1"));
+    var unrecorded = UnrecordedFindings.of(rows, stored(List.of(raising(), raising()), 5L, 1L));
 
-    assertEquals(2, unrecorded.rounds().size(), "one round for each head");
-    assertEquals(List.of(LEAK), unrecorded.rounds().get(0).unrecordedFindings());
-    assertNull(unrecorded.heads().get(0), "a row that does not know where it was raised");
-    assertEquals(List.of(RACE), unrecorded.rounds().get(1).unrecordedFindings());
-    assertEquals("lost", unrecorded.heads().get(1));
-    assertTrue(unrecorded.rounds().get(1).findings().isEmpty(), "it takes no number of a round");
-    assertEquals(List.of(rows.get(1).key(), rows.get(0).key()), unrecorded.keys());
+    var ids = unrecorded.before(List.of(5L, 1L), UnrecordedFindings.Round::id);
+    assertEquals(List.of(5L, 1L), ids.subList(3, 5));
+    assertEquals(new HashSet<>(Arrays.asList(2L, null, 9L)), new HashSet<>(ids.subList(0, 3)));
+    assertEquals(3, unrecorded.keys().size());
+    assertEquals(
+        Set.of(rows.get(1).key(), rows.get(2).key()),
+        Set.copyOf(unrecorded.news()),
+        "no stored round has seen these yet");
+    assertFalse(unrecorded.unplaced());
+    assertTrue(
+        unrecorded.rounds().stream().allMatch(round -> round.response().findings().isEmpty()),
+        "it takes no number of a round");
   }
 
   @Test
   void aFindingTheStoredRoundsHoldOpenIsTheirs() {
-    assertEquals(List.of(), unrecorded(row(RACE, "h1", "h1"), List.of(raising(RACE)), "h1"));
+    assertEquals(List.of(), unrecorded(row(RACE, 1L), List.of(raising(RACE)), 1L));
+    assertEquals(List.of(), unrecorded(row(RACE, null), List.of(raising(RACE)), 1L));
   }
 
   @Test
-  void aCloseAfterTheRowWasSetIsALostWrite() {
+  void aCloseByALaterRoundIsALostWrite() {
     for (var closing :
         List.of(
             reporting(1, "resolved", "n"),
             reporting(1, "justified", "n"),
             reporting(1, "superseded", FollowUpAnalyzer.SUPERSEDED_NOTE),
             ReviewResponse.builder().closedEarlierRound(List.of(RACE)).build())) {
-      assertEquals(
-          List.of(),
-          unrecorded(row(RACE, "h1", "h1"), List.of(closing, raising(RACE)), "h2", "h1"));
+      assertEquals(List.of(), unrecorded(row(RACE, 1L), List.of(closing, raising(RACE)), 2L, 1L));
     }
   }
 
@@ -119,10 +132,10 @@ class UnrecordedFindingsTest {
             reporting(1, "superseded", "the model's own"),
             reporting(0, "resolved", "n"),
             reporting(2, "resolved", "n"))) {
-      var rounds = new StoredDispositions(List.of(status, raising(RACE)), List.of("h2", "h1"));
+      var rounds = stored(List.of(status, raising(RACE)), 2L, 1L);
 
-      assertTrue(rounds.accountFor(row(RACE, "h1", "h1")));
-      assertTrue(rounds.unwrittenClose(row(RACE, "h1", "h1")).isEmpty());
+      assertTrue(rounds.count(row(RACE, 1L)));
+      assertTrue(rounds.unwritten(row(RACE, 1L)).isEmpty());
     }
   }
 
@@ -131,48 +144,73 @@ class UnrecordedFindingsTest {
   void aRowSetAtOrAfterTheCloseIsOpenAgain() {
     var rounds = List.of(raising(LEAK), reporting(1, "resolved", "n"), raising(RACE));
 
-    assertEquals(List.of(RACE), unrecorded(row(RACE, "h1", "h2"), rounds, "h3", "h2", "h1"));
-    assertEquals(List.of(RACE), unrecorded(row(RACE, "h1", "h3"), rounds, "h3", "h2", "h1"));
-    assertEquals(List.of(RACE), unrecorded(row(RACE, "h1", "lost"), rounds, "h3", "h2", "h1"));
+    for (var setBy : List.of(2L, 3L, 4L, 9L)) {
+      assertEquals(List.of(RACE), unrecorded(row(RACE, setBy), rounds, 4L, 2L, 1L));
+    }
   }
 
-  /** With the rounds' heads not known, nothing shows that the close came later. */
+  /** With the order not known, nothing shows that the close came later. */
   @Test
-  void roundsWithNoKnownHeadCloseNothing() {
+  void aCloseNothingShowsToBeLaterClosesNothing() {
     var rounds = List.of(reporting(1, "resolved", "n"), raising(RACE));
 
-    assertEquals(List.of(RACE), unrecorded(row(RACE, "h1", "h1"), rounds, "h1"));
-    assertEquals(List.of(RACE), unrecorded(row(RACE, "h1", "h1"), rounds, "h2", null));
+    assertEquals(List.of(RACE), unrecorded(row(RACE, null), rounds, 2L, 1L));
+    assertEquals(List.of(RACE), unrecorded(row(RACE, 1L), rounds, 1L));
+    assertEquals(List.of(RACE), unrecorded(row(RACE, 1L), rounds, null, 1L));
   }
 
+  /**
+   * The newest stored copy has the text a row does not keep; the row has the grade it was given.
+   */
   @Test
-  void aFindingRaisedAgainAfterItsCloseIsTheRounds() {
-    var rounds = List.of(raising(RACE), reporting(1, "resolved", "n"), raising(RACE));
+  void aFindingOpenedAgainIsHandedOnWithTheStoredCopysText() {
+    var told = RACE.toBuilder().risk("low").description("Two threads can write it.").build();
+    var rounds = List.of(reporting(1, "resolved", "n"), raising(told));
 
-    assertEquals(List.of(), unrecorded(row(RACE, "h1", "h3"), rounds, "h3", "h2", "h1"));
+    var handedOn = unrecorded(row(RACE, 5L), rounds, 2L, 1L);
+
+    assertEquals(List.of(told.toBuilder().risk("high").build()), handedOn);
   }
 
-  /** A closed row and one nothing could place are not counted again. */
+  /** An item a stored finding replaced is out of the rounds' count, unless it was opened since. */
   @Test
-  void aClosedRowAndOneWithNoFileAreLeftOut() {
-    var closed = row(RACE, "h1", "h1").withStatus(FindingLedger.RESOLVED, "h2");
+  void anItemIsReplacedOnlyByARoundAfterItsRow() {
+    var item = RACE.toBuilder().risk("medium").confidence("low").build();
+    var thread = RACE.toBuilder().risk("medium").line(4).build();
+    var rounds = List.of(raising(thread), raising(item));
+
+    assertEquals(
+        Optional.of(FindingLedger.REPLACED), stored(rounds, 2L, 1L).unwritten(row(item, 1L)));
+    assertEquals(
+        List.of(item),
+        unrecorded(row(item, 1L), List.of(raising(thread)), 2L),
+        "nothing shows that the later round knew of it");
+    assertEquals(List.of(item), unrecorded(row(item, 3L), rounds, 2L, 1L));
+    assertEquals(List.of(item), unrecorded(row(item, null), rounds, 2L, 1L));
+  }
+
+  /** A closed row is not counted again; one with no file is said to be missing. */
+  @Test
+  void aClosedRowIsLeftOutAndOneWithNoFileIsReportedAsUnplaced() {
+    var closed = row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "h2", 2L);
+    var noFile = row(finding(null, "Nowhere"), 1L);
 
     assertEquals(List.of(), unrecorded(closed, List.of()));
-    assertEquals(List.of(), unrecorded(row(finding(null, "Nowhere"), "h1", "h1"), List.of()));
-    assertTrue(UnrecordedFindings.of(List.of(closed), List.of(), List.of()).isEmpty());
+    var unrecorded = UnrecordedFindings.of(List.of(noFile), stored(List.of()));
+    assertEquals(List.of(), unrecorded.rounds());
+    assertTrue(unrecorded.unplaced());
   }
 
-  /** A round handed on this way says nothing about where the stored rounds closed a finding. */
+  /** A round handed on this way is no stored round. */
   @Test
-  void aRoundOfUnrecordedFindingsIsNoStoredRound() {
+  void aRoundOfUnrecordedFindingsSaysNothing() {
     var handedOn = ReviewResponse.builder().unrecordedFindings(List.of(LEAK)).build();
+    var rounds = stored(List.of(handedOn, raising(RACE)), 2L, 1L);
 
-    var rounds =
-        new StoredDispositions(
-            List.of(reporting(1, "resolved", "n"), raising(RACE), handedOn),
-            List.of("h2", "h1", "lost"));
-
-    assertTrue(rounds.unwrittenClose(row(RACE, "lost", "lost")).isEmpty());
-    assertTrue(rounds.unwrittenClose(row(RACE, "h1", "h1")).isPresent());
+    assertFalse(rounds.count(row(LEAK, 2L)));
+    assertTrue(rounds.count(row(RACE, 1L)));
+    assertFalse(rounds.reached(2L));
+    assertTrue(rounds.reached(1L));
+    assertFalse(rounds.reached(null));
   }
 }

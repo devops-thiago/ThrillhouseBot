@@ -105,17 +105,21 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
-- **A closed finding no longer stays open in `finding_state`** (#1437): a round's thread, row and
-  stored response are written one after the other, and when the row could not be written the
-  finding's thread was resolved while its row stayed `open` for good, since no later round gives a
-  closed finding a status. The next review now writes the missing close. The other two failures are
-  made up for too: a closed finding whose thread could not be resolved has it tried again, and an
-  open finding whose round was never stored, which had left the count and the re-check, is counted
-  and checked again. A "Things to double-check" item whose code left the diff in the round that
-  raised it again now gets a status, where it left with none. A `resolved` reply that resolves a
-  thread closes the finding's row at once, a finding with no file gets no row, and the log names
-  the key of every finding whose thread the bot resolves, `/resolve` included. `/resolve` still
-  closes no finding, and the README now says so.
+- **A closed finding no longer stays open in `finding_state`** (#1437): a finding the bot closed on
+  its own, because its suggested fix landed or a maintainer cleared it while the model said nothing
+  of it, was shown to the model again as open. An answer that called it unresolved opened its row
+  after its thread was resolved, and the next review dropped it from the count with the row still
+  `open`. It is now settled like any other close. A row was also left open for good when it could
+  not be written: the next review writes the missing close. The other failures are made up for too:
+  a closed finding whose thread could not be resolved has it tried again, and an open finding whose
+  round was never stored, which had left the count and the re-check, is counted and checked again.
+  Which came last is read from the review that set the row, kept in a new `statusround` column
+  (migration V8), and a finding whose order is not known stays open. A review that cannot read the
+  stored findings holds its approval and says so, where it could approve over one. A "Things to
+  double-check" item whose code left the diff in the round that raised it again now gets a status,
+  where it left with none. A `resolved` reply that resolves a finding's newest thread closes its row
+  at once, and the log names the key of every finding whose thread the bot resolves, `/resolve`
+  included. `/resolve` still closes no finding, and the README now says so.
 - **The startup warning about ignored per-model variables names the variable that works** (#1871):
   the bot chose between one and two underscores in `THRILLHOUSEBOT_AI_MODELS_…` from the characters
   of the model name, but the configuration library chooses from whether the key is quoted. For a

@@ -19,6 +19,8 @@ import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.finding;
 import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
@@ -259,5 +261,160 @@ class OpenRowsAcrossRoundsTest {
     assertEquals(
         List.of(key(RACE)), pr.lastThreads.stream().map(AddressedThreads.Left::key).toList());
     assertFalse(pr.lastMoved);
+  }
+
+  /** The threads the newest round handed on, by finding key. */
+  private List<String> handedOn() {
+    return pr.lastThreads.stream().map(AddressedThreads.Left::key).toList();
+  }
+
+  /** Checks that the newest round counts {@code finding}, does not approve and leaves it open. */
+  private void assertStillOpen(ReviewResponse.Finding finding, ReviewResult round) {
+    assertTrue(pr.states.openKeys().contains(key(finding)), "the row");
+    assertTrue(
+        OpenSetInvariants.openSet(round, BlockingStrictness.BALANCED).containsKey(key(finding)),
+        "the count");
+    assertNotEquals(ReviewState.APPROVE, round.reviewState());
+    assertFalse(handedOn().contains(key(finding)), "its live thread is not handed on");
+  }
+
+  @Test
+  void aFindingRaisedAgainOnAHeadAForcePushBroughtBackStaysOpen() {
+    pr.checkOut("H1");
+    pr.round(List.of(RACE));
+    fixedBy(FILE);
+    pr.checkOut("H1");
+    notStored(RACE);
+    pr.checkOut("H3");
+
+    assertStillOpen(RACE, pr.round(List.of()));
+  }
+
+  @Test
+  void aFindingRaisedAgainOnTheHeadThatClosedItStaysOpen() {
+    pr.checkOut("H1");
+    pr.round(List.of(RACE));
+    pr.say("@thrillhousebot resolved " + FILE + ":10 — " + RACE.title());
+    pr.round(List.of());
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+    pr.forgetConversation();
+    notStored(RACE);
+
+    assertStillOpen(RACE, pr.round(List.of()));
+  }
+
+  @Test
+  void aFindingRaisedAgainOnARowItsCloseNeverReachedStaysOpen() {
+    pr.checkOut("H1");
+    pr.round(List.of(RACE));
+    pr.states.losesWrites = true;
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+    notStored(RACE);
+
+    assertStillOpen(RACE, pr.round(List.of()));
+  }
+
+  /**
+   * No write is lost here. The model says nothing of a finding a maintainer cleared, so the
+   * backstop closes it and its thread is resolved; the round after was shown it as still open, and
+   * its answer opened the row again. The next round that said nothing dropped it from the count
+   * with the row open: the state the report shows (#1437).
+   */
+  @Test
+  void aFindingTheBackstopClosedIsNotShownToTheModelAgain() {
+    pr.round(List.of(RACE));
+    pr.modelReports = false;
+    pr.say("@thrillhousebot resolved " + FILE + ":10 — " + RACE.title());
+    pr.round(List.of());
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+    pr.forgetConversation();
+    pr.modelReports = true;
+
+    assertEquals(0, pr.round(List.of()).unresolvedPreviousCount());
+
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
+  /** The same with no word from anyone: the suggested fix landed, and the model did not say so. */
+  @Test
+  void aFindingClosedBecauseItsFixLandedStaysClosedWhateverTheModelSaysNext() {
+    var guarded =
+        RACE.toBuilder()
+            .suggestionOld("write(order);")
+            .suggestionNew("lock.lock(); // guard\nwrite(order);")
+            .build();
+    pr.patches.put(FILE, "@@ -0,0 +10,1 @@\n+write(order);");
+    pr.round(List.of(guarded));
+    pr.push(FILE);
+    pr.patches.put(FILE, "@@ -0,0 +10,2 @@\n+lock.lock(); // guard\n+write(order);");
+    pr.modelReports = false;
+    pr.round(List.of());
+    pr.modelReports = true;
+    pr.round(List.of());
+    pr.modelReports = false;
+
+    pr.round(List.of());
+
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
+  /** The item's defect raised at another line, on a thread. */
+  private static final ReviewResponse.Finding ITEM_THREAD =
+      finding("medium", "high", FILE, 21, ITEM.title(), "The counter is never set back.");
+
+  /** The same defect rated lower, on a thread: the item raised again beside it says more. */
+  private static final ReviewResponse.Finding LOWER_THREAD =
+      finding("low", "high", FILE, 21, ITEM.title(), "The counter is never set back.");
+
+  @Test
+  void anItemOpenedAgainAfterTheFindingThatReplacedItIsCountedUntilItIsClosed() {
+    pr.round(List.of(ITEM));
+    fixedBy(FILE);
+    pr.round(List.of(LOWER_THREAD));
+    notStored(ITEM);
+    assertEquals(Set.of(key(ITEM), key(LOWER_THREAD)), pr.states.openKeys());
+    pr.push(FILE);
+    pr.answer =
+        statuses ->
+            ALL_RESOLVED.apply(
+                statuses.stream()
+                    .filter(status -> key(LOWER_THREAD).equals(status.key()))
+                    .toList());
+    pr.patches.put(FILE, "@@ -0,0 +20,1 @@\n+" + ITEM.suggestionOld());
+
+    assertStillOpen(ITEM, pr.round(List.of()));
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(LOWER_THREAD)));
+  }
+
+  @Test
+  void anItemOfARoundThatWasNotStoredIsReplacedInTheRoundThatRaisesItsThread() {
+    notStored(ITEM);
+
+    pr.round(List.of(ITEM_THREAD));
+
+    assertEquals(FindingLedger.REPLACED, pr.states.statusOf(key(ITEM)));
+    assertEquals(Set.of(key(ITEM_THREAD)), pr.states.openKeys());
+    assertEquals(1, pr.open().size());
+    pr.round(List.of());
+    assertEquals(Set.of(key(ITEM_THREAD)), pr.states.openKeys());
+  }
+
+  /** Released versions wrote a row for a finding with no file, and rounds count one (#1437). */
+  @Test
+  void aFindingWithNoFileHasARowWhileItIsCountedAndAClosedOneAfter() {
+    var noFile = finding("high", "high", null, 0, "The change has no tests", "None at all.");
+    // It leaves the count with no status, as before: only the round right after it holds one.
+    pr.checksRounds = false;
+
+    pr.round(List.of(noFile));
+    assertEquals(Set.of(key(noFile)), pr.states.openKeys());
+    pr.round(List.of());
+    assertEquals(Set.of(key(noFile)), pr.states.openKeys());
+    pr.round(List.of(LEAK));
+    pr.round(List.of());
+
+    assertEquals(Set.of(key(LEAK)), pr.states.openKeys());
+    assertEquals(FindingLedger.SUPERSEDED, pr.states.statusOf(key(noFile)));
   }
 }

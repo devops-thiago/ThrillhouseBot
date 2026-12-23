@@ -45,7 +45,7 @@ class StoredRoundChangesTest {
         new FindingLedger.Subject(file, 3, "high", "high", "t", "x();"),
         anchor,
         blob,
-        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, raisedHead),
+        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, raisedHead, null),
         FindingLedger.Thread.NONE);
   }
 

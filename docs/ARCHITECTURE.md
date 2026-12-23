@@ -587,16 +587,23 @@ it:
   "Things to double-check" item has no thread until a later round posts it inline.
 - A pull request reviewed before the table existed gets rows from its next round: each previous
   finding that round gives a status, with nothing known about how it was anchored.
-- A finding with no file gets no row: no later round holds one, so its row would never close.
+- Each row keeps the review session that last set it or raised its finding again (`statusround`),
+  since a commit does not say which of two reviews came last.
+- A finding with no file has a row while the round right after the one that raised it counts it.
+  Once a round no longer does, the row is `superseded`: no older round's finding is held without a
+  file.
 
 A row is open exactly while the rounds count its finding (#1437). When one of a round's writes is
 lost, the next round makes up for it:
 
-- A finding an earlier round closed whose row is still open gets that close (`LeftOutRows`).
+- A finding whose row is still open gets the close of a round that ran after the row was last set
+  (`LeftOutRows`).
 - A closed finding whose thread could not be resolved is stored with no `statushead`, and its
   thread is tried again (`AddressedThreads`).
-- An open row of a finding no stored round accounts for, or that was opened again after the round
-  that closed it, is counted and checked again as an older round's finding (`UnrecordedFindings`).
+- An open row of a finding the stored rounds do not count, because its round was not stored or
+  opened it again after a close, is counted and checked again as an older round's finding
+  (`UnrecordedFindings`). When the order is not known, the finding is read as open.
+- When the rows cannot be read, a review that finds nothing else holds its approval and says so.
 
 A maintainer's `@thrillhousebot resolved` reply that resolves a thread closes the row at once, and
 the next review records the close. `/resolve` closes no row: it resolves threads, and the next

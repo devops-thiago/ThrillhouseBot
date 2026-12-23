@@ -91,7 +91,9 @@ class ReviewContextBuilderTest {
             true,
             CitedLocationResolver.RepositoryListing.NONE,
             true,
-            List.of()),
+            null,
+            List.of(),
+            false),
         built);
   }
 
@@ -171,7 +173,9 @@ class ReviewContextBuilderTest {
             false,
             CitedLocationResolver.RepositoryListing.of(null, "auth", "owner", "repo", "sha"),
             false,
-            Collections.singletonList(null));
+            7L,
+            Collections.singletonList(null),
+            true);
 
     var copy = original.toBuilder().build();
 

@@ -9637,7 +9637,7 @@ class ReviewOrchestratorTest {
               subject,
               null,
               null,
-              new FindingLedger.Status(FindingLedger.OPEN, "h1", "h1"),
+              new FindingLedger.Status(FindingLedger.OPEN, "h1", "h1", null),
               new FindingLedger.Thread(77L, "h1")));
       when(findingStates.prepare(any(), any(), any()))
           .thenAnswer(
@@ -12287,6 +12287,7 @@ class ReviewOrchestratorTest {
             FindingLedger.afterRound(
                     java.util.Map.of(),
                     new FindingLedger.Round(
+                        null,
                         "d4389d2aa",
                         result.getValue().findings(),
                         FindingLedger.statuses(

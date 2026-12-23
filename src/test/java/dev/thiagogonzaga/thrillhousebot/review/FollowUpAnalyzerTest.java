@@ -1589,26 +1589,65 @@ class FollowUpAnalyzerTest {
   }
 
   /**
-   * #1437: a round that was not stored opened finding 2 again, so it is listed under its number.
+   * #1437: finding 1 of the effective round was closed and opened again by a round that was not
+   * stored. The prompt hides its number as settled, so it is listed as an older open finding is.
    */
   @Test
-  void aFindingOpenedAgainByARoundThatWasNotStoredIsNotSettled() {
-    var first =
-        ReviewResponse.Finding.builder().risk("high").file("A.java").line(1).title("One").build();
-    var second = first.toBuilder().title("Two").build();
-    var raising = ReviewResponse.builder().findings(List.of(first, second)).build();
+  void aFindingOpenedAgainIsListedAsOpenThoughTheEffectiveRoundHoldsItsClosedCopy() {
+    var finding =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/A.java")
+            .line(3)
+            .title("Race on the map")
+            .description("d")
+            .suggestionOld("map.put(id);")
+            .build();
+    var raising = ReviewResponse.builder().findings(List.of(finding)).build();
     var closing =
         ReviewResponse.builder()
             .previousFindingsStatus(
-                java.util.stream.Stream.of(0, 1, 2, 9)
-                    .map(id -> new ReviewResponse.PreviousFindingStatus(id, "resolved", "n"))
-                    .toList())
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")))
             .build();
-    var unrecorded = ReviewResponse.builder().unrecordedFindings(List.of(second)).build();
+    var openedAgain = ReviewResponse.builder().unrecordedFindings(List.of(finding)).build();
+    var bot = dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]"));
+    var threads =
+        List.of(
+            GitHubReviewClient.PullRequestComment.builder(7L)
+                .path("src/A.java")
+                .body(SuggestionFormatter.findingMarker(1, "src/A.java", 3, "Race on the map"))
+                .user(new GitHubReviewClient.ReviewResponse.User("bot[bot]"))
+                .build());
+    var diff = new DiffLineResolver(Map.of("src/A.java", "@@ -0,0 +3,1 @@\n+map.put(id);"));
 
     assertEquals(
-        Set.of(0, 1, 9),
-        FollowUpAnalyzer.settledPreviousIds(List.of(closing, raising, unrecorded)));
+        List.of(finding),
+        FollowUpAnalyzer.openEarlierRoundFindings(
+            List.of(openedAgain, closing, raising), diff, Map.of(), threads, bot));
+    assertEquals(
+        List.of(),
+        FollowUpAnalyzer.openEarlierRoundFindings(
+            List.of(closing, raising), diff, Map.of(), threads, bot));
+    assertEquals(
+        List.of(),
+        FollowUpAnalyzer.openEarlierRoundFindings(List.of(raising), diff, Map.of(), threads, bot),
+        "one still open there is shown under its number");
+  }
+
+  /** #1437: a round of findings only a row holds is never the round a review compares with. */
+  @Test
+  void theRoundComparedWithIsAStoredOneUnlessThereIsNone() {
+    var unrecorded =
+        ReviewResponse.builder()
+            .unrecordedFindings(
+                List.of(ReviewResponse.Finding.builder().file("A.java").title("t").build()))
+            .build();
+    var quiet = ReviewResponse.builder().build();
+
+    assertEquals(1, FollowUpAnalyzer.previousRoundIndex(List.of(unrecorded, quiet)));
+    assertEquals(0, FollowUpAnalyzer.previousRoundIndex(List.of(unrecorded)));
+    assertEquals(0, FollowUpAnalyzer.previousRoundIndex(List.of()));
   }
 
   @Test

@@ -44,7 +44,7 @@ class SchemaMigrationTest {
 
     var result = flyway.migrate();
 
-    assertEquals(7, result.migrationsExecuted);
+    assertEquals(8, result.migrationsExecuted);
     assertEquals(MigrationState.SUCCESS, flyway.info().current().getState());
   }
 
@@ -65,12 +65,12 @@ class SchemaMigrationTest {
 
     var result = flyway.migrate();
 
-    assertEquals(6, result.migrationsExecuted, "only V2 to V7 run on a baselined database");
+    assertEquals(7, result.migrationsExecuted, "only V2 to V8 run on a baselined database");
     var baseline = flyway.info().applied()[0];
     assertEquals(MigrationVersion.fromVersion("1"), baseline.getVersion());
     assertEquals(MigrationState.BASELINE, baseline.getState());
     var current = flyway.info().current();
-    assertEquals(MigrationVersion.fromVersion("7"), current.getVersion());
+    assertEquals(MigrationVersion.fromVersion("8"), current.getVersion());
     assertEquals(MigrationState.SUCCESS, current.getState());
     try (var connection = DriverManager.getConnection(url, "sa", "");
         var rows =
@@ -94,6 +94,31 @@ class SchemaMigrationTest {
       assertEquals(0, rows.getInt(1), "an existing session counts no failed model calls (#1417)");
       assertNull(rows.getString(2), "pre-V7 rows keep null failurecategory (#1372)");
       assertNull(rows.getString(3), "pre-V7 rows keep null degradedreasons (#1372)");
+    }
+  }
+
+  /** A row of a release that did not keep the round reads as one whose round is not known. */
+  @Test
+  void aFindingRowFromBeforeV8KeepsNoRound() throws Exception {
+    var url = freshDatabase();
+    Flyway.configure()
+        .dataSource(url, "sa", "")
+        .locations("classpath:db/migration")
+        .target("7")
+        .load()
+        .migrate();
+    try (var connection = DriverManager.getConnection(url, "sa", "");
+        var statement = connection.createStatement()) {
+      statement.execute(
+          "INSERT INTO finding_state (id, installationid, repositoryid, repository, prnumber,"
+              + " findingkey, line, status, updatedat) VALUES (1, 2, 3, 'acme/app', 7, 'aaaa0001',"
+              + " 4, 'open', now())");
+      flyway(url).migrate();
+      try (var rows = statement.executeQuery("SELECT status, statusround FROM finding_state")) {
+        assertTrue(rows.next());
+        assertEquals("open", rows.getString(1));
+        assertNull(rows.getObject(2));
+      }
     }
   }
 

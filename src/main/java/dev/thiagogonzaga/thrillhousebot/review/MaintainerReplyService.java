@@ -204,7 +204,7 @@ public class MaintainerReplyService {
     }
 
     if (FollowUpAnalyzer.isClearDirective(task.question(), botIdentity)) {
-      clearFromThread(auth, task, rootIsBot ? root : null);
+      clearFromThread(auth, task, rootIsBot ? root : null, comments);
       return;
     }
 
@@ -238,9 +238,13 @@ public class MaintainerReplyService {
    * FollowUpAnalyzer#threadDirectiveNamesItsFinding}).
    *
    * @param botRoot the thread's root comment when it is the bot's, else {@code null}
+   * @param comments the pull request's review comments
    */
   private void clearFromThread(
-      String auth, ReplyTask task, GitHubReviewClient.PullRequestComment botRoot) {
+      String auth,
+      ReplyTask task,
+      GitHubReviewClient.PullRequestComment botRoot,
+      List<GitHubReviewClient.PullRequestComment> comments) {
     String ack;
     if (!holdsWriteAccess(task)) {
       ack = clearDirectiveUnauthorizedAck(botIdentity);
@@ -250,7 +254,7 @@ public class MaintainerReplyService {
         task.question(), botRoot.path(), FollowUpAnalyzer.threadLines(botRoot))) {
       ack = threadClearOtherFindingAck(botIdentity);
     } else {
-      ack = resolveAndAcknowledge(auth, task, botRoot);
+      ack = resolveAndAcknowledge(auth, task, newestThreadKey(botRoot, comments));
     }
     replyInThread(auth, task, ack);
     Log.infof(
@@ -282,11 +286,10 @@ public class MaintainerReplyService {
   /**
    * Resolves the task's review thread and returns the acknowledgement for the outcome (already
    * resolved counts as resolved). Any failure reads as not resolved, so the acknowledgement never
-   * claims a close GitHub did not confirm; a missing App permission is named (#1471). The finding's
-   * stored row is closed with its thread (#1437).
+   * claims a close GitHub did not confirm; a missing App permission is named (#1471). The stored
+   * row of the finding under {@code key} is closed with its thread (#1437).
    */
-  private String resolveAndAcknowledge(
-      String auth, ReplyTask task, GitHubReviewClient.PullRequestComment botRoot) {
+  private String resolveAndAcknowledge(String auth, ReplyTask task, Optional<String> key) {
     try {
       var thread =
           reviewThreadService
@@ -297,7 +300,7 @@ public class MaintainerReplyService {
       if (!closed) {
         return THREAD_CLEAR_PENDING_ACK;
       }
-      SuggestionFormatter.parseFindingKey(botRoot.body()).ifPresent(key -> recordClose(task, key));
+      key.ifPresent(finding -> recordClose(task, finding));
       return threadClearedAck(botIdentity);
     } catch (RuntimeException e) {
       Log.warnf(
@@ -311,6 +314,22 @@ public class MaintainerReplyService {
           ? THREAD_CLEAR_NOT_PERMITTED_ACK
           : THREAD_CLEAR_PENDING_ACK;
     }
+  }
+
+  /**
+   * The key of {@code root}'s finding when {@code root} is its newest thread, the one the next
+   * review reads a clear on. A finding raised again has another, and a reply on the thread it left
+   * behind does not close it.
+   */
+  private Optional<String> newestThreadKey(
+      GitHubReviewClient.PullRequestComment root,
+      List<GitHubReviewClient.PullRequestComment> comments) {
+    var threads = FindingLedger.markedRoots(comments, botIdentity);
+    return SuggestionFormatter.parseFindingKey(root.body())
+        .filter(
+            key ->
+                threads.getOrDefault(key, List.of()).stream()
+                    .noneMatch(other -> other.id() > root.id()));
   }
 
   /**

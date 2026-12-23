@@ -468,7 +468,7 @@ final class PriorOverviewCarryover {
     if (priorResponses == null) {
       return null;
     }
-    var index = Math.max(FollowUpAnalyzer.effectivePreviousRoundIndex(priorResponses), 0);
+    var index = FollowUpAnalyzer.previousRoundIndex(priorResponses);
     if (index >= priorResponses.size()) {
       return null;
     }

@@ -48,9 +48,16 @@ class InMemoryFindingStates extends FindingStates {
     rows.putAll(changed);
   }
 
-  /** The stored status of the finding under {@code key}. */
+  /** The stored status of the finding under {@code key}; {@code null} when it has no row. */
   String statusOf(String key) {
-    return rows.get(key).status().value();
+    var row = rows.get(key);
+    return row == null ? null : row.status().value();
+  }
+
+  /** Leaves the rows as a release that did not keep the round wrote them. */
+  void forgetRounds() {
+    rows.replaceAll(
+        (key, row) -> row.withStatus(row.status().value(), row.status().changedHead(), null));
   }
 
   /** The keys of the rows stored open. */

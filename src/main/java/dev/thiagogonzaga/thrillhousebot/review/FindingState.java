@@ -107,6 +107,13 @@ public class FindingState extends PanacheEntity {
   @Column(length = 64)
   String statusHead;
 
+  /**
+   * The review session that last set {@link #status} or raised the finding again; {@code null} on a
+   * row written before it was kept (#1437). A reference by value only: a session deleted with its
+   * row still here costs nothing.
+   */
+  Long statusRound;
+
   /** The finding's thread root comment; {@code null} while it has none. */
   Long threadId;
 

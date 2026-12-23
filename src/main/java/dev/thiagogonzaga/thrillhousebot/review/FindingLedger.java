@@ -34,16 +34,13 @@ import java.util.Set;
  *
  * <p>Each row is one finding, keyed by the key its thread marker carries ({@link
  * SuggestionFormatter#findingKey}): the same file, line and title in a later round is the same
- * finding, so a re-raise updates its row instead of adding one. A round's own findings get a row
- * each, open, with the side of the diff its quote was on, whether the quote was there in that round
- * and the file's blob SHA at the round's head. The round's statuses on previous findings update
- * those findings' rows; a status is written only when it differs from the stored one. A previous
- * finding with no row yet (a pull request reviewed before the table existed) gets one from the
- * round, with nothing known about how it was anchored, so the checks fall back to what they did
- * before.
- *
- * <p>A finding with no file gets no row (#1437): nothing can place it in the diff, so no later
- * round holds it, and its row would stay open beside a count that left it out.
+ * finding, so a re-raise updates its row instead of adding one, an open one too: what the round
+ * raised, and the round itself. A round's own findings get a row each, open, with the side of the
+ * diff its quote was on, whether the quote was there in that round and the file's blob SHA at the
+ * round's head. The round's statuses on previous findings update those findings' rows; a status is
+ * written only when it differs from the stored one. A previous finding with no row yet (a pull
+ * request reviewed before the table existed) gets one from the round, with nothing known about how
+ * it was anchored, so the checks fall back to what they did before.
  *
  * <p>What a round leaves out is completed by {@link LeftOutRows}.
  */
@@ -99,6 +96,11 @@ final class FindingLedger {
       return SuggestionFormatter.findingKey(file, line, title);
     }
 
+    /** This finding at another rating. */
+    Subject rated(String risk, String confidence) {
+      return new Subject(file, line, risk, confidence, title, quote);
+    }
+
     /** The finding as far as a row keeps it: no description, and no suggested replacement. */
     ReviewResponse.Finding asFinding() {
       return ReviewResponse.Finding.builder()
@@ -117,11 +119,15 @@ final class FindingLedger {
    *
    * @param value {@link #OPEN}, {@link #RESOLVED}, {@link #JUSTIFIED}, {@link #SUPERSEDED} or
    *     {@link #REPLACED}
-   * @param raisedHead the head of the round that raised the finding; {@code null} when not known
+   * @param raisedHead the head of the round that last raised the finding; {@code null} when not
+   *     known
    * @param changedHead the head of the round that last changed the status; {@code null} on a closed
    *     finding while one half of its close is left for the next round ({@link #unfinished})
+   * @param round the review session that last set the status or raised the finding again, by the id
+   *     the rounds are ordered by; {@code null} on a row written before it was kept. The heads give
+   *     no order: one is reviewed more than once ({@link StoredRounds})
    */
-  record Status(String value, String raisedHead, String changedHead) {
+  record Status(String value, String raisedHead, String changedHead, Long round) {
 
     /**
      * Whether the finding is closed with one half still to do (#1437): a maintainer's reply closed
@@ -159,9 +165,36 @@ final class FindingLedger {
       Status status,
       Thread thread) {
 
-    Row withStatus(String value, String head) {
+    /** This row with the status {@code round} gives it, set at {@code head}. */
+    Row withStatus(String value, String head, Long round) {
       return new Row(
-          key, subject, anchor, blobSha, new Status(value, status.raisedHead(), head), thread);
+          key,
+          subject,
+          anchor,
+          blobSha,
+          new Status(value, status.raisedHead(), head, round),
+          thread);
+    }
+
+    /** This closed row with one half of its close left to do ({@link Status#unfinished}). */
+    Row unfinished(String value) {
+      return withStatus(value, null, status.round());
+    }
+
+    /**
+     * This row once a round raised its finding again as {@code again}: what that round raised, on
+     * the thread this row knows. While the finding was open a lower rating does not replace a more
+     * severe one, as the rounds list it ({@link FollowUpAnalyzer#listedAsEarlierCopy}).
+     */
+    Row raisedAgain(Row again) {
+      var kept =
+          OPEN.equals(status.value())
+                  && RiskLevel.fromString(subject.risk())
+                          .compareTo(RiskLevel.fromString(again.subject().risk()))
+                      < 0
+              ? again.subject().rated(subject.risk(), subject.confidence())
+              : again.subject();
+      return new Row(key, kept, again.anchor(), again.blobSha(), again.status(), thread);
     }
 
     Row withThread(Thread newThread) {
@@ -172,6 +205,7 @@ final class FindingLedger {
   /**
    * What a round tells the ledger.
    *
+   * @param id the review session the round runs as; {@code null} when not known
    * @param head the head commit the round reviewed
    * @param raised the round's own findings, as posted
    * @param statuses each previous finding's status this round, by key ({@link #statuses})
@@ -180,6 +214,7 @@ final class FindingLedger {
    * @param threads each finding's thread found on the pull request, by key ({@link #threads})
    */
   record Round(
+      Long id,
       String head,
       List<Finding> raised,
       Map<String, Reported> statuses,
@@ -217,9 +252,7 @@ final class FindingLedger {
         tried.computeIfPresent(
             key,
             (same, row) ->
-                OPEN.equals(row.status().value())
-                    ? row
-                    : row.withStatus(row.status().value(), null));
+                OPEN.equals(row.status().value()) ? row : row.unfinished(row.status().value()));
       }
       return new Update(tried, statusMoved, threads);
     }
@@ -230,9 +263,6 @@ final class FindingLedger {
     var changed = new LinkedHashMap<String, Row>();
     var moved = false;
     for (var entry : round.statuses().entrySet()) {
-      if (entry.getValue().subject().file() == null) {
-        continue;
-      }
       var row = stored.get(entry.getKey());
       var status = entry.getValue().status();
       if (row == null) {
@@ -244,26 +274,26 @@ final class FindingLedger {
                 entry.getValue().subject(),
                 null,
                 null,
-                new Status(status, null, round.head()),
+                new Status(status, null, round.head(), round.id()),
                 Thread.NONE));
       } else if (!row.status().value().equals(status)) {
         moved = true;
-        changed.put(entry.getKey(), row.withStatus(status, round.head()));
+        changed.put(entry.getKey(), row.withStatus(status, round.head(), round.id()));
       } else if (row.status().unfinished()) {
         // Only a reply's close is new to the pull request here, and that one is a resolved.
         moved |= RESOLVED.equals(status);
-        changed.put(entry.getKey(), row.withStatus(status, round.head()));
+        changed.put(entry.getKey(), row.withStatus(status, round.head(), round.id()));
+      } else if (row.status().round() == null && round.id() != null) {
+        // Written before the round was kept: from here on a later close is known to be later.
+        changed.put(entry.getKey(), row.withStatus(status, row.status().changedHead(), round.id()));
       }
     }
-    for (var finding : round.raised().stream().filter(raised -> raised.file() != null).toList()) {
+    for (var finding : round.raised()) {
       var subject = Subject.of(finding);
       var key = subject.key();
       var row = changed.getOrDefault(key, stored.get(key));
-      if (row == null) {
-        changed.put(key, raisedRow(key, subject, round));
-      } else if (!OPEN.equals(row.status().value())) {
-        changed.put(key, row.withStatus(OPEN, round.head()));
-      }
+      var raised = raisedRow(key, subject, round);
+      changed.put(key, row == null ? raised : row.raisedAgain(raised));
     }
     attachThreads(stored, changed, round.threads());
     return new Update(changed, moved);
@@ -274,8 +304,8 @@ final class FindingLedger {
         key,
         subject,
         raisedAnchor(subject, round.lineResolver()),
-        round.blobs().get(subject.file()),
-        new Status(OPEN, round.head(), round.head()),
+        subject.file() == null ? null : round.blobs().get(subject.file()),
+        new Status(OPEN, round.head(), round.head(), round.id()),
         Thread.NONE);
   }
 
@@ -306,7 +336,7 @@ final class FindingLedger {
       side = DiffLineResolver.Side.LEFT;
     }
     return new DiffLineResolver.RaisedAnchor(
-        side, lineResolver.isFindingPresent(subject.file(), quote, side));
+        side, subject.file() != null && lineResolver.isFindingPresent(subject.file(), quote, side));
   }
 
   /**

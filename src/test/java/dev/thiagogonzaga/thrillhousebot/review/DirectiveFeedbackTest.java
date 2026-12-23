@@ -41,7 +41,7 @@ class DirectiveFeedbackTest {
         new FindingLedger.Subject(file, line, "medium", "high", title, null),
         null,
         null,
-        new FindingLedger.Status(status, null, null),
+        new FindingLedger.Status(status, null, null, null),
         null);
   }
 

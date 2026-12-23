@@ -149,6 +149,9 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
     assertEquals(
         java.util.List.of(startedAt(second), startedAt(first)),
         persistence.findAllPriorStartTimes(TestScopes.scope("owner/repo"), 3, current.id));
+    assertEquals(
+        java.util.List.of(second.id, first.id),
+        persistence.findAllPriorIds(TestScopes.scope("owner/repo"), 3, current.id));
   }
 
   @Test

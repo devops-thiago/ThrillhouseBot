@@ -371,7 +371,14 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From the release after v0.10.0 the first start runs one more migration. V6 creates the
+From the release after v0.10.0 the first start runs three more migrations. V8 adds a
+nullable `statusround` column to `finding_state`: the review session that last set
+a finding's status, by which a lost write is told from a finding raised again. It
+is null on rows written before it. The next review of an open pull request fills
+it on the rows it finds open; until then such a row whose finding the stored
+reviews say is closed is counted and checked once more, since nothing shows which
+came last. V7 adds the `failurecategory` and `degradedreasons` columns to
+`reviewsession`, null on rows written before them. V6 creates the
 `dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
 hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
 and are shared by every replica on the database. From this version the bot
