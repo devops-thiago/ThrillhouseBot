@@ -235,9 +235,11 @@ class RandomRoundHistoryTest {
                   .filter(status -> !chance(0.1))
                   .map(
                       status ->
-                          chance(fixes) && modelResolved.add(status.key())
-                              ? withStatus(status, "resolved")
-                              : withStatus(status, "unresolved"))
+                          withStatus(
+                              status,
+                              chance(fixes) && modelResolved.add(status.key())
+                                  ? "resolved"
+                                  : "unresolved"))
                   .toList();
       if (chance(0.1)) {
         // The rows of a database the round was not kept in yet.
@@ -296,12 +298,16 @@ class RandomRoundHistoryTest {
     }
 
     private void moveHead() {
-      if (!heads.isEmpty() && chance(0.3)) {
+      // Three in ten go back to a head, two more stay on one, and four fifths of the rest push.
+      // With
+      // no head yet there is only the rest.
+      var move = random.nextDouble(heads.isEmpty() ? 0.51 : 0, 1);
+      if (move < 0.3) {
         checkOut(heads.get(random.nextInt(heads.size())));
-      } else if (!heads.isEmpty() && chance(0.3)) {
+      } else if (move < 0.51) {
         checkOut(heads.getLast());
         script.append("same head; ");
-      } else if (chance(0.8)) {
+      } else if (move < 0.902) {
         push(chance(0.7) ? FILE : POOL);
       }
     }

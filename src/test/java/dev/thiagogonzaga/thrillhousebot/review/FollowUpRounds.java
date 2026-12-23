@@ -89,8 +89,8 @@ final class FollowUpRounds {
   /** The root comments of the threads the newest round was handed for {@code finding}. */
   Set<Long> handedOn(ReviewResponse.Finding finding) {
     return lastThreads.stream()
-        .filter(left -> key(finding).equals(left.key()))
-        .flatMap(left -> left.rootIds().stream())
+        .filter(threads -> key(finding).equals(threads.key()))
+        .flatMap(threads -> threads.rootIds().stream())
         .collect(Collectors.toSet());
   }
 
@@ -528,7 +528,7 @@ final class FollowUpRounds {
     replyOnNewest(finding, "@thrillhousebot resolved");
     try {
       states.closeByReply(request("reply").scope(), "owner/repo", 1, key(finding));
-    } catch (IllegalStateException e) {
+    } catch (IllegalStateException _) {
       assertTrue(states.losesWrites, "only a refused write leaves the row as it was");
     }
   }
