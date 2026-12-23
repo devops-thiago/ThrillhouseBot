@@ -30,19 +30,26 @@ class GitHubReviewResponseBuilderTest {
   private static final String GITHUB_ANSWER =
       """
       {"id":12,"body":"Looks good","state":"APPROVED","commit_id":"abc123",\
-      "user":{"login":"octocat"},"node_id":"PRR_12"}""";
+      "user":{"login":"octocat"},"node_id":"PRR_12",\
+      "submitted_at":"2026-12-22T10:00:00Z"}""";
 
   /** A review with every component away from the value the builder starts it at. */
   private static ReviewResponse full() {
     return new ReviewResponse(
-        12L, "Looks good", "APPROVED", "abc123", new User("octocat"), "PRR_12");
+        12L,
+        "Looks good",
+        "APPROVED",
+        "abc123",
+        new User("octocat"),
+        "PRR_12",
+        "2026-12-22T10:00:00Z");
   }
 
   @Test
   void aBuiltReviewStartsWithNothingKnownButItsId() {
     var built = ReviewResponse.builder(12L).build();
 
-    assertEquals(new ReviewResponse(12L, null, null, null, null, null), built);
+    assertEquals(new ReviewResponse(12L, null, null, null, null, null, null), built);
   }
 
   @Test
@@ -54,6 +61,7 @@ class GitHubReviewResponseBuilderTest {
             .commitId("abc123")
             .user(new User("octocat"))
             .nodeId("PRR_12")
+            .submittedAt("2026-12-22T10:00:00Z")
             .build();
 
     assertEquals(full(), built);

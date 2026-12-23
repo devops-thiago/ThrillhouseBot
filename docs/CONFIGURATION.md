@@ -287,6 +287,12 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `REVIEW_PATCH_COVERAGE_ENABLED`<br>`thrillhousebot.review.patch-coverage.enabled` | Tell the review which added lines the repository's own coverage report never ran. Needs `coverage-artifact` in `.github/thrillhousebot.yml` (see [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)). | boolean | `false` |
 
+## `thrillhousebot.review.rerun-interrupted`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_RERUN_INTERRUPTED_ENABLED`<br>`thrillhousebot.review.rerun-interrupted.enabled` | After a start, run again, once each, the reviews that a shutdown or a crash interrupted in the last 24 hours, 20 at most. A pull request that was closed, paused, filtered out or reviewed since is left alone. `false` leaves them all to the next push or `/review`. | boolean | `true` |
+
 ## `thrillhousebot.review.review-confidence`
 
 | Variable | Description | Type | Default |

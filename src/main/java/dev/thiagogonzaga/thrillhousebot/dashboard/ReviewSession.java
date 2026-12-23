@@ -116,6 +116,10 @@ public class ReviewSession extends PanacheEntity {
   String status; // in_progress, completed, completed_degraded, failed, superseded, skipped
   String errorMessage; // sanitized; set by the final failure/stand-down, null once completed
 
+  /** {@link ReviewStart#wireName()} of what started the review; null on rows from before V8. */
+  @Column(name = "startedby", length = 16)
+  String startedBy;
+
   @Column(name = "failurecategory", length = 64)
   String failureCategory;
 
@@ -233,6 +237,18 @@ public class ReviewSession extends PanacheEntity {
 
   public String getFailureCategory() {
     return failureCategory;
+  }
+
+  /**
+   * What started the review ({@link ReviewStart}): {@code event}, {@code command} or {@code
+   * restart}; {@code null} on a session from before this was recorded (#1879).
+   */
+  public String getStartedBy() {
+    return startedBy;
+  }
+
+  public void setStartedBy(ReviewStart start) {
+    this.startedBy = start.wireName();
   }
 
   /**

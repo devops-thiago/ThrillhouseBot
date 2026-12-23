@@ -305,14 +305,56 @@ Docker sends `SIGKILL` 10 seconds after `SIGTERM` unless told otherwise, so set
 default `terminationGracePeriodSeconds` is 30; the example above sets 45. Raise
 both when you raise `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`.
 
-A review that does not finish is not resumed. A review the drain interrupts
-records itself as failed, as described above. A crash, a `SIGKILL`, or a grace
-period too short for the recording leaves its session and its check run on
-GitHub in progress. On the next start the bot marks every
-session still in progress as failed with "Review interrupted before it finished
+A review that does not finish is not resumed; it is run again from the start.
+A review the drain interrupts records itself as failed, as described above. A
+crash, a `SIGKILL`, or a grace period too short for the recording leaves its
+session and its check run on GitHub in progress. On the next start the bot marks
+every session still in progress as failed with "Review interrupted before it finished
 (bot restart or crash)", keeping the tokens and cost it had spent, and logs how
-many it marked. The check run is not updated. Comment `/review` on the pull
-request to review it again.
+many it marked.
+
+Once it is up, the bot looks at the reviews interrupted either way in the last
+24 hours, the 20 newest at most and one every two seconds, and runs each of
+them again once, as a new session. Neither the start nor the readiness probe
+waits for this. The log has one line for each:
+
+| Log line | Meaning |
+|---|---|
+| `Running the interrupted review of owner/repo #7 again: queued` | It runs again. It says `not now` instead when a review of the pull request is already queued or running |
+| `Not running the interrupted review of owner/repo #7 again: …` | It is not needed: the pull request was reviewed since, the review had posted its verdict, it was a re-run already, or the account or repository is no longer this one |
+| `Automatic review skipped [reason=…] for owner/repo #7: …` | The pull request rules it out: `PULL_REQUEST_CLOSED`, `PAUSED`, or the reason of a trigger filter such as `DRAFT`. With `INTERRUPTED_NOT_RERUN`, GitHub could not be read. A `/review` is logged this way too |
+
+A re-run that is itself interrupted is not run again, so a review that takes the
+bot down with it cannot do so more than twice. A pause, a close or a filter that
+arrives while a re-run waits for its turn stops it.
+
+A check run the interrupted review left in progress is concluded: as the review
+it had posted says, or as cancelled. The bot knows its check run by the session
+link on it, so with no `DASHBOARD_URL` it always ends as cancelled, and a
+`/review` replaces it. When GitHub fails at that moment, the bot asks again after
+the same waits as below, whether or not the review is running again by then. When
+GitHub refuses, for example because a force-push removed the commit, that is
+logged and stops nothing.
+
+Keep the host's clock synchronised, for example with NTP, and set
+`DASHBOARD_URL`. To tell what an interrupted review had posted, the bot goes by
+the time GitHub created that review's check run, which it finds by the session
+link. Without the link it has to compare GitHub's times with the host's own, and
+a clock that is ahead can then make it miss a comment and post it a second time.
+
+A review that had posted its verdict before the bot stopped is not run again,
+unless commits were pushed while the bot was down. Its session then carries the
+category `interrupted_after_posting`, and later reviews read its findings like
+any earlier round's. What it would have done after posting is lost: resolving
+the threads of findings it closed, labels, the outgoing notification, and a
+verdict held on pending CI, which needs a manual `/review`.
+
+If GitHub cannot be read, each pull request is tried again after 1, 2, 5, 10 and
+20 minutes, then counted as skipped (`reason=INTERRUPTED_NOT_RERUN`). That does
+not use up its re-run: the next start tries it again while it is young enough.
+`REVIEW_RERUN_INTERRUPTED_ENABLED=false` turns the re-runs off; the check run is
+then not updated either, and a push or a `/review` reviews the pull request.
+Reviews that were waiting for their turn when the bot stopped are not run again.
 
 Webhooks that arrive while the bot is down fail on GitHub's side and are not
 sent again by themselves. To replay one, redeliver it from the GitHub App's
@@ -378,9 +420,11 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From the release after v0.10.0 the first start runs two more migrations. V7 adds
-the `failurecategory` and `degradedreasons` columns to `reviewsession`, which are
-empty on rows written before it. V6 creates the
+From the release after v0.10.0 the first start runs three more migrations. V8
+adds the `startedby` column to `reviewsession`, which says whether an event, a
+command or a restart started the review. V7 adds
+the `failurecategory` and `degradedreasons` columns to `reviewsession`. All
+three are empty on rows written before them. V6 creates the
 `dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
 hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
 and are shared by every replica on the database. From this version the bot
