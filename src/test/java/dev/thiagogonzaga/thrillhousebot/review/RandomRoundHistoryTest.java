@@ -566,6 +566,7 @@ class RandomRoundHistoryTest {
         assertNotEquals(ReviewState.APPROVE, result.reviewState(), "approved over " + stillTold);
       }
       checkThreads(result, closed, lost);
+      checkDeclined(raised);
       takeIn(lost, closed, replaced, raised, stillTold);
     }
 
@@ -608,6 +609,18 @@ class RandomRoundHistoryTest {
         assertNotEquals(
             content.getOrDefault(finding.file(), 0), clearedOn.get(key), again + "clear");
       }
+    }
+
+    /**
+     * One a maintainer declined by name on the conversation is not posted again while the comment
+     * stands and the stored rounds hold it open, whatever replaced it and was closed since. Once a
+     * round recorded its decline nothing remembers it, and it may come back.
+     */
+    private void checkDeclined(Set<String> raised) {
+      var back = new TreeSet<>(raised);
+      back.retainAll(refused);
+      back.retainAll(storedOpen);
+      assertEquals(Set.of(), back, "posted again though declined");
     }
 
     private void takeIn(
