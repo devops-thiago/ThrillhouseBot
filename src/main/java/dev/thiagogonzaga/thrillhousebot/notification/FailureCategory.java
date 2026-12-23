@@ -47,6 +47,13 @@ public enum FailureCategory {
   TOKEN_SPEND_CEILING("token_spend_ceiling"),
   /** A review was interrupted by shutdown or restart. */
   INTERRUPTED_SHUTDOWN("interrupted_shutdown"),
+  /**
+   * A review was interrupted by shutdown or restart after its verdict or some of its findings had
+   * reached the pull request, so later reviews read it as an earlier round (#1879). Written on the
+   * session once GitHub showed it; the interruption was counted before, under {@link
+   * #INTERRUPTED_SHUTDOWN}, and is not counted again.
+   */
+  INTERRUPTED_AFTER_POSTING("interrupted_after_posting"),
   /** A review was abandoned because a newer PR head superseded it. */
   SUPERSEDED("superseded"),
   /** A review was skipped due to a rate window or repository queue budget limit. */

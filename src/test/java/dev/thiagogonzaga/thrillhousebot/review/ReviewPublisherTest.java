@@ -499,6 +499,7 @@ class ReviewPublisherTest {
             .body()
             .startsWith(
                 """
+                <!-- thrillhousebot:refused-review v=1 -->
                 ⚠️ GitHub refused the review post, so Acme-reviewer is posting the review as a \
                 regular comment instead.
 

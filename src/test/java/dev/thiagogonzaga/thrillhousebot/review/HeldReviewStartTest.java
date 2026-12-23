@@ -223,7 +223,7 @@ class HeldReviewStartTest {
     awaitWaitingForASlot(1);
 
     // A pause, or an event the trigger filters reject.
-    dispatcher.ruleOut(SCOPE, 2);
+    dispatcher.ruleOut(SCOPE, 2, ReviewSkipReason.PAUSED);
     finish.countDown();
     awaitIdle();
 

@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.github;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -34,7 +36,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
 import java.util.zip.GZIPOutputStream;
+import javax.net.ssl.SSLContext;
 
 /**
  * A loopback stand-in for the GitHub REST API: routes are keyed by method and path, every request
@@ -54,6 +58,8 @@ public final class GitHubStub implements AutoCloseable {
   private final HttpServer server;
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
   private final Map<String, Answer> routes = new ConcurrentHashMap<>();
+  private volatile Function<Received, Answer> unrouted =
+      _ -> json(404, "{\"message\":\"Not Found\"}");
   private final List<Received> received = new CopyOnWriteArrayList<>();
   private final CountDownLatch closed = new CountDownLatch(1);
 
@@ -63,23 +69,48 @@ public final class GitHubStub implements AutoCloseable {
 
   public static GitHubStub start() {
     try {
-      var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-      var stub = new GitHubStub(server);
-      server.createContext("/", stub::handle);
-      server.setExecutor(stub.executor);
-      server.start();
-      return stub;
+      return serving(HttpServer.create(anyLoopbackPort(), 0));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
 
+  /** A stub that answers over HTTPS with the certificate of {@code tls}. */
+  public static GitHubStub start(SSLContext tls) {
+    try {
+      var server = HttpsServer.create(anyLoopbackPort(), 0);
+      server.setHttpsConfigurator(new HttpsConfigurator(tls));
+      return serving(server);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static InetSocketAddress anyLoopbackPort() {
+    return new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
+  }
+
+  private static GitHubStub serving(HttpServer server) {
+    var stub = new GitHubStub(server);
+    server.createContext("/", stub::handle);
+    server.setExecutor(stub.executor);
+    server.start();
+    return stub;
+  }
+
   public String url() {
-    return "http://" + server.getAddress().getHostString() + ":" + server.getAddress().getPort();
+    var scheme = server instanceof HttpsServer ? "https://" : "http://";
+    return scheme + server.getAddress().getHostString() + ":" + server.getAddress().getPort();
   }
 
   public GitHubStub on(String methodAndPath, Answer answer) {
     routes.put(methodAndPath, answer);
+    return this;
+  }
+
+  /** Answers every request no route names, from what was asked. */
+  public GitHubStub otherwise(Function<Received, Answer> answer) {
+    unrouted = answer;
     return this;
   }
 
@@ -154,16 +185,15 @@ public final class GitHubStub implements AutoCloseable {
       return;
     }
     var body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-    received.add(
+    var request =
         new Received(
             exchange.getRequestMethod(),
             exchange.getRequestURI().toString(),
             exchange.getRequestHeaders().getFirst("Authorization"),
-            body));
-    routes
-        .getOrDefault(
-            exchange.getRequestMethod() + " " + path, json(404, "{\"message\":\"Not Found\"}"))
-        .to(exchange);
+            body);
+    received.add(request);
+    var route = routes.get(exchange.getRequestMethod() + " " + path);
+    (route != null ? route : unrouted.apply(request)).to(exchange);
   }
 
   @Override

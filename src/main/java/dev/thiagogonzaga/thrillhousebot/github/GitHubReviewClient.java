@@ -955,6 +955,7 @@ public interface GitHubReviewClient {
       @JsonProperty("original_line") Integer originalLine,
       // The commit the comment was posted on (#1319); null when GitHub gives none.
       @JsonProperty("original_commit_id") String originalCommitId,
+      // When it was posted, as ISO 8601 (#1879); null when GitHub gives none.
       @JsonProperty("created_at") String createdAt) {
 
     /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
@@ -1056,7 +1057,7 @@ public interface GitHubReviewClient {
         return this;
       }
 
-      /** When GitHub says the comment was posted, as it writes an instant. */
+      /** When the comment was posted, as ISO 8601. */
       public Builder createdAt(String createdAt) {
         this.createdAt = createdAt;
         return this;
@@ -1088,7 +1089,9 @@ public interface GitHubReviewClient {
       String state, // PENDING, APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED
       @JsonProperty("commit_id") String commitId,
       User user,
-      @JsonProperty("node_id") String nodeId) {
+      @JsonProperty("node_id") String nodeId,
+      // ISO 8601; null on a pending review and on one read through GraphQL (ReviewListing).
+      @JsonProperty("submitted_at") String submittedAt) {
     public record User(String login) {}
 
     /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
@@ -1098,8 +1101,8 @@ public interface GitHubReviewClient {
 
     /**
      * Starts a review with the id GitHub gave it and nothing else known: no text, no state, no
-     * commit, no author and no node id. The text, the state and the commit are adjacent strings, so
-     * each is set by name. The component names are GitHub's field names.
+     * commit, no author, no node id and no time. The text, the state and the commit are adjacent
+     * strings, so each is set by name. The component names are GitHub's field names.
      */
     public static Builder builder(long id) {
       return new Builder(id);
@@ -1110,7 +1113,13 @@ public interface GitHubReviewClient {
      * component added to the record must be added here too, or a copy carries its default.
      */
     public Builder toBuilder() {
-      return new Builder(id).body(body).state(state).commitId(commitId).user(user).nodeId(nodeId);
+      return new Builder(id)
+          .body(body)
+          .state(state)
+          .commitId(commitId)
+          .user(user)
+          .nodeId(nodeId)
+          .submittedAt(submittedAt);
     }
 
     /** Builds a {@link ReviewResponse} by component name; see {@link ReviewResponse#builder}. */
@@ -1121,6 +1130,7 @@ public interface GitHubReviewClient {
       private String commitId;
       private User user;
       private String nodeId;
+      private String submittedAt;
 
       private Builder(long id) {
         this.id = id;
@@ -1153,8 +1163,14 @@ public interface GitHubReviewClient {
         return this;
       }
 
+      /** When GitHub took the review, as ISO 8601. */
+      public Builder submittedAt(String submittedAt) {
+        this.submittedAt = submittedAt;
+        return this;
+      }
+
       public ReviewResponse build() {
-        return new ReviewResponse(id, body, state, commitId, user, nodeId);
+        return new ReviewResponse(id, body, state, commitId, user, nodeId, submittedAt);
       }
     }
   }

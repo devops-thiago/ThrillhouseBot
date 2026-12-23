@@ -69,12 +69,24 @@ notes in the changelog say what else changed.
   sets `stop_grace_period: 45s`, enough for the default
   `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` of 30 seconds.
 - Dashboard users are signed out once and sign in again.
+- Reviews a restart interrupts are run again, once each: the 20 newest of the
+  last 24 hours, and no older ones. Set `REVIEW_RERUN_INTERRUPTED_ENABLED=false`
+  before you upgrade if you do not want that. Of the reviews this upgrade itself
+  interrupts, only those the old version left in progress are run again, because
+  it was killed or crashed. v0.10.0 stored no reason for a failed review, so one
+  its own shutdown interrupted looks like any other failure and is not run
+  again: comment `/review` on it. v0.10.0 did not store what started a review
+  either, so a `/review` it left in progress is run again as an automatic
+  review, which the trigger filters can stop. It also stored no result before
+  posting: inline comments it had posted without a verdict are not recognised,
+  and neither is a verdict it had posted as a plain comment, so the re-run can
+  post them again.
 - Migrations: V6 adds the `dashboard_session` and `dashboard_socket_ticket`
   tables, V7 adds the `failurecategory` and `degradedreasons` columns to
-  `reviewsession`, and V9 adds the `statusround` column to `finding_state`. The
-  new columns are empty on older rows. A finding an earlier version closed and left
-  open in `finding_state` is counted again on its open pull request until a review
-  closes it.
+  `reviewsession`, V8 adds its `startedby` column, and V9 adds the `statusround`
+  column to `finding_state`. The new columns are empty on older rows. A finding an
+  earlier version closed and left open in `finding_state` is counted again on its
+  open pull request until a review closes it.
 
 ### v0.10.0
 

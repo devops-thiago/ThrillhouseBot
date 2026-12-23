@@ -302,10 +302,18 @@ public class OutdatedOutputHider {
     return kept;
   }
 
-  /** Review bodies posted as comments under the note that GitHub refused them, by either name. */
+  /**
+   * Review bodies posted as comments because GitHub refused them: by their marker, or, for those
+   * from before it, by the note they open with, under either name.
+   */
   private List<Entry> refusedReviews(List<Entry> comments) {
     var notes = botNames(botIdentity).stream().map(ReviewPublisher::reviewRefusedNote).toList();
-    return comments.stream().filter(c -> notes.stream().anyMatch(c.body()::startsWith)).toList();
+    return comments.stream()
+        .filter(
+            c ->
+                ReadBackMarkers.isRefusedReview(c.body())
+                    || notes.stream().anyMatch(c.body()::startsWith))
+        .toList();
   }
 
   /** Review bodies GitHub refused as reviews and that something newer has since replaced. */

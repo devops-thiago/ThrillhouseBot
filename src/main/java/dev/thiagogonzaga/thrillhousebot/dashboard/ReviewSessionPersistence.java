@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import io.quarkus.hibernate.orm.panache.PanacheQuery;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -31,13 +32,15 @@ public class ReviewSessionPersistence {
 
   /**
    * The completed prior rounds of a pull request that persisted a response, newest first. Includes
-   * {@code completed_degraded} reviews because their findings were still posted (#1372). Matched by
+   * {@code completed_degraded} reviews because their findings were still posted (#1372), and for
+   * the same reason a review a restart interrupted after it had posted (#1879). Matched by
    * installation and repository id (#1220), so a renamed repository keeps its history and a
    * repository of the same name under another installation never contributes to it.
    */
   private static final String PRIOR_ROUNDS_QUERY =
       "installationId = ?1 and repositoryId = ?2 and prNumber = ?3 and id <> ?4"
-          + " and status in (?5, ?6) and aiResponseJson is not null order by id desc";
+          + " and (status in (?5, ?6) or failureCategory = ?7)"
+          + " and aiResponseJson is not null order by id desc";
 
   private final ReviewSessionRepository repository;
 
@@ -124,7 +127,8 @@ public class ReviewSessionPersistence {
         prNumber,
         excludeSessionId,
         ReviewSession.STATUS_COMPLETED,
-        ReviewSession.STATUS_COMPLETED_DEGRADED);
+        ReviewSession.STATUS_COMPLETED_DEGRADED,
+        FailureCategory.INTERRUPTED_AFTER_POSTING.wireName());
   }
 
   /** Loads a managed session by ID and applies updates — safe after the entity becomes detached. */

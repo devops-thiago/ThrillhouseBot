@@ -202,11 +202,12 @@ class OutdatedOutputHiderTest {
 
   @Test
   void hidesARefusedReviewBodyOnceSomethingNewerReplacesIt() {
-    var refused = ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nbody";
-    comments.add(comment("C1", refused, BOT, 1));
-    comments.add(comment("C2", refused, BOT, 3));
+    var note = ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nbody";
+    comments.add(comment("C1", note, BOT, 1));
+    comments.add(comment("C2", ReadBackMarkers.REFUSED_REVIEW + "\n" + note, BOT, 2));
+    comments.add(comment("C3", ReadBackMarkers.REFUSED_REVIEW + "\n" + note, BOT, 3));
 
-    assertEquals(List.of("C1"), hidden());
+    assertEquals(List.of("C1", "C2"), hidden());
   }
 
   @Test

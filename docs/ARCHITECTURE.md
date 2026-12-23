@@ -825,14 +825,35 @@ events sent in between are not replayed — reload the page.
 
 The summary comment is found by its marker each round, not by an id held in memory, so a restart
 does not lose it. On startup `InterruptedSessionReconciler` marks every session still
-`in_progress` as failed. Most of this state is per process, so the bot is designed to run as a
+`in_progress` as failed, and [the interrupted reviews run again](#interrupted-reviews). Most of this state is per process, so the bot is designed to run as a
 single replica; webhook delivery dedup and dashboard login sessions work across instances.
+
+### Interrupted reviews
+
+A review the shutdown drain or a crash cut off leaves a session with the category
+`interrupted_shutdown`. `InterruptedReviewRerun` takes the ones of the last 24 hours, 20 at most,
+from a timer that starts with the application, so neither the start nor readiness waits for it.
+Each is judged by `InterruptedReviewCheck` against the pull request as it is now, and one that is
+to run again goes through `ReviewDispatcher.dispatchRerun` like any other review.
+
+- **Once.** The re-run writes its session row before it does anything else. Its public id is
+  derived from the interrupted session's, and the column is unique, so a second row cannot be
+  written (`InterruptedSessions.claim`). The row says `restart` in `startedby`, and such a session
+  is never run again.
+- **Nothing twice.** A review stores its result before its first post. `InterruptedRounds.settle`
+  then asks GitHub which part of an interrupted review's result is there: the bot's review of that
+  head, the comment that carries one GitHub refused, or its inline comments carrying the findings'
+  keys, each posted while that review ran. That part becomes an earlier round
+  (`interrupted_after_posting`) of whatever reviews the pull request next, re-run or not.
+- **The check run** a killed review left in progress is found by name, app and start time, and
+  concluded (`LeftOverCheckRuns`): as its posted verdict says only when it links to that review's
+  session, since two pull requests can have one head, and as cancelled otherwise.
 
 ## Persistence
 
 | Entity | Table | Holds |
 |---|---|---|
-| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
+| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, what started it, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
 | `PausedPr` | `PausedPr` | PRs paused with `/pause`. |
 | `FindingFeedback` | `finding_feedback` | 👍/👎 reactions and reply signals on findings. See [Finding feedback](https://devops-thiago.github.io/ThrillhouseBot/feedback/). |
 | `ReviewLearning` | `review_learning` | Review learnings, scoped to installation and repository. A retracted row stays, with `active` cleared. |

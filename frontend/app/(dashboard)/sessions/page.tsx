@@ -308,6 +308,9 @@ export default function SessionsPage() {
                     value={`${detail.criticalFindings}C / ${detail.highFindings}H / ${detail.mediumFindings}M / ${detail.lowFindings}L`}
                   />
                   <Meta label="Started" value={new Date(detail.timestamp).toLocaleString()} />
+                  {detail.startedBy === 'restart' && (
+                    <Meta label="Started by" value="The bot, after a restart interrupted the review" />
+                  )}
                 </div>
 
                 {detail.degradedReasons && detail.degradedReasons.length > 0 && (

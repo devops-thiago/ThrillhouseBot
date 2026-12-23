@@ -1788,10 +1788,10 @@ class ReviewDispatcherTest {
   void anEventThatCountsItsOwnSkipRulesThePullRequestOutWithoutCountingAgain() {
     deferred.defer(reviewRequest("owner", "repo", 7, "sha1"), Long.MAX_VALUE);
 
-    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID), 8);
+    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID), 8, ReviewSkipReason.PAUSED);
     assertFalse(deferred.isEmpty());
 
-    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID), 7);
+    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID), 7, ReviewSkipReason.PAUSED);
     assertTrue(deferred.isEmpty());
     verifyNoInteractions(skipEmitter);
   }

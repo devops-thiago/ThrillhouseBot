@@ -332,7 +332,11 @@ class FollowUpReviewNoiseTest {
             anyString(), anyString(), anyString(), anyString(), anyInt(), capture.capture());
     var body = capture.getValue().body();
     assertTrue(
-        body.startsWith(ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(BOT))), body);
+        body.startsWith(
+            ReadBackMarkers.REFUSED_REVIEW
+                + "\n"
+                + ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(BOT))),
+        body);
     assertTrue(body.contains(PrSummaryGenerator.ZERO_ISSUES_MESSAGE), body);
     assertTrue(body.contains("**Previous findings resolved:** 1"), body);
     closedOnce(body);

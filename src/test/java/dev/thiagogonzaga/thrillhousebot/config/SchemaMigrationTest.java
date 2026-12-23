@@ -44,7 +44,7 @@ class SchemaMigrationTest {
 
     var result = flyway.migrate();
 
-    assertEquals(8, result.migrationsExecuted);
+    assertEquals(9, result.migrationsExecuted);
     assertEquals(MigrationState.SUCCESS, flyway.info().current().getState());
   }
 
@@ -65,7 +65,7 @@ class SchemaMigrationTest {
 
     var result = flyway.migrate();
 
-    assertEquals(7, result.migrationsExecuted, "only V2 to V9 run on a baselined database");
+    assertEquals(8, result.migrationsExecuted, "only V2 to V9 run on a baselined database");
     var baseline = flyway.info().applied()[0];
     assertEquals(MigrationVersion.fromVersion("1"), baseline.getVersion());
     assertEquals(MigrationState.BASELINE, baseline.getState());
@@ -88,12 +88,13 @@ class SchemaMigrationTest {
             connection
                 .createStatement()
                 .executeQuery(
-                    "SELECT failedmodelcalls, failurecategory, degradedreasons FROM reviewsession"
+                    "SELECT failedmodelcalls, failurecategory, degradedreasons, startedby FROM reviewsession"
                         + " WHERE id = 1")) {
       assertTrue(rows.next());
       assertEquals(0, rows.getInt(1), "an existing session counts no failed model calls (#1417)");
       assertNull(rows.getString(2), "pre-V7 rows keep null failurecategory (#1372)");
       assertNull(rows.getString(3), "pre-V7 rows keep null degradedreasons (#1372)");
+      assertNull(rows.getString(4), "what started a pre-V8 row is not known (#1879)");
     }
   }
 

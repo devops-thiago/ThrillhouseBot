@@ -38,7 +38,8 @@ class ReviewRequestBuilderTest {
     var built = scoped("owner", "repo", 7).build();
 
     assertEquals(
-        new ReviewRequest("owner", "repo", 7, "", "", null, "", "main", 1L, 2L, false, "", false),
+        new ReviewRequest(
+            "owner", "repo", 7, "", "", null, "", "main", 1L, 2L, false, "", false, null),
         built);
   }
 
@@ -46,8 +47,20 @@ class ReviewRequestBuilderTest {
   void aCopyThroughTheBuilderKeepsEveryComponent() throws ReflectiveOperationException {
     var original =
         new ReviewRequest(
-            "owner", "repo", 7, "head", "Title", "Body", "base", "main", 1L, 2L, true, "develop",
-            true);
+            "owner",
+            "repo",
+            7,
+            "head",
+            "Title",
+            "Body",
+            "base",
+            "main",
+            1L,
+            2L,
+            true,
+            "develop",
+            true,
+            "interrupted-session");
 
     var copy = original.toBuilder().build();
 
