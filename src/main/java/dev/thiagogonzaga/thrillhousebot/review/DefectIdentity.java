@@ -151,7 +151,7 @@ final class DefectIdentity {
           Pattern.compile("\\b([A-Za-z_]\\w{1,63})\\(\\)"),
           Pattern.compile("\\b([A-Z][a-z0-9]{1,63}(?:[A-Z][a-z0-9]{0,63}){1,16})\\b"));
 
-  /** The defect class that says no more than that a finding is about the docs (#1634). */
+  /** The word, and the defect class, that says no more than that a finding is about the docs. */
   private static final String DOCUMENTATION = "documentation";
 
   /**
@@ -202,7 +202,7 @@ final class DefectIdentity {
   private static final Map<String, String> LOCATION_WORDS =
       Map.of(
           stem("documented"), "docs",
-          stem("documentation"), "docs",
+          stem(DOCUMENTATION), "docs",
           stem("docs"), "docs",
           stem("readme"), "docs",
           stem("undocumented"), "docs",
