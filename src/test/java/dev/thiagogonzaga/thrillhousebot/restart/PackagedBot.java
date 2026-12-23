@@ -116,6 +116,7 @@ final class PackagedBot implements AutoCloseable {
     command.environment().put("ALLOW_PLAIN_HTTP", "true");
     command.environment().put("GITHUB_WEBHOOK_SECRET", WEBHOOK_SECRET);
     var bot = new PackagedBot(command.start(), port, log);
+    bot.endWithThisProcess();
     try {
       Eventually.within(START_LIMIT, "the bot is ready", bot::isReady);
       return bot;
@@ -123,6 +124,21 @@ final class PackagedBot implements AutoCloseable {
       bot.kill();
       throw new AssertionError(e.getMessage() + "\n" + Files.readString(log), e);
     }
+  }
+
+  /** Kills the bot when this JVM is gone, however it went: a killed one runs no cleanup. */
+  private void endWithThisProcess() throws IOException {
+    var test = ProcessHandle.current().pid();
+    var bot = process.pid();
+    var watch =
+        """
+        while kill -0 %1$d && kill -0 %2$d; do sleep 1; done
+        kill -0 %1$d || kill -9 %2$d"""
+            .formatted(test, bot);
+    new ProcessBuilder("sh", "-c", watch)
+        .redirectErrorStream(true)
+        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        .start();
   }
 
   private boolean isReady() throws InterruptedException {

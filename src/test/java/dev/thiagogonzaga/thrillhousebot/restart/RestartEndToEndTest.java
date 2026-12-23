@@ -196,6 +196,7 @@ class RestartEndToEndTest {
             Map.entry("GITHUB_WRITE_MIN_INTERVAL", "10ms"),
             Map.entry("AI_API_KEY", "restart-test"),
             Map.entry("AI_BASE_URL", model.url()),
+            Map.entry("DASHBOARD_URL", "https://bot.example"),
             Map.entry("OTEL_SDK_DISABLED", "true"),
             Map.entry("REVIEW_VERIFIER_ENABLED", "false"),
             Map.entry("REVIEW_SHUTDOWN_DRAIN_TIMEOUT", "1s"),

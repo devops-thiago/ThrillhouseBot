@@ -146,7 +146,7 @@ final class FakeGitHub implements AutoCloseable {
     /** The conclusions of the check runs, oldest first; {@code in_progress} while one has none. */
     List<Object> conclusions() {
       return checkRuns.stream()
-          .map(run -> run.get("conclusion") == null ? run.get("status") : run.get("conclusion"))
+          .map(run -> run.get(run.containsKey("conclusion") ? "conclusion" : "status"))
           .toList();
     }
   }
@@ -466,6 +466,7 @@ final class FakeGitHub implements AutoCloseable {
     run.put("name", write.path("name").asString(""));
     run.put("head_sha", write.path("head_sha").asString(""));
     run.put("status", "in_progress");
+    run.put("details_url", write.path("details_url").asString(""));
     run.put("started_at", now());
     run.put("app", Map.of("id", 12345, "slug", "thrillhousebot"));
     var pull =
