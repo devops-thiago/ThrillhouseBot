@@ -15,207 +15,114 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import java.text.Normalizer;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The English facts that a cut claim would leave as a stub (#1862): a verb with no object ("It
- * explains") or a comparison the cut "as" completed ("It implements the fee the same way", "It is
- * as strict"). {@link PurposeConformity} drops such a sentence only when it says nothing else
- * ({@link #isWhole}), and leaves it as it was written in every other case: these patterns are no
- * parser, and a claim that stays does less harm than a lost fact or a denial nobody wrote.
+ * Settles what is posted of a sentence whose English claim {@link PurposeConformity} cut (#1862).
+ * One that is nothing but a stub without its claim goes ("It explains", "It implements the fee the
+ * same way"). One whose facts are denied, or end like a stub but may say more, stays as written: a
+ * claim that stays does less harm than a denial nobody wrote or a lost fact.
  */
 final class EnglishStubs {
 
   private static final String SPACE = PurposeConformity.SPACE;
-  private static final String WORD = "[\\p{L}\\p{N}_'’-]++";
   private static final String WORD_START = "(?<![\\p{L}\\p{N}_'’-])";
-  private static final String WORD_END = "(?![\\p{L}\\p{N}_'’-])";
-  private static final int FLAGS = Pattern.CASE_INSENSITIVE;
+  private static final String WORD = "[\\p{L}\\p{N}'’-]++";
+  private static final String ADVERBS = "(?:(?:now|also|then|still|will|simply)" + SPACE + ")*+";
 
-  private static final String PRONOUN = anyOf("it", "they", "we", "it'll", "they'll", "we'll");
+  /** A claim led by "as" or "like", with the punctuation before it. */
+  private static final Pattern AS_CLAIM =
+      Pattern.compile("\\P{L}*+(?:as|like)" + SPACE, Pattern.CASE_INSENSITIVE);
 
-  private static final String MODAL =
-      anyOf("will", "can", "could", "would", "should", "must", "may", "might");
-
-  /** An adverb or auxiliary before the verb; "They apply limits" has a verb in "-ly". */
-  private static final String MODIFIERS =
-      "(?:(?:"
-          + anyOf(
-              "now", "also", "then", "just", "only", "still", "even", "always", "already", "both",
-              "yet")
-          + "|"
-          + MODAL
-          + "|(?!"
-          + anyOf("apply", "reapply", "supply", "rely", "reply", "comply", "imply", "multiply")
-          + ")\\p{L}*ly)"
-          + SPACE
-          + ")*+";
-
-  /** A verb, with "has" before a participle: "has explained", but not "has pagination". */
-  private static final String VERB =
-      MODIFIERS
-          + "(?!"
-          + anyOf("it", "they", "we", "this", "the", "a", "an")
-          + ")(?:"
-          + anyOf("has", "have", "had")
-          + SPACE
-          + MODIFIERS
-          + "\\p{L}*[^\\P{L}e]ed"
-          + WORD_END
-          + "|"
-          + WORD
-          + ")";
-
-  /** One verb, or a list of them: "parses, validates, and stores". */
-  private static final String VERBS =
-      VERB
-          + "(?:(?:,"
-          + SPACE
-          + "(?:(?:and|or)"
-          + SPACE
-          + ")?+|"
-          + SPACE
-          + "(?:and|or)"
-          + SPACE
-          + ")"
-          + VERB
-          + ")*+";
+  /** A lead with a degree word, which may belong to the facts: "works exactly as". */
+  private static final Pattern DEGREE_LEAD =
+      Pattern.compile(
+          "\\b(?:just|exactly|precisely)" + SPACE + "(?:as|like)" + SPACE,
+          Pattern.CASE_INSENSITIVE);
 
   /**
-   * Verbs that end the facts, after a pronoun, a negated auxiliary, or a line that opens on a
-   * subject naming the change. Any other subject ("The endpoint paginates") leaves complete facts.
+   * The change and a bare verb or two, or a verb and "the same way" running into the claim. After a
+   * noun the verb ends in "-s", so "The change log" is none; "IT" is no pronoun.
    */
-  private static final Pattern BARE_VERB =
+  private static final Pattern STUB =
       Pattern.compile(
           WORD_START
-              + "(?:"
-              + PRONOUN
-              + "|\\p{L}*n't|"
-              + anyOf("never", "neither", "nor", "cannot", "no longer")
-              + "|"
-              + "(?:"
-              + MODAL
-              + "|"
-              + anyOf("do", "does", "did", "has", "have", "had")
-              + ")"
+              + "(?:(?:[Ii]t|[Tt]hey|[Ww]e)"
               + SPACE
-              + "not|^[^\\p{L}\\p{N}\\n]*+(?:"
-              + anyOf("this", "the changes", "these changes")
-              + "|"
-              + anyOf("this", "the")
+              + ADVERBS
+              + "\\p{L}++|(?:[Tt]his (?:PR|pull request)|[Tt]he change)".replace(" ", SPACE)
               + SPACE
-              + anyOf(
-                  "pr",
-                  "pull request",
-                  "change set",
-                  "change",
-                  "commit",
-                  "patch",
-                  "update",
-                  "implementation")
-              + "))"
-              + SPACE
-              + VERBS
-              + "\\z",
-          FLAGS | Pattern.MULTILINE);
+              + ADVERBS
+              + "(?:(?<=will[\\s\\p{Zs}])\\p{L}++|\\p{L}++(?<=s)))"
+              + "(?: and \\p{L}++|(?: (?:the|an?))?(?: ".replace(" ", SPACE)
+              + WORD
+              + ")?(?: in)? the same (?:way|manner)\\z(?= ))?\\z".replace(" ", SPACE));
 
-  /** "the same way": a comparison also when the source follows it with no "as". */
-  private static final Pattern WAY =
-      Pattern.compile(
-          WORD_START
-              + anyOf(
-                  "the",
-                  "a",
-                  "this",
-                  "that",
-                  "same",
-                  "similar",
-                  "exact",
-                  "identical",
-                  "equivalent",
-                  "expected")
-              + SPACE
-              + anyOf("way", "ways", "manner", "fashion")
-              + "\\z",
-          FLAGS);
-
-  /** "as strict", "as many retries", "such limits", "the same payload": no clause between. */
+  /**
+   * Facts the claim may complete: "the way", "in an identical manner"; before "as" or "like" also
+   * "as strict", "as many retries", "such limits", "the same payload".
+   */
   private static final Pattern COMPARISON =
       Pattern.compile(
           WORD_START
-              + "(?:similarly|same|"
-              + anyOf("as", "such", "same")
-              + "(?:"
+              + "(?:(?:way|manner|fashion)\\z(?="
               + SPACE
-              + "(?!"
-              + anyOf("and", "or", "but", "when", "while", "if", "in", "on", "for", "with", "to")
-              + ")"
+              + ")|(?:similarly|(?:as|such|same)(?:"
+              + SPACE
               + WORD
-              + "){1,3}+)\\z",
-          FLAGS);
+              + "){0,3}+)\\z(?="
+              + SPACE
+              + "(?:as|like)"
+              + SPACE
+              + "))",
+          Pattern.CASE_INSENSITIVE);
 
-  /**
-   * A single line that is a stub from its first word to its last, with one short object at most.
-   */
-  private static final Pattern WHOLE =
-      Pattern.compile(
-          "(?!.*+\\R)[^\\p{L}\\p{N}]*+(?:"
-              + PRONOUN
-              + "|this"
-              + SPACE
-              + anyOf("pr", "pull request", "change")
-              + ")"
-              + SPACE
-              + VERBS
-              + "(?:(?:"
-              + SPACE
-              + anyOf("the", "a", "an")
-              + "(?:"
-              + SPACE
-              + WORD
-              + "){1,2}|"
-              + SPACE
-              + WORD
-              + ")?(?:"
-              + SPACE
-              + "in)?"
-              + SPACE
-              + anyOf("the", "a", "the exact")
-              + SPACE
-              + anyOf("same", "similar")
-              + SPACE
-              + anyOf("way", "manner", "fashion")
-              + ")?",
-          FLAGS);
+  /** Plain words and one closing mark: no markup, quote or bracket a dropped sentence breaks. */
+  private static final Pattern PLAIN =
+      Pattern.compile("\\p{L}[\\p{L}\\p{N}\\s\\p{Zs},#/'’—–-]*+[.!?]?");
+
+  /** A list number, which would be left alone without the sentence after it. */
+  private static final Pattern NUMBERED = Pattern.compile("\\d\\.\\W*+\\z");
 
   private EnglishStubs() {}
 
   /**
-   * Whether {@code facts}, with code spans read as nouns, end like a stub. {@code beforeLead}: they
-   * run straight into the cut "as" or "like"; {@code beforeSource}: into the source itself.
+   * What to post of {@code sentence}, of which the screen left {@code cut}: that, the sentence
+   * unchanged, or {@code null} when it goes. {@code before} is the text up to it.
    */
-  static boolean endStub(String facts, boolean beforeLead, boolean beforeSource) {
-    var text = plain(facts);
-    return BARE_VERB.matcher(text).find()
-        || ((beforeLead || beforeSource) && WAY.matcher(text).find())
-        || (beforeLead && COMPARISON.matcher(text).find());
+  static String settle(String before, String sentence, String cut, String language) {
+    if (cut == null || cut.equals(sentence)) {
+      return cut;
+    }
+    // The cut is the facts and, when the claim took it along, the closing mark.
+    var end = sentence.startsWith(cut) ? cut.length() : cut.length() - 1;
+    var facts = ContrastMarkers.EMPHASIS.matcher(sentence.substring(0, end)).replaceAll("");
+    var claim = sentence.substring(end);
+    if (DEGREE_LEAD.matcher(sentence).find() || denied(facts, claim, language)) {
+      return sentence;
+    }
+    var stub = ending(STUB, facts, claim);
+    if (stub.find()) {
+      var whole = stub.start() == 0 && PLAIN.matcher(sentence).matches();
+      return whole && !NUMBERED.matcher(before).find() ? null : sentence;
+    }
+    return ending(COMPARISON, facts, claim).find() ? sentence : cut;
   }
 
-  /** Whether {@code facts} that {@link #endStub end like a stub} say nothing else. */
-  static boolean isWhole(String facts) {
-    return WHOLE.matcher(plain(facts)).matches();
+  /**
+   * Whether {@code facts} hold a denier ("not", "no", "rarely") before a claim led by "as" or
+   * "like". In a pt-BR review the screen itself reads negations, and "no" is a contraction.
+   */
+  private static boolean denied(String facts, String claim, String language) {
+    return !ReviewLanguage.isPortuguese(language)
+        && AS_CLAIM.matcher(claim).lookingAt()
+        && ContrastMarkers.ENGLISH.denies(facts, facts.length());
   }
 
-  /** {@code facts} without emphasis markup, accents composed and apostrophes straight. */
-  private static String plain(String facts) {
-    return ContrastMarkers.EMPHASIS
-        .matcher(Normalizer.normalize(facts, Normalizer.Form.NFC).replace('’', '\''))
-        .replaceAll("");
-  }
-
-  /** A pattern for one of {@code words}, whole. */
-  private static String anyOf(String... words) {
-    return "(?:" + String.join("|", words).replace(" ", SPACE) + ")" + WORD_END;
+  /** Where {@code pattern} ends {@code facts}: {@code \z} is their end, a lookahead the claim. */
+  private static Matcher ending(Pattern pattern, String facts, String claim) {
+    return pattern.matcher(facts + claim).region(0, facts.length()).useTransparentBounds(true);
   }
 }

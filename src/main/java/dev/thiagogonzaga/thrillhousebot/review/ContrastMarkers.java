@@ -63,7 +63,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
   private static final String CONTRADIZER =
       "contradi(?:z(?:em|er|erem|endo|iam?)?|sse(?:ram|r|rem|ssem?)?|gam?|r(?:á|ão|iam?))";
 
-  private static final ContrastMarkers ENGLISH =
+  static final ContrastMarkers ENGLISH =
       new ContrastMarkers(
           words(
               "(?<verb>contradict(?:s|ed|ing)?)",
@@ -175,7 +175,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
    * where {@code \z} matches, while a lookahead still reads the marker itself (transparent bounds).
    * So "from" counts only when an "-ing" marker follows it, not in "from billing and differs from".
    */
-  private boolean denies(String text, int start) {
+  boolean denies(String text, int start) {
     return denier.matcher(text).region(0, start).useTransparentBounds(true).find();
   }
 
