@@ -220,6 +220,13 @@ class FindingLedgerTest {
     assertTrue(after.statusMoved());
   }
 
+  @Test
+  void anOpenRowIsNeverAnUnfinishedClose() {
+    assertFalse(new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, null).unfinished());
+    assertFalse(new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_2).unfinished());
+    assertTrue(new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, null).unfinished());
+  }
+
   /** A title cut to its column no longer gives the key its row is held by. */
   @Test
   void aStatusOnAFindingReadBackFromACutRowIsThatRows() {

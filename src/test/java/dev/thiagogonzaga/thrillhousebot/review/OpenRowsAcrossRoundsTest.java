@@ -80,6 +80,19 @@ class OpenRowsAcrossRoundsTest {
     assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
   }
 
+  /** The close was never written, and the finding is back: it is open, not closed late. */
+  @Test
+  void aFindingRaisedAgainAfterACloseThatWasNotWrittenStaysOpen() {
+    pr.round(List.of(RACE));
+    pr.states.losesWrites = true;
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+
+    pr.round(List.of(RACE));
+
+    assertEquals(Set.of(key(RACE)), pr.states.openKeys());
+  }
+
   @Test
   void anOlderRoundsCloseWhoseRowWasNotWrittenIsWrittenByTheNextRound() {
     pr.round(List.of(RACE));

@@ -145,8 +145,7 @@ public record ReviewResponse(
     }
 
     public Builder unrecordedFindings(List<Finding> unrecordedFindings) {
-      this.unrecordedFindings =
-          List.copyOf(unrecordedFindings != null ? unrecordedFindings : List.of());
+      this.unrecordedFindings = List.copyOf(unrecordedFindings);
       return this;
     }
 

@@ -116,7 +116,10 @@ final class LeftOutRows {
   /** The double-check items a later stored round's finding replaced. */
   private static Set<String> replacedKeys(Sources from) {
     var threads =
-        new FollowUpAnalyzer.Threads(from.inlineComments().comments(), from.bot(), raised -> false);
+        new FollowUpAnalyzer.Threads(
+            from.inlineComments().comments(),
+            from.bot(),
+            List.<ReviewResponse.Finding>of()::contains);
     return FollowUpAnalyzer.replacedPriors(from.rounds(), List.of(), threads).stream()
         .map(finding -> FindingLedger.Subject.of(finding).key())
         .collect(Collectors.toSet());

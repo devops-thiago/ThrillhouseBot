@@ -1588,6 +1588,29 @@ class FollowUpAnalyzerTest {
     assertEquals(List.of(), FollowUpAnalyzer.justifiedByLatestRound(List.of()));
   }
 
+  /**
+   * #1437: a round that was not stored opened finding 2 again, so it is listed under its number.
+   */
+  @Test
+  void aFindingOpenedAgainByARoundThatWasNotStoredIsNotSettled() {
+    var first =
+        ReviewResponse.Finding.builder().risk("high").file("A.java").line(1).title("One").build();
+    var second = first.toBuilder().title("Two").build();
+    var raising = ReviewResponse.builder().findings(List.of(first, second)).build();
+    var closing =
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                java.util.stream.Stream.of(0, 1, 2, 9)
+                    .map(id -> new ReviewResponse.PreviousFindingStatus(id, "resolved", "n"))
+                    .toList())
+            .build();
+    var unrecorded = ReviewResponse.builder().unrecordedFindings(List.of(second)).build();
+
+    assertEquals(
+        Set.of(0, 1, 9),
+        FollowUpAnalyzer.settledPreviousIds(List.of(closing, raising, unrecorded)));
+  }
+
   @Test
   void settledPreviousIdsShouldCollectClosuresFromRoundsNewerThanTheEffectiveOne() {
     // newest-first: two zero-finding rounds close #1 (resolved) and #2 (justified); the effective
