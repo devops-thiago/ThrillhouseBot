@@ -85,7 +85,8 @@ class InterruptedRoundsTest {
   @BeforeEach
   void nothingOnGitHub() {
     onGitHub(List.of(), List.of());
-    when(sessions.nextStart(any())).thenReturn(Optional.empty());
+    when(sessions.nextEndedStart(any())).thenReturn(Optional.empty());
+    when(sessions.previousEnd(any())).thenReturn(Optional.empty());
   }
 
   private void onGitHub(
@@ -303,7 +304,7 @@ class InterruptedRoundsTest {
             review(r -> r.user(new User("dev"))),
             review(r -> r.user(null)),
             review(r -> r.commitId("other")),
-            review(r -> r.submittedAt("2026-12-22T09:59:59Z")),
+            review(r -> r.submittedAt("2026-12-22T09:58:59Z")),
             review(r -> r.submittedAt("not a time")),
             review(r -> r.submittedAt(null))),
         List.of());
@@ -321,7 +322,8 @@ class InterruptedRoundsTest {
   @Test
   void aReviewPostedOnceTheNextOneStartedIsNotTheInterruptedOnes() {
     onGitHub(List.of(review(r -> {})), List.of());
-    when(sessions.nextStart(any())).thenReturn(Optional.of(Instant.parse("2026-12-22T10:04:59Z")));
+    when(sessions.nextEndedStart(any()))
+        .thenReturn(Optional.of(Instant.parse("2026-12-22T10:03:59Z")));
 
     assertNothingRecorded(rounds.settle(AUTH, interrupted(stored(threaded))));
   }
@@ -357,6 +359,7 @@ class InterruptedRoundsTest {
   /** An earlier round's thread of the same finding, which a later round had closed. */
   @Test
   void aThreadAnEarlierRoundOpenedIsNotThisReviews() {
+    when(sessions.previousEnd(any())).thenReturn(Optional.of(STARTED.minusMillis(300)));
     var own = thread(threaded).toBuilder();
     onGitHub(
         List.of(),
@@ -364,10 +367,23 @@ class InterruptedRoundsTest {
             own.originalCommitId("earlier").build(),
             own.originalCommitId(null).build(),
             // On this head too, by the round before this one.
-            own.originalCommitId(HEAD).createdAt("2026-12-22T09:59:59Z").build(),
+            own.originalCommitId(HEAD).createdAt("2026-12-22T10:00:00Z").build(),
             own.createdAt(null).build()));
 
     assertNothingRecorded(rounds.settle(AUTH, interrupted(stored(threaded))));
+  }
+
+  /** This host's clock is up to a minute ahead of GitHub's, or behind it. */
+  @ParameterizedTest
+  @CsvSource({"2026-12-22T09:59:20Z,", "2026-12-22T10:06:40Z,2026-12-22T10:06:00Z"})
+  void aDifferenceBetweenTheClocksDoesNotHideWhatWasPosted(String at, Instant nextStart) {
+    when(sessions.previousEnd(any())).thenReturn(Optional.of(STARTED.minusSeconds(3600)));
+    when(sessions.nextEndedStart(any())).thenReturn(Optional.ofNullable(nextStart));
+    onGitHub(List.of(), List.of(thread(threaded).toBuilder().createdAt(at).build()));
+
+    rounds.settle(AUTH, interrupted(stored(threaded)));
+
+    assertEquals(List.of(threaded), mapper.readValue(recorded(), ReviewResponse.class).findings());
   }
 
   private static IssueComment comment(String login, String createdAt, String body) {
@@ -375,7 +391,7 @@ class InterruptedRoundsTest {
   }
 
   private static String refusedReview() {
-    return ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nTwo block.";
+    return ReadBackMarkers.REFUSED_REVIEW + "\nGitHub refused the review.\n\nTwo block.";
   }
 
   private void conversation(IssueComment... comments) {
@@ -400,6 +416,11 @@ class InterruptedRoundsTest {
         comment(BOT, "2026-12-22T09:00:00Z", refusedReview()),
         comment(BOT, null, refusedReview()),
         comment(BOT, WHILE_IT_RAN, "Quoting: " + refusedReview()),
+        // How such a comment opened before it had a marker.
+        comment(
+            BOT,
+            WHILE_IT_RAN,
+            ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nTwo."),
         comment(BOT, WHILE_IT_RAN, null),
         new IssueComment(4, refusedReview(), null, "NONE", WHILE_IT_RAN, null));
 

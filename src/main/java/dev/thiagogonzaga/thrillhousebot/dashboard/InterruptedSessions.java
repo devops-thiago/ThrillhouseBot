@@ -159,6 +159,41 @@ public class InterruptedSessions {
     return next(session.scope(), session.prNumber(), session.id()).map(next -> next.timestamp);
   }
 
+  /**
+   * When the pull request's next review that has ended started, if there was one. The review that
+   * is asking is still in progress and has posted nothing yet, so it bounds nothing.
+   */
+  @Transactional
+  public Optional<Instant> nextEndedStart(Interrupted session) {
+    return repository
+        .find(
+            SAME_PULL_REQUEST + " and id > ?4 and status <> ?5 order by id",
+            session.scope().installationId(),
+            session.scope().repositoryId(),
+            session.prNumber(),
+            session.id(),
+            ReviewSession.STATUS_IN_PROGRESS)
+        .firstResultOptional()
+        .map(ended -> ended.timestamp);
+  }
+
+  /**
+   * When the pull request's review before {@code session} ended, if there was one: its start for
+   * one a restart interrupted, whose end nobody recorded.
+   */
+  @Transactional
+  public Optional<Instant> previousEnd(Interrupted session) {
+    return repository
+        .find(
+            SAME_PULL_REQUEST + " and id < ?4 order by id desc",
+            session.scope().installationId(),
+            session.scope().repositoryId(),
+            session.prNumber(),
+            session.id())
+        .firstResultOptional()
+        .map(previous -> previous.getTimestamp().plusMillis(previous.getDurationMs()));
+  }
+
   private Optional<ReviewSession> next(RepoScope scope, int prNumber, long id) {
     return repository
         .find(

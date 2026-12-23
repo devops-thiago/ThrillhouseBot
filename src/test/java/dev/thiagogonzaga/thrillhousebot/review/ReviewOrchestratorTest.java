@@ -6006,7 +6006,10 @@ class ReviewOrchestratorTest {
           captor
               .getValue()
               .body()
-              .startsWith(ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(BOT_ID))));
+              .startsWith(
+                  ReadBackMarkers.REFUSED_REVIEW
+                      + "\n"
+                      + ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(BOT_ID))));
       assertTrue(captor.getValue().body().contains("body"));
     }
 

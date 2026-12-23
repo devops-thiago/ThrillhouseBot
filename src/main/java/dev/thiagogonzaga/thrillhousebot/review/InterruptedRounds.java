@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -57,6 +58,9 @@ public class InterruptedRounds {
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String PENDING = "PENDING";
   private static final String COMMENTED = "COMMENTED";
+
+  /** How far this host's clock may be from GitHub's before a post is missed or misread. */
+  static final Duration CLOCK_DIFFERENCE = Duration.ofMinutes(1);
 
   /** {@link Posted#verdict} of a review whose body is on the pull request as a comment. */
   static final String REFUSED = "REFUSED";
@@ -219,18 +223,30 @@ public class InterruptedRounds {
         : Optional.of(REFUSED);
   }
 
-  /** Whether a time GitHub gives lies between the start of {@code session} and the next one's. */
+  /**
+   * Whether a time GitHub gives lies in the run of {@code session}, whose start and whose next
+   * review's start are times of this host. The two clocks may differ by {@link #CLOCK_DIFFERENCE},
+   * so the run is taken that much longer at both ends. The review before it had posted all it did
+   * when it ended, which bounds that at the front: its threads are not taken for this run's.
+   */
   private Predicate<String> whileItRan(Interrupted session) {
-    // GitHub gives whole seconds.
-    var from = session.startedAt().truncatedTo(ChronoUnit.SECONDS);
-    var until = sessions.nextStart(session).orElse(Instant.MAX);
+    // GitHub gives whole seconds, so what was posted in the second the last one ended is that
+    // one's.
+    var afterTheLast =
+        sessions
+            .previousEnd(session)
+            .map(end -> end.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1))
+            .orElse(Instant.MIN);
+    var early = session.startedAt().minus(CLOCK_DIFFERENCE).truncatedTo(ChronoUnit.SECONDS);
+    var from = afterTheLast.isAfter(early) ? afterTheLast : early;
+    var until = sessions.nextEndedStart(session).map(start -> start.plus(CLOCK_DIFFERENCE));
     return time -> {
       if (time == null) {
         return false;
       }
       try {
         var at = Instant.parse(time);
-        return !at.isBefore(from) && !at.isAfter(until);
+        return !at.isBefore(from) && until.filter(at::isAfter).isEmpty();
       } catch (DateTimeParseException _) {
         return false;
       }
@@ -239,14 +255,13 @@ public class InterruptedRounds {
 
   /**
    * Whether {@code comment} is a review body the bot posted as a comment because GitHub refused the
-   * review. Only the bot's own comments count, so nobody else can write one. One that opens with a
-   * notice of an earlier lost reply is not recognised.
+   * review ({@link ReadBackMarkers#isRefusedReview}).
    */
   private boolean isRefusedReview(GitHubCommentClient.IssueComment comment) {
     return comment.user() != null
         && botIdentity.matches(comment.user().login())
         && comment.body() != null
-        && OutdatedOutputHider.isRefusedReview(comment.body(), botIdentity);
+        && ReadBackMarkers.isRefusedReview(comment.body());
   }
 
   private void keep(Interrupted session, String result) {

@@ -538,6 +538,38 @@ class MaintainerReplyServiceTest {
         reply.getValue().body());
   }
 
+  /** The comment that carries a refused review is told by its first line, which no reply has. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "%s\nThe answer.",
+        "\n\n   %s\nThe answer.",
+        "    %s\nThe answer.",
+        "```\n%s\n```\nThe answer.",
+        "> quoted\n%s\nThe answer.",
+        "> ```\n%s\nThe answer.",
+        "`%s`\nThe answer.",
+        "\r%s\rThe answer."
+      })
+  void aReplyIsNeverReadAsTheCommentOfARefusedReview(String reply) {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk(reply.formatted(ReadBackMarkers.REFUSED_REVIEW)));
+
+    service.handle(reviewThreadTask(false));
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), posted.capture());
+    assertTrue(posted.getValue().body().contains("The answer."));
+    assertFalse(
+        ReadBackMarkers.isRefusedReview(posted.getValue().body()), posted.getValue().body());
+  }
+
   @Test
   void aReplyThatOpensWithTheSummaryHeadingIsNotPostedAsOne() {
     var heading = PrSummaryGenerator.SUMMARY_HEADING;

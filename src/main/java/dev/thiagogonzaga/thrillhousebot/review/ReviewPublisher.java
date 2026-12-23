@@ -2126,7 +2126,8 @@ public class ReviewPublisher {
 
   /**
    * Lead-in for a review body preserved as an issue comment after GitHub refused it (#704), under
-   * {@code botName}. {@link OutdatedOutputHider} finds such a comment by it.
+   * {@code botName}. {@link OutdatedOutputHider} finds a comment from before {@link
+   * ReadBackMarkers#REFUSED_REVIEW} by it.
    */
   static String reviewRefusedNote(String botName) {
     return "⚠️ GitHub refused the review post, so "
@@ -2250,7 +2251,11 @@ public class ReviewPublisher {
           repo,
           prNumber,
           new GitHubCommentClient.CreateCommentRequest(
-              reviewRefusedNote(BrandChrome.proseName(botIdentity)) + "\n\n" + outcome));
+              ReadBackMarkers.REFUSED_REVIEW
+                  + "\n"
+                  + reviewRefusedNote(BrandChrome.proseName(botIdentity))
+                  + "\n\n"
+                  + outcome));
     } catch (RuntimeException commentFailure) {
       var failure =
           new ReviewPostException(

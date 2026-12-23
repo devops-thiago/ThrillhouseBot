@@ -64,6 +64,9 @@ final class ReadBackMarkers {
    */
   static final String FOOTER = "<!-- thrillhousebot:footer v=1 -->";
 
+  /** Opens the comment that carries a review GitHub refused as a review. */
+  static final String REFUSED_REVIEW = "<!-- thrillhousebot:refused-review v=1 -->";
+
   /** How every hidden line of the bot's opens. */
   private static final String OPENING = "<!-- thrillhousebot:";
 
@@ -85,6 +88,16 @@ final class ReadBackMarkers {
    */
   static String markedAsStatus(String text) {
     return text.isBlank() || text.startsWith(STATUS) ? text : STATUS + "\n" + text;
+  }
+
+  /**
+   * Whether {@code body}, of a comment by the bot, is a review GitHub refused as a review: one that
+   * opens with {@link #REFUSED_REVIEW}. Only the first line is read, where no code block can have
+   * begun, so text a model wrote never counts. A comment posted before the marker existed does not
+   * count either, nor does one the write path put a notice of a lost reply ahead of.
+   */
+  static boolean isRefusedReview(String body) {
+    return body.startsWith(REFUSED_REVIEW + "\n");
   }
 
   /** Whether a rendered gap bullet names a finding, so is not a gap of its own. */

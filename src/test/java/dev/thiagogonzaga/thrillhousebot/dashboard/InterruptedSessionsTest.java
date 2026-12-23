@@ -223,6 +223,37 @@ class InterruptedSessionsTest extends ReviewSessionTestSupport {
   }
 
   @Test
+  void theReviewsAroundASessionBoundIt() throws Exception {
+    var earlier =
+        store(
+            s -> {
+              completed(s);
+              s.setDurationMs(5_000);
+            });
+    store(session(SCOPE, PR + 1), InterruptedSessionsTest::completed);
+    store(InterruptedSessionsTest::interrupted);
+    var session = sessions.since(DAY_AGO, 1).getFirst();
+    assertEquals(
+        earlier.getTimestamp().plusSeconds(5).toEpochMilli(),
+        sessions.previousEnd(session).get().toEpochMilli());
+
+    // The review that asks is in progress and has posted nothing.
+    store(s -> {});
+    assertTrue(sessions.nextEndedStart(session).isEmpty());
+
+    var next = store(InterruptedSessionsTest::completed);
+    assertEquals(
+        next.getTimestamp().toEpochMilli(), sessions.nextEndedStart(session).get().toEpochMilli());
+  }
+
+  @Test
+  void theFirstReviewOfAPullRequestHasNoneBeforeIt() throws Exception {
+    store(InterruptedSessionsTest::interrupted);
+
+    assertTrue(sessions.previousEnd(sessions.since(DAY_AGO, 1).getFirst()).isEmpty());
+  }
+
+  @Test
   void anInterruptedReviewIsRunAgainOnceHoweverOftenItIsAsked() throws Exception {
     var interrupted = store(InterruptedSessionsTest::interrupted);
     var rerun = session(SCOPE, PR);
