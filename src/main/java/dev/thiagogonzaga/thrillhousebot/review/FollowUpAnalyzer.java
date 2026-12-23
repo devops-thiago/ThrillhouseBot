@@ -4938,8 +4938,8 @@ public class FollowUpAnalyzer {
    *       backstop for its fix or by the stand-in rule ({@link #unansweredEntry}).
    * </ul>
    *
-   * <p>A decline settles the defect whatever is pushed later. A clear, and a reply on a thread that
-   * is closed by now, settle it while the code is as it was answered ({@link #isAsAnswered}).
+   * <p>A decline settles the defect whatever is pushed later, a clear while the code is as it was
+   * cleared ({@link #isAsAnswered}). Any other reply settles nothing once its thread is closed.
    *
    * @param statuses this round's statuses, screened
    * @param in what the round reads, with the keys of the findings it reports resolved
@@ -4962,7 +4962,7 @@ public class FollowUpAnalyzer {
       }
       var open = carrier.equals(replay.open().get(findingKey(finding)));
       var answers =
-          facts.clearedNote() != null || (!open && facts.answeredRoot() != null)
+          facts.clearedNote() != null
               ? isAsAnswered(carrier, in)
               : open && isCounted(carrier, facts, isReported(finding, replay, statuses), in);
       if (answers) {
@@ -5010,10 +5010,10 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Whether a maintainer's answer that closed {@code answered} still covers its code: its file, and
-   * every changed file its text names, is as it was in the round that raised it. The same limit as
-   * for a finding cleared from the conversation ({@link #withoutConversationCleared}): a change can
-   * bring the defect back.
+   * Whether a maintainer's clear of {@code answered} still covers its code: its file, and every
+   * changed file its text names, is as it was in the round that raised it. The same limit as for a
+   * finding cleared from the conversation ({@link #withoutConversationCleared}): a change can bring
+   * the defect back.
    */
   private static boolean isAsAnswered(OpenFinding answered, BackstopInputs in) {
     return unchangedSince(answered.priorRound(), answered.finding(), in.lineResolver())

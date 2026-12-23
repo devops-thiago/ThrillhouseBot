@@ -287,6 +287,67 @@ class DuplicateOfClosedFindingTest {
     assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
   }
 
+  /** The clear covered what the finding says of the other file too, and that file changed. */
+  @Test
+  void anItemWhoseClearedThreadNamesAnotherFileThatChangedIsCounted() {
+    var naming =
+        PAGE_THREAD.toBuilder().description("The page size is set in src/Paging.java.").build();
+    raises(PAGE_ITEM);
+    raises(naming, OTHER);
+    say("resolved", naming);
+    assertCounts(raises(), OTHER);
+    assertCounts(raises(PAGE_ITEM), OTHER);
+    pr.push("src/Paging.java");
+
+    var paging = FollowUpRounds.finding("low", "high", "src/Paging.java", 5, "Typo", "In a name.");
+    var again = raises(PAGE_ITEM, paging);
+
+    assertEquals(
+        Set.of(key(PAGE_ITEM), key(OTHER), key(paging)),
+        OpenSetInvariants.openSet(again, BlockingStrictness.BALANCED).keySet());
+  }
+
+  /** A reply that was no decline and no clear answers nothing once a fix closed the thread. */
+  @Test
+  void anItemWhoseThreadWasFixedAfterAReplyIsCountedWhenAForcePushBringsTheCodeBack() {
+    pr.checkOut("H1");
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "Good catch, the next commit fixes it.");
+    pr.push(CLIENT);
+    modelResolves();
+    raises();
+    modelStopsResolving();
+    pr.checkOut("H1");
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /** The thread's code is gone, so this round closes it, and the item's own is still there. */
+  @Test
+  void anItemRaisedAgainInTheRoundItsThreadsCodeLeavesIsCounted() {
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.pushWithout(CLIENT);
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
+  /** Two paths the bot prints alike: a comment can name neither, and each is still counted. */
+  @Test
+  void aFindingNoCommentCanNameIsDroppedAndCountedOnce() {
+    var twin = THREAD.toBuilder().file("src/`Orders.java").build();
+    raises(THREAD, twin);
+    say("declined", THREAD);
+
+    var again = raises(THREAD);
+
+    assertEquals(List.of(), again.findings());
+    assertEquals(
+        Set.of(key(THREAD), key(twin)),
+        OpenSetInvariants.openSet(again, BlockingStrictness.BALANCED).keySet());
+  }
+
   /** The directive answered the finding on the file as it was; the round reviews another. */
   @Test
   void aFindingRaisedAgainOnAChangedFileInTheRoundThatClearsItIsCounted() {

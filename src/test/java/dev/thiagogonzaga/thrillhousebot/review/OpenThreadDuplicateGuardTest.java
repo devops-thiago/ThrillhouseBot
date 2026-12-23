@@ -285,6 +285,21 @@ class OpenThreadDuplicateGuardTest {
     assertSame(response, guard(response, threads));
   }
 
+  /** A status under no id of the round reported on says nothing of the finding a repeat names. */
+  @Test
+  void aStatusThatNamesNoFindingLeavesTheRepeatDropped() {
+    var response =
+        ReviewResponse.builder()
+            .findings(List.of(quadraticAgain, offByOneAgain))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(0, "unresolved", "n"),
+                    new ReviewResponse.PreviousFindingStatus(9, "unresolved", "n")))
+            .build();
+
+    assertEquals(List.of(), guard(response, threads).findings());
+  }
+
   @Test
   void aFindingALaterRoundClosedIsNotGuarded() {
     var closing =
