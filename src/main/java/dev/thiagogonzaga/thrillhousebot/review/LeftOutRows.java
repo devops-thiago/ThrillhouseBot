@@ -75,7 +75,8 @@ final class LeftOutRows {
       var row = rows.getOrDefault(left.key(), left);
       var status = closingStatus(row, rounds, held);
       if (status.isPresent()) {
-        rows.put(row.key(), row.withStatus(status.get(), round.head(), round.id()));
+        var setBy = closingRound(row, rounds, round);
+        rows.put(row.key(), row.withStatus(status.get(), round.head(), setBy));
         if (row.subject().file() != null && !FindingLedger.REPLACED.equals(status.get())) {
           threads.add(new AddressedThreads.Left(left.key(), threadsOf(left, rounds, roots)));
         }
@@ -96,6 +97,20 @@ final class LeftOutRows {
     return held && rounds.leaveToRow(row)
         ? Optional.empty()
         : Optional.of(FindingLedger.SUPERSEDED);
+  }
+
+  /**
+   * The round {@code row}'s status is recorded as set by: the one that closed its finding, not the
+   * one that writes it late, which by the order of the rounds would have closed it again. The round
+   * itself where no stored round closed it, as for an item another finding replaced.
+   */
+  private static Long closingRound(
+      FindingLedger.Row row, StoredRounds rounds, FindingLedger.Round round) {
+    if (row.status().unfinished()) {
+      return row.status().round();
+    }
+    var closedBy = rounds.closedBy(row);
+    return closedBy == null ? round.id() : closedBy;
   }
 
   /** The rows open or unfinished that {@code round} neither gave a status nor raised again. */

@@ -150,12 +150,31 @@ final class StoredRounds {
   /**
    * Whether only {@code row} knows its finding, so the next review is handed it ({@link
    * UnrecordedFindings}): an open one the rounds do not count and did not close without writing it,
-   * or one that {@link #awaitsReview awaits a review}.
+   * one a maintainer {@link #declinedOnlyOn declined}, or one that {@link #awaitsReview awaits a
+   * review}.
    */
   boolean leaveToRow(FindingLedger.Row row) {
-    return FindingLedger.OPEN.equals(row.status().value())
-        ? !count(row) && unwritten(row).isEmpty()
-        : awaitsReview(row);
+    return switch (row.status().value()) {
+      case FindingLedger.OPEN -> !count(row) && unwritten(row).isEmpty();
+      case FindingLedger.JUSTIFIED -> declinedOnlyOn(row);
+      default -> awaitsReview(row);
+    };
+  }
+
+  /**
+   * Whether a maintainer declined the finding of {@code row} and no stored round knows it. The
+   * rounds read a decline of an older finding again each time and store no close for it, so without
+   * the row the round after the one that read it would know neither the finding nor the answer. One
+   * with no file has no thread to be declined on. A close whose order is not known is that of the
+   * row, which is closed as well.
+   */
+  private boolean declinedOnlyOn(FindingLedger.Row row) {
+    if (row.subject().file() == null) {
+      return false;
+    }
+    return closes.containsKey(row.key())
+        ? row.status().round() != null && !closedSince(row)
+        : !copies.containsKey(row.key());
   }
 
   /**
@@ -174,15 +193,17 @@ final class StoredRounds {
         && !closedSince(row);
   }
 
+  /** The review session of the round that closed {@code row}'s finding; {@code null} for none. */
+  Long closedBy(FindingLedger.Row row) {
+    var close = closes.get(row.key());
+    return close == null ? null : ids.get(close.position());
+  }
+
   /** Whether the round that last set {@code row}, or a later one, closed its finding. */
   private boolean closedSince(FindingLedger.Row row) {
-    var close = closes.get(row.key());
+    var closedBy = closedBy(row);
     var setBy = row.status().round();
-    if (close == null || setBy == null) {
-      return false;
-    }
-    var closedBy = ids.get(close.position());
-    return closedBy != null && closedBy >= setBy;
+    return closedBy != null && setBy != null && closedBy >= setBy;
   }
 
   /**

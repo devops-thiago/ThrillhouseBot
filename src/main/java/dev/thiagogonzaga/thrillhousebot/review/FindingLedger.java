@@ -165,6 +165,15 @@ final class FindingLedger {
       Status status,
       Thread thread) {
 
+    /**
+     * Whether the next review may need this row to know its finding ({@link
+     * StoredRounds#leaveToRow}): it is open, a maintainer declined it, or one half of its close is
+     * left. Any other close is over.
+     */
+    boolean mayBeUnread() {
+      return OPEN.equals(status.value()) || JUSTIFIED.equals(status.value()) || status.unfinished();
+    }
+
     /** This row with the status {@code round} gives it, set at {@code head}. */
     Row withStatus(String value, String head, Long round) {
       return new Row(

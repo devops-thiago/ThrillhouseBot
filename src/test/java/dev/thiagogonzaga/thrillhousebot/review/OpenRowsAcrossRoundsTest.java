@@ -459,6 +459,25 @@ class OpenRowsAcrossRoundsTest {
     }
   }
 
+  /**
+   * A decline on the thread is weighed again in every round, since no round stores it as a close:
+   * the finding stays known by its row, and is not posted again beside the declined thread.
+   */
+  @Test
+  void aFindingDeclinedOnItsThreadIsNotPostedAgainWhenItsResponseWasLost() {
+    notStored(RACE);
+    pr.reply(RACE, "This is intended, we will not change it.");
+
+    for (var round : List.of("the next one", "the one after", "and any later one")) {
+      var result = pr.round(List.of(RACE));
+
+      assertEquals(1, pr.threadsOn(FILE), round);
+      assertEquals(ReviewState.APPROVE, result.reviewState(), round);
+      assertEquals(FindingLedger.JUSTIFIED, pr.states.statusOf(key(RACE)), round);
+    }
+    assertFalse(pr.lastMoved, "the pull request heard of the decline once");
+  }
+
   /** The stored rounds closed the finding, and it was raised again by the lost one. */
   @Test
   void aReplyOnAFindingRaisedAgainByALostRoundIsReadByTheNextRound() {
@@ -495,6 +514,27 @@ class OpenRowsAcrossRoundsTest {
 
     assertEquals(1, closes(pr.round(List.of(RACE)), RACE));
     assertEquals(1, pr.threadsOn(FILE));
+  }
+
+  /**
+   * The close was written a round late, and that round could not resolve the thread either. The row
+   * is one a stored round closed, not one a reply closed and no review has read.
+   */
+  @Test
+  void aCloseWrittenLateWhoseThreadStaysOpenIsStillAClose() {
+    pr.round(List.of(RACE));
+    pr.states.losesWrites = true;
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+    pr.unresolvedThreads = Set.of(key(RACE));
+    pr.round(List.of());
+    pr.unresolvedThreads = Set.of();
+
+    var next = pr.round(List.of());
+
+    assertEquals(0, next.unresolvedPreviousCount());
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+    assertEquals(Set.copyOf(pr.threadsOf(RACE)), pr.handedOn(RACE));
   }
 
   /** The round raised the finding on a new thread, and was killed before it wrote anything else. */

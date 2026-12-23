@@ -233,11 +233,33 @@ class UnrecordedFindingsTest {
         List.of(), unrecorded(closedByReply(RACE, 2L), closedIn, 2L, 1L), "its thread is left");
   }
 
+  /** A decline is stored as no close, so while no round knows the finding its row is read again. */
+  @Test
+  void aRowAMaintainerDeclinedIsHandedOnWhileNoStoredRoundKnowsItsFinding() {
+    var closedIn = List.of(reporting(1, "justified", "n"), raising(RACE));
+    var declinedIn5 = row(RACE, 1L).withStatus(FindingLedger.JUSTIFIED, "h5", 5L);
+
+    assertEquals(List.of(RACE), unrecorded(declinedIn5, List.of(raising()), 5L));
+    assertEquals(
+        List.of(RACE), unrecorded(declinedIn5, closedIn, 2L, 1L), "raised again since the close");
+    assertEquals(List.of(), unrecorded(declinedIn5, List.of(raising(RACE)), 1L), "counted");
+    assertEquals(
+        List.of(),
+        unrecorded(row(RACE, 1L).withStatus(FindingLedger.JUSTIFIED, "h2", 2L), closedIn, 2L, 1L));
+    assertEquals(
+        List.of(),
+        unrecorded(row(RACE, 1L).withStatus(FindingLedger.JUSTIFIED, "h2", null), closedIn, 2L, 1L),
+        "the row and the round agree");
+  }
+
   /** Only a reply closes a row outside a round, only as resolved, and only on a thread. */
   @Test
   void aRowNoReplyClosedIsNotHandedOn() {
     assertEquals(
-        List.of(), unrecorded(row(RACE, 1L).unfinished(FindingLedger.JUSTIFIED), List.of()));
+        List.of(), unrecorded(row(RACE, 1L).unfinished(FindingLedger.SUPERSEDED), List.of()));
+    var declined = row(finding(null, "Nowhere"), 1L).unfinished(FindingLedger.JUSTIFIED);
+    assertEquals(
+        List.of(), UnrecordedFindings.of(List.of(declined), stored(List.of()), HEAD).unplaced());
     var noFile =
         UnrecordedFindings.of(
             List.of(closedByReply(finding(null, "Nowhere"), 1L)), stored(List.of()), HEAD);

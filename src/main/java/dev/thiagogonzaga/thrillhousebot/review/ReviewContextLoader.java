@@ -943,17 +943,15 @@ public class ReviewContextLoader {
   }
 
   /**
-   * The pull request's stored rows that are open, or closed with one half of the close left to do,
-   * or empty when they could not be read: that is never taken for none, so a review that finds
-   * nothing else then holds its approval (#1437).
+   * The pull request's stored rows whose finding the stored rounds may not know ({@link
+   * FindingLedger.Row#mayBeUnread}), or empty when they could not be read: that is never taken for
+   * none, so a review that finds nothing else then holds its approval (#1437).
    */
   private Optional<List<FindingLedger.Row>> openFindingRows(ReviewOrchestrator.ReviewRequest req) {
     try {
       return Optional.of(
           findingStates.load(req.scope(), req.prNumber()).values().stream()
-              .filter(
-                  row ->
-                      FindingLedger.OPEN.equals(row.status().value()) || row.status().unfinished())
+              .filter(FindingLedger.Row::mayBeUnread)
               .toList());
     } catch (RuntimeException e) {
       Log.warnf(
