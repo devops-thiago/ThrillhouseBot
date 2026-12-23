@@ -1077,6 +1077,35 @@ class OpenSetCorpusReplayTest {
         BOT);
   }
 
+  /**
+   * ThrillhouseBot-test#306's dropped finding (#1634): the documented default of a key whose value
+   * the open thread says nothing applies. It is another defect of the key and is kept. The title is
+   * the one the drop logged; the description is the issue's account of it.
+   */
+  @Test
+  void pr306sDocumentedDefaultIsKeptBesideTheThreadOnTheKeyNeverApplied() throws IOException {
+    var pullRequest = load(306);
+    var neverApplied = finding(pullRequest, "rust/src/main.rs", 29, "RAIL_ZONES");
+    var wrongDefault =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file("docs/CONFIG-RUST.md")
+            .line(10)
+            .title(
+                "RAIL_API_TOKEN documented default is 'none' but the code falls back to a built-in"
+                    + " token")
+            .description(
+                "The doc row says the default is `none`, while rust/src/config.rs reads"
+                    + " get(\"RAIL_API_TOKEN\").unwrap_or_else(|| API_TOKEN.to_string()), so the"
+                    + " code falls back to a built-in constant.")
+            .build();
+
+    assertEquals(
+        List.of(wrongDefault),
+        guardedBesideThread(pullRequest, neverApplied, wrongDefault).findings());
+  }
+
   /** Every pull request of the corpus run: ThrillhouseBot-test#292 to #307. */
   private static final List<Integer> CORPUS_PULL_REQUESTS =
       IntStream.rangeClosed(292, 307).boxed().toList();

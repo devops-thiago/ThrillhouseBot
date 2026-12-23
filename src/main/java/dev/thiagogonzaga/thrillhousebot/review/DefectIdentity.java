@@ -55,7 +55,8 @@ import java.util.regex.Pattern;
  *   <li>in the same file, titles that restate each other: a shared run of words and most of the
  *       shorter title's words ({@link SummarySurfaceDeduplicator#titlesRestate});
  *   <li>in any file, both titles name the same subject (a config key, a symbol, or the class the
- *       other finding's file is named after) and share another content word or a defect class: a
+ *       other finding's file is named after) and share another content word or a defect class that
+ *       says what is wrong with it, not where it appears ({@link #LOCATION_WORDS}, #1634): a
  *       restatement on the paired doc or code file (#956) or on the file that calls the code
  *       (#972);
  *   <li>in any file, one finding's description cites the other's {@code file:line} and names a
@@ -129,6 +130,9 @@ final class DefectIdentity {
           Pattern.compile("\\b([A-Za-z_]\\w{1,63})\\(\\)"),
           Pattern.compile("\\b([A-Z][a-z0-9]{1,63}(?:[A-Z][a-z0-9]{0,63}){1,16})\\b"));
 
+  /** The defect class that says no more than that a finding is about the docs (#1634). */
+  private static final String DOCUMENTATION = "documentation";
+
   /**
    * The defect classes a title can name, each by words that name nothing else. Generic words that
    * documentation findings use as often as the class would suggest ({@code lock}, {@code token},
@@ -148,7 +152,7 @@ final class DefectIdentity {
           classPattern("injection|injects?|injected"),
           "credential",
           classPattern("credentials?|secrets?|passwords?|hard-?coded"),
-          "documentation",
+          DOCUMENTATION,
           classPattern("documentation|documented|documents?|undocumented|docs?|readme|docstrings?"),
           "complexity",
           classPattern("quadratic|complexity|o\\(n[^)]{0,8}\\)"),
@@ -160,6 +164,17 @@ final class DefectIdentity {
           classPattern("unbounded|without bound|leaks?|leaking"),
           "nullness",
           classPattern("null|nil|npe|nullpointer\\w{0,9}|nullable|dereferenc\\w{0,4}"));
+
+  /**
+   * Content words that say where a setting appears, not what is wrong with it, as {@link
+   * SummarySurfaceDeduplicator#claim} stems them. "RAIL_ZONES and RAIL_API_TOKEN are parsed and
+   * documented but never applied" and "RAIL_API_TOKEN documented default is 'none' but the code
+   * falls back to a built-in token" are two defects of one key (#1634). "Read" is not one of them:
+   * a setting "never read" is a claim, and the only word two titles of one defect shared beside the
+   * key on ThrillhouseBot-test#69.
+   */
+  private static final Set<String> LOCATION_WORDS =
+      SummarySurfaceDeduplicator.claim("documented documentation docs parsed defined").wordSet();
 
   private static Pattern classPattern(String words) {
     return Pattern.compile("(?<![a-z0-9_])(?:" + words + ")(?![a-z0-9_])");
@@ -289,10 +304,11 @@ final class DefectIdentity {
 
   /**
    * Whether both titles name one subject — a key, a symbol, or the class one finding's file is
-   * named after — and share a content word beyond that subject's own, or a defect class (#956,
-   * #972). The subject alone is not enough: a docs finding about {@code COLDCHAIN_MAX_BATCH}'s
-   * blank default and a code finding that it is never enforced name the same key and are two
-   * defects.
+   * named after — and share a claim about it: a content word beyond that subject's own that is not
+   * one of the {@link #LOCATION_WORDS}, or a defect class other than {@code documentation} (#956,
+   * #972, #1634). The subject alone is not enough: a docs finding about {@code
+   * COLDCHAIN_MAX_BATCH}'s blank default and a code finding that it is never enforced name the same
+   * key and are two defects, also when both titles say it is documented.
    *
    * <p>A subject that is only a file's class name is as common as prose ("Auth rejects valid tokens
    * when the cache is cold", "Auth always rejects the first valid token after startup"; "Main
@@ -309,11 +325,8 @@ final class DefectIdentity {
     if (shared.isEmpty()) {
       return false;
     }
-    var words = new HashSet<>(SummarySurfaceDeduplicator.claim(a.title()).wordSet());
-    words.retainAll(SummarySurfaceDeduplicator.claim(b.title()).wordSet());
-    shared.forEach(subject -> words.removeAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
-    var sharesClass = sharesClass(a.title(), b.title());
-    if (words.isEmpty() && !sharesClass) {
+    if (sharedClaimWords(a.title(), b.title(), shared).isEmpty()
+        && !sharesClaimClass(a.title(), b.title())) {
       return false;
     }
     var symbols = symbols(a.title());
@@ -321,6 +334,33 @@ final class DefectIdentity {
     return shared.stream().anyMatch(symbols::contains)
         || namesSymbolOf(ownDescription(a), b)
         || namesSymbolOf(ownDescription(b), a);
+  }
+
+  /** The {@link #claimWords} of both titles that are no part of the {@code subjects} they name. */
+  private static Set<String> sharedClaimWords(
+      String title, String otherTitle, Set<String> subjects) {
+    var words = claimWords(title);
+    words.retainAll(claimWords(otherTitle));
+    subjects.forEach(
+        subject -> words.removeAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
+    return words;
+  }
+
+  /**
+   * The content words of {@code title} that can say what is wrong with the setting it names: all
+   * but the {@link #LOCATION_WORDS}, and those too where a negator comes directly before them. "Is
+   * documented" says where a key appears, "is not documented" is a defect.
+   */
+  private static Set<String> claimWords(String title) {
+    var claim = SummarySurfaceDeduplicator.claim(title);
+    var words = new HashSet<String>();
+    for (var i = 0; i < claim.words().size(); i++) {
+      var word = claim.words().get(i);
+      if (!LOCATION_WORDS.contains(word) || claim.negatedAt().contains(i)) {
+        words.add(word);
+      }
+    }
+    return words;
   }
 
   /** Whether {@code text} names a symbol of {@code other}'s title. */
@@ -463,9 +503,20 @@ final class DefectIdentity {
   }
 
   private static boolean sharesClass(String title, String otherTitle) {
+    return !sharedClasses(title, otherTitle).isEmpty();
+  }
+
+  /** Whether both titles name one defect class other than {@link #DOCUMENTATION}. */
+  private static boolean sharesClaimClass(String title, String otherTitle) {
+    var classes = sharedClasses(title, otherTitle);
+    classes.remove(DOCUMENTATION);
+    return !classes.isEmpty();
+  }
+
+  private static Set<String> sharedClasses(String title, String otherTitle) {
     var classes = defectClasses(title);
     classes.retainAll(defectClasses(otherTitle));
-    return !classes.isEmpty();
+    return classes;
   }
 
   /**

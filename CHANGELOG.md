@@ -366,6 +366,16 @@ Check these before you upgrade an existing installation:
   one's within three lines. Whether a pair is compared by content words or by all its words is
   still decided with the English stop words, so a short pair is not measured by the raw token
   overlap only because Portuguese function words were left out. English reviews are unchanged.
+- **A finding on a setting is no longer dropped as a repeat of another defect of that setting**
+  (#1634): a new double-check item was taken for an open finding when both titles named one setting
+  and shared a word such as "documented" or "parsed", which says where the setting appears and not
+  what is wrong with it. "RAIL_API_TOKEN documented default is 'none' but the code falls back to a
+  built-in token" was dropped as a repeat of "RAIL_ZONES and RAIL_API_TOKEN are parsed and
+  documented but never applied", and no other finding reported it. Such a word now counts only where
+  both titles deny it ("not documented"), so the new item is listed. The same comparison decides
+  when a finding replaces a double-check item and when the summary says "Same issue as", so an item
+  that was replaced this way is listed again. Two wordings of one gap that share no other word
+  ("undocumented" and "missing from the docs") may now be listed as two items.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the

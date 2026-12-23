@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** #961: a later finding replaces an earlier double-check item only when it is the same defect. */
@@ -484,6 +485,158 @@ class DefectIdentityTest {
             "Batch writer ignores the configured limit and the documented default",
             "The writer never reads COLDCHAIN_MAX_BATCH, so the documented default is not applied.");
     assertApart(mentionsTheKey, docItem);
+  }
+
+  /**
+   * #1634, ThrillhouseBot-test#306: one key, a wrong default in the docs and a value nothing
+   * applies. Beside the key both titles only say "documented", which says where the key appears and
+   * not what is wrong with it. The new finding's own description was never logged: the one here is
+   * the issue's account of it.
+   */
+  @Test
+  void aWrongDocumentedDefaultIsNotTheSameKeyNeverApplied() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "rust/src/main.rs",
+            29,
+            "RAIL_ZONES and RAIL_API_TOKEN are parsed and documented but never applied",
+            "docs/CONFIG-RUST.md line 7 says RAIL_ZONES lists 'Track zones the ingester"
+                + " accepts readings for', and config.rs lines 17-19 parse it into cfg.zones."
+                + " But main.rs line 29 constructs the ingester with 'Ingester::new(sink, "
+                + "history, cfg.threshold_c, 300)' — zones is dropped; ingest_batch calls "
+                + "history_for with the reading's own zone (rust/src/ingester.rs line 58) and"
+                + " filters by nothing, so readings from any zone produce alerts exactly as "
+                + "before the key existed. Likewise cfg.api_token (config.rs line 22) is "
+                + "never read by any consumer in the PR — the registry polling in main.rs "
+                + "uses InMemoryApi with no token, and the webhook takes no token. An "
+                + "operator who sets either key sees no behavior change.");
+    var wrongDefault =
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-RUST.md",
+            10,
+            "RAIL_API_TOKEN documented default is 'none' but the code falls back to a "
+                + "built-in token",
+            "The doc row says the default is `none`, while rust/src/config.rs reads "
+                + "get(\"RAIL_API_TOKEN\").unwrap_or_else(|| API_TOKEN.to_string()), so the "
+                + "code falls back to a built-in constant.");
+
+    assertApart(wrongDefault, neverApplied);
+    assertApart(neverApplied, wrongDefault);
+    // The titles decide it, whatever the descriptions say.
+    assertApart(
+        at("low", "low", wrongDefault.file(), 10, wrongDefault.title(), "d"),
+        at("medium", "high", neverApplied.file(), 29, neverApplied.title(), "d"));
+  }
+
+  /** ThrillhouseBot-test#159, posted titles: the same two defects of another key (#1634). */
+  @Test
+  void aBlankDocumentedDefaultIsNotTheSameKeyNeverEnforced() {
+    assertApart(
+        at(
+            "medium",
+            "high",
+            "rust/src/config.rs",
+            27,
+            "COLDCHAIN_MAX_BATCH is parsed and documented but never enforced, contradicting the"
+                + " acceptance criterion",
+            "d"),
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-RUST.md",
+            10,
+            "COLDCHAIN_MAX_BATCH documented with an empty Default column while the code defaults to"
+                + " 1000",
+            "d"));
+  }
+
+  /** A word that says where a key appears is no shared claim, in any of the forms it is written. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "HOLD_TTL is parsed but never applied|HOLD_TTL parsed as an int crashes on '30s'",
+        "HOLD_TTL docs omit the unit|HOLD_TTL docs list a retired option",
+        "HOLD_TTL documentation omits the unit|HOLD_TTL is absent from the documentation index",
+        "HOLD_TTL is defined twice|HOLD_TTL defines a limit nothing enforces",
+        "HOLD_TTL is documented in hours|HOLD_TTL is not documented for operators",
+      })
+  void aWordSayingWhereAKeyAppearsIsNoSharedClaim(String title, String other) {
+    assertApart(
+        at("medium", "low", "docs/CONFIG.md", 8, title, "d"),
+        at("low", "low", "src/config.rs", 24, other, "d"));
+  }
+
+  /**
+   * The same words are the claim where both titles deny them. "Read" is always one: the setting
+   * nothing reads was raised on ThrillhouseBot-test#69 from the image and from the code, and "read"
+   * is all the two titles share beside the key.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "ROTATION_TRUST_STORE is set and documented but no code ever reads it"
+            + "|ROTATION_TRUST_STORE is never read; mounted internal CA trust store is not"
+            + " configured",
+        "HOLD_TTL is not documented|HOLD_TTL was never documented for operators",
+        "HOLD_TTL is undocumented|Operators cannot find HOLD_TTL, an undocumented limit",
+      })
+  void aWordBothTitlesDenyOfAKeyIsAClaim(String title, String other) {
+    assertPaired(
+        at("medium", "low", "Dockerfile", 15, title, "d"),
+        at("medium", "low", "src/config.rs", 24, other, "d"));
+  }
+
+  /**
+   * ThrillhouseBot-test#303's missing-table thread and the double-check item five lines above it,
+   * with the texts the bot posted (#1630).
+   */
+  @Test
+  void theBucketsTableItemAndTheThreadFiveLinesBelowIt() {
+    var item =
+        at(
+            "medium",
+            "low",
+            "zig/src/store.zig",
+            22,
+            "saveBucket assumes a buckets table that nothing in this change creates",
+            "saveBucket executes `\"sqlite3 {s} \\\"INSERT INTO "
+                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES "
+                + "('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` via `sh -c` (store.zig lines 25-31),"
+                + " but no added file initializes that schema: the Dockerfile only runs `apk "
+                + "add --no-cache sqlite`, no migration or CREATE TABLE step appears anywhere"
+                + " in the diff, and the configured default "
+                + "`BEEHIVE_DB_PATH=/data/beehive.db` points at a database path this PR also "
+                + "creates nothing at. On a fresh database the sqlite3 tool exits non-zero "
+                + "with \"no such table: buckets\", saveBucket returns error.SqliteFailed, and "
+                + "main.zig aborts on the first bucket. If the schema is provisioned outside "
+                + "this service, verify and document it; otherwise create the table (IF NOT "
+                + "EXISTS) before the inserts.");
+    var thread =
+        at(
+            "medium",
+            "medium",
+            "zig/src/store.zig",
+            27,
+            "INSERT targets a buckets table nothing in this change creates",
+            "store.saveBucket runs the statement \"INSERT INTO "
+                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES (...)\" through the "
+                + "sqlite3 CLI, but no file in this pull request creates that table. "
+                + "store.zig is the only code that touches the database, and main.zig goes "
+                + "straight from compact() to saveBucket (zig/src/main.zig lines 20-22) with "
+                + "no setup step. sqlite3 creates a missing database file but not a missing "
+                + "table, so even once the /data directory problem is addressed, the very "
+                + "first saveBucket call fails with \"no such table: buckets\" and main exits "
+                + "with an error before any bucket is stored. Verify whether a migration or "
+                + "external setup step creates the schema; if not, the INSERT needs a CREATE "
+                + "TABLE IF NOT EXISTS prefix.");
+
+    assertApart(thread, item);
   }
 
   /** ThrillhouseBot-test#186: a reworded concurrency re-raise two lines away (#972). */

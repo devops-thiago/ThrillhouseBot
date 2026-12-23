@@ -482,10 +482,11 @@ again.
    means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
-   defect class (a restatement on the paired doc or code file), or one finding citing the other's
-   `file:line` and code. Two titles that name different identifiers, or different defect classes
-   (a race and an off-by-one), are never the same defect. The summary's "Same issue as" note on a
-   double-check item uses the same test.
+   defect class (a restatement on the paired doc or code file; "documented", "parsed" and the like,
+   which say where the key appears and not what is wrong with it, do not count), or one finding
+   citing the other's `file:line` and code. Two titles that name different identifiers, or different
+   defect classes (a race and an off-by-one), are never the same defect. The summary's "Same issue
+   as" note on a double-check item uses the same test.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
    no round closed and the model did not report on, as long as its code is still in the diff.
    Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
