@@ -47,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The re-run of an interrupted review gives way to any review its pull request has (#1879). */
 class RerunDispatchTest {
@@ -232,6 +233,29 @@ class RerunDispatchTest {
     awaitIdle();
     verify(orchestrator, never()).review(rerun(1));
     verify(skips).recordSkip(reason, 1L, "owner", "repo", 1, DETAIL);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void aRerunThatHasStartedRunsOnAndIsNoSkip(boolean ofACommand) throws InterruptedException {
+    var started = new CountDownLatch(1);
+    var end = new CountDownLatch(1);
+    when(orchestrator.review(any()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              end.await();
+              return Reviews.posted(invocation);
+            });
+    dispatcher.dispatchRerun(rerun(1).toBuilder().manualTrigger(ofACommand).build());
+    assertTrue(started.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+
+    dispatcher.ruleOut(SCOPE, 1, ReviewSkipReason.PAUSED, DETAIL);
+    dispatcher.ruleOut(SCOPE, 1, ReviewSkipReason.PULL_REQUEST_CLOSED, DETAIL);
+
+    end.countDown();
+    awaitIdle();
+    verifyNoInteractions(skips);
   }
 
   @Test
