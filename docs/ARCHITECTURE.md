@@ -483,9 +483,16 @@ again.
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file), or one finding citing the other's
-   `file:line` and code. Two titles that name different identifiers, or different defect classes
-   (a race and an off-by-one), are never the same defect. The summary's "Same issue as" note on a
-   double-check item uses the same test.
+   `file:line` and code under a title that shares more with it than one key's own words. In those
+   two cases a word that says where the key appears ("documented", "docs", "parsed", "read") counts
+   only when both titles deny it ("is not documented", "has no docs"); findings that do not read as
+   English are compared on all the words of their titles. So a gap that one title puts another way ("README
+   does not mention KEY" beside "KEY is not documented") is listed twice, and two gaps in one place
+   ("has no unit in the docs", "has no default in the docs") are still taken for one. Two titles
+   that name different identifiers, or different defect classes (a race and an off-by-one), are
+   never the same defect. The summary's "Same issue as" note on a double-check item uses the same
+   test, and so does the check whether a finding carried over from a superseded run was raised
+   again.
 6. The approval backstop replays every earlier round, oldest first. It keeps open each finding that
    no round closed and the model did not report on, as long as its code is still in the diff.
    Each open finding is one entry: it is listed, counted and closed on its own, and nothing is
