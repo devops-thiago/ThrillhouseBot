@@ -636,6 +636,25 @@ class DuplicateOfClosedFindingTest {
     assertCountsBesideOther(raises(PAGES), PAGES);
   }
 
+  /** One item reported both defects, and a thread for each replaced it: they are siblings too. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anAnswerToOneThreadSettlesNothingForTheOtherThatReplacedTheSameItem(boolean theOther) {
+    showThePages();
+    var rows = ROWS.toBuilder().confidence("high").build();
+    var pages = PAGES.toBuilder().confidence("high").build();
+    raises(BOTH.toBuilder().confidence("low").build());
+    raises(rows, pages);
+    raises(OTHER);
+    say("declined", theOther ? rows : pages);
+    pr.push(pages.file());
+    modelReports("resolved", pages);
+
+    var again = raises(pages);
+
+    assertEquals(theOther ? 1 : 0, again.findings().size());
+  }
+
   /** The thread replaced only the answered item; the one raised was never seen before. */
   @Test
   void anItemRaisedForTheFirstTimeIsNotSettledByTheAnswerToWhatItsThreadReplaced() {

@@ -4992,7 +4992,7 @@ public class FollowUpAnalyzer {
       BackstopInputs in) {
     var replaces = replacement(in);
     var facts = factsIn(chrono, in);
-    var onward = onwardFrom(List.of(prior), storedFindings(prior, chrono), replaces);
+    var onward = onwardFrom(prior, storedFindings(prior, chrono), replaces);
     return onward.stream()
         .filter(copy -> copy.equals(replay.open().get(findingKey(copy.finding()))))
         .filter(copy -> onward.stream().noneMatch(later -> replaces.test(later, copy)))
@@ -5005,8 +5005,9 @@ public class FollowUpAnalyzer {
   /**
    * Whether a maintainer's answer settles the defect of {@code prior}, so {@code raised}, which
    * repeats it, may be left out though nothing counts it (#1890). They answer the copy they have
-   * before them, so an answer ({@link #isAnswered}) is followed along the replacements that join
-   * the copies of one defect ({@link #replacesCopy}), and never past them:
+   * before them, so an answer ({@link #isAnswered}) to what {@code prior} replaced, or to what
+   * replaced it, counts for it ({@link #replacesCopy}), and one to any other finding does not, such
+   * as another item its thread replaced, or another thread that replaced its item:
    *
    * <ul>
    *   <li>an answer to a copy covers everything it replaced, through any number of rounds: a thread
@@ -5025,8 +5026,9 @@ public class FollowUpAnalyzer {
     var replaces = replacement(in);
     var facts = factsIn(chrono, in);
     var stored = storedFindings(prior, chrono);
-    var before = backFrom(prior, stored, replaces);
-    var copies = onwardFrom(before, stored, replaces);
+    var line = new HashSet<>(backFrom(prior, stored, replaces));
+    line.addAll(onwardFrom(prior, stored, replaces));
+    var copies = stored.stream().filter(line::contains).toList();
     var settled = new HashSet<OpenFinding>();
     for (var copy : copies.reversed()) {
       if (isAnswered(copy, facts.apply(copy), List.of(raised, prior.finding()), chrono, in)
@@ -5082,14 +5084,15 @@ public class FollowUpAnalyzer {
     return stored;
   }
 
-  /** {@code from} and the findings of {@code stored} that replaced one of them, oldest first. */
+  /**
+   * {@code from} and the findings of {@code stored} that replaced it, through any number of rounds,
+   * oldest first.
+   */
   private static List<OpenFinding> onwardFrom(
-      List<OpenFinding> from,
-      List<OpenFinding> stored,
-      BiPredicate<OpenFinding, OpenFinding> replaces) {
+      OpenFinding from, List<OpenFinding> stored, BiPredicate<OpenFinding, OpenFinding> replaces) {
     var onward = new ArrayList<OpenFinding>();
     for (var later : stored) {
-      if (from.contains(later) || onward.stream().anyMatch(copy -> replaces.test(later, copy))) {
+      if (from.equals(later) || onward.stream().anyMatch(copy -> replaces.test(later, copy))) {
         onward.add(later);
       }
     }

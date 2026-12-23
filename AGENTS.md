@@ -418,11 +418,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   replaced it was closed for its fix is posted and counted, and one raised again while that thread
   is open is dropped and counted once. So is a finding this very round closes: reported `resolved`
   by the model (an older round's by its key), its suggested fix landed, or the stand-in rule. An
-  answer is followed along the replacements that join the copies of one defect, never to a sibling:
-  `sameDefect` is not transitive, so one thread can report two defects and replace an item for
-  each. An answer to a copy covers everything it replaced; an answer to an item covers the copy
-  that replaced it only when every item that copy replaced, and that the repeat is the defect of,
-  is covered. A finding raised again under its own file, line and title is asked about as that
+  answer counts for a finding when it was given to it, to what it replaced or to what replaced it,
+  never to a sibling (another item its thread replaced, another thread that replaced its item):
+  `sameDefect` is not transitive, so one finding can report two defects and stand on both lines. An
+  answer to a copy covers everything it replaced; an answer to an item covers the copy that
+  replaced it only when every item that copy replaced, and that the repeat is the defect of, is
+  covered. A finding raised again under its own file, line and title is asked about as that
   finding; any other needs an answer to each finding it repeats (`settledRepeat`). A decline
   (`isDeclined`) holds whatever is pushed: a `declined` directive on the conversation or on the
   copy's own thread, or a stored `justified`, even when a later round stored `superseded` or
