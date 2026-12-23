@@ -35,6 +35,7 @@ const SIDEBAR = [
   { label: "Configuration reference", slug: "configuration-reference" },
   { label: "AI providers", slug: "providers" },
   { label: "Operations", slug: "operations" },
+  { label: "Upgrading", slug: "upgrading" },
   { label: "Architecture", slug: "architecture" },
   { label: "Versioning and support", slug: "versioning" },
   { label: "Finding feedback", slug: "feedback" },

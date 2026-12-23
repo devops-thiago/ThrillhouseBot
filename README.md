@@ -2753,9 +2753,11 @@ release.
 
 ## Upgrading
 
-Only the latest release receives fixes, including security fixes. To upgrade,
-read the release's section in [CHANGELOG.md](CHANGELOG.md), then point your
-deployment at the new image tag and restart it:
+Only the latest release receives fixes, including security fixes.
+[docs/UPGRADING.md](docs/UPGRADING.md) is the guide for an existing installation:
+the versions you can start from, the settings and App permissions each release
+needs, what happens to the database, and how to go back. Follow it before you
+point your deployment at the new image tag and restart it:
 
 ```bash
 docker compose pull && docker compose up -d

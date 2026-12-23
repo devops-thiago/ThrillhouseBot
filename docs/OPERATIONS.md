@@ -343,9 +343,13 @@ the restore:
 
 ```bash
 docker compose stop thrillhousebot
-docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse --clean --if-exists < thrillhouse-2026-10-18.dump
+docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse --clean --if-exists --single-transaction < thrillhouse-2026-10-18.dump
 docker compose start thrillhousebot
 ```
+
+Keep `--single-transaction`: with it, a restore that fails, for example on a
+truncated file, leaves the database as it was. Without it, the tables are already
+emptied by then.
 
 Use your `DB_USER` in place of `thrillhouse` after `-U` if you changed it.
 
@@ -354,7 +358,10 @@ Use your `DB_USER` in place of `thrillhouse` after `-U` if you changed it.
 Schema changes ship as Flyway migrations, which run on startup in order and
 are recorded in the `flyway_schema_history` table. Hibernate then checks that
 the schema matches what the release expects, and the start fails with a
-`Schema-validation` error if it does not.
+`Schema validation` error if it does not. The settings are checked last, so a
+start refused over a missing setting may already have migrated the database.
+[Upgrading](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md)
+lists the settings, App permissions and migrations of each version.
 
 A database created before v0.9.0 has the tables but no history table. On its
 first start Flyway records it as version 1, the v0.8.0 schema
@@ -371,7 +378,9 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
-From the release after v0.10.0 the first start runs one more migration. V6 creates the
+From the release after v0.10.0 the first start runs two more migrations. V7 adds
+the `failurecategory` and `degradedreasons` columns to `reviewsession`, which are
+empty on rows written before it. V6 creates the
 `dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
 hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
 and are shared by every replica on the database. From this version the bot
@@ -405,17 +414,23 @@ written and the next start tries again.
 
 To upgrade:
 
-1. Read the release's section in
+1. Read what changes for an existing installation, in
+   [Upgrading](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md)
+   or the release's section in
    [CHANGELOG.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/CHANGELOG.md),
-   and those of any release you skip. Each starts with what changes for an
-   existing installation.
+   for the release and any you skip. Add the new settings first.
 2. Back up the database as above.
 3. Set `IMAGE_TAG` in `.env` to the new release, if you pin one, and run
    `docker compose pull && docker compose up -d`.
 4. Check the log for the `started in` line and `/q/health/ready` for `UP`.
 
 There is no command to roll a schema change back. To go back to the previous
-release, stop the bot, restore the backup taken before the upgrade, set
-`IMAGE_TAG` to the previous release and start it again. Running an older release
-against a database a newer one has updated is not supported.
+release, stop the bot, restore the backup taken before the upgrade into a new
+database, set `IMAGE_TAG` to the previous release and start it again. The restore
+command under [Backups](#backups) is not enough here: it keeps the tables the
+newer release added, and the next upgrade then fails to create them. The commands
+are in
+[Go back to the previous release](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md#go-back-to-the-previous-release).
+Releases from v0.9.0 on do not start on a database a newer one has migrated.
+v0.8.0 does start, and changes the schema and rows, so never run it on one.
 <!-- docs:operations:end -->
