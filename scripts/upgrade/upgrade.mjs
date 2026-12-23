@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { BASELINES, NODE_IMAGE, POSTGRES_IMAGE } from './baselines.mjs';
 import { historyProblems, keptProblems, newestMigration, oldSettingsProblems, rowProblems, unseeded, withGeneratedKeys } from './checks.mjs';
+import { request } from './request.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrations = join(here, '..', '..', 'src/main/resources/db/migration');
@@ -162,8 +163,8 @@ class Installation {
   async ready(container) {
     const address = `http://${docker(['port', container, '8080/tcp']).split('\n')[0].trim()}`;
     await this.until(`${container} to become ready`, container, async () => {
-      const answer = await fetch(`${address}/q/health/ready`).catch(() => null);
-      return answer?.status === 200 && (await answer.json()).status === 'UP';
+      const answer = await request(`${address}/q/health/ready`).catch(() => null);
+      return answer?.status === 200 && JSON.parse(answer.body).status === 'UP';
     });
     return address;
   }
@@ -241,16 +242,16 @@ const cookieOf = (response, name) => response.headers.getSetCookie().map((cookie
 
 /** Signs in to the dashboard and returns a reader of its API. */
 async function signIn(address) {
-  const login = await fetch(`${address}/api/auth/login`, { redirect: 'manual' });
+  const login = await request(`${address}/api/auth/login`, { redirect: 'manual' });
   const state = new URL(login.headers.get('location')).searchParams.get('state');
-  const callback = await fetch(`${address}/api/auth/callback?code=upgrade&state=${encodeURIComponent(state)}`,
+  const callback = await request(`${address}/api/auth/callback?code=upgrade&state=${encodeURIComponent(state)}`,
     { redirect: 'manual', headers: { cookie: cookieOf(login, 'thrillhouse_oauth_state') } });
   const cookie = cookieOf(callback, 'thrillhouse_session');
-  if (!cookie) throw new UpgradeError(`the dashboard sign-in answered ${callback.status}: ${await callback.text()}`);
+  if (!cookie) throw new UpgradeError(`the dashboard sign-in answered ${callback.status}: ${callback.body}`);
   return async (path) => {
-    const response = await fetch(`${address}/api/dashboard/${path}`, { headers: { cookie } });
-    if (response.status !== 200) throw new UpgradeError(`GET /api/dashboard/${path} answered ${response.status}: ${await response.text()}`);
-    return response.json();
+    const response = await request(`${address}/api/dashboard/${path}`, { headers: { cookie } });
+    if (response.status !== 200) throw new UpgradeError(`GET /api/dashboard/${path} answered ${response.status}: ${response.body}`);
+    return JSON.parse(response.body);
   };
 }
 
@@ -301,7 +302,7 @@ async function deliver(address, secret, action, number, delivery = randomUUID())
     action, number, repository: REPOSITORY, installation: INSTALLATION, sender: REPOSITORY.owner,
     pull_request: { number, title: 'Upgrade test', body: '', draft: false, labels: [], state: action === 'closed' ? 'closed' : 'open', user: REPOSITORY.owner, head: commit('c'), base: commit('d') },
   });
-  const response = await fetch(`${address}/api/webhook`, {
+  const response = await request(`${address}/api/webhook`, {
     method: 'POST',
     body,
     headers: {
