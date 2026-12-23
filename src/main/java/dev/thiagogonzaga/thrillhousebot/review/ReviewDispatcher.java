@@ -314,12 +314,12 @@ public final class ReviewDispatcher {
 
   /**
    * Rules out the review a limit held back for the pull request, wherever it is, for an event that
-   * records a skip of its own (a pause, a trigger filter, a head the window already covers). Like
-   * {@link #ruleOut(RepoScope, int, ReviewSkipReason, String)}, and nothing is recorded for the
-   * review that is dropped: the event's skip stands for it.
+   * recorded a skip of its own for {@code reason} (a pause, a trigger filter). Like {@link
+   * #ruleOut(RepoScope, int, ReviewSkipReason, String)}, and nothing is recorded for the review
+   * that is dropped: the event's skip stands for it.
    */
-  public void ruleOut(RepoScope scope, int prNumber) {
-    dropUnstarted(scope, prNumber, null);
+  public void ruleOut(RepoScope scope, int prNumber, ReviewSkipReason reason) {
+    dropUnstarted(scope, prNumber, reason);
   }
 
   /**
@@ -1581,8 +1581,7 @@ public final class ReviewDispatcher {
     /**
      * Rules out the re-run that has not started, when it is of the pull request {@code prNumber} of
      * {@code scope}. The re-run of a command is stopped only by what stops a command, a pause or a
-     * closed pull request: the filters never applied to it. {@code reason} is {@code null} for an
-     * event that recorded the skip itself.
+     * closed pull request: the filters never applied to it.
      *
      * @return the re-run when this call stopped it
      */

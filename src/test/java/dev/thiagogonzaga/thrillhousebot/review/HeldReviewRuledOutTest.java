@@ -119,7 +119,7 @@ class HeldReviewRuledOutTest {
       @Override
       void happens(HeldReviewRuledOutTest test) {
         test.theEventRecords(ReviewSkipReason.PAUSED);
-        test.dispatcher.ruleOut(SCOPE, 2);
+        test.dispatcher.ruleOut(SCOPE, 2, ReviewSkipReason.PAUSED);
       }
     },
     /** A {@code /pause} comment: the command hands the skip over. */
@@ -134,7 +134,7 @@ class HeldReviewRuledOutTest {
       @Override
       void happens(HeldReviewRuledOutTest test) {
         test.theEventRecords(ReviewSkipReason.EXCLUDED_LABEL);
-        test.dispatcher.ruleOut(SCOPE, 2);
+        test.dispatcher.ruleOut(SCOPE, 2, ReviewSkipReason.EXCLUDED_LABEL);
       }
     },
     /**
@@ -556,7 +556,7 @@ class HeldReviewRuledOutTest {
     var held = aHeldReviewWaitsForTheSlot(true);
 
     dispatcher.onClosure(new PullRequestClosure(SCOPE, 3, true));
-    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID + 1), 2);
+    dispatcher.ruleOut(new RepoScope(1L, TestScopes.REPOSITORY_ID + 1), 2, ReviewSkipReason.PAUSED);
     dispatcher.ruleOut(
         new RepoScope(2L, TestScopes.REPOSITORY_ID), 2, ReviewSkipReason.PAUSED, "paused");
     finish.countDown();

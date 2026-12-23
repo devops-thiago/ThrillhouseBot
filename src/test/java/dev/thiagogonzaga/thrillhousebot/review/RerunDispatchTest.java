@@ -309,6 +309,31 @@ class RerunDispatchTest {
     verify(orchestrator, never()).review(any());
   }
 
+  /** The event a paused pull request gets after a {@code /pause} that could not stop the re-run. */
+  @Test
+  void anEventOnAPausedPullRequestStopsTheRerunOfACommand() throws InterruptedException {
+    var withdrawing = new CountDownLatch(1);
+    var end = new CountDownLatch(1);
+    doAnswer(
+            _ -> {
+              withdrawing.countDown();
+              end.await();
+              return null;
+            })
+        .when(approvals)
+        .withdraw(any());
+    dispatcher.dispatchApprovalWithdrawal(new ApprovalOnPush.Push("owner", "repo", 1, "sha", 1L));
+    assertTrue(withdrawing.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+    dispatcher.dispatchRerun(rerun(1).toBuilder().manualTrigger(true).build());
+
+    dispatcher.ruleOut(SCOPE, 1, ReviewSkipReason.PAUSED);
+
+    end.countDown();
+    awaitIdle();
+    verify(orchestrator, never()).review(any());
+    verifyNoInteractions(skips);
+  }
+
   @Test
   void aRerunReplacedByAnEventIsNoLongerOneToStop() {
     var state = new PerPrState();
