@@ -940,6 +940,9 @@ public interface GitHubReviewClient {
    * original diff ({@code null} when GitHub gives none, as for a file-level comment or an outdated
    * line). The in-thread clear directive compares a {@code path:line} it names against them
    * (#1066).
+   *
+   * <p>{@code createdAt} is when GitHub says the comment was posted. It tells a thread opened
+   * before a round closed its finding from one opened since (#1437); {@code null} orders nothing.
    */
   record PullRequestComment(
       long id,
@@ -963,10 +966,10 @@ public interface GitHubReviewClient {
     /**
      * Starts a comment with the id GitHub gave it and nothing else known: a thread's root comment
      * ({@code inReplyToId} unset), with no path, no text, no author, no author association, no line
-     * on either diff, no original commit and no time. The path and the text are adjacent strings,
-     * and the two lines adjacent {@code Integer}s, so each is set by name. A comment with no author
-     * association is read as not write-capable, the safe direction: it must not clear a hold or
-     * overrule a finding. The component names are GitHub's field names.
+     * on either diff, no original commit and no creation time. The path and the text are adjacent
+     * strings, and the two lines adjacent {@code Integer}s, so each is set by name. A comment with
+     * no author association is read as not write-capable, the safe direction: it must not clear a
+     * hold or overrule a finding. The component names are GitHub's field names.
      */
     public static Builder builder(long id) {
       return new Builder(id);

@@ -1425,9 +1425,11 @@ class ReviewPublisherTest {
     publisher.resolveAddressedThreads(
         "auth",
         req,
-        List.of(THREADLESS_PREVIOUS),
-        otherThread,
-        RESOLVED_FOLLOW_UP.previousStatuses());
+        new AddressedThreads.Closes(
+            List.of(THREADLESS_PREVIOUS),
+            new InlineComments(otherThread, true),
+            RESOLVED_FOLLOW_UP.previousStatuses(),
+            List.of()));
     publisher.postReview(
         ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
             .auth("auth")
@@ -2108,5 +2110,35 @@ class ReviewPublisherTest {
         ReadBackMarkers.markedAsStatus(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE.strip()), body);
     // The bot's own sentence about its verdict is never offered back to the model as a finding.
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  /** A hold that only a push ends says so, and sends no one to a thread that is not there. */
+  @Test
+  void aRoundHeldUntilAPushSaysSoInTheReviewBody() {
+    var held =
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(null, true, ReviewResult.CheckRunSettings.DEFAULT, true))
+            .summaryMarkdown("summary")
+            .build();
+
+    post("sha2", held.toBuilder().verdict(commented(held)).build(), List.of());
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    var body = posted.getValue().body();
+    assertTrue(body.contains("until a new commit is pushed"), body);
+    assertFalse(body.contains("for this round"), body);
+    assertFalse(body.contains("thread"), body);
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  /** {@code round}'s verdict as a comment; the one worked out from its risk keeps the hold. */
+  private static ReviewResult.Verdict commented(ReviewResult round) {
+    var verdict = round.verdict();
+    assertTrue(verdict.heldUntilPush());
+    return new ReviewResult.Verdict(
+        ReviewState.COMMENT, true, verdict.checkRunSettings(), verdict.heldUntilPush());
   }
 }

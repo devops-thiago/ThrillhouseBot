@@ -83,8 +83,10 @@ notes in the changelog say what else changed.
   post them again.
 - Migrations: V6 adds the `dashboard_session` and `dashboard_socket_ticket`
   tables, V7 adds the `failurecategory` and `degradedreasons` columns to
-  `reviewsession`, and V8 adds its `startedby` column. The columns are empty on
-  older rows.
+  `reviewsession`, V8 adds its `startedby` column, and V9 adds the `statusround`
+  column to `finding_state`. The new columns are empty on older rows. A finding an
+  earlier version closed and left open in `finding_state` is counted again on its
+  open pull request until a review closes it.
 
 ### v0.10.0
 
