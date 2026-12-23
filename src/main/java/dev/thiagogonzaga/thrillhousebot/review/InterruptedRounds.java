@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions.Interrupte
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewStart;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
@@ -31,6 +32,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -44,8 +46,10 @@ import tools.jackson.databind.ObjectMapper;
  * reached the pull request. Here they may have, and a later review that does not know them could
  * approve over their open threads. So before a review loads its context, {@link #settle} asks
  * GitHub what the pull request's interrupted reviews left there. The bot's own review of that head,
- * or its own comments carrying the findings' keys, are the evidence; the stored result alone is
- * not. What is found there is recorded, and the review then reads it as an earlier round.
+ * or its own comments carrying the findings' keys, are the evidence, and only when they were posted
+ * while the interrupted review ran: a finding raised again has the key, and the closed thread, of
+ * the round that raised it before. The stored result alone is no evidence. What is found is
+ * recorded, and the review then reads it as an earlier round.
  */
 @ApplicationScoped
 public class InterruptedRounds {
@@ -54,10 +58,14 @@ public class InterruptedRounds {
   private static final String PENDING = "PENDING";
   private static final String COMMENTED = "COMMENTED";
 
+  /** {@link Posted#verdict} of a review whose body is on the pull request as a comment. */
+  static final String REFUSED = "REFUSED";
+
   private final ReviewSessionPersistence persistence;
   private final InterruptedSessions sessions;
   private final ReviewListing reviews;
   private final GitHubReviewClient reviewClient;
+  private final GitHubCommentClient commentClient;
   private final BotIdentity botIdentity;
   private final ObjectMapper mapper;
 
@@ -67,12 +75,14 @@ public class InterruptedRounds {
       InterruptedSessions sessions,
       ReviewListing reviews,
       @RestClient GitHubReviewClient reviewClient,
+      @RestClient GitHubCommentClient commentClient,
       BotIdentity botIdentity,
       ObjectMapper mapper) {
     this.persistence = persistence;
     this.sessions = sessions;
     this.reviews = reviews;
     this.reviewClient = reviewClient;
+    this.commentClient = commentClient;
     this.botIdentity = botIdentity;
     this.mapper = mapper;
   }
@@ -116,8 +126,9 @@ public class InterruptedRounds {
    * What an interrupted review left on the pull request.
    *
    * @param verdict the state GitHub shows for its review ({@code APPROVED}, {@code
-   *     CHANGES_REQUESTED}, {@code COMMENTED} or {@code DISMISSED}), or {@code null} when it posted
-   *     none
+   *     CHANGES_REQUESTED}, {@code COMMENTED} or {@code DISMISSED}), {@link
+   *     InterruptedRounds#REFUSED} for a review GitHub refused and the bot posted as a comment, or
+   *     {@code null} when it posted none
    */
   record Posted(String verdict) {
     boolean hasVerdict() {
@@ -128,7 +139,8 @@ public class InterruptedRounds {
   /** What GitHub lists of the bot's output on a pull request. */
   private record OnGitHub(
       List<GitHubReviewClient.ReviewResponse> reviews,
-      List<GitHubReviewClient.PullRequestComment> comments) {}
+      List<GitHubReviewClient.PullRequestComment> threads,
+      List<GitHubCommentClient.IssueComment> conversation) {}
 
   /**
    * Settles the pull request's interrupted reviews before {@code request} reads the earlier rounds.
@@ -162,7 +174,8 @@ public class InterruptedRounds {
   private OnGitHub read(String auth, String owner, String repo, int prNumber) {
     return new OnGitHub(
         reviews.list(auth, owner, repo, prNumber),
-        reviewClient.listPullRequestComments(auth, ACCEPT, owner, repo, prNumber));
+        reviewClient.listPullRequestComments(auth, ACCEPT, owner, repo, prNumber),
+        commentClient.listComments(auth, ACCEPT, owner, repo, prNumber));
   }
 
   private Posted settle(Interrupted session, OnGitHub onGitHub) {
@@ -175,10 +188,14 @@ public class InterruptedRounds {
           Optional.ofNullable(session.aiResponseJson()).orElse(SummaryCall.RESULT_NOT_STORED));
       return new Posted(verdict.get());
     }
-    var threaded =
-        findingsOf(session).stream()
-            .filter(finding -> hasThread(finding, onGitHub.comments()))
+    var during = whileItRan(session);
+    var opened =
+        onGitHub.threads().stream()
+            .filter(thread -> session.commitSha().equalsIgnoreCase(thread.originalCommitId()))
+            .filter(thread -> during.test(thread.createdAt()))
             .toList();
+    var threaded =
+        findingsOf(session).stream().filter(finding -> hasThread(finding, opened)).toList();
     if (!threaded.isEmpty()) {
       // Only the findings that got their thread: the others are raised again, and so are this
       // round's judgments of earlier findings, which nobody has read.
@@ -188,11 +205,48 @@ public class InterruptedRounds {
   }
 
   private Optional<String> verdictOf(Interrupted session, OnGitHub onGitHub) {
+    var during = whileItRan(session);
+    var reviewed =
+        onGitHub.reviews().stream()
+            .filter(review -> isVerdictOn(session.commitSha(), review))
+            .filter(review -> during.test(review.submittedAt()))
+            .reduce((_, newer) -> newer)
+            .map(GitHubReviewClient.ReviewResponse::state);
+    return reviewed.isPresent()
+            || onGitHub.conversation().stream()
+                .noneMatch(comment -> isRefusedReview(comment) && during.test(comment.createdAt()))
+        ? reviewed
+        : Optional.of(REFUSED);
+  }
+
+  /** Whether a time GitHub gives lies between the start of {@code session} and the next one's. */
+  private Predicate<String> whileItRan(Interrupted session) {
+    // GitHub gives whole seconds.
+    var from = session.startedAt().truncatedTo(ChronoUnit.SECONDS);
     var until = sessions.nextStart(session).orElse(Instant.MAX);
-    return onGitHub.reviews().stream()
-        .filter(review -> isVerdictOf(session, until, review))
-        .reduce((_, newer) -> newer)
-        .map(GitHubReviewClient.ReviewResponse::state);
+    return time -> {
+      if (time == null) {
+        return false;
+      }
+      try {
+        var at = Instant.parse(time);
+        return !at.isBefore(from) && !at.isAfter(until);
+      } catch (DateTimeParseException _) {
+        return false;
+      }
+    };
+  }
+
+  /**
+   * Whether {@code comment} is a review body the bot posted as a comment because GitHub refused the
+   * review. Only the bot's own comments count, so nobody else can write one. One that opens with a
+   * notice of an earlier lost reply is not recognised.
+   */
+  private boolean isRefusedReview(GitHubCommentClient.IssueComment comment) {
+    return comment.user() != null
+        && botIdentity.matches(comment.user().login())
+        && comment.body() != null
+        && OutdatedOutputHider.isRefusedReview(comment.body(), botIdentity);
   }
 
   private void keep(Interrupted session, String result) {
@@ -204,31 +258,16 @@ public class InterruptedRounds {
   }
 
   /**
-   * Whether {@code review} is the one the interrupted review posted: the bot's, on its head,
-   * submitted while it ran. GitHub wraps each inline comment and each reply in a review of its own,
-   * {@code COMMENTED} with no body, which is no verdict.
+   * Whether {@code review} is a verdict of the bot's on {@code head}. GitHub wraps each inline
+   * comment and each reply in a review of its own, {@code COMMENTED} with no body, which is none.
    */
-  private boolean isVerdictOf(
-      Interrupted session, Instant until, GitHubReviewClient.ReviewResponse review) {
+  private boolean isVerdictOn(String head, GitHubReviewClient.ReviewResponse review) {
     return review.user() != null
         && botIdentity.matches(review.user().login())
         && !PENDING.equals(review.state())
-        && session.commitSha().equalsIgnoreCase(review.commitId())
-        && !(COMMENTED.equals(review.state()) && (review.body() == null || review.body().isBlank()))
-        && submittedBetween(session.startedAt(), until, review.submittedAt());
-  }
-
-  private static boolean submittedBetween(Instant from, Instant until, String submittedAt) {
-    if (submittedAt == null) {
-      return false;
-    }
-    try {
-      var at = Instant.parse(submittedAt);
-      // GitHub gives whole seconds.
-      return !at.isBefore(from.truncatedTo(ChronoUnit.SECONDS)) && !at.isAfter(until);
-    } catch (DateTimeParseException _) {
-      return false;
-    }
+        && head.equalsIgnoreCase(review.commitId())
+        && !(COMMENTED.equals(review.state())
+            && (review.body() == null || review.body().isBlank()));
   }
 
   private boolean hasThread(

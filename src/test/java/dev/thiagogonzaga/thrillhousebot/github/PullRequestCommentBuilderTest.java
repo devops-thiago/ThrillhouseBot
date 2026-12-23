@@ -29,12 +29,22 @@ class PullRequestCommentBuilderTest {
   private static final String GITHUB_ANSWER =
       """
       {"id":12,"in_reply_to_id":10,"path":"src/A.java","body":"Why?","user":{"login":"octocat"},\
-      "author_association":"MEMBER","line":7,"original_line":5,"original_commit_id":"abc123"}""";
+      "author_association":"MEMBER","line":7,"original_line":5,"original_commit_id":"abc123",\
+      "created_at":"2026-12-22T10:00:00Z"}""";
 
   /** A comment with every component away from the value the builder starts it at. */
   private static PullRequestComment full() {
     return new PullRequestComment(
-        12L, 10L, "src/A.java", "Why?", new User("octocat"), "MEMBER", 7, 5, "abc123");
+        12L,
+        10L,
+        "src/A.java",
+        "Why?",
+        new User("octocat"),
+        "MEMBER",
+        7,
+        5,
+        "abc123",
+        "2026-12-22T10:00:00Z");
   }
 
   @Test
@@ -42,7 +52,7 @@ class PullRequestCommentBuilderTest {
     var built = PullRequestComment.builder(12L).build();
 
     assertEquals(
-        new PullRequestComment(12L, null, null, null, null, null, null, null, null), built);
+        new PullRequestComment(12L, null, null, null, null, null, null, null, null, null), built);
   }
 
   @Test
@@ -57,6 +67,7 @@ class PullRequestCommentBuilderTest {
             .line(7)
             .originalLine(5)
             .originalCommitId("abc123")
+            .createdAt("2026-12-22T10:00:00Z")
             .build();
 
     assertEquals(full(), built);

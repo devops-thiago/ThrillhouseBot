@@ -86,7 +86,6 @@ public class ReviewOrchestrator {
 
   private final FindingStates findingStates;
   private final OutdatedOutputHider outdatedOutput;
-  private final InterruptedRounds interruptedRounds;
 
   /**
    * Parameter object for the {@link #review(ReviewRequest)} method.
@@ -316,10 +315,8 @@ public class ReviewOrchestrator {
       TicketContextResolver ticketContext,
       ReviewLearnings learnings,
       FindingStates findingStates,
-      OutdatedOutputHider outdatedOutput,
-      InterruptedRounds interruptedRounds) {
+      OutdatedOutputHider outdatedOutput) {
     this.outdatedOutput = outdatedOutput;
-    this.interruptedRounds = interruptedRounds;
     this.config = config;
     this.authClient = authClient;
     this.broadcaster = broadcaster;
@@ -415,7 +412,7 @@ public class ReviewOrchestrator {
             request.prNumber(),
             request.prTitle(),
             request.commitSha());
-    if (!interruptedRounds.open(session, request)) {
+    if (!standDown.mayStart(session, request)) {
       return Optional.empty();
     }
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(session));
@@ -440,7 +437,7 @@ public class ReviewOrchestrator {
           checkRunManager.createCheckRun(
               auth, req.owner(), req.repo(), req.commitSha(), sessionUrl(session));
       // #1879: what a review a restart interrupted had posted, before the earlier rounds are read.
-      interruptedRounds.settle(auth, req);
+      standDown.settleInterrupted(auth, req);
       final var ciReq = req;
       // With the CI-failure context (#59) or the static-analysis context (#34) on, the early CI
       // reading feeds the prompt, so it starts alongside the context load and is joined before the
@@ -571,7 +568,7 @@ public class ReviewOrchestrator {
       broadcastPhase(session, SessionEventBroadcaster.SessionEvent.Phase.PUBLISH);
       // #1879: stored before anything of it is posted, for the next review should this one stop.
       findingPipeline.persistAiResponse(session, result.recordedResponse(aiResponse));
-      interruptedRounds.storeResult(session);
+      standDown.keepResult(session);
       // #1319: a round that raised nothing new and moved no stored status re-posts neither the
       // summary nor the delta; the summary may still be edited in place, which notifies nobody.
       var findingRound = findingStates.prepare(req, ctx, result);
@@ -1101,6 +1098,7 @@ public class ReviewOrchestrator {
   void handleReviewFailure(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
     Log.errorf(e, "Review failed for %s/%s #%d", req.owner(), req.repo(), req.prNumber());
+    var category = FailureCategory.of(e);
     var truncation = AiResponseTruncatedException.findIn(e);
     var contextWindow = AiContextWindowExceededException.findIn(e);
 
@@ -1145,11 +1143,14 @@ public class ReviewOrchestrator {
     } else if (contextWindow.isPresent()) {
       reviewPublisher.postContextWindowFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
     } else {
-      reviewPublisher.postFailureNotice(
-          auth, req.owner(), req.repo(), req.prNumber(), ReviewPostException.threadsLeftIn(e));
+      // #1879: the next review reads what an interrupted one posted, so none of it is left by hand.
+      var threadsLeft =
+          category == FailureCategory.INTERRUPTED_SHUTDOWN
+              ? 0
+              : ReviewPostException.threadsLeftIn(e);
+      reviewPublisher.postFailureNotice(auth, req.owner(), req.repo(), req.prNumber(), threadsLeft);
     }
 
-    var category = FailureCategory.of(e);
     try {
       applyReviewFailure(session, category, failureReason(e));
     } catch (RuntimeException persistenceError) {

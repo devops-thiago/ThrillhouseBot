@@ -2748,14 +2748,22 @@ own session row, written before it does any work: `InterruptedSessions.claim` de
 re-run is only planned: a GitHub outage would use it up, and a review waiting for a slot would lose
 it to the next restart. `startedby` (`ReviewStart`, V8: `event`, `command`, `restart`) keeps a re-run
 from being run again and a command's re-run bypassing the filters; `ReviewRequest.rerunOf` carries
-the interrupted id there, through `DeferredReviews` too. The bounds (24 hours, 20 a start, 2 seconds
+the interrupted id there, through `DeferredReviews` too. `ReviewDispatcher.ruleOut` stops a re-run
+that has not started (`PerPrState.rerunUnstarted`), one of a command only for a pause or a closure.
+The orchestrator reaches all of this through `ReviewStandDown`, not through a field of its own: it
+is at Sonar's limit of dependencies. A leftover check run ends as a success only when it links to
+the session whose approval was posted (`LeftOverCheckRuns`): another pull request can have the same
+head. The bounds (24 hours, 20 a start, 2 seconds
 apart) are constants. The start must stay free of GitHub calls and of the wait for them.
 **A review writes its result to its row before its first post** (`InterruptedRounds.storeResult`),
 and every review settles the interrupted ones before it (`InterruptedRounds.settle`) before
 `ReviewContextLoader` reads the earlier rounds. The stored result alone proves nothing: only the
 bot's own review of that head, submitted while the session ran, or its comments carrying the
-findings' keys, make it an earlier round (`PRIOR_ROUNDS_QUERY`). With no verdict, only the findings
-that have a thread are kept. A read that fails there fails the review: going on could approve over
+findings' keys, on that head and posted while it ran, make it an earlier round
+(`PRIOR_ROUNDS_QUERY`). A key alone proves nothing: a finding raised again has the key of the thread
+an earlier round opened and closed. A verdict GitHub refused is found by the note its comment opens
+with (`OutdatedOutputHider.isRefusedReview`), in the bot's own comments only. With no verdict, only
+the findings that have a thread are kept. A read that fails there fails the review: going on could approve over
 threads it does not know of. Keep a new write to the pull request after `storeResult`.
 
 A `ReviewSession` row's `status` (`completed`, `completed_degraded`, `failed`, `superseded`,

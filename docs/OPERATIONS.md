@@ -316,14 +316,23 @@ many it marked.
 Once it is up, the bot looks at the reviews interrupted either way in the last
 24 hours, the 20 newest at most and one every two seconds, and runs each of
 them again once, as a new session. Neither the start nor the readiness probe
-waits for this. The log names each one: `Running the interrupted review of
-owner/repo #7 again: queued`, or `Not running the interrupted review of
-owner/repo #7 again:` with the reason. A pull request that was closed, paused,
-filtered out or reviewed since is left alone, and so is the re-run of a review
-that is itself interrupted, so a review that takes the bot down with it cannot
-do so more than twice. Run again or not, a check run the interrupted review left
-in progress is concluded: as cancelled, or as the review it had already posted
-says.
+waits for this. The log has one line for each:
+
+| Log line | Meaning |
+|---|---|
+| `Running the interrupted review of owner/repo #7 again: queued` | It runs again. It says `not now` instead when a review of the pull request is already queued or running |
+| `Not running the interrupted review of owner/repo #7 again: …` | It is not needed: the pull request was reviewed since, the review had posted its verdict, it was a re-run already, or the account or repository is no longer this one |
+| `Automatic review skipped [reason=…] for owner/repo #7: …` | The pull request rules it out: `PULL_REQUEST_CLOSED`, `PAUSED`, or the reason of a trigger filter such as `DRAFT`. With `INTERRUPTED_NOT_RERUN`, GitHub could not be read. A `/review` is logged this way too |
+
+A re-run that is itself interrupted is not run again, so a review that takes the
+bot down with it cannot do so more than twice. A pause, a close or a filter that
+arrives while a re-run waits for its turn stops it.
+
+A check run the interrupted review left in progress is concluded: as the review
+it had posted says, or as cancelled. The bot knows its check run by the session
+link on it, so with no `DASHBOARD_URL` it always ends as cancelled, and a
+`/review` replaces it. A check run that cannot be concluded, for example because
+a force-push removed its commit, is logged and stops nothing.
 
 A review that had posted its verdict before the bot stopped is not run again,
 unless commits were pushed while the bot was down. Its session then carries the

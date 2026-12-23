@@ -611,7 +611,7 @@ What the interrupted review had already posted is not posted again. A verdict
 that reached the pull request stands, and nothing is re-run unless commits were
 pushed since. Findings that got their thread are read as an earlier round's, so
 the re-run posts only the rest. A check run left in progress is concluded as
-cancelled, or as the posted review says.
+cancelled, or, when `DASHBOARD_URL` is set, as the posted review says.
 
 If GitHub cannot be read, the bot tries again for about 40 minutes. After that,
 or at once when GitHub refuses, the review is counted as skipped

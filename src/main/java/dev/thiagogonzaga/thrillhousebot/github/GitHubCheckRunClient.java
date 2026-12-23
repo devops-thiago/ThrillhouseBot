@@ -313,7 +313,8 @@ public interface GitHubCheckRunClient {
      * the checked code controls, so every consumer treats it as untrusted. {@code checkSuite} ties
      * a GitHub Actions check run to its workflow run (#1575). {@code startedAt} is GitHub's {@code
      * started_at}, an ISO 8601 instant: when this check run began, which a job that is not run
-     * again keeps while its workflow run is started again (#1578).
+     * again keeps while its workflow run is started again (#1578). {@code detailsUrl} is the page
+     * the app that made the run links it to: a session's, for the bot's own (#1879).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CheckRun(
@@ -324,7 +325,21 @@ public interface GitHubCheckRunClient {
         App app,
         CheckRunOutput output,
         @JsonProperty("check_suite") CheckSuite checkSuite,
-        @JsonProperty("started_at") String startedAt) {
+        @JsonProperty("started_at") String startedAt,
+        @JsonProperty("details_url") String detailsUrl) {
+
+      /** A check run whose details page is not known. */
+      public CheckRun(
+          long id,
+          String name,
+          String status,
+          String conclusion,
+          App app,
+          CheckRunOutput output,
+          CheckSuite checkSuite,
+          String startedAt) {
+        this(id, name, status, conclusion, app, output, checkSuite, startedAt, null);
+      }
 
       /** A check run whose start time is not known. */
       public CheckRun(

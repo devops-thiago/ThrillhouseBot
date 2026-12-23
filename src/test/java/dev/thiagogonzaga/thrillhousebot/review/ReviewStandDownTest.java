@@ -69,7 +69,12 @@ class ReviewStandDownTest {
       new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
   private final ReviewStandDown standDown =
-      new ReviewStandDown(List.of(first, second), skipEmitter, checkRunManager, carryover);
+      new ReviewStandDown(
+          List.of(first, second),
+          skipEmitter,
+          checkRunManager,
+          carryover,
+          mock(InterruptedRounds.class));
 
   @Test
   void theFirstGuardThatStandsTheRunDownWinsAndLaterOnesAreNotAsked() {
@@ -250,7 +255,14 @@ class ReviewStandDownTest {
     when(headMoved.check(run)).thenReturn(Optional.of(SUPERSEDED));
     when(labelGate.check(run)).thenReturn(Optional.of(LABEL_GATED));
 
-    var wired = new ReviewStandDown(headMoved, labelGate, skipEmitter, checkRunManager, carryover);
+    var wired =
+        new ReviewStandDown(
+            headMoved,
+            labelGate,
+            skipEmitter,
+            checkRunManager,
+            carryover,
+            mock(InterruptedRounds.class));
 
     assertSame(SUPERSEDED, wired.beforeFirstWrite(run).orElseThrow());
     verify(labelGate, never()).check(any());

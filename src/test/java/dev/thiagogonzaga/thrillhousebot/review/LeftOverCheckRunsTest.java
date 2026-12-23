@@ -15,12 +15,14 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -34,12 +36,15 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsRes
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun.App;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.UpdateCheckRunRequest;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import jakarta.ws.rs.WebApplicationException;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 /** Which check run a killed review left behind, and how it ends (#1879). */
@@ -48,6 +53,7 @@ class LeftOverCheckRunsTest {
   private static final String AUTH = "Bearer t";
   private static final String HEAD = "abc123";
   private static final String NAME = CheckRunManager.CHECK_NAME;
+  private static final String OWN_PAGE = "https://bot.example/session/id-5";
   private static final String RUNNING = "in_progress";
   private static final String BEFORE = "2026-12-22T09:59:59Z";
   private static final Instant PROCESS_START = Instant.parse("2026-12-22T10:00:00Z");
@@ -74,7 +80,47 @@ class LeftOverCheckRunsTest {
   }
 
   private static CheckRun run(long id, String name, String status, App app, String startedAt) {
-    return new CheckRun(id, name, status, null, app, null, null, startedAt);
+    return new CheckRun(id, name, status, null, app, null, null, startedAt, OWN_PAGE);
+  }
+
+  private static CheckRun linkedTo(String page) {
+    return new CheckRun(11, NAME, RUNNING, null, OWN, null, null, BEFORE, page);
+  }
+
+  private String concludedAs() {
+    var update = ArgumentCaptor.forClass(UpdateCheckRunRequest.class);
+    verify(client).updateCheckRun(any(), any(), any(), any(), eq(11L), update.capture());
+    return update.getValue().conclusion();
+  }
+
+  /** Two pull requests can have one head, and GitHub lists the check runs of both on it. */
+  @ParameterizedTest
+  @ValueSource(strings = {"https://bot.example/session/id-6", "https://github.com/apps/bot"})
+  @NullSource
+  void aRunThatIsNotKnownToBeTheReviewsOwnLetsNoMergeThrough(String page) {
+    onHead(linkedTo(page));
+
+    leftOver.conclude(AUTH, session(HEAD), new InterruptedRounds.Posted("APPROVED"), PROCESS_START);
+
+    assertEquals("cancelled", concludedAs());
+  }
+
+  @Test
+  void aCheckRunThatCannotBeConcludedStopsNothing() {
+    onHead(linkedTo(OWN_PAGE), linkedTo(OWN_PAGE));
+    doThrow(new WebApplicationException(422))
+        .when(client)
+        .updateCheckRun(any(), any(), any(), any(), anyLong(), any());
+
+    assertDoesNotThrow(() -> leftOver.conclude(AUTH, session(HEAD), NOTHING, PROCESS_START));
+  }
+
+  @Test
+  void aCommitThatIsGoneStopsNothing() {
+    when(client.getAllCheckRuns(any(), any(), any(), any(), any()))
+        .thenThrow(new WebApplicationException(422));
+
+    assertDoesNotThrow(() -> leftOver.conclude(AUTH, session(HEAD), NOTHING, PROCESS_START));
   }
 
   private void assertNothingConcluded() {

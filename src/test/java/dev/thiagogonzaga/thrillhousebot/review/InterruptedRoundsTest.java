@@ -40,6 +40,8 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions;
 import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions.Interrupted;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User;
@@ -62,6 +64,7 @@ class InterruptedRoundsTest {
 
   private static final String AUTH = "Bearer t";
   private static final String BOT = "thrillhousebot[bot]";
+  private static final BotIdentity IDENTITY = BotIdentity.of(BOT);
   private static final String HEAD = "abc123";
   private static final Instant STARTED = Instant.parse("2026-12-22T10:00:00.700Z");
   private static final String WHILE_IT_RAN = "2026-12-22T10:05:00Z";
@@ -70,10 +73,11 @@ class InterruptedRoundsTest {
   private final InterruptedSessions sessions = mock(InterruptedSessions.class);
   private final ReviewListing listing = mock(ReviewListing.class);
   private final GitHubReviewClient reviewClient = mock(GitHubReviewClient.class);
+  private final GitHubCommentClient commentClient = mock(GitHubCommentClient.class);
   private final ObjectMapper mapper = TestMappers.strict();
   private final InterruptedRounds rounds =
       new InterruptedRounds(
-          persistence, sessions, listing, reviewClient, BotIdentity.of(BOT), mapper);
+          persistence, sessions, listing, reviewClient, commentClient, IDENTITY, mapper);
 
   private final ReviewResponse.Finding threaded = finding("Leak", 3);
   private final ReviewResponse.Finding unposted = finding("Race", 40);
@@ -118,6 +122,8 @@ class InterruptedRoundsTest {
   private PullRequestComment thread(ReviewResponse.Finding finding) {
     return PullRequestComment.builder(9)
         .path(finding.file())
+        .originalCommitId(HEAD)
+        .createdAt(WHILE_IT_RAN)
         .user(new User(BOT))
         .body(
             "<!-- thrillhousebot:finding=1 key="
@@ -346,6 +352,58 @@ class InterruptedRoundsTest {
     onGitHub(List.of(), List.of(thread(threaded)));
 
     assertNothingRecorded(rounds.settle(AUTH, interrupted(null)));
+  }
+
+  /** An earlier round's thread of the same finding, which a later round had closed. */
+  @Test
+  void aThreadAnEarlierRoundOpenedIsNotThisReviews() {
+    var own = thread(threaded).toBuilder();
+    onGitHub(
+        List.of(),
+        List.of(
+            own.originalCommitId("earlier").build(),
+            own.originalCommitId(null).build(),
+            // On this head too, by the round before this one.
+            own.originalCommitId(HEAD).createdAt("2026-12-22T09:59:59Z").build(),
+            own.createdAt(null).build()));
+
+    assertNothingRecorded(rounds.settle(AUTH, interrupted(stored(threaded))));
+  }
+
+  private static IssueComment comment(String login, String createdAt, String body) {
+    return new IssueComment(4, body, new User(login), "NONE", createdAt, null);
+  }
+
+  private static String refusedReview() {
+    return ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nTwo block.";
+  }
+
+  private void conversation(IssueComment... comments) {
+    when(commentClient.listComments(any(), any(), any(), any(), anyInt()))
+        .thenReturn(List.of(comments));
+  }
+
+  @Test
+  void aVerdictGitHubRefusedAsAReviewCountsAsPosted() {
+    conversation(comment(BOT, WHILE_IT_RAN, refusedReview()));
+
+    var posted = rounds.settle(AUTH, interrupted(stored(threaded, unposted)));
+
+    assertTrue(posted.hasVerdict());
+    assertEquals(stored(threaded, unposted), recorded());
+  }
+
+  @Test
+  void anotherCommentIsNoRefusedReview() {
+    conversation(
+        comment("dev", WHILE_IT_RAN, refusedReview()),
+        comment(BOT, "2026-12-22T09:00:00Z", refusedReview()),
+        comment(BOT, null, refusedReview()),
+        comment(BOT, WHILE_IT_RAN, "Quoting: " + refusedReview()),
+        comment(BOT, WHILE_IT_RAN, null),
+        new IssueComment(4, refusedReview(), null, "NONE", WHILE_IT_RAN, null));
+
+    assertNothingRecorded(rounds.settle(AUTH, interrupted(stored(threaded))));
   }
 
   @Test

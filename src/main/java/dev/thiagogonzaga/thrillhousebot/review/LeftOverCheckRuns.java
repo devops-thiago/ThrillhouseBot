@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions.Interrupted;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
@@ -38,6 +39,7 @@ class LeftOverCheckRuns {
 
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String COMPLETED = "completed";
+  private static final InterruptedRounds.Posted NOTHING = new InterruptedRounds.Posted(null);
 
   private final GitHubCheckRunClient client;
   private final CheckRunManager checkRuns;
@@ -54,35 +56,60 @@ class LeftOverCheckRuns {
   }
 
   /**
-   * Concludes what {@code session} left in progress on its head, as {@code posted} says it ended.
-   * Nothing is read for a session that never got as far as a head, since its check run is created
-   * on one.
+   * Concludes what is left in progress on {@code session}'s head: its own check run as {@code
+   * posted} says the review ended, any other as cancelled. Two pull requests can have one head, so
+   * a check run is the session's own only when it links to that session's page; with no {@code
+   * DASHBOARD_URL} none does, and an approval then concludes nothing as a success. Nothing is read
+   * for a session that never got as far as a head, since its check run is created on one. A check
+   * run that cannot be read or concluded, as for a commit a force-push removed, is logged and stops
+   * nothing.
    */
   void conclude(
       String auth, Interrupted session, InterruptedRounds.Posted posted, Instant processStart) {
     if (session.commitSha().isBlank()) {
       return;
     }
-    var onHead =
-        client.getAllCheckRuns(auth, ACCEPT, session.owner(), session.repo(), session.commitSha());
-    for (var run : onHead) {
-      if (isLeftOver(run, processStart)) {
-        checkRuns.updateCheckRun(
-            new CheckRunManager.CheckRunUpdate(
-                auth,
-                session.owner(),
-                session.repo(),
-                run.id(),
-                COMPLETED,
-                conclusion(posted),
-                TITLE,
-                summary(posted),
-                null));
-        Log.infof(
-            "Concluded check run %d, which an interrupted review of %s #%d left in progress",
-            run.id(), session.repository(), session.prNumber());
-      }
+    try {
+      client
+          .getAllCheckRuns(auth, ACCEPT, session.owner(), session.repo(), session.commitSha())
+          .stream()
+          .filter(run -> isLeftOver(run, processStart))
+          .forEach(
+              run -> conclude(auth, session, isOwn(run, session) ? posted : NOTHING, run.id()));
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Could not look for a check run left in progress by an interrupted review of %s #%d: %s",
+          session.repository(), session.prNumber(), LogSafe.oneLine(e.toString()));
     }
+  }
+
+  private void conclude(
+      String auth, Interrupted session, InterruptedRounds.Posted posted, long checkRunId) {
+    try {
+      checkRuns.updateCheckRun(
+          new CheckRunManager.CheckRunUpdate(
+              auth,
+              session.owner(),
+              session.repo(),
+              checkRunId,
+              COMPLETED,
+              conclusion(posted),
+              TITLE,
+              summary(posted),
+              null));
+      Log.infof(
+          "Concluded check run %d, which an interrupted review left in progress on the head of %s"
+              + " #%d",
+          checkRunId, session.repository(), session.prNumber());
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Could not conclude check run %d on the head of %s #%d: %s",
+          checkRunId, session.repository(), session.prNumber(), LogSafe.oneLine(e.toString()));
+    }
+  }
+
+  private static boolean isOwn(CheckRun run, Interrupted session) {
+    return run.detailsUrl() != null && run.detailsUrl().endsWith("/session/" + session.publicId());
   }
 
   private boolean isLeftOver(CheckRun run, Instant processStart) {

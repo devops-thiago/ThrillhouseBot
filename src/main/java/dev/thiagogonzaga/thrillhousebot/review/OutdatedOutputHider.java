@@ -304,8 +304,14 @@ public class OutdatedOutputHider {
 
   /** Review bodies posted as comments under the note that GitHub refused them, by either name. */
   private List<Entry> refusedReviews(List<Entry> comments) {
-    var notes = botNames(botIdentity).stream().map(ReviewPublisher::reviewRefusedNote).toList();
-    return comments.stream().filter(c -> notes.stream().anyMatch(c.body()::startsWith)).toList();
+    return comments.stream().filter(c -> isRefusedReview(c.body(), botIdentity)).toList();
+  }
+
+  /** Whether {@code body}, of a comment by the bot, is a review GitHub refused as a review. */
+  static boolean isRefusedReview(String body, BotIdentity botIdentity) {
+    return botNames(botIdentity).stream()
+        .map(ReviewPublisher::reviewRefusedNote)
+        .anyMatch(body::startsWith);
   }
 
   /** Review bodies GitHub refused as reviews and that something newer has since replaced. */

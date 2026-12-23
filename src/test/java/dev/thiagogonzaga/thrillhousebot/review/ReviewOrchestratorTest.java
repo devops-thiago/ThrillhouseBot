@@ -425,20 +425,21 @@ class ReviewOrchestratorTest {
             new LabelGateGuard(labelGate),
             skipEmitter,
             new CheckRunManager(checkRunClient),
-            carryover),
+            carryover,
+            new InterruptedRounds(
+                sessionPersistence,
+                interruptedSessions,
+                new ReviewListing(reviewClient, mock(GitHubGraphQLClient.class), BOT_ID),
+                reviewClient,
+                commentClient,
+                BOT_ID,
+                mapper)),
         ciHoldRegistry,
         notifier,
         ticketContext,
         learnings,
         findingStates,
-        hider,
-        new InterruptedRounds(
-            sessionPersistence,
-            interruptedSessions,
-            new ReviewListing(reviewClient, mock(GitHubGraphQLClient.class), BOT_ID),
-            reviewClient,
-            BOT_ID,
-            mapper));
+        hider);
   }
 
   /** No interrupted review is waiting on any pull request unless a test says so. */
@@ -6340,6 +6341,23 @@ class ReviewOrchestratorTest {
       assertTrue(
           notice.getValue().body().contains("An inline comment this attempt posted may still be"),
           notice.getValue().body());
+    }
+
+    /** #1879: a later review reads what an interrupted one posted, so nothing is left by hand. */
+    @Test
+    void theNoticeOfAnInterruptedReviewDoesNotAskToResolveItsCommentsByHand() {
+      var session = new ReviewSession();
+      session.id = 5L;
+      session.setTimestamp(java.time.Instant.parse("2025-06-01T12:00:00Z"));
+      var lost =
+          ReviewPostException.ambiguous("cut off", new InterruptedException()).leavingThreads(2);
+
+      orchestrator.handleReviewFailure("Bearer tok", reviewRequest(), session, 0L, lost);
+
+      assertEquals(FailureCategory.INTERRUPTED_SHUTDOWN.wireName(), session.getFailureCategory());
+      var notice = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient).createComment(any(), any(), any(), any(), anyInt(), notice.capture());
+      assertFalse(notice.getValue().body().contains("by hand"), notice.getValue().body());
     }
 
     @Test

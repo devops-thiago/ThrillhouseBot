@@ -705,7 +705,8 @@ public class ReviewPublisher {
    * mention}, which is a name the bot answers to, written for a code span as /help writes it.
    * {@code threadsLeft} is how many inline comments the failed round posted on their own that may
    * still be on the pull request (#1767); the notice says so when there are any, since no later
-   * round reads a failed round's findings.
+   * round reads a failed round's findings. For a round a shutdown interrupted, which later rounds
+   * do read ({@link InterruptedRounds}), the caller passes none.
    */
   void postFailureNotice(String auth, String owner, String repo, int prNumber, int threadsLeft) {
     postFailureNoticeComment(
