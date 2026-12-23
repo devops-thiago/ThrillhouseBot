@@ -90,7 +90,7 @@ class LeftOverCheckRuns {
     List<CheckRun> onHead;
     try {
       onHead =
-          client.getCheckRunsNamed(
+          client.getNamedCheckRuns(
               auth,
               ACCEPT,
               session.owner(),

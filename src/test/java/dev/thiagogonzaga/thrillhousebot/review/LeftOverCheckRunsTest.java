@@ -79,7 +79,7 @@ class LeftOverCheckRunsTest {
   }
 
   private void onHead(CheckRun... runs) {
-    when(client.getCheckRunsNamed(any(), any(), any(), any(), any(), any()))
+    when(client.getNamedCheckRuns(any(), any(), any(), any(), any(), any()))
         .thenReturn(List.of(runs));
   }
 
@@ -141,7 +141,7 @@ class LeftOverCheckRunsTest {
   @ParameterizedTest
   @CsvSource({"422,true", "502,false"})
   void aListingThatFailsIsAskedForAgainUnlessGitHubRefusedIt(int status, boolean done) {
-    when(client.getCheckRunsNamed(any(), any(), any(), any(), any(), any()))
+    when(client.getNamedCheckRuns(any(), any(), any(), any(), any(), any()))
         .thenThrow(new WebApplicationException(status));
 
     assertEquals(done, leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART));
@@ -218,7 +218,7 @@ class LeftOverCheckRunsTest {
     leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART);
 
     assertNothingConcluded();
-    verify(client).getCheckRunsNamed(eq(AUTH), any(), eq("o"), eq("r"), eq(HEAD), eq(NAME));
+    verify(client).getNamedCheckRuns(eq(AUTH), any(), eq("o"), eq("r"), eq(HEAD), eq(NAME));
   }
 
   @Test

@@ -2755,7 +2755,7 @@ is at Sonar's limit of dependencies. A leftover check run ends as a success only
 the session whose approval was posted (`LeftOverCheckRuns`): another pull request can have the same
 head. One that links to a session still to be looked at is left to it, so the order changes nothing,
 and one GitHub failed to conclude is tried again apart from the re-run. List check runs for this with
-`getCheckRunsNamed`: the plain listing gives only the newest of a name. The bounds (24 hours, 20 a start, 2 seconds
+`getNamedCheckRuns`: the plain listing gives only the newest of a name. The bounds (24 hours, 20 a start, 2 seconds
 apart) are constants. The start must stay free of GitHub calls and of the wait for them.
 **A review writes its result to its row before its first post** (`InterruptedRounds.storeResult`),
 and every review settles the interrupted ones before it (`InterruptedRounds.settle`) before

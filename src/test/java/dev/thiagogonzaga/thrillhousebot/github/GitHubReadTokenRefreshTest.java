@@ -239,7 +239,7 @@ class GitHubReadTokenRefreshTest {
     var client = mock(GitHubCheckRunClient.class);
     doCallRealMethod()
         .when(client)
-        .getCheckRunsNamed(
+        .getNamedCheckRuns(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     var run =
         new GitHubCheckRunClient.CheckRunsResponse.CheckRun(1L, "Name", "completed", null, null);
@@ -249,8 +249,8 @@ class GitHubReadTokenRefreshTest {
         .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(run)))
         .thenReturn(null);
 
-    assertEquals(List.of(run), client.getCheckRunsNamed(DEAD, "json", "o", "r", "sha", "Name"));
-    assertEquals(List.of(), client.getCheckRunsNamed(FRESH, "json", "o", "r", "sha", "Name"));
+    assertEquals(List.of(run), client.getNamedCheckRuns(DEAD, "json", "o", "r", "sha", "Name"));
+    assertEquals(List.of(), client.getNamedCheckRuns(FRESH, "json", "o", "r", "sha", "Name"));
   }
 
   @Test

@@ -183,7 +183,7 @@ public interface GitHubCheckRunClient {
    * ones of the same name included (#1879). {@link #getCheckRuns} gets only the latest of a name,
    * which hides the one another pull request or an earlier review of the commit left behind.
    */
-  default List<CheckRunsResponse.CheckRun> getCheckRunsNamed(
+  default List<CheckRunsResponse.CheckRun> getNamedCheckRuns(
       String auth, String accept, String owner, String repo, String ref, String name) {
     var response =
         GitHubIdempotentRetry.DEFAULT.retrying(
