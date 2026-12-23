@@ -25,7 +25,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * Whether two findings describe the same defect. One predicate answers it for every surface that
@@ -80,13 +79,18 @@ import java.util.stream.Collectors;
  * does "WebhookSink never delivers alerts", but the two are separate defects (#1198).
  *
  * <p>What counts as a claim (#1634), where two titles name one subject or one description cites the
- * other finding: a shared word that says where a setting appears ("documented", "docs", "parsed",
- * "defined", "read") counts only when both titles deny it, by a negator before it in the same
- * clause or as "undocumented". Any other shared word counts unless one title denies it and the
- * other denies nothing. The documentation class never counts. The cost is a gap put in words that
- * share none of this, such as "undocumented" and "missing from the docs", or "never enforced" and
- * "enforced nowhere": it is listed twice. The other way round, "has no unit in the docs" and "has
- * no default in the docs" both deny the docs and still pair.
+ * other finding: a shared word that says where a setting appears ("documented", "docs", "readme",
+ * "parsed", "defined", "read") counts only when both titles deny it, by a negator before it in the
+ * same clause or as "undocumented"; every other shared word counts, and the documentation class
+ * never does. A finding that reads as Portuguese is compared without this rule, on all its words.
+ *
+ * <p>The rule has a cost both ways. A gap one title puts without such a denial is listed twice:
+ * "README does not mention HOLD_TTL" or "HOLD_TTL is missing from the docs" beside "HOLD_TTL is not
+ * documented", "HOLD_TTL documentation is missing" beside "HOLD_TTL has no documentation", or a
+ * "dirty read" beside "reads uncommitted rows", where the word is the defect itself. And two
+ * defects still pair when both titles deny one place ("has no unit in the docs", "has no default in
+ * the docs"; "no code applies the documented KEY", "KEY is not documented") or share a word one of
+ * them denies ("never applied", "the default the code applies").
  *
  * <p>Two vetoes come first, whatever the arm. Two titles that each name identifiers (a backticked
  * span, an {@code UPPER_SNAKE} or {@code snake_case} name, a {@code camelCase} name) and share none
@@ -187,10 +191,11 @@ final class DefectIdentity {
    * deny ("undocumented", "has no docs"; "never read", "no code ever reads it") is one defect.
    * Stemmed as {@link SummarySurfaceDeduplicator#claim} stems a word.
    *
-   * <p>The words are English, as the negators {@code claim} knows are. In a Portuguese title
-   * "documentado" and "lido" count like any other word, so two defects of one key may still pair on
-   * them; "não" and "nunca" deny nothing; and "no" ("in the") reads as the English negator, so
-   * "ausente no config" and "falta em config" share no claim and are both listed.
+   * <p>The words are English, as the negators {@code claim} knows are. Portuguese has neither here:
+   * "não" and "nunca" deny nothing, and "no" ("in the") reads as the English negator, so "não está
+   * no README" and "ausente do README" would share no claim. A pair with a finding that reads as
+   * Portuguese is therefore judged without them ({@link #sharesClaim}). A title with too few
+   * Portuguese words to tell, and no description, is judged as English.
    */
   private static final Map<String, String> LOCATION_WORDS =
       Map.of(
@@ -208,7 +213,8 @@ final class DefectIdentity {
 
   /** Where a negator stops reaching: "never applied, as documented" denies nothing of the docs. */
   private static final Pattern CLAUSE_BREAK =
-      Pattern.compile("[.,;:]\\s|\\b(?:and|as|but|while)\\b", Pattern.CASE_INSENSITIVE);
+      Pattern.compile(
+          "[.,;:]\\s|[()]|\\s[-\u2013\u2014]\\s|\\b(?:and|as|but|while|despite|though|although)\\b");
 
   private static String stem(String word) {
     return SummarySurfaceDeduplicator.claim(word).words().getFirst();
@@ -361,8 +367,7 @@ final class DefectIdentity {
     if (shared.isEmpty()) {
       return false;
     }
-    if (sharedClaimWords(a.title(), b.title(), shared).isEmpty()
-        && !sharesClaimClass(a.title(), b.title())) {
+    if (!sharesClaim(a, b, shared, 1)) {
       return false;
     }
     var symbols = symbols(a.title());
@@ -380,40 +385,44 @@ final class DefectIdentity {
   }
 
   /**
-   * The {@link #claimWords} of both titles, the words of the {@code subjects} they name aside, and
-   * without a word one title denies while the other denies nothing: "never applied" and "the
-   * default the code applies" are no one claim (ThrillhouseBot-test#304).
+   * Whether the titles share {@code enough} {@link #claimWords}, the words of the {@code subjects}
+   * they both name aside, or a defect class that makes a claim: any but {@link #DOCUMENTATION}.
+   * When either finding reads as Portuguese every word and class counts, as before #1634: the
+   * {@link #LOCATION_WORDS} are English.
    */
-  private static Set<String> sharedClaimWords(
-      String title, String otherTitle, Set<String> subjects) {
+  private static boolean sharesClaim(Finding a, Finding b, Set<String> subjects, int enough) {
+    var portuguese = readsAsPortuguese(a) || readsAsPortuguese(b);
+    var classes = sharedClasses(a.title(), b.title());
+    if (!portuguese) {
+      classes.remove(DOCUMENTATION);
+    }
+    if (!classes.isEmpty()) {
+      return true;
+    }
     var subjectWords = new HashSet<String>();
     subjects.forEach(
         subject -> subjectWords.addAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
-    var words = claimWords(title, subjectWords);
-    words.retainAll(claimWords(otherTitle, subjectWords));
-    words.removeAll(deniedAgainst(title, otherTitle));
-    words.removeAll(deniedAgainst(otherTitle, title));
-    return words;
+    var locations = portuguese ? Map.<String, String>of() : LOCATION_WORDS;
+    var words = claimWords(a.title(), subjectWords, locations);
+    words.retainAll(claimWords(b.title(), subjectWords, locations));
+    return words.size() >= enough;
   }
 
-  /**
-   * The words {@code title} has right after a negator, when {@code other} has no negator at all.
-   */
-  private static Set<String> deniedAgainst(String title, String other) {
-    if (SummarySurfaceDeduplicator.claim(other).negated()) {
-      return Set.of();
-    }
-    var claim = SummarySurfaceDeduplicator.claim(title);
-    return claim.negatedAt().stream().map(claim.words()::get).collect(Collectors.toSet());
+  /** Whether {@code finding}'s title and own description read as Portuguese. */
+  private static boolean readsAsPortuguese(Finding finding) {
+    var text =
+        Objects.toString(finding.title(), "") + " " + Objects.toString(ownDescription(finding), "");
+    return ProseLanguage.of(text) == ProseLanguage.PORTUGUESE;
   }
 
   /**
    * What {@code title} says of the setting it names: its content words, except that one of the
-   * {@link #LOCATION_WORDS} counts only where the title denies it, after a negator in the same
-   * clause or as "undocumented", and then as its place denied. So "is not documented" and "has no
-   * docs" say one thing, and "is documented" says nothing. The {@code subjectWords} are left out.
+   * {@code locations} counts only where the title denies it, after a negator in the same clause or
+   * as "undocumented", and then as its place denied. So "is not documented" and "has no docs" say
+   * one thing, and "is documented" says nothing. The {@code subjectWords} are left out.
    */
-  private static Set<String> claimWords(String title, Set<String> subjectWords) {
+  private static Set<String> claimWords(
+      String title, Set<String> subjectWords, Map<String, String> locations) {
     var said = new HashSet<String>();
     for (var clause : CLAUSE_BREAK.split(Objects.toString(title, ""))) {
       var claim = SummarySurfaceDeduplicator.claim(clause);
@@ -421,7 +430,7 @@ final class DefectIdentity {
       var deniedFrom = claim.negatedAt().stream().min(Integer::compare).orElse(words.size());
       for (var i = 0; i < words.size(); i++) {
         var word = words.get(i);
-        var place = LOCATION_WORDS.get(word);
+        var place = locations.get(word);
         var denied = i >= deniedFrom || UNDOCUMENTED.equals(word);
         if (place == null) {
           said.add(word);
@@ -465,8 +474,7 @@ final class DefectIdentity {
       return false;
     }
     var shared = sharedSubjects(citing, cited);
-    return sharedClaimWords(citing.title(), cited.title(), shared).size() >= SHARED_TITLE_WORDS
-        || sharesClaimClass(citing.title(), cited.title())
+    return sharesClaim(citing, cited, shared, SHARED_TITLE_WORDS)
         || sharesIdentifiers(citing.title(), cited.title());
   }
 
@@ -591,13 +599,6 @@ final class DefectIdentity {
 
   private static boolean sharesClass(String title, String otherTitle) {
     return !sharedClasses(title, otherTitle).isEmpty();
-  }
-
-  /** Whether both titles name one defect class other than {@link #DOCUMENTATION}. */
-  private static boolean sharesClaimClass(String title, String otherTitle) {
-    var classes = sharedClasses(title, otherTitle);
-    classes.remove(DOCUMENTATION);
-    return !classes.isEmpty();
   }
 
   private static Set<String> sharedClasses(String title, String otherTitle) {

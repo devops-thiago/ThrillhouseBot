@@ -571,6 +571,25 @@ class DefectIdentityTest {
         "HOLD_TTL has no upper bound, documented as seconds|HOLD_TTL is not documented",
         "HOLD_TTL has no upper bound but is documented|HOLD_TTL is not documented",
         "HOLD_TTL has no upper bound while the docs name one|HOLD_TTL is not documented",
+        "HOLD_TTL is not enforced. The docs promise it|HOLD_TTL is not documented",
+        "HOLD_TTL is not enforced: the docs promise it|HOLD_TTL is not documented",
+        "HOLD_TTL is not enforced; the docs promise it|HOLD_TTL is not documented",
+        "HOLD_TTL (no upper bound) is documented as seconds|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced although it is documented|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced even though it is documented|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced - documented in README|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced – documented in README|HOLD_TTL is not documented",
+        "LOGD_MAX_FILE_SIZE never enforced; no rotation despite docs"
+            + "|LOGD_MAX_FILE_SIZE unit is not documented",
+        "METER_ALLOWED_ZONES is never applied despite being documented"
+            + "|METER_ALLOWED_ZONES list separator not documented",
+        "METER_ALLOWED_ZONES is never applied (documented in README)"
+            + "|METER_ALLOWED_ZONES list separator not documented",
+        "METER_ALLOWED_ZONES is never applied — documented in README"
+            + "|METER_ALLOWED_ZONES list separator not documented",
+        "RAIL_API_TOKEN is never applied despite being documented"
+            + "|RAIL_API_TOKEN does not use the documented default 'none'",
+        "README does not mention HOLD_TTL|HOLD_TTL is not documented",
       })
   void aWordSayingWhereAKeyAppearsIsNoSharedClaim(String title, String other) {
     assertApart(
@@ -610,34 +629,107 @@ class DefectIdentityTest {
   }
 
   /**
-   * ThrillhouseBot-test#304, posted titles (#1634): "applied" is denied by one title and said by
-   * the other, which denies nothing, so the two agree on nothing about the key.
+   * ThrillhouseBot-test#304, posted titles: two defects of one key that still pair, as before
+   * #1634. This is a known limit and not the answer wanted: "applied" is denied by one title and
+   * said by the other, and a rule against that also parted "Missing timeout on `fetchUser`" from
+   * "`fetchUser` has no timeout".
    */
   @Test
-  void aWordOneTitleDeniesAndTheOtherSaysIsNoSharedClaim() {
-    var neverApplied =
-        at(
-            "medium",
-            "high",
-            "go/config.go",
-            42,
-            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
-            "d");
-    var omittedDefault =
+  void theDefaultTheCodeAppliesAndTheKeyNeverApplied() {
+    assertPaired(
         at(
             "low",
             "high",
             "docs/CONFIG-GO.md",
             10,
             "FERRY_MAX_QUEUE documentation omits the value type and default the code applies",
-            "d");
+            "d"),
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            42,
+            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
+            "d"));
+  }
 
-    assertApart(omittedDefault, neverApplied);
-    assertApart(neverApplied, omittedDefault);
-    // A title that denies something may deny the same in other words.
+  /** What one title calls missing and the other denies is one claim, whichever way it is put. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Missing timeout on `fetchUser`|`fetchUser` has no timeout",
+        "HOLD_TTL is missing validation|HOLD_TTL has no validation",
+        "HOLD_TTL lacks a default|HOLD_TTL has no default",
+        "Missing index on `orders_by_day`|No index for `orders_by_day`",
+      })
+  void aMissingThingAndNoSuchThingAreOneDefect(String title, String other) {
     assertPaired(
-        at("low", "low", "docs/CONFIG-GO.md", 10, "No code applies FERRY_MAX_QUEUE", "d"),
-        neverApplied);
+        at("medium", "low", "src/client.js", 30, title, "d"),
+        at("medium", "low", "src/client.js", 52, other, "d"));
+
+    var description =
+        "The review of this change found that nothing guards the call, so a stalled upstream"
+            + " server blocks the request thread until the whole pool is exhausted.";
+    var prior = at("medium", "high", "src/client.js", 30, title, description);
+    var later = at("medium", "high", "src/client.js", 52, other, description);
+    assertTrue(FollowUpAnalyzer.isRepeat(later, prior));
+    assertTrue(FollowUpAnalyzer.isRepeat(prior, later));
+  }
+
+  private static final String README_GAP =
+      "A tabela de configuração do README lista as outras chaves, mas esta não está lá, e quem"
+          + " opera o serviço não descobre que ela existe.";
+
+  private static final String PLAIN_TEXT =
+      "O valor é gravado em texto puro quando a aplicação sobe, e pode ser lido por qualquer"
+          + " pessoa que tenha acesso ao agregador, pois não há filtro.";
+
+  /**
+   * Portuguese findings are compared as before #1634: "não" is no negator here and "no" ("in the")
+   * reads as one, so the location words would tell nothing.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "HOLD_TTL não está no README|HOLD_TTL ausente do README",
+        "HOLD_TTL não aparece no README|README não menciona HOLD_TTL",
+        "HOLD_TTL não é mencionado no README|HOLD_TTL falta na tabela do README",
+        "HOLD_TTL falta nos docs|README não cita HOLD_TTL",
+        "HOLD_TTL sem limite no read|Read de HOLD_TTL trava para sempre",
+        "HOLD_TTL falta no deploy|Deploy sem HOLD_TTL",
+      })
+  void aPortuguesePairSharesItsWordsAsWritten(String title, String other) {
+    assertPaired(
+        at("medium", "low", "docs/CONFIG.md", 9, title, README_GAP),
+        at("medium", "low", "src/config.rs", 24, other, README_GAP));
+    // One finding that reads as Portuguese is enough, whichever of the two it is.
+    assertPaired(
+        at("medium", "low", "docs/CONFIG.md", 9, title, README_GAP),
+        at("medium", "low", "src/config.rs", 24, other, null));
+    assertPaired(
+        at("medium", "low", "docs/CONFIG.md", 9, title, null),
+        at("medium", "low", "src/config.rs", 24, other, README_GAP));
+  }
+
+  /** "No log" and "no Dockerfile" say where a token is, and deny nothing. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Log de inicialização inclui API_TOKEN|API_TOKEN exposto no log",
+        "API_TOKEN fixo no Dockerfile|Dockerfile grava API_TOKEN na imagem",
+      })
+  void aPortugueseNoBeforeASharedWordDeniesNothing(String title, String other) {
+    var item = at("medium", "low", "src/config.py", 20, title, PLAIN_TEXT);
+    var thread = at("medium", "high", "src/app.py", 60, other, PLAIN_TEXT);
+
+    assertPaired(thread, item);
+    assertTrue(replacesWhenRatedForAThread(thread, item));
+    assertPaired(
+        at("medium", "high", "src/app.py", 60, other, null),
+        at("medium", "low", "src/config.py", 20, title, null));
   }
 
   /**
@@ -899,6 +991,9 @@ class DefectIdentityTest {
         item);
     assertApart(
         at("medium", "high", inline.file(), inline.line(), "Event handler logs too much", citing),
+        item);
+    assertApart(
+        at("medium", "high", inline.file(), inline.line(), "Malformed date in the footer", citing),
         item);
   }
 

@@ -372,16 +372,17 @@ Check these before you upgrade an existing installation:
   what is wrong with it. "RAIL_API_TOKEN documented default is 'none' but the code falls back to a
   built-in token" was dropped as a repeat of "RAIL_ZONES and RAIL_API_TOKEN are parsed and
   documented but never applied", and no other finding reported it. "Documented", "docs", "readme",
-  "parsed", "defined" and "read" now count only when both titles deny them, so "is undocumented" and
-  "has no docs" are still one finding and the new item above is listed. A word one title denies and
-  the other uses while denying nothing does not count either: "never applied" is not "the default
-  the code applies". Nor does a finding that cites the open one's line repeat it when their titles
-  share only the setting's own words: the missing separator of `HIVE_IDS` is not the finding that
-  nothing uses its value. The same comparison decides when a finding replaces a double-check item,
-  when the summary says "Same issue as" and whether a medium or low finding more than nine lines
-  from the open one is its repeat, so an item that was replaced this way is listed again. One gap
-  worded two ways with no such word in common ("undocumented" and "missing from the docs", "never
-  enforced" and "enforced nowhere") may now be listed as two items, or posted twice.
+  "parsed", "defined" and "read" now count only when both titles deny them: the new item above is
+  listed, and "is undocumented" and "has no docs" are still one finding. Nor does a finding that
+  cites the open one's line repeat it when their titles share only the setting's own words: the
+  missing separator of `HIVE_IDS` is not the finding that nothing uses its value. Findings written
+  in Portuguese are still compared on all the words of their titles. The same comparison decides
+  when a finding replaces a double-check item, when the summary says "Same issue as", whether a
+  medium or low finding more than nine lines from the open one is its repeat, and whether a finding
+  carried over from a superseded run is one the new run raised again. So an item that was replaced
+  this way is listed again, and a gap one title puts another way may now be listed or posted twice:
+  "README does not mention KEY" beside "KEY is not documented", or "KEY is missing from the docs"
+  beside "KEY is undocumented".
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
