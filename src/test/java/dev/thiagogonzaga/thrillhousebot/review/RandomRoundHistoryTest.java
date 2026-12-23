@@ -54,7 +54,7 @@ import org.junit.jupiter.api.Test;
  *   <li>a finding the model raises is posted, unless the round counts it or one it repeats as open,
  *       or a maintainer answered one of those (#1890): on its thread, declined on the conversation,
  *       or cleared there while its file is as it was. One that repeats two defects needs an answer
- *       to both;
+ *       to both, unless what replaced it was answered;
  *   <li>no round is handed a live thread to resolve: one of a finding told open, or opened since
  *       the close by a round nothing stored knows of;
  *   <li>no round approves over a finding with no file whose round was not stored, until a push
@@ -98,8 +98,8 @@ class RandomRoundHistoryTest {
               "syncSensors and parseSensors drop the last page and row",
               "drop(last);"));
 
-  /** Two items of different defects and, last, the one thread that reports and replaces both. */
-  private static final List<ReviewResponse.Finding> ONE_THREAD_FOR_TWO =
+  /** Two different defects and, last, the finding that reports both. */
+  private static final List<ReviewResponse.Finding> TWO_AND_BOTH =
       DEFECTS.subList(DEFECTS.size() - 3, DEFECTS.size());
 
   private static ReviewResponse.Finding finding(
@@ -214,6 +214,14 @@ class RandomRoundHistoryTest {
     /** The findings a maintainer ever replied to on a thread of their own. */
     private final Set<String> replied = new HashSet<>();
 
+    /** The findings each item was replaced by, and the items replaced in the round being run. */
+    private final Map<String, Set<ReviewResponse.Finding>> replacedBy = new HashMap<>();
+
+    private final Set<String> replacedNow = new HashSet<>();
+
+    /** Whether a round could not read the rows, so it knew less than the pull request was told. */
+    private boolean lostARead;
+
     /** The findings a comment still on the conversation declines. */
     private final Set<String> refused = new HashSet<>();
 
@@ -231,6 +239,9 @@ class RandomRoundHistoryTest {
     private final StringBuilder script = new StringBuilder();
     private final List<ReviewResponse.Finding> defects;
 
+    /** Whether they are {@link #TWO_AND_BOTH}, each at a grade of its own. */
+    private final boolean twoAndBoth;
+
     /** Whether the rows were ever written by a release that did not keep the round. */
     private boolean forgot;
 
@@ -243,13 +254,23 @@ class RandomRoundHistoryTest {
       lossesLeft = Math.min(2, random.nextInt(5));
       var shuffled = new ArrayList<>(DEFECTS);
       Collections.shuffle(shuffled, random);
+      twoAndBoth = chance(0.25);
       defects =
-          chance(0.25)
-              ? ONE_THREAD_FOR_TWO
+          twoAndBoth
+              ? TWO_AND_BOTH.stream().map(this::graded).toList()
               : List.copyOf(shuffled.subList(0, 1 + random.nextInt(3)));
       script.append("seed ").append(seed).append(", losing ").append(lossesLeft);
       pr.checksRounds = false;
       showCode();
+    }
+
+    /** {@code finding} as an item or with a thread, the first of the three low now and then. */
+    private ReviewResponse.Finding graded(ReviewResponse.Finding finding) {
+      var low = finding == TWO_AND_BOTH.getFirst() && chance(0.3);
+      return finding.toBuilder()
+          .risk(low ? "low" : finding.risk())
+          .confidence(chance(0.5) ? "low" : "high")
+          .build();
     }
 
     /** The patches of the head under review: each defect's code, unless it left the diff. */
@@ -257,7 +278,8 @@ class RandomRoundHistoryTest {
       for (var file : List.of(FILE, POOL, CLIENT)) {
         var patch = new StringBuilder("@@ -0,0 +1,1 @@\n+package orders;\n");
         DEFECTS.stream()
-            .filter(defect -> file.equals(defect.file()) && !gone.contains(defect))
+            .filter(defect -> file.equals(defect.file()))
+            .filter(defect -> gone.stream().noneMatch(left -> key(left).equals(key(defect))))
             .forEach(
                 defect ->
                     patch
@@ -372,20 +394,26 @@ class RandomRoundHistoryTest {
                     defect -> defect.file() != null && DefectIdentity.sameDefect(finding, defect))
                 .toList();
         assertTrue(
-            repeats.stream().anyMatch(prior -> counted.contains(key(prior)))
+            repeats.stream().map(FollowUpRounds::key).anyMatch(counted::contains)
+                || repeats.stream().map(FollowUpRounds::key).anyMatch(replacedNow::contains)
+                || replacedBy.getOrDefault(key(finding), Set.of()).stream()
+                    .anyMatch(this::isAnswered)
                 || repeats.stream().anyMatch(prior -> isAnswered(prior) && covers(prior, repeats))
                 || areAnswered(
                     repeats.stream()
                         .filter(prior -> !key(prior).equals(key(finding)))
-                        .filter(prior -> everStored.contains(key(prior)))
+                        .filter(prior -> everRaised.contains(key(prior)))
                         .toList()),
             "drops " + finding.title() + ":" + finding.line() + " and counts nothing for it");
       }
     }
 
-    /** Whether a maintainer answered each of {@code parts}, the known findings one repeats. */
+    /** Whether a maintainer answered {@code parts}, the findings one repeats: each stored one. */
     private boolean areAnswered(List<ReviewResponse.Finding> parts) {
-      return !parts.isEmpty() && parts.stream().allMatch(this::isAnswered);
+      return parts.stream().anyMatch(this::isAnswered)
+          && parts.stream()
+              .filter(part -> everStored.contains(key(part)))
+              .allMatch(this::isAnswered);
     }
 
     /** Whether {@code prior} is the defect of each of {@code repeats}, not of a part of them. */
@@ -438,9 +466,9 @@ class RandomRoundHistoryTest {
       }
     }
 
-    /** The file a push changes: any of the three when one thread reports two defects. */
+    /** The file a push changes: any of the three when one finding reports two defects. */
     private String aFile() {
-      if (defects == ONE_THREAD_FOR_TWO) {
+      if (twoAndBoth) {
         return defects.get(random.nextInt(defects.size())).file();
       }
       return chance(0.7) ? FILE : POOL;
@@ -594,6 +622,11 @@ class RandomRoundHistoryTest {
       var stillTold = new TreeSet<>(told);
       stillTold.removeAll(closed);
       stillTold.removeAll(replaced);
+      noteReplacements(replaced, keysOf(result));
+      lostARead |= lost.contains(Loss.READ);
+      if (lostARead) {
+        stillTold.removeIf(key -> !counted.contains(key) && isCarried(key, counted));
+      }
       var raised = keysOf(result);
       raised.remove(NO_FILE);
       if (!lost.contains(Loss.READ)) {
@@ -616,6 +649,38 @@ class RandomRoundHistoryTest {
       checkThreads(result, closed, lost);
       checkDeclined(raised);
       takeIn(lost, closed, replaced, raised, stillTold);
+    }
+
+    /** The items the round's findings replace, those the round closes as it does among them. */
+    private void noteReplacements(Set<String> replaced, Set<String> raised) {
+      replacedNow.clear();
+      replacedNow.addAll(replaced);
+      for (var item : defects) {
+        if (!isThread(item) && everRaised.contains(key(item))) {
+          defects.stream()
+              .filter(by -> !by.equals(item) && raised.contains(key(by)))
+              .filter(by -> DefectIdentity.sameDefect(item, by))
+              .forEach(by -> replacedBy.computeIfAbsent(key(item), k -> new HashSet<>()).add(by));
+        }
+      }
+    }
+
+    /**
+     * Whether an open thread counts for the item under {@code key}, which it replaced: a round that
+     * could not read the rows raises the thread without knowing of the item, so no status says so.
+     */
+    private boolean isCarried(String key, Set<String> counted) {
+      return defects.stream()
+          .filter(item -> key.equals(key(item)) && !isThread(item))
+          .anyMatch(
+              item ->
+                  defects.stream()
+                      .filter(by -> counted.contains(key(by)) && isThread(by))
+                      .anyMatch(by -> !by.equals(item) && DefectIdentity.sameDefect(item, by)));
+    }
+
+    private static boolean isThread(ReviewResponse.Finding finding) {
+      return Finding.fromAiResponse(finding).postsInline();
     }
 
     /** The content, at the head under review, of the file the finding under {@code key} is on. */
