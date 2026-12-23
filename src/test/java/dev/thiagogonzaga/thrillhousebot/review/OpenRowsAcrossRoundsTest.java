@@ -417,4 +417,83 @@ class OpenRowsAcrossRoundsTest {
     assertEquals(Set.of(key(LEAK)), pr.states.openKeys());
     assertEquals(FindingLedger.SUPERSEDED, pr.states.statusOf(key(noFile)));
   }
+
+  /** How many statuses of {@code round} close {@code finding} as resolved. */
+  private static long closes(ReviewResult round, ReviewResponse.Finding finding) {
+    return round.previousStatuses().stream()
+        .filter(status -> "resolved".equals(status.status()) && status.fromEarlierRound())
+        .filter(status -> key(finding).equals(key(status.earlierRound().finding())))
+        .count();
+  }
+
+  /**
+   * The round that raised the finding posted it, and its response was never stored. A maintainer
+   * answered {@code resolved} on its thread, which closed the row: the next round still reads that
+   * reply, and says that the finding is closed.
+   */
+  @Test
+  void aReplyOnAFindingWhoseResponseWasLostIsReadByTheNextRound() {
+    notStored(RACE);
+    pr.resolvedByReply(RACE);
+
+    var next = pr.round(List.of());
+
+    assertEquals(1, closes(next, RACE));
+    assertTrue(pr.lastMoved, "the pull request has not heard of the close");
+    assertFalse(pr.states.rows.get(key(RACE)).status().unfinished());
+    assertEquals(0, closes(pr.round(List.of()), RACE), "closed once");
+  }
+
+  /** The maintainer answered once: neither the next round nor a later one opens a new thread. */
+  @Test
+  void aFindingClosedByAReplyIsNotPostedAgainWhenItsResponseWasLost() {
+    notStored(RACE);
+    pr.resolvedByReply(RACE);
+
+    for (var round : List.of("the next one", "the one after", "and any later one")) {
+      var result = pr.round(List.of(RACE));
+
+      assertEquals(1, pr.threadsOn(FILE), round);
+      assertEquals(ReviewState.APPROVE, result.reviewState(), round);
+      assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)), round);
+    }
+  }
+
+  /** The stored rounds closed the finding, and it was raised again by the lost one. */
+  @Test
+  void aReplyOnAFindingRaisedAgainByALostRoundIsReadByTheNextRound() {
+    pr.round(List.of(RACE));
+    fixedBy(FILE);
+    notStored(RACE);
+    pr.resolvedByReply(RACE);
+
+    assertEquals(1, closes(pr.round(List.of(RACE)), RACE));
+    assertEquals(2, pr.threadsOn(FILE));
+    assertEquals(Set.of(), pr.states.openKeys());
+  }
+
+  @Test
+  void aReplyGitHubDoesNotConfirmLeavesAFindingWhoseResponseWasLostOpen() {
+    notStored(RACE);
+    pr.resolvedByReply(RACE);
+    pr.writers = VerifiedWriters.none();
+
+    assertStillOpen(RACE, pr.round(List.of()));
+  }
+
+  /** A round that could not read the rows read no reply either, so it settles nothing. */
+  @Test
+  void aReplyOnALostFindingWaitsForARoundThatReadsTheRows() {
+    notStored(RACE);
+    pr.resolvedByReply(RACE);
+    // The round that read no row says nothing of the finding, which the harness would report.
+    pr.checksRounds = false;
+    pr.losesReads = true;
+    pr.round(List.of());
+    pr.losesReads = false;
+    assertTrue(pr.states.rows.get(key(RACE)).status().unfinished());
+
+    assertEquals(1, closes(pr.round(List.of(RACE)), RACE));
+    assertEquals(1, pr.threadsOn(FILE));
+  }
 }

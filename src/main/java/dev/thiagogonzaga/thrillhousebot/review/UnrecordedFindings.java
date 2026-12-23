@@ -23,10 +23,12 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * The open findings the stored rows hold and the stored rounds do not count (#1437): the round that
+ * The findings the stored rows hold and the stored rounds do not count (#1437): the round that
  * opened them posted its review and wrote its rows, and then ended without its response stored, or
  * its response can no longer be read. Nothing else a follow-up reads names such a finding, so it
- * left the count and the re-check with its thread and its row still open.
+ * left the count and the re-check with its thread and its row still open. One that a maintainer's
+ * reply closed since is among them until a review has read that reply ({@link
+ * StoredRounds#awaitsReview}): it is weighed like the others, so the reply closes it there too.
  *
  * <p>Each is handed on in a round of its own, put after the stored ones as the newest, so nothing
  * they say closes or replaces it: whatever they do say of it was weighed already ({@link
@@ -48,14 +50,23 @@ record UnrecordedFindings(List<Round> rounds, boolean unplaced, List<String> new
    * @param head the head its findings were raised at; {@code null} when not known
    * @param id the round that last set their rows; {@code null} when not known
    */
-  record Round(String head, Long id, ReviewResponse response) {}
+  record Round(String head, Long id, ReviewResponse response) {
 
-  /** The rows' findings {@code stored} does not count and did not close without writing it. */
+    /**
+     * The same findings as ones the round raised, for what reads a round's answer rather than the
+     * open set: whether a finding raised now was answered already, and the answered ones the model
+     * is told about.
+     */
+    ReviewResponse asRaised() {
+      return ReviewResponse.builder().findings(response.unrecordedFindings()).build();
+    }
+  }
+
+  /** The findings of {@code rows} that {@code stored} leaves to the row to tell. */
   static UnrecordedFindings of(Collection<FindingLedger.Row> rows, StoredRounds stored) {
     var left =
         rows.stream()
-            .filter(row -> FindingLedger.OPEN.equals(row.status().value()))
-            .filter(row -> !stored.count(row) && stored.unwritten(row).isEmpty())
+            .filter(stored::leaveToRow)
             .sorted(Comparator.comparing(FindingLedger.Row::key))
             .toList();
     var placed = left.stream().filter(row -> row.subject().file() != null).toList();

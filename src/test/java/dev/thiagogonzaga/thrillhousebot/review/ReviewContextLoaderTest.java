@@ -2816,7 +2816,9 @@ class ReviewContextLoaderTest {
       assertTrue(ctx.previousFindings().contains("Only the row knows it"), ctx.previousFindings());
       assertEquals(List.of(11L, 12L, 10L), ctx.priorRoundIds());
       assertEquals(3, ctx.priorAiResponses().size());
-      assertEquals(List.of("", ROUND_TWO_JSON, ROUND_ONE_JSON), ctx.priorAiResponseJsons());
+      assertTrue(ctx.priorAiResponseJsons().getFirst().contains("Only the row knows it"));
+      assertEquals(
+          List.of(ROUND_TWO_JSON, ROUND_ONE_JSON), ctx.priorAiResponseJsons().subList(1, 3));
       assertEquals(ROUND_ONE_JSON, ctx.previousAiResponseJson());
       assertFalse(ctx.priorRoundsUnreadable());
       assertEquals(1, ctx.previousFindingsList().size(), "and the effective round its numbers");
@@ -2833,6 +2835,51 @@ class ReviewContextLoaderTest {
       assertTrue(ctx.previousFindings().contains("Only the row knows it"), ctx.previousFindings());
       assertTrue(ctx.previousFindingsList().isEmpty());
       assertEquals(List.of("Only the row knows it"), heldTitles(ctx));
+    }
+
+    /**
+     * #1437: a maintainer's reply closed the finding of a round whose response was lost. The review
+     * reads that reply, closes the finding with it and tells the model that it was answered.
+     */
+    @Test
+    void aRowAReplyClosedThatNoStoredRoundAccountsForIsReadWithItsReply() {
+      var rows = unrecordedRow("lost");
+      when(findingStates.load(any(), eq(1)))
+          .thenReturn(
+              Map.of(
+                  rows.keySet().iterator().next(),
+                  rows.values().iterator().next().unfinished(FindingLedger.RESOLVED)));
+      stubRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+      when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(1)))
+          .thenReturn(
+              List.of(
+                  GitHubReviewClient.PullRequestComment.builder(20L)
+                      .path(CARRIED_FILE)
+                      .body(
+                          "**Only the row knows it**"
+                              + SuggestionFormatter.findingMarker(
+                                  1, CARRIED_FILE, 166, "Only the row knows it"))
+                      .user(new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))
+                      .build(),
+                  GitHubReviewClient.PullRequestComment.builder(21L)
+                      .inReplyToId(20L)
+                      .path(CARRIED_FILE)
+                      .body("@thrillhousebot resolved")
+                      .user(new GitHubReviewClient.ReviewResponse.User("maintainer"))
+                      .authorAssociation("OWNER")
+                      .build()));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      var ctx = realAnalyzerLoader().load("auth", request(), session);
+
+      var told = ctx.previousFindings();
+      assertTrue(
+          told.indexOf("Only the row knows it") > told.indexOf("Answered in earlier rounds"), told);
+      assertFalse(heldTitles(ctx).contains("Only the row knows it"));
+      assertEquals(3, ctx.priorAiResponses().size());
     }
 
     /** #1437: a failed read is not "none": a finding only a row knows may be missing. */

@@ -34,7 +34,9 @@ import java.util.stream.Collectors;
  *   <li>An open row whose finding a stored round closed or replaced after the row was last set
  *       ({@link StoredRounds#unwritten}) gets that status. A close hands on its thread.
  *   <li>A close left unfinished because its thread could not be resolved ({@link
- *       FindingLedger.Status#unfinished}) has its thread tried again.
+ *       FindingLedger.Status#unfinished}) has its thread tried again. One a maintainer's reply left
+ *       stays as it is while no review has read the reply ({@link StoredRounds#awaitsReview}): a
+ *       round that gave it no status could not read the rows, and settles nothing.
  *   <li>An open row of a finding with no file is {@link FindingLedger#SUPERSEDED}: no round holds
  *       such a finding but the one right after it, and only while the model reports it, so this
  *       round no longer counts it.
@@ -78,7 +80,7 @@ final class LeftOutRows {
   /** The status {@code row} is closed with, or empty when nothing closed its finding. */
   private static Optional<String> closingStatus(FindingLedger.Row row, StoredRounds rounds) {
     if (row.status().unfinished()) {
-      return Optional.of(row.status().value());
+      return rounds.awaitsReview(row) ? Optional.empty() : Optional.of(row.status().value());
     }
     return row.subject().file() == null
         ? Optional.of(FindingLedger.SUPERSEDED)

@@ -768,9 +768,10 @@ public class ReviewContextLoader {
     // Findings the rounds before the effective one left open are listed too, or a round after one
     // that raised something new is shown them as never reported and raises them again (#939).
     List<ReviewResponse.Finding> openEarlier = List.of();
-    var answeredEarlier = olderAiResponses;
+    var answeredEarlier =
+        earlier.unrecorded().before(olderAiResponses, UnrecordedFindings.Round::asRaised);
     var earlierListed = "";
-    if (!olderAiResponses.isEmpty() || !earlier.unrecorded().rounds().isEmpty()) {
+    if (!answeredEarlier.isEmpty()) {
       // #1319: an older round's open finding whose file changed since is numbered for a status;
       // the unnumbered list keeps the rest. #1701: so is one whose quoted claim the PR text the
       // review call is given no longer holds, read here from the same title and description.
@@ -797,7 +798,7 @@ public class ReviewContextLoader {
               .toList();
       earlierListed = FollowUpAnalyzer.formatEarlierListed(listing);
       // A numbered finding is reported on: the answered list must not also say not to report it.
-      answeredEarlier = FollowUpAnalyzer.withoutNumbered(olderAiResponses, listing);
+      answeredEarlier = FollowUpAnalyzer.withoutNumbered(answeredEarlier, listing);
     }
     String previousFindings =
         hasContext
@@ -933,7 +934,7 @@ public class ReviewContextLoader {
     var reviewedBefore = hasRounds || !firstVisible;
     return new Earlier(
         stored.behind(unrecorded),
-        unrecorded.before(storedJsons, round -> ""),
+        unrecorded.before(storedJsons, round -> followUpAnalyzer.asStoredJson(round.asRaised())),
         unrecorded,
         inlineComments,
         hasContext,
@@ -941,14 +942,17 @@ public class ReviewContextLoader {
   }
 
   /**
-   * The pull request's stored rows that are open, or empty when they could not be read: that is
-   * never taken for none, so a review that finds nothing else then holds its approval (#1437).
+   * The pull request's stored rows that are open, or closed with one half of the close left to do,
+   * or empty when they could not be read: that is never taken for none, so a review that finds
+   * nothing else then holds its approval (#1437).
    */
   private Optional<List<FindingLedger.Row>> openFindingRows(ReviewOrchestrator.ReviewRequest req) {
     try {
       return Optional.of(
           findingStates.load(req.scope(), req.prNumber()).values().stream()
-              .filter(row -> FindingLedger.OPEN.equals(row.status().value()))
+              .filter(
+                  row ->
+                      FindingLedger.OPEN.equals(row.status().value()) || row.status().unfinished())
               .toList());
     } catch (RuntimeException e) {
       Log.warnf(
@@ -964,7 +968,7 @@ public class ReviewContextLoader {
       ReviewOrchestrator.ReviewRequest req, UnrecordedFindings unrecorded) {
     if (!unrecorded.news().isEmpty()) {
       Log.warnf(
-          "Finding(s) of %s/%s #%d are stored open and no stored review round accounts for them;"
+          "Finding(s) of %s/%s #%d are stored and no stored review round accounts for them;"
               + " counting and checking them again: finding key(s) %s",
           req.owner(), req.repo(), req.prNumber(), String.join(", ", unrecorded.news()));
     } else if (!unrecorded.rounds().isEmpty()) {

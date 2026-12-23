@@ -149,6 +149,44 @@ final class StoredRounds {
         : Optional.empty();
   }
 
+  /**
+   * Whether only {@code row} knows its finding, so the next review is handed it ({@link
+   * UnrecordedFindings}): an open one the rounds do not count and did not close without writing it,
+   * or one that {@link #awaitsReview awaits a review}.
+   */
+  boolean leaveToRow(FindingLedger.Row row) {
+    return FindingLedger.OPEN.equals(row.status().value())
+        ? !count(row) && unwritten(row).isEmpty()
+        : awaitsReview(row);
+  }
+
+  /**
+   * Whether a maintainer's reply closed {@code row} and no review can have read that reply: the
+   * rounds do not count its finding, since the one that raised it is not stored, and none closed it
+   * at or after the round that last set the row. The next review has to read the reply, or it knows
+   * neither the finding nor the answer and may post the finding again. A round that closed a
+   * finding and could not resolve its thread leaves its row unfinished too, and is told apart by
+   * its own close.
+   */
+  boolean awaitsReview(FindingLedger.Row row) {
+    return row.status().unfinished()
+        && FindingLedger.RESOLVED.equals(row.status().value())
+        && row.subject().file() != null
+        && !count(row)
+        && !closedSince(row);
+  }
+
+  /** Whether the round that last set {@code row}, or a later one, closed its finding. */
+  private boolean closedSince(FindingLedger.Row row) {
+    var close = closes.get(row.key());
+    var setBy = row.status().round();
+    if (close == null || setBy == null) {
+      return false;
+    }
+    var closedBy = ids.get(close.position());
+    return closedBy != null && closedBy >= setBy;
+  }
+
   /** How many stored rounds ran after the round {@code id}; those are the first ones. */
   private int after(Long id) {
     var after = 0;

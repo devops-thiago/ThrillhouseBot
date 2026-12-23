@@ -189,6 +189,46 @@ class UnrecordedFindingsTest {
     assertEquals(List.of(item), unrecorded(row(item, null), rounds, 2L, 1L));
   }
 
+  /** {@code finding}'s row as a maintainer's reply leaves it, raised by the round {@code setBy}. */
+  private static FindingLedger.Row closedByReply(ReviewResponse.Finding finding, Long setBy) {
+    return row(finding, setBy).unfinished(FindingLedger.RESOLVED);
+  }
+
+  /** Until a review reads the reply, the row is the only thing that knows the finding (#1437). */
+  @Test
+  void aRowAReplyClosedIsHandedOnWhileNoStoredRoundKnowsItsFinding() {
+    assertEquals(List.of(RACE), unrecorded(closedByReply(RACE, 1L), List.of()));
+    assertEquals(List.of(RACE), unrecorded(closedByReply(RACE, 1L), List.of(raising()), 2L));
+    var closedBefore = List.of(reporting(1, "resolved", "n"), raising(RACE));
+    assertEquals(List.of(RACE), unrecorded(closedByReply(RACE, 5L), closedBefore, 2L, 1L));
+    assertEquals(
+        List.of(RACE), unrecorded(closedByReply(RACE, null), closedBefore, 2L, 1L), "no order");
+    assertEquals(
+        List.of(RACE), unrecorded(closedByReply(RACE, 1L), closedBefore, null, 1L), "no order");
+  }
+
+  /** The rounds count the finding, or one closed it at or after the round that set the row. */
+  @Test
+  void aRowAReplyOrARoundClosedIsTheStoredRoundsWhenTheyKnowIt() {
+    var closedIn = List.of(reporting(1, "resolved", "n"), raising(RACE));
+
+    assertEquals(List.of(), unrecorded(closedByReply(RACE, 1L), List.of(raising(RACE)), 1L));
+    assertEquals(List.of(), unrecorded(closedByReply(RACE, 1L), closedIn, 2L, 1L));
+    assertEquals(
+        List.of(), unrecorded(closedByReply(RACE, 2L), closedIn, 2L, 1L), "its thread is left");
+  }
+
+  /** Only a reply closes a row outside a round, only as resolved, and only on a thread. */
+  @Test
+  void aRowNoReplyClosedIsNotHandedOn() {
+    assertEquals(
+        List.of(), unrecorded(row(RACE, 1L).unfinished(FindingLedger.JUSTIFIED), List.of()));
+    var noFile =
+        UnrecordedFindings.of(
+            List.of(closedByReply(finding(null, "Nowhere"), 1L)), stored(List.of()));
+    assertFalse(noFile.unplaced());
+  }
+
   /** A closed row is not counted again; one with no file is said to be missing. */
   @Test
   void aClosedRowIsLeftOutAndOneWithNoFileIsReportedAsUnplaced() {

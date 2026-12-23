@@ -959,13 +959,31 @@ public class FollowUpAnalyzer {
   /**
    * Each prior round's findings, in the order of {@code aiResponseJsons} (newest first). A round
    * that raised none, or that cannot be read, keeps its place with no findings, so a round's
-   * position here is the one {@link DiffLineResolver#fileChangeSince} reads.
+   * position here is the one {@link DiffLineResolver#fileChangeSince} reads. A finding a round
+   * closed for an earlier one that is not stored is that round's here (#1437): nothing else stored
+   * says it was raised, and the reply that closed it is on its thread.
    */
   private List<List<ReviewResponse.Finding>> parseAllFindings(List<String> aiResponseJsons) {
-    if (aiResponseJsons == null) {
-      return List.of();
-    }
-    return aiResponseJsons.stream().map(this::parsePreviousFindings).toList();
+    var rounds = parsePreviousResponses(aiResponseJsons);
+    var raised =
+        rounds.stream()
+            .flatMap(round -> round.findings().stream())
+            .map(FollowUpAnalyzer::findingKey)
+            .collect(Collectors.toSet());
+    return rounds.stream()
+        .map(
+            round ->
+                Stream.concat(
+                        round.findings().stream(),
+                        round.closedEarlierRound().stream()
+                            .filter(closed -> !raised.contains(findingKey(closed))))
+                    .toList())
+        .toList();
+  }
+
+  /** {@code round} as a stored round's text, which {@link #parsePreviousResponses} reads back. */
+  String asStoredJson(ReviewResponse round) {
+    return mapper.writeValueAsString(round);
   }
 
   private static ReviewResponse.Finding findRepliedDuplicate(

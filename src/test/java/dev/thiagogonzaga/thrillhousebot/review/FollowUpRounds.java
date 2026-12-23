@@ -120,6 +120,9 @@ final class FollowUpRounds {
   /** Whether the model reports the listed findings as unresolved, or says nothing about them. */
   boolean modelReports = true;
 
+  /** Whose write access GitHub confirms; everyone's by default. */
+  VerifiedWriters writers = KnownWriters.ALL;
+
   /** The head the next round reviews; a round reviewed on no named head gets one of its own. */
   private String head;
 
@@ -229,7 +232,7 @@ final class FollowUpRounds {
             losesReads ? List.of() : states.rows.values(),
             new StoredRounds(storedRounds, storedIds, comments, BOT));
     var priorRounds = unrecorded.before(storedRounds, UnrecordedFindings.Round::response);
-    var roundJsons = unrecorded.before(jsons, round -> "");
+    var roundJsons = unrecorded.before(jsons, round -> analyzer.asStoredJson(round.asRaised()));
     var paths = new TreeSet<String>();
     priorRounds.forEach(
         round ->
@@ -285,7 +288,7 @@ final class FollowUpRounds {
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
         .conversationComments(List.copyOf(conversation))
         .build()
-        .withVerifiedWriters(KnownWriters.ALL);
+        .withVerifiedWriters(writers);
   }
 
   /** What the guards leave of {@code raised} in a round over the stored rounds. */
@@ -319,12 +322,7 @@ final class FollowUpRounds {
             prText);
     var unanswered =
         analyzer.dropRepliedDuplicates(
-            screened,
-            ctx.priorAiResponseJsons(),
-            ctx.inlineComments(),
-            BOT,
-            KnownWriters.ALL,
-            lineResolver);
+            screened, ctx.priorAiResponseJsons(), ctx.inlineComments(), BOT, writers, lineResolver);
     var uncleared =
         FollowUpAnalyzer.withoutConversationCleared(
             unanswered,
@@ -333,7 +331,7 @@ final class FollowUpRounds {
             ctx.conversationComments(),
             lineResolver,
             BOT,
-            KnownWriters.ALL);
+            writers);
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
         uncleared,
         ctx.priorAiResponses(),
@@ -496,6 +494,31 @@ final class FollowUpRounds {
             .user(MAINTAINER)
             .authorAssociation("OWNER")
             .build());
+  }
+
+  /**
+   * A maintainer's {@code @thrillhousebot resolved} on the newest thread of {@code finding}, which
+   * closes its row outside a round.
+   */
+  void resolvedByReply(ReviewResponse.Finding finding) {
+    var root = threadsOf(finding).getLast();
+    comments.add(
+        GitHubReviewClient.PullRequestComment.builder(nextId++)
+            .inReplyToId(root)
+            .path(finding.file())
+            .body("@thrillhousebot resolved")
+            .user(MAINTAINER)
+            .authorAssociation("OWNER")
+            .build());
+    states.closeByReply(request("reply").scope(), "owner/repo", 1, key(finding));
+  }
+
+  /** The root comments of the threads opened for {@code finding}, oldest first. */
+  List<Long> threadsOf(ReviewResponse.Finding finding) {
+    return comments.stream()
+        .filter(c -> c.inReplyToId() == null && c.body().contains("key=" + key(finding)))
+        .map(GitHubReviewClient.PullRequestComment::id)
+        .toList();
   }
 
   /** A maintainer's comment on the pull request conversation. */
