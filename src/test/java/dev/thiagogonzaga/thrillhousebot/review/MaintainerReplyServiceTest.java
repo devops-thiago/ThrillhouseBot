@@ -103,6 +103,11 @@ class MaintainerReplyServiceTest {
 
   /** Builds a service with a non-default bot identity, for custom-login installs. */
   private MaintainerReplyService serviceWith(ReviewDiffFormatter formatter, BotIdentity identity) {
+    return serviceWith(formatter, identity, findingStates);
+  }
+
+  private MaintainerReplyService serviceWith(
+      ReviewDiffFormatter formatter, BotIdentity identity, FindingStates states) {
     return new MaintainerReplyService(
         authClient,
         authorizer,
@@ -119,7 +124,7 @@ class MaintainerReplyServiceTest {
         config,
         tokenLedger,
         pendingReviewGuard,
-        findingStates);
+        states);
   }
 
   private static GitHubPullRequestClient.FileDiff fileDiff(
@@ -232,6 +237,88 @@ class MaintainerReplyServiceTest {
     verify(reviewThreadService).resolve(AUTH, "T99");
     assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
     verifyNoInteractions(replyAssistant, commentClient);
+  }
+
+  private static final String NPE_KEY =
+      SuggestionFormatter.findingKey("src/Foo.java", 10, "possible NPE");
+
+  /** Thread 99 is the bot's finding, posted with its marker. */
+  private void markedFindingThread() {
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("src/Foo.java")
+                    .body(
+                        "**HIGH — possible NPE**"
+                            + SuggestionFormatter.findingMarker(
+                                1, "src/Foo.java", 10, "possible NPE"))
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .line(10)
+                    .originalLine(10)
+                    .build(),
+                comment(1000L, 99L, "octocat", "@thrillhousebot resolved")));
+  }
+
+  /** #1437: the bot resolved the thread and left the finding's row open until a later review. */
+  @Test
+  void aClearDirectiveThatResolvesTheThreadClosesTheFindingsRowToo() {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
+    when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
+    var stored = openRowInMemory();
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(FindingLedger.RESOLVED, stored.statusOf(NPE_KEY));
+    assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
+  }
+
+  /** The row stays open while the thread does. */
+  @Test
+  void aClearDirectiveWhoseThreadStaysOpenLeavesTheRowOpen() {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
+    var stored = openRowInMemory();
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(FindingLedger.OPEN, stored.statusOf(NPE_KEY));
+  }
+
+  /** The next review reads the same reply, so a lost write costs nothing here. */
+  @Test
+  void aRowThatCannotBeClosedDoesNotCostTheAcknowledgement() {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", true)));
+    openRowInMemory().losesWrites = true;
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
+  }
+
+  /** The service over rows kept in memory, holding thread 99's finding open. */
+  private InMemoryFindingStates openRowInMemory() {
+    var stored = new InMemoryFindingStates(BotIdentity.from(null));
+    stored.rows.put(
+        NPE_KEY,
+        new FindingLedger.Row(
+            NPE_KEY,
+            new FindingLedger.Subject("src/Foo.java", 10, "high", "high", "possible NPE", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.OPEN, "h1", "h1"),
+            FindingLedger.Thread.NONE));
+    service = serviceWith(diffFormatter, BotIdentity.from(null), stored);
+    return stored;
   }
 
   @Test

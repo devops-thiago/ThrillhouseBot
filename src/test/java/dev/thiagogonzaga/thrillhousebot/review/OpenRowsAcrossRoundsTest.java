@@ -1,0 +1,250 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.finding;
+import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.key;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.List;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A finding row is open exactly while the rounds count its finding (#1437). {@link FollowUpRounds}
+ * checks that after every round whose rows are written, over every multi-round test; these are the
+ * rounds where one write is lost, or a finding leaves the count with no status.
+ */
+class OpenRowsAcrossRoundsTest {
+
+  private static final String FILE = "src/Orders.java";
+
+  private static final ReviewResponse.Finding RACE =
+      finding("high", "high", FILE, 10, "Race on the order counter", "Two threads can write it.");
+  private static final ReviewResponse.Finding LEAK =
+      finding("high", "high", "src/Pool.java", 40, "Connection is never closed", "It leaks.");
+
+  private static final UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> ALL_RESOLVED =
+      statuses ->
+          statuses.stream()
+              .map(
+                  status ->
+                      new ReviewResponse.PreviousFindingStatus(
+                          status.id(), "resolved", "fixed", status.key()))
+              .toList();
+
+  private final FollowUpRounds pr = new FollowUpRounds(BlockingStrictness.BALANCED);
+
+  /** A round that reports every listed finding fixed, after a push to {@code file}. */
+  private void fixedBy(String file) {
+    pr.push(file);
+    pr.answer = ALL_RESOLVED;
+    pr.round(List.of());
+    pr.answer = UnaryOperator.identity();
+  }
+
+  @Test
+  void aRoundThatClosesAFindingWritesItsRowInTheSameRound() {
+    pr.round(List.of(RACE));
+
+    fixedBy(FILE);
+
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
+  @Test
+  void aCloseWhoseRowWasNotWrittenIsWrittenByTheNextRound() {
+    pr.round(List.of(RACE));
+    pr.states.losesWrites = true;
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+
+    pr.round(List.of());
+
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
+  @Test
+  void anOlderRoundsCloseWhoseRowWasNotWrittenIsWrittenByTheNextRound() {
+    pr.round(List.of(RACE));
+    pr.round(List.of(LEAK));
+    pr.states.losesWrites = true;
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+
+    pr.round(List.of());
+
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+    assertEquals(Set.of(key(LEAK)), pr.states.openKeys());
+  }
+
+  /** A double-check item, with the code it quotes. */
+  private static ReviewResponse.Finding item(int line, String quote) {
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("low")
+        .file(FILE)
+        .line(line)
+        .title("The retry count is never reset")
+        .description("The counter keeps the value of the last order.")
+        .suggestionOld(quote)
+        .build();
+  }
+
+  private static final ReviewResponse.Finding ITEM = item(20, "retries = retries + 1;");
+  private static final ReviewResponse.Finding ITEM_AGAIN = item(21, "attempts = attempts + 1;");
+
+  /** The file with the line {@code finding} quotes and no other. */
+  private void shows(ReviewResponse.Finding finding) {
+    pr.patches.put(FILE, "@@ -0,0 +" + finding.line() + ",1 @@\n+" + finding.suggestionOld());
+  }
+
+  /**
+   * The item's code left the diff in the round that raised it again elsewhere: the close was
+   * dropped for the replacement, and the row stayed open with no finding counted under its key.
+   */
+  @Test
+  void anItemWhoseCodeLeftInTheRoundThatReplacedItIsClosedInThatRound() {
+    shows(ITEM);
+    pr.round(List.of(ITEM));
+    pr.round(List.of(LEAK));
+    pr.push(FILE);
+    shows(ITEM_AGAIN);
+    pr.modelReports = false;
+
+    pr.round(List.of(ITEM_AGAIN));
+
+    assertEquals(FindingLedger.SUPERSEDED, pr.states.statusOf(key(ITEM)));
+    assertEquals(Set.of(key(LEAK), key(ITEM_AGAIN)), pr.states.openKeys());
+  }
+
+  /** The item raised again on a thread, whose round could not mark the item's row replaced. */
+  @Test
+  void aReplacementWhoseRowWasNotWrittenIsWrittenByTheNextRound() {
+    var thread =
+        finding("medium", "high", FILE, 21, ITEM.title(), "The counter is never set back.");
+    pr.round(List.of(ITEM));
+    pr.states.losesWrites = true;
+    pr.round(List.of(thread));
+    pr.states.losesWrites = false;
+
+    pr.round(List.of());
+
+    assertEquals(FindingLedger.REPLACED, pr.states.statusOf(key(ITEM)));
+    assertEquals(Set.of(key(thread)), pr.states.openKeys());
+  }
+
+  /** A round whose review, threads and rows are posted and written, and whose response is lost. */
+  private void notStored(ReviewResponse.Finding raised) {
+    pr.losesResponses = true;
+    pr.round(List.of(raised));
+    pr.losesResponses = false;
+  }
+
+  @Test
+  void aFindingOfARoundWhoseResponseWasLostIsStillCountedAndChecked() {
+    pr.round(List.of(LEAK));
+    notStored(RACE);
+
+    // The harness checks that the rows left open are the findings the round counts.
+    var next = pr.round(List.of());
+
+    assertEquals(2, next.unresolvedPreviousCount());
+    assertEquals(Set.of(key(LEAK), key(RACE)), pr.states.openKeys());
+    assertEquals(2, pr.round(List.of()).unresolvedPreviousCount(), "and in every round after");
+  }
+
+  @Test
+  void aFindingOfTheOnlyRoundWhoseResponseWasLostIsCountedUntilItIsFixed() {
+    notStored(RACE);
+
+    assertEquals(1, pr.round(List.of()).unresolvedPreviousCount());
+    fixedBy(FILE);
+
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+    assertEquals(0, pr.round(List.of()).unresolvedPreviousCount(), "closed once");
+  }
+
+  /** The stored rounds say the finding is resolved; the round that raised it again is lost. */
+  @Test
+  void aClosedFindingRaisedAgainByARoundWhoseResponseWasLostStaysOpen() {
+    pr.round(List.of(RACE));
+    fixedBy(FILE);
+    notStored(RACE);
+
+    assertEquals(1, pr.round(List.of()).unresolvedPreviousCount());
+    assertEquals(FindingLedger.OPEN, pr.states.statusOf(key(RACE)));
+
+    fixedBy(FILE);
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
+  /** The row was closed, and the round that closed it is not stored: the round after decides. */
+  @Test
+  void aCloseWhoseResponseWasLostIsWeighedAgain() {
+    pr.patches.put(FILE, "@@ -0,0 +10,1 @@\n+count = count + 1;");
+    pr.round(List.of(RACE));
+    pr.losesResponses = true;
+    fixedBy(FILE);
+    pr.losesResponses = false;
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+
+    assertEquals(1, pr.round(List.of()).unresolvedPreviousCount());
+
+    assertEquals(FindingLedger.OPEN, pr.states.statusOf(key(RACE)));
+  }
+
+  /**
+   * The close is on record, its thread could not be resolved: the next round tries it once more.
+   */
+  @Test
+  void aCloseWhoseThreadStayedOpenHandsItsThreadToTheNextRound() {
+    pr.round(List.of(RACE));
+    pr.unresolvedThreads = Set.of(key(RACE));
+    fixedBy(FILE);
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+    assertEquals(List.of(), pr.lastThreads);
+
+    pr.unresolvedThreads = Set.of();
+    pr.round(List.of());
+
+    assertEquals(
+        List.of(key(RACE)), pr.lastThreads.stream().map(AddressedThreads.Left::key).toList());
+    assertEquals(1, pr.lastThreads.getFirst().rootIds().size());
+    assertFalse(pr.lastMoved, "the pull request heard of the close when it happened");
+
+    pr.round(List.of());
+    assertEquals(List.of(), pr.lastThreads, "done");
+  }
+
+  /** The thread is resolved and the row was not written: both are looked at again, quietly. */
+  @Test
+  void aCloseWrittenLateHandsItsThreadOnAndPostsNothing() {
+    pr.round(List.of(RACE));
+    pr.states.losesWrites = true;
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+
+    pr.round(List.of());
+
+    assertEquals(
+        List.of(key(RACE)), pr.lastThreads.stream().map(AddressedThreads.Left::key).toList());
+    assertFalse(pr.lastMoved);
+  }
+}

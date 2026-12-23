@@ -382,7 +382,9 @@ public class FollowUpAnalyzer {
    * later round's close is invisible to the id-keyed supersede/context passes; without this set
    * {@link #addUnreportedVanished} re-supersedes a finding a newer round already resolved, which
    * pins {@code hasSupersededPrevious} on and re-posts the summary every push while suppressing the
-   * follow-up delta (#470). This is the same {@code closeAddressed} replay the backstop does.
+   * follow-up delta (#470). This is the same {@code closeAddressed} replay the backstop does. A
+   * finding opened again by a round that was not stored ({@link UnrecordedFindings}) is not settled
+   * (#1437).
    *
    * @param priorAiResponses every completed prior round's parsed response, newest first
    */
@@ -403,6 +405,15 @@ public class FollowUpAnalyzer {
         }
       }
     }
+    var openAgain =
+        priorAiResponses.stream()
+            .filter(Objects::nonNull)
+            .flatMap(round -> round.unrecordedFindings().stream())
+            .map(FollowUpAnalyzer::findingKey)
+            .collect(Collectors.toSet());
+    var raised = priorAiResponses.get(index).findings();
+    settled.removeIf(
+        id -> id >= 1 && id <= raised.size() && openAgain.contains(findingKey(raised.get(id - 1))));
     return settled;
   }
 
@@ -2146,7 +2157,10 @@ public class FollowUpAnalyzer {
     return rounds == null
         ? Set.of()
         : sharedPostedLocators(
-            rounds.stream().filter(Objects::nonNull).flatMap(r -> r.findings().stream()).toList());
+            rounds.stream()
+                .filter(Objects::nonNull)
+                .flatMap(r -> Stream.concat(r.findings().stream(), r.unrecordedFindings().stream()))
+                .toList());
   }
 
   /** {@link #sharedPostedLocators} over findings, those without a file left out. */
@@ -4287,6 +4301,10 @@ public class FollowUpAnalyzer {
         reportedRound = round.findings();
       }
     }
+    // Last, whatever the rounds say: these are open because no round accounts for them (#1437).
+    for (var r = 0; r < chrono.size(); r++) {
+      addOpenFindings(open, chrono.get(r).unrecordedFindings(), r, chrono.size() - 1 - r);
+    }
     return new RoundReplay(open, reportedRound);
   }
 
@@ -5046,8 +5064,10 @@ public class FollowUpAnalyzer {
   /**
    * A backstop entry once replacement is applied (#951, #969): the entry as it is when its finding
    * was not replaced; its hold under {@link #REPLACED_NOTE} when this round's own finding replaced
-   * it, so the status table still counts it; {@code null} when a finding replaced it otherwise,
-   * since the replacing finding counts it.
+   * it, so the status table still counts it; its close as it is when the round closed it and raised
+   * the defect again, so the finding carried in still leaves with a status (#1437), as the
+   * effective round's does ({@link #withoutReplaced}); {@code null} when an earlier round's finding
+   * replaced it, since the replacing finding counts it.
    */
   public static HeldPrevious carriedByReplacement(
       HeldPrevious hold,
@@ -5056,8 +5076,11 @@ public class FollowUpAnalyzer {
     if (!replaced.contains(hold.finding())) {
       return hold;
     }
-    if (!hold.holdsOpen() || !replacedNow.containsKey(hold.finding())) {
+    if (!replacedNow.containsKey(hold.finding())) {
       return null;
+    }
+    if (!hold.holdsOpen()) {
+      return hold;
     }
     logPromotion(replacedNow.get(hold.finding()), hold.finding());
     return new HeldPrevious(hold.status().withNote(REPLACED_NOTE), hold.finding());
@@ -6032,7 +6055,7 @@ public class FollowUpAnalyzer {
    * of every later round. That one keeps the finding open, and the backstop then judges it by the
    * code as it judges any open finding.
    */
-  private static boolean closesStoredFinding(ReviewResponse.PreviousFindingStatus status) {
+  static boolean closesStoredFinding(ReviewResponse.PreviousFindingStatus status) {
     return isAddressedVerdict(status.status())
         || (STATUS_SUPERSEDED.equalsIgnoreCase(status.status())
             && status.note() != null

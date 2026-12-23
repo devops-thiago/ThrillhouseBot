@@ -587,6 +587,20 @@ it:
   "Things to double-check" item has no thread until a later round posts it inline.
 - A pull request reviewed before the table existed gets rows from its next round: each previous
   finding that round gives a status, with nothing known about how it was anchored.
+- A finding with no file gets no row: no later round holds one, so its row would never close.
+
+A row is open exactly while the rounds count its finding (#1437). When one of a round's writes is
+lost, the next round makes up for it:
+
+- A finding an earlier round closed whose row is still open gets that close (`LeftOutRows`).
+- A closed finding whose thread could not be resolved is stored with no `statushead`, and its
+  thread is tried again (`AddressedThreads`).
+- An open row of a finding no stored round accounts for, or that was opened again after the round
+  that closed it, is counted and checked again as an older round's finding (`UnrecordedFindings`).
+
+A maintainer's `@thrillhousebot resolved` reply that resolves a thread closes the row at once, and
+the next review records the close. `/resolve` closes no row: it resolves threads, and the next
+review still counts and checks each finding. The log of each of these names the finding keys.
 
 The next round reads the rows before the earlier rounds' statuses are reconciled
 (`StoredRoundChanges`). A finding whose file has the same blob SHA at this head as at the round

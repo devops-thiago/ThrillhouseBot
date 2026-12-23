@@ -21,7 +21,6 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
-import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
@@ -82,9 +81,8 @@ public class ReviewPublisher {
 
   private final GitHubReviewClient reviewClient;
   private final GitHubCommentClient commentClient;
-  private final ReviewThreadService reviewThreadService;
+  private final AddressedThreads addressedThreads;
   private final InlineFindingThreads inlineThreads;
-  private final FollowUpAnalyzer followUpAnalyzer;
   private final PrLabeler labeler;
   private final ThrillhouseConfig config;
   private final BotIdentity botIdentity;
@@ -117,8 +115,8 @@ public class ReviewPublisher {
       StrandedThreads strandedThreads) {
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
-    this.reviewThreadService = reviewThreadService;
-    this.followUpAnalyzer = followUpAnalyzer;
+    this.addressedThreads =
+        new AddressedThreads(reviewThreadService, followUpAnalyzer, botIdentity);
     this.labeler = labeler;
     this.config = config;
     this.botIdentity = botIdentity;
@@ -2313,83 +2311,14 @@ public class ReviewPublisher {
    * <p>An earlier round's finding whose code left the diff ({@code superseded} with the root of its
    * own thread) is resolved too (#1066). Resolving is idempotent: a resolved thread is skipped.
    *
-   * @return the visible root comments of addressed threads GitHub would not resolve (#1441)
+   * <p>A close an earlier round left unfinished is taken up again here (#1437, {@link
+   * LeftOutRows}).
    */
-  List<String> resolveAddressedThreads(
-      String auth,
-      ReviewOrchestrator.ReviewRequest req,
-      List<ReviewResponse.Finding> previousFindings,
-      List<GitHubReviewClient.PullRequestComment> inlineComments,
-      List<ReviewResult.PreviousFindingStatus> statuses) {
-    var refused = new ArrayList<String>();
-    try {
-      logEarlierRoundStatuses(req, statuses);
-      List<ReviewResult.PreviousFindingStatus> addressed =
-          statuses.stream()
-              .filter(
-                  s ->
-                      "resolved".equalsIgnoreCase(s.status())
-                          || "justified".equalsIgnoreCase(s.status())
-                          || s.closesEarlierRound())
-              .toList();
-      if (addressed.isEmpty() || inlineComments.isEmpty()) {
-        return refused;
-      }
-      var rootByFinding =
-          followUpAnalyzer.matchFindingThreads(previousFindings, inlineComments, botIdentity);
-      var threads =
-          reviewThreadService.threadsByRootComment(auth, req.owner(), req.repo(), req.prNumber());
-      var resolved = 0;
-      for (var status : addressed) {
-        var rootCommentId = threadRoot(status, rootByFinding);
-        ReviewThreadService.ThreadRef thread =
-            rootCommentId != null ? threads.get(rootCommentId) : null;
-        if (thread == null || thread.resolved()) {
-          continue;
-        }
-        if (clearedByDirective(status)) {
-          replyOnClearedThread(auth, req, rootCommentId);
-        }
-        if (resolveUnlessRefused(auth, req, thread, refused)) {
-          resolved++;
-        }
-      }
-      if (resolved > 0) {
-        Log.infof(
-            "Resolved %d addressed review thread(s) on %s/%s #%d",
-            resolved, req.owner(), req.repo(), req.prNumber());
-      }
-    } catch (RuntimeException e) {
-      Log.warn("Failed to resolve addressed review threads (continuing)", e);
-    }
-    return refused;
-  }
-
-  /** Resolves one thread; a refusal is logged with GitHub's reason and costs only that thread. */
-  private boolean resolveUnlessRefused(
-      String auth,
-      ReviewOrchestrator.ReviewRequest req,
-      ReviewThreadService.ThreadRef thread,
-      List<String> refused) {
-    var threadId = thread.id();
-    try {
-      return reviewThreadService.resolve(auth, threadId);
-    } catch (GitHubGraphQLException e) {
-      if (thread.visibleRootId() != null) {
-        refused.add(thread.visibleRootId());
-      }
-      Log.warnf(
-          "GitHub refused to resolve review thread %s on %s/%s #%d: %s%s",
-          threadId,
-          req.owner(),
-          req.repo(),
-          req.prNumber(),
-          e.refusal(),
-          e.isNotPermitted()
-              ? " (the App needs " + ReviewThreadService.RESOLVE_PERMISSION + ")"
-              : "");
-      return false;
-    }
+  AddressedThreads.Outcome resolveAddressedThreads(
+      String auth, ReviewOrchestrator.ReviewRequest req, AddressedThreads.Closes closes) {
+    logEarlierRoundStatuses(req, closes.statuses());
+    return addressedThreads.resolve(
+        auth, req, closes, rootCommentId -> replyOnClearedThread(auth, req, rootCommentId));
   }
 
   /**
@@ -2414,28 +2343,6 @@ public class ReviewPublisher {
             status.earlierRound().threadRootId());
       }
     }
-  }
-
-  /**
-   * The root comment of {@code status}'s thread, or {@code null}. An earlier round's status names
-   * no finding by id: it has only the thread the backstop located by the finding's marker and own
-   * content, when it carries one (#958).
-   */
-  private static Long threadRoot(
-      ReviewResult.PreviousFindingStatus status, Map<Integer, Long> rootByFinding) {
-    return status.fromEarlierRound()
-        ? status.earlierRound().threadRootId()
-        : rootByFinding.get(status.id());
-  }
-
-  /**
-   * Whether this status was closed by a maintainer's clearing directive rather than by a landed fix
-   * or a model verdict. Matched on the exact note {@link FollowUpAnalyzer#conversationClearedNote}
-   * writes — that rewrite is the only producer of it — so a thread only ever gets the reply below
-   * when the directive is what closed it.
-   */
-  private boolean clearedByDirective(ReviewResult.PreviousFindingStatus status) {
-    return FollowUpAnalyzer.conversationClearedNote(botIdentity).equals(status.note());
   }
 
   /**

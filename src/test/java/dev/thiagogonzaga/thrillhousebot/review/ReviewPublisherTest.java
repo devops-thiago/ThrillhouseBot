@@ -1424,9 +1424,11 @@ class ReviewPublisherTest {
     publisher.resolveAddressedThreads(
         "auth",
         req,
-        List.of(THREADLESS_PREVIOUS),
-        otherThread,
-        RESOLVED_FOLLOW_UP.previousStatuses());
+        new AddressedThreads.Closes(
+            List.of(THREADLESS_PREVIOUS),
+            new InlineComments(otherThread, true),
+            RESOLVED_FOLLOW_UP.previousStatuses(),
+            List.of()));
     publisher.postReview(
         ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
             .auth("auth")

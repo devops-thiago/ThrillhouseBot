@@ -66,6 +66,7 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -1279,7 +1280,7 @@ class ReviewOrchestratorTest {
 
     @Test
     void shouldHandleNullFindingsInAiResponse() {
-      var aiResponse = new ReviewResponse(null, null, null, null, null, false);
+      var aiResponse = new ReviewResponse(null, null, null, null, null, false, null);
 
       var result =
           verdictBuilder.buildResult(
@@ -9625,6 +9626,100 @@ class ReviewOrchestratorTest {
       }
     }
 
+    /** Runs a round whose verdict closes an older round's finding posted on thread 77. */
+    private InMemoryFindingStates roundClosingAnOlderFinding(ReviewResponse.Finding fixed) {
+      var stored = new InMemoryFindingStates(BOT_ID);
+      var subject = FindingLedger.Subject.of(fixed);
+      stored.rows.put(
+          subject.key(),
+          new FindingLedger.Row(
+              subject.key(),
+              subject,
+              null,
+              null,
+              new FindingLedger.Status(FindingLedger.OPEN, "h1", "h1"),
+              new FindingLedger.Thread(77L, "h1")));
+      when(findingStates.prepare(any(), any(), any()))
+          .thenAnswer(
+              call ->
+                  stored.prepare(call.getArgument(0), call.getArgument(1), call.getArgument(2)));
+      doAnswer(
+              call -> {
+                stored.save(call.<FindingStates.Pending>getArgument(0));
+                return null;
+              })
+          .when(findingStates)
+          .save(any(FindingStates.Pending.class));
+      when(reviewThreadService.threadsByRootComment(any(), any(), any(), anyInt()))
+          .thenReturn(Map.of(77L, new ReviewThreadService.ThreadRef("T77", false)));
+      when(sessionPersistence.findAllPriorAiResponseJsons(
+              new RepoScope(123L, TestScopes.REPOSITORY_ID), 42, 1L))
+          .thenReturn(List.of(PRIOR_FINDING_JSON));
+      when(followUpAnalyzer.buildPreviousFindingsContext(
+              anyList(), anyBoolean(), any(), threadsOfTheBot(), any(), any(), any()))
+          .thenReturn("previous context");
+      when(aiReviewService.review(any(ReviewSession.class), any()))
+          .thenReturn(ReviewResponse.builder().build());
+      when(followUpAnalyzer.heldPreviousFindings(
+              any(ReviewContextLoader.ReviewContext.class), any(), eq(BOT_ID), any(), any(), any()))
+          .thenReturn(
+              List.of(
+                  new FollowUpAnalyzer.HeldPrevious(
+                      new ReviewResult.PreviousFindingStatus(
+                          FollowUpAnalyzer.EARLIER_ROUND_ID,
+                          "superseded",
+                          "gone",
+                          new ReviewResult.EarlierRound(fixed, 77L)),
+                      fixed)));
+      try (var mockedStatic = mockStatic(ReviewSession.class)) {
+        var session = followUpSession();
+        mockedStatic
+            .when(
+                () -> ReviewSession.create(any(), anyString(), anyInt(), anyString(), anyString()))
+            .thenReturn(session);
+
+        orchestrator.review(followUpRequest());
+      }
+      return stored;
+    }
+
+    private static final ReviewResponse.Finding OLDER_FINDING =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("src/Old.java")
+            .line(3)
+            .title("Older finding")
+            .build();
+
+    private static final String OLDER_KEY =
+        SuggestionFormatter.findingKey("src/Old.java", 3, "Older finding");
+
+    /** #1437: the round that resolves a finding's thread closes the finding's row. */
+    @Test
+    void theRoundThatResolvesAFindingsThreadClosesItsRow() {
+      when(reviewThreadService.resolve(any(), eq("T77"))).thenReturn(true);
+
+      var stored = roundClosingAnOlderFinding(OLDER_FINDING);
+
+      var order = inOrder(reviewThreadService, findingStates);
+      order.verify(reviewThreadService).resolve(any(), eq("T77"));
+      order.verify(findingStates).save(any(FindingStates.Pending.class));
+      assertEquals(FindingLedger.SUPERSEDED, stored.statusOf(OLDER_KEY));
+      assertFalse(stored.rows.get(OLDER_KEY).status().unfinished());
+    }
+
+    /** The write went through and the resolve did not: the row says the thread is still to do. */
+    @Test
+    void aThreadThatCouldNotBeResolvedLeavesTheRowsCloseUnfinished() {
+      when(reviewThreadService.resolve(any(), eq("T77")))
+          .thenThrow(new IllegalStateException("connection reset"));
+
+      var stored = roundClosingAnOlderFinding(OLDER_FINDING);
+
+      assertEquals(FindingLedger.SUPERSEDED, stored.statusOf(OLDER_KEY));
+      assertTrue(stored.rows.get(OLDER_KEY).status().unfinished());
+    }
+
     @Test
     void shouldLoadContextFromPersistenceEvenWithoutBotReview() {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
@@ -10034,6 +10129,18 @@ class ReviewOrchestratorTest {
 
     private static final String AUTH = "auth";
 
+    /** The effective previous round: findings 1 to 4. */
+    private static final List<ReviewResponse.Finding> PREVIOUS =
+        IntStream.rangeClosed(1, 4)
+            .mapToObj(
+                line -> ReviewResponse.Finding.builder().file("f").line(line).title("t").build())
+            .toList();
+
+    private AddressedThreads.Closes closes(List<ReviewResult.PreviousFindingStatus> statuses) {
+      return new AddressedThreads.Closes(
+          PREVIOUS, new InlineComments(List.of(rootComment()), true), statuses, List.of());
+    }
+
     private ReviewOrchestrator.ReviewRequest request() {
       return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 5)
           .commitSha("sha")
@@ -10075,8 +10182,7 @@ class ReviewOrchestratorTest {
       when(reviewThreadService.resolve(AUTH, "T1")).thenReturn(true);
       when(reviewThreadService.resolve(AUTH, "T4")).thenReturn(false);
 
-      reviewPublisher.resolveAddressedThreads(
-          AUTH, request(), List.of(), List.of(rootComment()), statuses);
+      reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(statuses));
 
       verify(reviewThreadService).resolve(AUTH, "T1");
       verify(reviewThreadService).resolve(AUTH, "T4");
@@ -10107,12 +10213,10 @@ class ReviewOrchestratorTest {
       // T2 has no visible root comment, so its refusal leaves nothing to hide.
       when(reviewThreadService.resolve(AUTH, "T2")).thenThrow(GitHubGraphQLException.from(errors));
 
-      var refused =
-          reviewPublisher.resolveAddressedThreads(
-              AUTH, request(), List.of(), List.of(rootComment()), statuses);
+      var refused = reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(statuses));
 
       verify(reviewThreadService).resolve(AUTH, "T2");
-      assertEquals(List.of("ROOT1"), refused);
+      assertEquals(List.of("ROOT1"), refused.refusedRoots());
     }
 
     /**
@@ -10147,8 +10251,7 @@ class ReviewOrchestratorTest {
                   100L, new ReviewThreadService.ThreadRef("T1", false),
                   500L, new ReviewThreadService.ThreadRef("T5", false)));
 
-      reviewPublisher.resolveAddressedThreads(
-          AUTH, request(), List.of(), List.of(rootComment()), statuses);
+      reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(statuses));
 
       verify(reviewThreadService).resolve(AUTH, "T5");
       verify(reviewThreadService, never()).resolve(AUTH, "T1");
@@ -10162,8 +10265,7 @@ class ReviewOrchestratorTest {
           .thenReturn(Map.of());
       when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 5)).thenReturn(Map.of());
 
-      reviewPublisher.resolveAddressedThreads(
-          AUTH, request(), List.of(), List.of(rootComment()), statuses);
+      reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(statuses));
 
       verify(reviewThreadService, never()).resolve(anyString(), anyString());
     }
@@ -10174,9 +10276,11 @@ class ReviewOrchestratorTest {
           List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still"));
       var resolved = List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed"));
 
+      reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(unresolvedOnly));
       reviewPublisher.resolveAddressedThreads(
-          AUTH, request(), List.of(), List.of(rootComment()), unresolvedOnly);
-      reviewPublisher.resolveAddressedThreads(AUTH, request(), List.of(), List.of(), resolved);
+          AUTH,
+          request(),
+          new AddressedThreads.Closes(PREVIOUS, InlineComments.NONE, resolved, List.of()));
 
       verifyNoInteractions(reviewThreadService);
     }
@@ -10204,8 +10308,7 @@ class ReviewOrchestratorTest {
                   300L, new ReviewThreadService.ThreadRef("T3", false)));
       var order = inOrder(reviewClient, reviewThreadService);
 
-      reviewPublisher.resolveAddressedThreads(
-          AUTH, request(), List.of(), List.of(rootComment()), statuses);
+      reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(statuses));
 
       var reply = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
       order
@@ -10237,8 +10340,7 @@ class ReviewOrchestratorTest {
               anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), any()))
           .thenThrow(new RuntimeException("comment rejected"));
 
-      reviewPublisher.resolveAddressedThreads(
-          AUTH, request(), List.of(), List.of(rootComment()), statuses);
+      reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(statuses));
 
       verify(reviewThreadService).resolve(AUTH, "T1");
     }
@@ -10254,9 +10356,7 @@ class ReviewOrchestratorTest {
           .thenThrow(new RuntimeException("graphql down"));
 
       assertDoesNotThrow(
-          () ->
-              reviewPublisher.resolveAddressedThreads(
-                  AUTH, request(), List.of(), List.of(rootComment()), statuses));
+          () -> reviewPublisher.resolveAddressedThreads(AUTH, request(), closes(statuses)));
     }
   }
 

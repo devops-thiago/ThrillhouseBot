@@ -8149,7 +8149,7 @@ class FollowUpAnalyzerTest {
   }
 
   @Test
-  void carriedByReplacementKeepsOnlyAHoldThisRoundReplaced() {
+  void carriedByReplacementKeepsWhatThisRoundReplacedAsAHoldOrTheCloseItIs() {
     var item =
         ReviewResponse.Finding.builder()
             .risk("medium")
@@ -8177,7 +8177,9 @@ class FollowUpAnalyzerTest {
 
     assertSame(hold, FollowUpAnalyzer.carriedByReplacement(hold, Set.of(), Map.of()));
     assertEquals(null, FollowUpAnalyzer.carriedByReplacement(hold, replaced, Map.of()));
-    assertEquals(null, FollowUpAnalyzer.carriedByReplacement(standing, replaced, now));
+    assertEquals(null, FollowUpAnalyzer.carriedByReplacement(standing, replaced, Map.of()));
+    // #1437: closed in the round that raised it again, the item still leaves with its status.
+    assertSame(standing, FollowUpAnalyzer.carriedByReplacement(standing, replaced, now));
     var carried = FollowUpAnalyzer.carriedByReplacement(hold, replaced, now);
     assertEquals(FollowUpAnalyzer.REPLACED_NOTE, carried.status().note());
     assertEquals(hold.status().earlierRound(), carried.status().earlierRound());

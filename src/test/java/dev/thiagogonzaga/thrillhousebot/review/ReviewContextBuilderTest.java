@@ -31,6 +31,7 @@ import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewContextLoader.ReviewContext;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -89,7 +90,8 @@ class ReviewContextBuilderTest {
             RepoSettings.EMPTY,
             true,
             CitedLocationResolver.RepositoryListing.NONE,
-            true),
+            true,
+            List.of()),
         built);
   }
 
@@ -168,7 +170,8 @@ class ReviewContextBuilderTest {
             new RepoSettings(List.of("docs/**"), List.of(), "coverage", "any", "repo", "pt-BR"),
             false,
             CitedLocationResolver.RepositoryListing.of(null, "auth", "owner", "repo", "sha"),
-            false);
+            false,
+            Collections.singletonList(null));
 
     var copy = original.toBuilder().build();
 

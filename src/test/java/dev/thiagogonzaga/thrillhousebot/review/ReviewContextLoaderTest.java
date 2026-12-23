@@ -32,6 +32,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -2783,6 +2784,79 @@ class ReviewContextLoaderTest {
               TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
       session.id = 1L;
       return realAnalyzerLoader().load("auth", request(), session);
+    }
+
+    /** The row of a finding on {@link #CARRIED_FILE} no stored round raised, at {@code head}. */
+    private static Map<String, FindingLedger.Row> unrecordedRow(String head) {
+      var subject =
+          new FindingLedger.Subject(
+              CARRIED_FILE, 166, "critical", "high", "Only the row knows it", CARRIED_ANCHOR);
+      return Map.of(
+          subject.key(),
+          new FindingLedger.Row(
+              subject.key(),
+              subject,
+              null,
+              null,
+              new FindingLedger.Status(FindingLedger.OPEN, head, head),
+              FindingLedger.Thread.NONE));
+    }
+
+    /**
+     * #1437: a round posted its finding and wrote its row, and its response was never stored. The
+     * finding was in neither the count nor the re-check of any later round.
+     */
+    @Test
+    void anOpenRowNoStoredRoundAccountsForIsListedAndHeld() {
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+      when(sessionPersistence.findAllPriorCommitShas(any(), eq(1), anyLong()))
+          .thenReturn(List.of("h2", "h1"));
+
+      var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+
+      assertTrue(ctx.previousFindings().contains("Only the row knows it"), ctx.previousFindings());
+      assertEquals(Arrays.asList("h2", "h1", "lost"), ctx.priorRoundHeads());
+      assertEquals(3, ctx.priorAiResponses().size());
+      assertEquals(2, ctx.priorAiResponseJsons().size(), "the stored rounds keep their positions");
+      assertEquals(1, ctx.previousFindingsList().size(), "and the effective round its numbers");
+      assertTrue(heldTitles(ctx).contains("Only the row knows it"));
+    }
+
+    @Test
+    void anOpenRowOfAPullRequestWithNoStoredRoundIsListedAndHeld() {
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+
+      var ctx = loadRoundThree(List.of());
+
+      assertTrue(ctx.hasContext());
+      assertTrue(ctx.previousFindings().contains("Only the row knows it"), ctx.previousFindings());
+      assertTrue(ctx.previousFindingsList().isEmpty());
+      assertEquals(List.of("Only the row knows it"), heldTitles(ctx));
+    }
+
+    @Test
+    void rowsThatCannotBeReadLeaveTheStoredRoundsAlone() {
+      when(findingStates.load(any(), eq(1))).thenThrow(new IllegalStateException("db down"));
+
+      var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+
+      assertEquals(2, ctx.priorAiResponses().size());
+    }
+
+    /** What the approve backstop holds open over {@code ctx}. */
+    private List<String> heldTitles(ReviewContextLoader.ReviewContext ctx) {
+      return new FollowUpAnalyzer(TestMappers.strict())
+              .heldPreviousFindings(
+                  ctx,
+                  List.of(),
+                  BotIdentity.from(List.of(BOT_LOGIN)),
+                  Map.of(),
+                  () -> "",
+                  (finding, round) -> false)
+              .stream()
+              .filter(FollowUpAnalyzer.HeldPrevious::holdsOpen)
+              .map(held -> held.finding().title())
+              .toList();
     }
 
     /** GitHub answers write for {@code keeper} and read for {@code sorter}, both org members. */

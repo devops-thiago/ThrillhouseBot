@@ -26,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class FindingLedgerTest {
@@ -113,11 +114,11 @@ class FindingLedgerTest {
   }
 
   @Test
-  void aFindingWithNoFileOrQuoteIsStoredWithoutAnAnchorMatchOrBlob() {
-    var noFile = new Finding(null, null, 0, "Somewhere", "d", null, null);
+  void aFindingWithNoQuoteOrRiskIsStoredWithoutThem() {
+    var bare = new Finding(null, "src/Other.java", 0, "Somewhere", "d", null, null);
 
     var row =
-        FindingLedger.afterRound(Map.of(), round(HEAD_1, List.of(noFile), Map.of()))
+        FindingLedger.afterRound(Map.of(), round(HEAD_1, List.of(bare), Map.of()))
             .rows()
             .values()
             .iterator()
@@ -126,6 +127,117 @@ class FindingLedgerTest {
     assertEquals(new RaisedAnchor(Side.RIGHT, false), row.anchor());
     assertNull(row.blobSha());
     assertNull(row.subject().risk());
+  }
+
+  /** #1437: no round after it holds such a finding, so an open row of it would never close. */
+  @Test
+  void aFindingWithNoFileGetsNoRowWhenRaisedOrReported() {
+    var noFile = new Finding(null, null, 0, "Somewhere", "d", null, null);
+    var subject = FindingLedger.Subject.of(noFile);
+
+    var update =
+        FindingLedger.afterRound(
+            Map.of(),
+            round(
+                HEAD_1,
+                List.of(noFile),
+                Map.of(subject.key(), new FindingLedger.Reported(subject, FindingLedger.OPEN))));
+
+    assertTrue(update.rows().isEmpty());
+    assertFalse(update.statusMoved());
+  }
+
+  /** A closed row with one half of its close still to do (#1437). */
+  private static FindingLedger.Row unfinishedRow(int line, String title, String status) {
+    return openRow(line, title).withStatus(status, null);
+  }
+
+  /** The round is the first to record what a reply closed, so the pull request hears of it. */
+  @Test
+  void theRoundThatConfirmsAReplysCloseFinishesItAndCountsAsMoved() {
+    var replied = unfinishedRow(3, "Replied", FindingLedger.RESOLVED);
+    var declined = unfinishedRow(4, "Declined", FindingLedger.JUSTIFIED);
+
+    var confirms =
+        FindingLedger.afterRound(
+            Map.of(replied.key(), replied),
+            round(
+                HEAD_2,
+                List.of(),
+                Map.of(
+                    replied.key(),
+                    new FindingLedger.Reported(replied.subject(), FindingLedger.RESOLVED))));
+    assertTrue(confirms.statusMoved());
+    assertEquals(
+        new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_2),
+        confirms.rows().get(replied.key()).status());
+
+    var standing =
+        FindingLedger.afterRound(
+            Map.of(declined.key(), declined),
+            round(
+                HEAD_2,
+                List.of(),
+                Map.of(
+                    declined.key(),
+                    new FindingLedger.Reported(declined.subject(), FindingLedger.JUSTIFIED))));
+    assertFalse(standing.statusMoved(), "a decline every round reports is no news");
+    assertFalse(standing.rows().get(declined.key()).status().unfinished());
+  }
+
+  /** The next round could not confirm the reply's author, so the finding is open again. */
+  @Test
+  void aReplysCloseTheRoundDoesNotConfirmIsOpenAgain() {
+    var replied = unfinishedRow(3, "Replied", FindingLedger.RESOLVED);
+
+    var update =
+        FindingLedger.afterRound(
+            Map.of(replied.key(), replied),
+            round(
+                HEAD_2,
+                List.of(),
+                Map.of(
+                    replied.key(),
+                    new FindingLedger.Reported(replied.subject(), FindingLedger.OPEN))));
+
+    assertTrue(update.statusMoved());
+    assertEquals(FindingLedger.OPEN, update.rows().get(replied.key()).status().value());
+  }
+
+  @Test
+  void aCloseWhoseThreadCouldNotBeResolvedIsLeftUnfinishedAndAnOpenRowIsNot() {
+    var closed = openRow(3, "Closed").withStatus(FindingLedger.SUPERSEDED, HEAD_2);
+    var reopened = openRow(4, "Raised again");
+    var update =
+        new FindingLedger.Update(Map.of(closed.key(), closed, reopened.key(), reopened), true);
+
+    var after = update.afterThreads(Set.of(closed.key(), reopened.key(), "deadbeef"));
+
+    assertTrue(after.rows().get(closed.key()).status().unfinished());
+    assertEquals(FindingLedger.SUPERSEDED, after.rows().get(closed.key()).status().value());
+    assertEquals(reopened, after.rows().get(reopened.key()));
+    assertEquals(2, after.rows().size());
+    assertTrue(after.statusMoved());
+  }
+
+  /** A title cut to its column no longer gives the key its row is held by. */
+  @Test
+  void aStatusOnAFindingReadBackFromACutRowIsThatRows() {
+    var whole = openRow(3, "A title longer than its column");
+    var cut =
+        new FindingLedger.Row(
+            whole.key(),
+            FindingLedger.Subject.of(stored(3, "A title")),
+            null,
+            null,
+            whole.status(),
+            FindingLedger.Thread.NONE);
+    var reported = new FindingLedger.Reported(cut.subject(), FindingLedger.RESOLVED);
+
+    assertEquals(
+        Map.of(whole.key(), reported, "other", reported),
+        FindingLedger.underStoredKeys(
+            Map.of(cut.key(), cut), Map.of(cut.subject().key(), reported, "other", reported)));
   }
 
   @Test

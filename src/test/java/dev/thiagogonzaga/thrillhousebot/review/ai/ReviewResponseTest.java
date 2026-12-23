@@ -67,7 +67,7 @@ class ReviewResponseTest {
 
   @Test
   void compactConstructorShouldNotThrowNpeForNullFindings() {
-    var response = new ReviewResponse(null, null, null, null, null, false);
+    var response = new ReviewResponse(null, null, null, null, null, false, null);
 
     assertNotNull(response.findings());
     assertTrue(response.findings().isEmpty());
@@ -75,7 +75,7 @@ class ReviewResponseTest {
 
   @Test
   void compactConstructorShouldNotThrowNpeForNullPreviousFindingsStatus() {
-    var response = new ReviewResponse(List.of(), null, null, null, null, false);
+    var response = new ReviewResponse(List.of(), null, null, null, null, false, null);
 
     assertNotNull(response.previousFindingsStatus());
     assertTrue(response.previousFindingsStatus().isEmpty());

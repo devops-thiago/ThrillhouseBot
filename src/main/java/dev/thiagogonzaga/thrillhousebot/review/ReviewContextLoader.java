@@ -146,6 +146,9 @@ public class ReviewContextLoader {
    * @param priorReviewsRead false when the pull request's reviews could not be listed, so an empty
    *     {@code priorReviews} says nothing; a review found later cannot then be told apart from one
    *     posted before this round began (#1767)
+   * @param priorRoundHeads the head each of {@code priorAiResponses} reviewed, in the same order; a
+   *     round with none recorded holds a null, and a history whose two lists differ in length says
+   *     nothing about any round's head
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -180,7 +183,8 @@ public class ReviewContextLoader {
       RepoSettings repoSettings,
       boolean inlineCommentsComplete,
       CitedLocationResolver.RepositoryListing repositoryListing,
-      boolean priorReviewsRead) {
+      boolean priorReviewsRead,
+      List<String> priorRoundHeads) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -193,6 +197,7 @@ public class ReviewContextLoader {
       unmatchedIgnoreGlobs = List.copyOf(unmatchedIgnoreGlobs);
       priorRoundStarts = Collections.unmodifiableList(new ArrayList<>(priorRoundStarts));
       repoSettings = repoSettings == null ? RepoSettings.EMPTY : repoSettings;
+      priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -264,7 +269,8 @@ public class ReviewContextLoader {
           .repoSettings(repoSettings)
           .inlineCommentsComplete(inlineCommentsComplete)
           .repositoryListing(repositoryListing)
-          .priorReviewsRead(priorReviewsRead);
+          .priorReviewsRead(priorReviewsRead)
+          .priorRoundHeads(priorRoundHeads);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -300,6 +306,7 @@ public class ReviewContextLoader {
       private boolean previousRoundHeadUnchanged;
       private VerifiedWriters verifiedWriters = VerifiedWriters.none();
       private List<Instant> priorRoundStarts = List.of();
+      private List<String> priorRoundHeads = List.of();
       private RepoSettings repoSettings = RepoSettings.EMPTY;
       private boolean inlineCommentsComplete = true;
       private CitedLocationResolver.RepositoryListing repositoryListing =
@@ -493,6 +500,12 @@ public class ReviewContextLoader {
         return this;
       }
 
+      /** A round with no recorded head holds a null here. */
+      public Builder priorRoundHeads(List<String> priorRoundHeads) {
+        this.priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -527,7 +540,8 @@ public class ReviewContextLoader {
             repoSettings,
             inlineCommentsComplete,
             repositoryListing,
-            priorReviewsRead);
+            priorReviewsRead,
+            priorRoundHeads);
       }
     }
 
@@ -671,8 +685,14 @@ public class ReviewContextLoader {
             && !botSummaryCommentExists(auth, req.owner(), req.repo(), req.prNumber());
     // Deserialize each prior response once for the whole review — context formatting, unresolved
     // gate, approve backstop, and later thread matching all reuse these objects.
-    List<ReviewResponse> priorAiResponses =
+    List<ReviewResponse> storedAiResponses =
         followUpAnalyzer.parsePreviousResponses(priorAiResponseJsons);
+    // #1437: the open findings only the stored rows hold, each round of them after the stored
+    // rounds, so every position a stored round has stays its own.
+    var unrecorded = unrecordedFindings(req, storedAiResponses, priorCommitShas);
+    List<ReviewResponse> priorAiResponses =
+        UnrecordedFindings.joined(storedAiResponses, unrecorded.rounds());
+    List<String> priorRoundHeads = UnrecordedFindings.joined(priorCommitShas, unrecorded.heads());
     // A run of this pull request that stood down for this head (#806) left its verified findings
     // behind; the pipeline adds them to this round's own (#1411). The superseded session itself
     // enters history as SUPERSEDED (#1372) and never enters the persisted completed-round queries
@@ -681,16 +701,16 @@ public class ReviewContextLoader {
         carryover.take(req.scope(), req.owner(), req.repo(), req.prNumber(), req.commitSha());
     // #1319: which files changed since the head each earlier round reviewed: from the stored
     // finding rows' blob SHAs first, else compared on first use.
-    var rounds = new RoundFileChanges.Rounds(priorCommitShas, priorAiResponseJsons.size());
+    var rounds = new RoundFileChanges.Rounds(priorRoundHeads, priorAiResponses.size());
     var roundChanges =
         findingStates.roundChanges(
             req,
-            rounds.heads().size() == rounds.count() ? priorCommitShas : List.of(),
+            rounds.heads().size() == rounds.count() ? priorRoundHeads : List.of(),
             files,
             RoundFileChanges.of(prClient, auth, req.owner(), req.repo(), req.commitSha(), rounds));
     Supplier<DiffLineResolver> lineResolverSupplier =
         memoize(() -> new DiffLineResolver(patchesByFile, changedPaths, headFiles, roundChanges));
-    var hasContext = !priorAiResponseJsons.isEmpty();
+    var hasContext = !priorAiResponseJsons.isEmpty() || !unrecorded.isEmpty();
     // The round this review reports on is the newest prior round that actually raised findings: a
     // round that legitimately found nothing exposes no ids, and treating it as "the previous round"
     // dropped the still-open finding out of the prompt and out of every id-keyed consumer (#455).
@@ -702,9 +722,10 @@ public class ReviewContextLoader {
         Math.max(FollowUpAnalyzer.effectivePreviousRoundIndex(priorAiResponses), 0);
     String previousAiResponseJson =
         priorAiResponseJsons.isEmpty() ? null : priorAiResponseJsons.get(previousRoundIndex);
+    var olderFrom = priorAiResponseJsons.isEmpty() ? 0 : previousRoundIndex + 1;
     List<ReviewResponse> olderAiResponses =
-        previousRoundIndex + 1 < priorAiResponses.size()
-            ? priorAiResponses.subList(previousRoundIndex + 1, priorAiResponses.size())
+        olderFrom < priorAiResponses.size()
+            ? priorAiResponses.subList(olderFrom, priorAiResponses.size())
             : List.of();
     // A first review has no earlier finding whose thread could be looked for, so it reads none.
     var inlineCommentsRead =
@@ -809,6 +830,7 @@ public class ReviewContextLoader {
             .priorReviewsRead(listedReviews.isPresent())
             .priorAiResponseJsons(priorAiResponseJsons)
             .priorAiResponses(priorAiResponses)
+            .priorRoundHeads(priorRoundHeads)
             .firstVisibleReview(isFirstVisibleReview)
             .hasContext(hasContext)
             .previousAiResponseJson(previousAiResponseJson)
@@ -838,6 +860,33 @@ public class ReviewContextLoader {
             .inlineCommentsComplete(inlineCommentsRead.complete())
             .repositoryListing(repositoryListing)
             .build());
+  }
+
+  /**
+   * The open findings the stored rows hold and none of {@code storedRounds} accounts for (#1437).
+   * None when the rows cannot be read: the next round asks again.
+   */
+  private UnrecordedFindings unrecordedFindings(
+      ReviewOrchestrator.ReviewRequest req,
+      List<ReviewResponse> storedRounds,
+      List<String> storedHeads) {
+    try {
+      var unrecorded =
+          UnrecordedFindings.of(
+              findingStates.load(req.scope(), req.prNumber()).values(), storedRounds, storedHeads);
+      if (!unrecorded.isEmpty()) {
+        Log.warnf(
+            "Finding(s) of %s/%s #%d are stored open and no stored review round accounts for them;"
+                + " counting and checking them again: finding key(s) %s",
+            req.owner(), req.repo(), req.prNumber(), String.join(", ", unrecorded.keys()));
+      }
+      return unrecorded;
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Could not look for open findings of %s/%s #%d no stored review round accounts for: %s",
+          req.owner(), req.repo(), req.prNumber(), LogSafe.oneLine(e.toString()));
+      return UnrecordedFindings.NONE;
+    }
   }
 
   /**

@@ -250,7 +250,7 @@ public class MaintainerReplyService {
         task.question(), botRoot.path(), FollowUpAnalyzer.threadLines(botRoot))) {
       ack = threadClearOtherFindingAck(botIdentity);
     } else {
-      ack = resolveAndAcknowledge(auth, task);
+      ack = resolveAndAcknowledge(auth, task, botRoot);
     }
     replyInThread(auth, task, ack);
     Log.infof(
@@ -282,9 +282,11 @@ public class MaintainerReplyService {
   /**
    * Resolves the task's review thread and returns the acknowledgement for the outcome (already
    * resolved counts as resolved). Any failure reads as not resolved, so the acknowledgement never
-   * claims a close GitHub did not confirm; a missing App permission is named (#1471).
+   * claims a close GitHub did not confirm; a missing App permission is named (#1471). The finding's
+   * stored row is closed with its thread (#1437).
    */
-  private String resolveAndAcknowledge(String auth, ReplyTask task) {
+  private String resolveAndAcknowledge(
+      String auth, ReplyTask task, GitHubReviewClient.PullRequestComment botRoot) {
     try {
       var thread =
           reviewThreadService
@@ -292,7 +294,11 @@ public class MaintainerReplyService {
               .get(task.rootCommentId());
       var closed =
           thread != null && (thread.resolved() || reviewThreadService.resolve(auth, thread.id()));
-      return closed ? threadClearedAck(botIdentity) : THREAD_CLEAR_PENDING_ACK;
+      if (!closed) {
+        return THREAD_CLEAR_PENDING_ACK;
+      }
+      SuggestionFormatter.parseFindingKey(botRoot.body()).ifPresent(key -> recordClose(task, key));
+      return threadClearedAck(botIdentity);
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -304,6 +310,35 @@ public class MaintainerReplyService {
       return e instanceof GitHubGraphQLException refusal && refusal.isNotPermitted()
           ? THREAD_CLEAR_NOT_PERMITTED_ACK
           : THREAD_CLEAR_PENDING_ACK;
+    }
+  }
+
+  /**
+   * Closes the stored row of the finding whose thread this reply resolved. The next review applies
+   * the same reply to the finding, so a write that fails here is made up for there and never costs
+   * the acknowledgement.
+   */
+  private void recordClose(ReplyTask task, String key) {
+    try {
+      var recorded =
+          findingStates.closeByReply(
+              new RepoScope(task.installationId(), task.repositoryId()),
+              task.owner() + "/" + task.repo(),
+              task.prNumber(),
+              key);
+      Log.infof(
+          "Resolved the thread of finding key %s on %s/%s #%d for a maintainer's reply; its stored"
+              + " row was %s",
+          key,
+          task.owner(),
+          task.repo(),
+          task.prNumber(),
+          recorded ? "closed" : "not open, or not there yet");
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Resolved the thread of finding key %s on %s/%s #%d but could not close its stored row;"
+              + " the next review does: %s",
+          key, task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.toString()));
     }
   }
 

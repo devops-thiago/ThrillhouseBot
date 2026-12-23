@@ -18,6 +18,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,6 +41,11 @@ import java.util.Set;
  * finding with no row yet (a pull request reviewed before the table existed) gets one from the
  * round, with nothing known about how it was anchored, so the checks fall back to what they did
  * before.
+ *
+ * <p>A finding with no file gets no row (#1437): nothing can place it in the diff, so no later
+ * round holds it, and its row would stay open beside a count that left it out.
+ *
+ * <p>What a round leaves out is completed by {@link LeftOutRows}.
  */
 final class FindingLedger {
 
@@ -91,16 +98,39 @@ final class FindingLedger {
     String key() {
       return SuggestionFormatter.findingKey(file, line, title);
     }
+
+    /** The finding as far as a row keeps it: no description, and no suggested replacement. */
+    ReviewResponse.Finding asFinding() {
+      return ReviewResponse.Finding.builder()
+          .risk(risk)
+          .confidence(confidence)
+          .file(file)
+          .line(line)
+          .title(title)
+          .suggestionOld(quote)
+          .build();
+    }
   }
 
   /**
    * A finding's status and where it was set.
    *
-   * @param value {@link #OPEN}, {@link #RESOLVED}, {@link #JUSTIFIED} or {@link #SUPERSEDED}
+   * @param value {@link #OPEN}, {@link #RESOLVED}, {@link #JUSTIFIED}, {@link #SUPERSEDED} or
+   *     {@link #REPLACED}
    * @param raisedHead the head of the round that raised the finding; {@code null} when not known
-   * @param changedHead the head of the round that last changed the status
+   * @param changedHead the head of the round that last changed the status; {@code null} on a closed
+   *     finding while one half of its close is left for the next round ({@link #unfinished})
    */
-  record Status(String value, String raisedHead, String changedHead) {}
+  record Status(String value, String raisedHead, String changedHead) {
+
+    /**
+     * Whether the finding is closed with one half still to do (#1437): a maintainer's reply closed
+     * it and no round has recorded that yet, or a round closed it and could not resolve its thread.
+     */
+    boolean unfinished() {
+      return changedHead == null && !OPEN.equals(value);
+    }
+  }
 
   /**
    * The finding's inline thread.
@@ -164,16 +194,45 @@ final class FindingLedger {
    * The rows a round adds or changes.
    *
    * @param rows the new and changed rows, by key
-   * @param statusMoved whether a previous finding's status differs from its stored one, or a
-   *     finding the round gave a status had no row to compare with
+   * @param statusMoved whether a previous finding's status differs from its stored one, a finding
+   *     the round gave a status had no row to compare with, or the round is the first to record
+   *     what a maintainer's reply closed
+   * @param threads the threads of findings closed before this round that may still be open ({@link
+   *     LeftOutRows})
    */
-  record Update(Map<String, Row> rows, boolean statusMoved) {}
+  record Update(Map<String, Row> rows, boolean statusMoved, List<AddressedThreads.Left> threads) {
+
+    Update(Map<String, Row> rows, boolean statusMoved) {
+      this(rows, statusMoved, List.of());
+    }
+
+    /**
+     * This update once the round tried the closed findings' threads: a finding it closed whose
+     * thread it could not resolve, one of {@code unresolved}, is left unfinished ({@link
+     * Status#unfinished}), so the next round tries the thread again.
+     */
+    Update afterThreads(Set<String> unresolved) {
+      var tried = new LinkedHashMap<>(rows);
+      for (var key : unresolved) {
+        tried.computeIfPresent(
+            key,
+            (same, row) ->
+                OPEN.equals(row.status().value())
+                    ? row
+                    : row.withStatus(row.status().value(), null));
+      }
+      return new Update(tried, statusMoved, threads);
+    }
+  }
 
   /** The rows {@code round} adds to or changes in {@code stored}. */
   static Update afterRound(Map<String, Row> stored, Round round) {
     var changed = new LinkedHashMap<String, Row>();
     var moved = false;
     for (var entry : round.statuses().entrySet()) {
+      if (entry.getValue().subject().file() == null) {
+        continue;
+      }
       var row = stored.get(entry.getKey());
       var status = entry.getValue().status();
       if (row == null) {
@@ -190,9 +249,13 @@ final class FindingLedger {
       } else if (!row.status().value().equals(status)) {
         moved = true;
         changed.put(entry.getKey(), row.withStatus(status, round.head()));
+      } else if (row.status().unfinished()) {
+        // Only a reply's close is new to the pull request here, and that one is a resolved.
+        moved |= RESOLVED.equals(status);
+        changed.put(entry.getKey(), row.withStatus(status, round.head()));
       }
     }
-    for (var finding : round.raised()) {
+    for (var finding : round.raised().stream().filter(raised -> raised.file() != null).toList()) {
       var subject = Subject.of(finding);
       var key = subject.key();
       var row = changed.getOrDefault(key, stored.get(key));
@@ -211,7 +274,7 @@ final class FindingLedger {
         key,
         subject,
         raisedAnchor(subject, round.lineResolver()),
-        subject.file() == null ? null : round.blobs().get(subject.file()),
+        round.blobs().get(subject.file()),
         new Status(OPEN, round.head(), round.head()),
         Thread.NONE);
   }
@@ -243,7 +306,7 @@ final class FindingLedger {
       side = DiffLineResolver.Side.LEFT;
     }
     return new DiffLineResolver.RaisedAnchor(
-        side, subject.file() != null && lineResolver.isFindingPresent(subject.file(), quote, side));
+        side, lineResolver.isFindingPresent(subject.file(), quote, side));
   }
 
   /**
@@ -265,6 +328,22 @@ final class FindingLedger {
         put(byKey, previous.get(status.id() - 1), value.get());
       }
     }
+    return byKey;
+  }
+
+  /**
+   * {@code statuses} under the keys {@code stored} holds their findings by. A row whose title or
+   * file was cut to its column is held by the key of the whole text, which the finding read back
+   * from the row no longer has.
+   */
+  static Map<String, Reported> underStoredKeys(
+      Map<String, Row> stored, Map<String, Reported> statuses) {
+    var cut = new HashMap<String, String>();
+    for (var row : stored.values()) {
+      cut.put(row.subject().key(), row.key());
+    }
+    var byKey = new LinkedHashMap<String, Reported>();
+    statuses.forEach((key, reported) -> byKey.put(cut.getOrDefault(key, key), reported));
     return byKey;
   }
 
@@ -311,6 +390,27 @@ final class FindingLedger {
   static Map<String, Thread> threads(
       List<GitHubReviewClient.PullRequestComment> comments, BotIdentity bot, String head) {
     var byKey = new HashMap<String, Thread>();
+    markedRoots(comments, bot)
+        .forEach(
+            (key, roots) ->
+                roots.stream()
+                    .min(Comparator.comparingLong(GitHubReviewClient.PullRequestComment::id))
+                    .ifPresent(
+                        first ->
+                            byKey.put(
+                                key,
+                                new Thread(
+                                    first.id(),
+                                    first.originalCommitId() == null
+                                        ? head
+                                        : first.originalCommitId()))));
+    return byKey;
+  }
+
+  /** The root comments of the bot's own finding threads, by the key their marker carries. */
+  static Map<String, List<GitHubReviewClient.PullRequestComment>> markedRoots(
+      List<GitHubReviewClient.PullRequestComment> comments, BotIdentity bot) {
+    var byKey = new HashMap<String, List<GitHubReviewClient.PullRequestComment>>();
     for (var comment : comments) {
       if (comment.inReplyToId() != null
           || comment.user() == null
@@ -318,14 +418,7 @@ final class FindingLedger {
         continue;
       }
       SuggestionFormatter.parseFindingKey(comment.body())
-          .ifPresent(
-              key ->
-                  byKey.merge(
-                      key,
-                      new Thread(
-                          comment.id(),
-                          comment.originalCommitId() == null ? head : comment.originalCommitId()),
-                      (first, later) -> first.id() <= later.id() ? first : later));
+          .ifPresent(key -> byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(comment));
     }
     return byKey;
   }

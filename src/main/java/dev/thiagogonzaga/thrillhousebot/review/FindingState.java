@@ -100,7 +100,10 @@ public class FindingState extends PanacheEntity {
   @Column(length = 64)
   String raisedHead;
 
-  /** The head of the round that last changed {@link #status}. */
+  /**
+   * The head of the round that last changed {@link #status}; {@code null} on a closed finding while
+   * one half of its close is left for the next round ({@link FindingLedger.Status#unfinished}).
+   */
   @Column(length = 64)
   String statusHead;
 

@@ -140,6 +140,26 @@ class FindingStateLifecycleTest {
         changes.raisedAnchor("aaaa0002"));
   }
 
+  /** #1437: a reply that resolves a thread closes the row at once; the next round finishes it. */
+  @Test
+  void aReplyClosesOnlyAnOpenRowAndLeavesItsCloseUnfinished() {
+    store(SCOPE, PR, "aaaa0003");
+    states.save(
+        SCOPE, "owner/repo", PR, Map.of("aaaa0004", row("aaaa0004", FindingLedger.JUSTIFIED)));
+
+    assertTrue(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0003"));
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0003"), "closed already");
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0004"), "declined");
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0005"), "no such row");
+
+    var rows = states.load(SCOPE, PR);
+    assertEquals(
+        new FindingLedger.Status(FindingLedger.RESOLVED, "head1", null),
+        rows.get("aaaa0003").status());
+    assertTrue(rows.get("aaaa0003").status().unfinished());
+    assertEquals(row("aaaa0004", FindingLedger.JUSTIFIED), rows.get("aaaa0004"));
+  }
+
   @Test
   void anOverlongModelWrittenValueIsCutToItsColumn() {
     var longTitle = "t".repeat(FindingStates.TITLE_LENGTH + 20);
@@ -456,6 +476,7 @@ class FindingStateLifecycleTest {
     when(ctx.lineResolver())
         .thenReturn(new DiffLineResolver(Map.of("src/A.java", "@@ -1 +1 @@\n-a();\n+b();")));
     when(ctx.inlineComments()).thenReturn(List.of());
+    when(ctx.inlineCommentsRead()).thenReturn(InlineComments.NONE);
     return ctx;
   }
 
