@@ -50,6 +50,7 @@ class RerunDispatchTest {
 
   private final ReviewOrchestrator orchestrator = mock(ReviewOrchestrator.class);
   private final AutoReviewRateLimiter window = mock(AutoReviewRateLimiter.class);
+  private final ApprovalOnPush approvals = mock(ApprovalOnPush.class);
   private final AtomicLong now = new AtomicLong(1_000);
   private final DeferredReviews deferred = new DeferredReviews(100, now::get);
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -68,7 +69,7 @@ class RerunDispatchTest {
         deferred,
         mock(ReviewSkipEmitter.class),
         mock(CiHoldRevisit.class),
-        mock(ApprovalOnPush.class),
+        approvals,
         mock(RunningReviewCoverage.class),
         mock(HeldReviewDraftCheck.class),
         OpenTelemetry.noop(),
@@ -146,6 +147,28 @@ class RerunDispatchTest {
     taken.onWithdrawal(push, TRIGGER);
     taken.onDispatch(event(1), TRIGGER);
     assertTrue(taken.onDispatchRerun(rerun(1), TRIGGER).isEmpty());
+  }
+
+  @Test
+  void theWorkerThatWithdrawsAnApprovalReviewsTheRerunAfterIt() throws InterruptedException {
+    var withdrawing = new CountDownLatch(1);
+    var end = new CountDownLatch(1);
+    Mockito.doAnswer(
+            _ -> {
+              withdrawing.countDown();
+              end.await();
+              return null;
+            })
+        .when(approvals)
+        .withdraw(any());
+    dispatcher.dispatchApprovalWithdrawal(new ApprovalOnPush.Push("owner", "repo", 1, "sha", 1L));
+    assertTrue(withdrawing.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+
+    assertTrue(dispatcher.dispatchRerun(rerun(1)));
+
+    verify(orchestrator, never()).review(any());
+    end.countDown();
+    verify(orchestrator, timeout(TIMEOUT_MS)).review(rerun(1));
   }
 
   @Test
