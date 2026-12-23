@@ -15,6 +15,10 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -22,6 +26,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
+import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
@@ -33,16 +38,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * A pull request reviewed round after round, each round fed what the round before it left: the
  * stored response, and a thread for every finding the round kept that is rated for one and that
  * GitHub accepts. A round runs the status screen, both duplicate guards and the verdict, as the
- * pipeline does, on a head that never moves, so every finding stays present. {@link
- * OpenSetInvariants} is checked between every two rounds.
+ * pipeline does, on a head that moves only when a test pushes, so a finding stays present until
+ * then. {@link OpenSetInvariants} is checked between every two rounds.
  */
 final class FollowUpRounds {
 
@@ -69,11 +77,84 @@ final class FollowUpRounds {
   /** Whether GitHub opens the thread the round posts for a finding; every one by default. */
   Predicate<ReviewResponse.Finding> gitHubAccepts = finding -> true;
 
+  /** The finding rows the rounds write; a test can lose a round's write. */
+  final InMemoryFindingStates states = new InMemoryFindingStates(BOT);
+
+  /** The closed findings whose thread GitHub leaves open this round, by key. */
+  Set<String> unresolvedThreads = Set.of();
+
+  /** The threads the newest round was handed from earlier closes. */
+  List<AddressedThreads.Left> lastThreads = List.of();
+
+  /** The root comments of the threads the newest round was handed for {@code finding}. */
+  Set<Long> handedOn(ReviewResponse.Finding finding) {
+    return lastThreads.stream()
+        .filter(threads -> key(finding).equals(threads.key()))
+        .flatMap(threads -> threads.rootIds().stream())
+        .collect(Collectors.toSet());
+  }
+
+  /** The findings with no file the newest round holds its approval for, by key. */
+  private Set<String> unplaced = Set.of();
+
+  /** Whether the newest round had anything to tell the pull request. */
+  boolean lastMoved;
+
+  /** Whether the rounds end without their response stored, as when the process stops there. */
+  boolean losesResponses;
+
+  /** The head of each stored round. */
+  private final List<String> heads = new ArrayList<>();
+
+  /** The review session of each stored round: ids only ever grow, and a lost round uses one up. */
+  private final List<Long> ids = new ArrayList<>();
+
+  /** When each stored round started. */
+  private final List<Instant> starts = new ArrayList<>();
+
+  /** The rounds so far, stored or not: one a day. */
+  private int days;
+
+  /** Past every round stored as given. */
+  private static final long FIRST_ID = 1000;
+
+  /**
+   * Whether {@link OpenSetInvariants} is checked between the rounds. It reads a round against the
+   * one before it, whatever writes were lost in between and whatever a finding with no file does.
+   */
+  boolean checksRounds = true;
+
+  /** Runs once a round has its verdict and before it writes anything, to lose a write by it. */
+  Consumer<ReviewResult> beforeWrites = result -> {};
+
+  /** The head the newest round reviewed. */
+  String lastHead;
+
+  /** The findings the newest round's status ids are positions in. */
+  List<ReviewResponse.Finding> lastPrevious = List.of();
+
+  /** Whether the rounds cannot read the finding rows when they load. */
+  boolean losesReads;
+
   /** Whether the model reports the listed findings as unresolved, or says nothing about them. */
   boolean modelReports = true;
 
-  /** For each pushed file, how many rounds were stored when it was pushed. */
-  private final Map<String, Integer> pushedAfter = new HashMap<>();
+  /** Whose write access GitHub confirms; everyone's by default. */
+  VerifiedWriters writers = KnownWriters.ALL;
+
+  /** The head the next round reviews; a round reviewed on no named head gets one of its own. */
+  private String head;
+
+  /**
+   * The content of each file at the head under review, as a version number; 0 when never pushed.
+   */
+  private Map<String, Integer> content = new HashMap<>();
+
+  /** The files' content at each head a round reviewed. */
+  private final Map<String, Map<String, Integer>> contentAt = new HashMap<>();
+
+  /** The versions pushed so far, over all files, so two pushes never give the same content. */
+  private int pushes;
 
   /** The blocking mode {@link #verdicts} builds under, which the open set is listed under. */
   private final BlockingStrictness mode;
@@ -137,6 +218,10 @@ final class FollowUpRounds {
   /** A round stored as given, as an earlier release wrote it. */
   void alreadyStored(ReviewResponse round) {
     stored.add(round);
+    heads.add("stored " + stored.size());
+    ids.add((long) stored.size());
+    starts.add(nextRoundStart());
+    contentAt.put(heads.getLast(), Map.copyOf(content));
     post(round.findings());
   }
 
@@ -158,11 +243,28 @@ final class FollowUpRounds {
 
   /** The context a round over the stored rounds is built from. */
   ReviewContextLoader.ReviewContext context(List<ReviewResponse.Finding> raised) {
-    var priorRounds = new ArrayList<>(stored).reversed();
-    var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
+    var storedRounds = new ArrayList<>(stored).reversed();
+    var jsons = storedRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
+    var storedHeads = new ArrayList<>(heads).reversed();
+    var storedIds = new ArrayList<>(ids).reversed();
+    var unrecorded =
+        UnrecordedFindings.of(
+            losesReads ? List.of() : states.rows.values(),
+            new StoredRounds(
+                new PriorRounds(storedRounds, storedHeads, roundStarts(), storedIds),
+                comments,
+                BOT),
+            head == null ? "round " + (results.size() + 1) : head);
+    unplaced = Set.copyOf(unrecorded.unplaced());
+    var priorRounds = unrecorded.before(storedRounds, UnrecordedFindings.Round::response);
+    var roundJsons = unrecorded.before(jsons, round -> analyzer.asStoredJson(round.asRaised()));
     var paths = new TreeSet<String>();
-    priorRounds.forEach(round -> round.findings().forEach(f -> paths.add(f.file())));
-    raised.forEach(f -> paths.add(f.file()));
+    priorRounds.forEach(
+        round ->
+            Stream.concat(round.findings().stream(), round.unrecordedFindings().stream())
+                .filter(f -> f.file() != null)
+                .forEach(f -> paths.add(f.file())));
+    raised.stream().filter(f -> f.file() != null).forEach(f -> paths.add(f.file()));
     paths.removeAll(left);
     var shown = new HashMap<String, String>();
     patches.forEach(
@@ -181,37 +283,56 @@ final class FollowUpRounds {
                     .changes(1)
                     .patch(shown.get(path))
                     .build()));
-    var rounds = stored.size();
+    var priorHeads = unrecorded.before(storedHeads, UnrecordedFindings.Round::head);
+    var now = Map.copyOf(content);
     DiffLineResolver.RoundChanges unchanged =
-        (round, path) ->
-            rounds - 1 - round < pushedAfter.getOrDefault(path, 0)
-                ? FileChange.CHANGED
-                : FileChange.UNCHANGED;
+        (round, path) -> {
+          var then = round < 0 ? null : contentAt.get(priorHeads.get(round));
+          if (then == null) {
+            return FileChange.UNKNOWN;
+          }
+          return then.getOrDefault(path, 0).equals(now.getOrDefault(path, 0))
+              ? FileChange.UNCHANGED
+              : FileChange.CHANGED;
+        };
     return ReviewContextLoader.ReviewContext.builder(
             files,
             () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged))
-        .priorAiResponseJsons(jsons)
+        .priorAiResponseJsons(roundJsons)
         .priorAiResponses(priorRounds)
         .firstVisibleReview(priorRounds.isEmpty())
+        .roundId((long) results.size() + FIRST_ID)
+        .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
+        .priorRoundStarts(unrecorded.before(roundStarts(), round -> Instant.EPOCH))
+        .heldUntilPush(!unplaced.isEmpty())
+        .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())
-        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .previousAiResponseJson(
+            jsons.isEmpty()
+                ? null
+                : roundJsons.get(FollowUpAnalyzer.previousRoundIndex(priorRounds)))
         .inlineComments(List.copyOf(comments))
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
         .conversationComments(List.copyOf(conversation))
         .build()
-        .withVerifiedWriters(KnownWriters.ALL);
+        .withVerifiedWriters(writers);
   }
 
   /** What the guards leave of {@code raised} in a round over the stored rounds. */
   ReviewResponse guarded(
       ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.Finding> raised) {
-    if (stored.isEmpty()) {
+    if (!ctx.hasContext()) {
       return ReviewResponse.builder().findings(raised).build();
     }
     var lineResolver = ctx.lineResolver();
     var listing = FollowUpAnalyzer.priorListing(ctx, () -> lineResolver, BOT, prText);
     var statuses = new ArrayList<ReviewResponse.PreviousFindingStatus>();
+    var settled = FollowUpAnalyzer.settledPreviousIds(ctx.priorAiResponses());
     for (var i = 0; modelReports && i < listing.findings().size(); i++) {
+      if (settled.contains(i + 1)) {
+        // The prompt does not show it, so the model has no key to report it under.
+        continue;
+      }
       statuses.add(
           new ReviewResponse.PreviousFindingStatus(
               i + 1, "unresolved", "still there", key(listing.findings().get(i))));
@@ -228,21 +349,16 @@ final class FollowUpRounds {
             prText);
     var unanswered =
         analyzer.dropRepliedDuplicates(
-            screened,
-            ctx.priorAiResponseJsons(),
-            ctx.inlineComments(),
-            BOT,
-            KnownWriters.ALL,
-            lineResolver);
+            screened, ctx.priorAiResponseJsons(), ctx.inlineComments(), BOT, writers, lineResolver);
     var uncleared =
         FollowUpAnalyzer.withoutConversationCleared(
             unanswered,
             ctx.priorAiResponses(),
-            roundStarts(),
+            ctx.priorRoundStarts(),
             ctx.conversationComments(),
             lineResolver,
             BOT,
-            KnownWriters.ALL);
+            writers);
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
         uncleared,
         ctx.priorAiResponses(),
@@ -252,37 +368,95 @@ final class FollowUpRounds {
         BOT);
   }
 
-  /** When each stored round started, newest first: one a day. */
+  /** When each stored round started, newest first. */
   private List<Instant> roundStarts() {
-    var starts = new ArrayList<Instant>();
-    for (var round = stored.size() - 1; round >= 0; round--) {
-      starts.add(FIRST_ROUND.plus(round, ChronoUnit.DAYS));
-    }
-    return starts;
+    return new ArrayList<>(starts).reversed();
+  }
+
+  /** When the next round starts, from which on it is one of the rounds so far. */
+  private Instant nextRoundStart() {
+    return FIRST_ROUND.plus(days++, ChronoUnit.DAYS);
   }
 
   private static final Instant FIRST_ROUND = Instant.parse("2026-01-01T00:00:00Z");
 
+  /** So many hours before the next round starts, and after every round so far did. */
+  private String beforeNextRound(int hours) {
+    return FIRST_ROUND.plus(days, ChronoUnit.DAYS).minus(hours, ChronoUnit.HOURS).toString();
+  }
+
   /** Runs one round raising {@code raised}, posts its threads and stores it. */
   ReviewResult round(List<ReviewResponse.Finding> raised) {
+    var at = "round " + (results.size() + 1);
+    var reviewed = head == null ? at : head;
+    contentAt.put(reviewed, Map.copyOf(content));
+    var start = nextRoundStart();
     var ctx = context(raised);
     var guarded = guarded(ctx, raised);
     var result = build(ctx, guarded);
-    var at = "round " + (results.size() + 1);
-    if (!results.isEmpty()) {
+    lastHead = reviewed;
+    if (!results.isEmpty() && checksRounds) {
       OpenSetInvariants.assertRoundFollows(
           results.getLast(), result, ctx.previousFindingsList(), mode, at);
     }
-    closedEntries.check(
-        results.isEmpty() ? null : results.getLast(),
-        result,
-        ctx.previousFindingsList(),
-        guarded.findings(),
-        at);
+    if (checksRounds) {
+      // A close whose response is lost binds no later round: none of them can know of it.
+      closedEntries.check(
+          results.isEmpty() || losesResponses ? null : results.getLast(),
+          result,
+          ctx.previousFindingsList(),
+          guarded.findings(),
+          at);
+    }
+    lastPrevious = ctx.previousFindingsList();
+    beforeWrites.accept(result);
+    recordRows(ctx, result, reviewed, at);
     post(guarded.findings());
-    stored.add(result.recordedResponse(guarded));
+    if (!losesResponses) {
+      stored.add(result.recordedResponse(guarded));
+      heads.add(reviewed);
+      ids.add((long) results.size() + FIRST_ID);
+      starts.add(start);
+    }
     results.add(result);
     return result;
+  }
+
+  /**
+   * Writes the round's finding rows as the orchestrator does, and checks that the rows left open
+   * are exactly the findings the round lists as open or holds its approval for. A write the test
+   * loses is checked by the round after it.
+   */
+  private void recordRows(
+      ReviewContextLoader.ReviewContext ctx, ReviewResult result, String reviewed, String at) {
+    var prepared = states.prepare(request(reviewed), ctx, result);
+    lastThreads = prepared.update().threads();
+    lastMoved = prepared.moved(result);
+    var pending = prepared.afterThreads(unresolvedThreads);
+    if (states.losesWrites) {
+      assertThrows(IllegalStateException.class, () -> states.save(pending));
+      return;
+    }
+    states.save(pending);
+    if (losesReads) {
+      // The round could not count what only a row knows, and its verdict says so.
+      return;
+    }
+    var open = new TreeSet<>(OpenSetInvariants.openSet(result, mode).keySet());
+    open.addAll(unplaced);
+    assertEquals(open, states.openKeys(), at + ": open rows");
+  }
+
+  private static ReviewOrchestrator.ReviewRequest request(String head) {
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+        .commitSha(head)
+        .prTitle("t")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 
   /** The verdict of a round, without posting or storing anything, given {@link #prText}. */
@@ -318,6 +492,7 @@ final class FollowUpRounds {
                         + SuggestionFormatter.findingMarker(
                             i + 1, finding.file(), finding.line(), finding.title()))
                 .user(BOT_USER)
+                .createdAt(beforeNextRound(2))
                 .build());
       }
     }
@@ -331,19 +506,43 @@ final class FollowUpRounds {
 
   /** A push that changes {@code path}: it reads as changed since every round stored so far. */
   void push(String path) {
-    pushedAfter.put(path, stored.size());
+    head = null;
+    content.put(path, ++pushes);
   }
 
-  /** A maintainer's reply on the thread of {@code finding}. */
+  /** The rounds that follow review {@code name}: a new head, or one a force-push brings back. */
+  void checkOut(String name) {
+    head = name;
+    content = new HashMap<>(contentAt.getOrDefault(name, content));
+  }
+
+  /** A maintainer's reply on the first thread of {@code finding}. */
   void reply(ReviewResponse.Finding finding, String body) {
-    var root =
-        comments.stream()
-            .filter(c -> c.inReplyToId() == null && c.body().contains("key=" + key(finding)))
-            .findFirst()
-            .orElseThrow();
+    replyOn(threadsOf(finding).getFirst(), finding, body);
+  }
+
+  /**
+   * A maintainer's {@code @thrillhousebot resolved} on the newest thread of {@code finding}, which
+   * closes its row outside a round.
+   */
+  void resolvedByReply(ReviewResponse.Finding finding) {
+    replyOnNewest(finding, "@thrillhousebot resolved");
+    try {
+      states.closeByReply(request("reply").scope(), "owner/repo", 1, key(finding));
+    } catch (IllegalStateException _) {
+      assertTrue(states.losesWrites, "only a refused write leaves the row as it was");
+    }
+  }
+
+  /** A maintainer's reply on the newest thread of {@code finding}. */
+  void replyOnNewest(ReviewResponse.Finding finding, String body) {
+    replyOn(threadsOf(finding).getLast(), finding, body);
+  }
+
+  private void replyOn(long root, ReviewResponse.Finding finding, String body) {
     comments.add(
         GitHubReviewClient.PullRequestComment.builder(nextId++)
-            .inReplyToId(root.id())
+            .inReplyToId(root)
             .path(finding.file())
             .body(body)
             .user(MAINTAINER)
@@ -351,19 +550,23 @@ final class FollowUpRounds {
             .build());
   }
 
+  /** The root comments of the threads opened for {@code finding}, oldest first. */
+  List<Long> threadsOf(ReviewResponse.Finding finding) {
+    return comments.stream()
+        .filter(c -> c.inReplyToId() == null && c.body().contains("key=" + key(finding)))
+        .map(GitHubReviewClient.PullRequestComment::id)
+        .toList();
+  }
+
   /** A maintainer's comment on the pull request conversation. */
   void say(String body) {
     // Written after the newest stored round started, as a comment on its review is.
-    conversation.add(
-        IssueComments.of(
-            nextId++,
-            body,
-            MAINTAINER,
-            "OWNER",
-            FIRST_ROUND
-                .plus(stored.size(), ChronoUnit.DAYS)
-                .minus(1, ChronoUnit.HOURS)
-                .toString()));
+    conversation.add(IssueComments.of(nextId++, body, MAINTAINER, "OWNER", beforeNextRound(1)));
+  }
+
+  /** The conversation as a round sees it once its comments were deleted. */
+  void forgetConversation() {
+    conversation.clear();
   }
 
   /** How many threads the bot has opened on {@code file}. */

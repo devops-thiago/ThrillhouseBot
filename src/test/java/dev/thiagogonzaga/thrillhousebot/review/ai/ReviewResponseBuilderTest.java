@@ -93,9 +93,12 @@ class ReviewResponseBuilderTest {
   private static final List<CriterionVerdict> VERDICTS =
       List.of(new CriterionVerdict("c", "unmet", "e", "o/r#9", "abc"));
 
+  private static final List<Finding> UNRECORDED =
+      List.of(Finding.builder().risk("low").file("src/C.java").line(4).title("Unrecorded").build());
+
   /** A stored round with every component away from the value the builder starts it at. */
   private static ReviewResponse full() {
-    return new ReviewResponse(FINDINGS, STATUSES, SUMMARY, CLOSED, VERDICTS, true);
+    return new ReviewResponse(FINDINGS, STATUSES, SUMMARY, CLOSED, VERDICTS, true, UNRECORDED);
   }
 
   @Test
@@ -103,8 +106,9 @@ class ReviewResponseBuilderTest {
     var built = ReviewResponse.builder().build();
 
     assertEquals(
-        new ReviewResponse(List.of(), List.of(), null, List.of(), List.of(), false), built);
-    assertEquals(new ReviewResponse(null, null, null, null, null, false), built);
+        new ReviewResponse(List.of(), List.of(), null, List.of(), List.of(), false, List.of()),
+        built);
+    assertEquals(new ReviewResponse(null, null, null, null, null, false, null), built);
   }
 
   @Test
@@ -117,9 +121,11 @@ class ReviewResponseBuilderTest {
             .closedEarlierRound(CLOSED)
             .linkedIssueCriteria(VERDICTS)
             .heldForUnreadableRound(true)
+            .unrecordedFindings(UNRECORDED)
             .build();
 
     assertEquals(full(), built);
+    assertEquals(UNRECORDED, built.unrecordedFindings());
     assertEquals(FINDINGS, built.findings());
     assertEquals(CLOSED, built.closedEarlierRound());
   }
@@ -142,7 +148,8 @@ class ReviewResponseBuilderTest {
     assertTrue(rebuilt.closedEarlierRound().isEmpty());
     assertTrue(rebuilt.linkedIssueCriteria().isEmpty());
     assertFalse(rebuilt.heldForUnreadableRound());
-    assertEquals(new ReviewResponse(FINDINGS, STATUSES, SUMMARY, null, null, false), rebuilt);
+    assertTrue(rebuilt.unrecordedFindings().isEmpty());
+    assertEquals(new ReviewResponse(FINDINGS, STATUSES, SUMMARY, null, null, false, null), rebuilt);
   }
 
   @Test
@@ -157,7 +164,8 @@ class ReviewResponseBuilderTest {
             .closedEarlierRound(stored.closedEarlierRound())
             .build();
 
-    assertEquals(new ReviewResponse(FINDINGS, STATUSES, SUMMARY, CLOSED, null, false), rebuilt);
+    assertEquals(
+        new ReviewResponse(FINDINGS, STATUSES, SUMMARY, CLOSED, null, false, null), rebuilt);
   }
 
   /**
@@ -188,16 +196,16 @@ class ReviewResponseBuilderTest {
     var original = full();
 
     assertEquals(
-        new ReviewResponse(List.of(), STATUSES, SUMMARY, CLOSED, VERDICTS, true),
+        new ReviewResponse(List.of(), STATUSES, SUMMARY, CLOSED, VERDICTS, true, UNRECORDED),
         original.withFindings(List.of()));
     assertEquals(
-        new ReviewResponse(FINDINGS, STATUSES, SUMMARY, List.of(), VERDICTS, true),
+        new ReviewResponse(FINDINGS, STATUSES, SUMMARY, List.of(), VERDICTS, true, UNRECORDED),
         original.withClosedEarlierRound(List.of()));
     assertEquals(
-        new ReviewResponse(FINDINGS, STATUSES, SUMMARY, CLOSED, List.of(), true),
+        new ReviewResponse(FINDINGS, STATUSES, SUMMARY, CLOSED, List.of(), true, UNRECORDED),
         original.withLinkedIssueCriteria(List.of()));
     assertEquals(
-        new ReviewResponse(FINDINGS, List.of(), SUMMARY, List.of(), VERDICTS, false),
+        new ReviewResponse(FINDINGS, List.of(), SUMMARY, List.of(), VERDICTS, false, UNRECORDED),
         original.asRecorded(List.of(), List.of(), false));
   }
 
@@ -207,6 +215,7 @@ class ReviewResponseBuilderTest {
     var statuses = new ArrayList<>(STATUSES);
     var closed = new ArrayList<>(CLOSED);
     var verdicts = new ArrayList<>(VERDICTS);
+    var unrecorded = new ArrayList<>(UNRECORDED);
     var builder =
         ReviewResponse.builder()
             .findings(findings)
@@ -214,12 +223,14 @@ class ReviewResponseBuilderTest {
             .summary(SUMMARY)
             .closedEarlierRound(closed)
             .linkedIssueCriteria(verdicts)
-            .heldForUnreadableRound(true);
+            .heldForUnreadableRound(true)
+            .unrecordedFindings(unrecorded);
 
     findings.clear();
     statuses.clear();
     closed.clear();
     verdicts.clear();
+    unrecorded.clear();
 
     assertEquals(full(), builder.build());
   }
@@ -230,7 +241,12 @@ class ReviewResponseBuilderTest {
 
     var read = mapper.readValue(STORED_ROUND, ReviewResponse.class);
 
-    assertEquals(full(), read);
+    assertEquals(
+        new ReviewResponse(FINDINGS, STATUSES, SUMMARY, CLOSED, VERDICTS, true, null), read);
+    assertEquals(
+        mapper.readTree(STORED_ROUND),
+        mapper.readTree(mapper.writeValueAsString(full())),
+        "the findings no round recorded are never written");
     assertEquals(mapper.readTree(STORED_ROUND), mapper.readTree(mapper.writeValueAsString(read)));
     assertNull(read.findings().getFirst().carriedId());
   }

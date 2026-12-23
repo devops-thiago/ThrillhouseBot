@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewContextLoader;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
+import dev.thiagogonzaga.thrillhousebot.review.SuggestionFormatter;
 import dev.thiagogonzaga.thrillhousebot.review.UnitTestGenerator;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -532,8 +533,8 @@ public class CommentCommandService {
       log.info("Ignoring unauthorized /resolve from @{} on PR #{}", ctx.login(), num(ctx));
       return;
     }
-    var botRootCommentIds = botRootCommentIds(auth, ctx);
-    if (botRootCommentIds.isEmpty()) {
+    var botRoots = botRootComments(auth, ctx);
+    if (botRoots.isEmpty()) {
       postComment(auth, ctx, OutdatedOutputHider.nothingToResolveNotice(botName()));
       return;
     }
@@ -549,25 +550,30 @@ public class CommentCommandService {
           notPermitted(e) ? RESOLVE_NOT_PERMITTED_NOTICE : RESOLVE_LISTING_FAILED_NOTICE);
       return;
     }
-    postComment(auth, ctx, resolveThreads(ctx, auth, botRootCommentIds, threads));
+    postComment(auth, ctx, resolveThreads(ctx, auth, botRoots, threads));
   }
 
-  /** Resolves each open bot thread and returns the reply for what happened to them. */
+  /**
+   * Resolves each open bot thread and returns the reply for what happened to them. This closes no
+   * finding: the command names none and gives no reason, and the code may still hold every defect,
+   * so each finding's stored row stays open and the next review counts and checks it (#1437).
+   */
   private String resolveThreads(
       CommandContext ctx,
       String auth,
-      List<Long> botRootCommentIds,
+      List<GitHubReviewClient.PullRequestComment> botRoots,
       Map<Long, ReviewThreadService.ThreadRef> threads) {
     var resolved = 0;
     var failed = 0;
-    for (long rootCommentId : botRootCommentIds) {
-      var thread = threads.get(rootCommentId);
+    for (var root : botRoots) {
+      var thread = threads.get(root.id());
       if (thread == null || thread.resolved()) {
         continue;
       }
       try {
         if (reviewThreadService.resolve(auth, thread.id())) {
           resolved++;
+          logResolved(ctx, thread, root);
         } else {
           failed++;
         }
@@ -581,6 +587,22 @@ public class CommentCommandService {
       }
     }
     return resolveOutcome(resolved, failed, botName());
+  }
+
+  /** Names a thread {@code /resolve} closed by its finding's key, never by the finding's text. */
+  private static void logResolved(
+      CommandContext ctx,
+      ReviewThreadService.ThreadRef thread,
+      GitHubReviewClient.PullRequestComment root) {
+    if (log.isInfoEnabled()) {
+      log.info(
+          "Resolved thread {} on {} #{} for /resolve; its finding stays open until a review"
+              + " closes it: finding key {}",
+          thread.id(),
+          repository(ctx),
+          num(ctx),
+          SuggestionFormatter.parseFindingKey(root.body()).orElse("not marked"));
+    }
   }
 
   private static boolean notPermitted(RuntimeException e) {
@@ -727,10 +749,12 @@ public class CommentCommandService {
   }
 
   /**
-   * Root-comment ids of the bot's own inline finding comments (thread roots carry no reply id).
-   * Walks every page so a PR with many comments does not leave later-page bot threads unresolved.
+   * The bot's own inline finding comments, each the root of its thread (a root carries no reply
+   * id). Walks every page so a PR with many comments does not leave later-page bot threads
+   * unresolved.
    */
-  private List<Long> botRootCommentIds(String auth, CommandContext ctx) {
+  private List<GitHubReviewClient.PullRequestComment> botRootComments(
+      String auth, CommandContext ctx) {
     return reviewClient
         .listPullRequestComments(auth, ACCEPT, ctx.owner(), ctx.repo(), ctx.prNumber())
         .stream()
@@ -739,7 +763,6 @@ public class CommentCommandService {
                 c.inReplyToId() == null
                     && c.user() != null
                     && triggerDetector.isBotComment(c.user().login()))
-        .map(GitHubReviewClient.PullRequestComment::id)
         .toList();
   }
 

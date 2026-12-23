@@ -112,7 +112,8 @@ public class DeferredReviews {
       String prTitle,
       String defaultBranch,
       long installationId,
-      long repositoryId) {
+      long repositoryId,
+      String rerunOf) {
 
     static Held of(ReviewOrchestrator.ReviewRequest request) {
       return new Held(
@@ -123,7 +124,8 @@ public class DeferredReviews {
           request.prTitle(),
           request.defaultBranch(),
           request.installationId(),
-          request.repositoryId());
+          request.repositoryId(),
+          request.rerunOf());
     }
 
     /** How many characters of text this keeps. */
@@ -132,7 +134,8 @@ public class DeferredReviews {
           + length(repo)
           + length(commitSha)
           + length(prTitle)
-          + length(defaultBranch);
+          + length(defaultBranch)
+          + length(rerunOf);
     }
 
     private static int length(String text) {
@@ -150,6 +153,7 @@ public class DeferredReviews {
           .defaultBranch(defaultBranch)
           .installationId(installationId)
           .repositoryId(repositoryId)
+          .rerunOf(rerunOf)
           .build();
     }
   }

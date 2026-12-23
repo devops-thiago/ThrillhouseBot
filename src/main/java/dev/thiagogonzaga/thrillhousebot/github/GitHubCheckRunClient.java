@@ -166,6 +166,36 @@ public interface GitHubCheckRunClient {
   }
 
   @GET
+  @Path("/repos/{owner}/{repo}/commits/{ref}/check-runs")
+  @Produces(MediaType.APPLICATION_JSON)
+  CheckRunsResponse getNamedCheckRunsOnce(
+      @HeaderParam("Authorization") String auth,
+      @HeaderParam("Accept") String accept,
+      @PathParam("owner") String owner,
+      @PathParam("repo") String repo,
+      @PathParam("ref") String ref,
+      @QueryParam("check_name") String name,
+      @QueryParam("filter") String filter,
+      @QueryParam("per_page") int perPage);
+
+  /**
+   * Up to {@value #CI_PER_PAGE} check runs called {@code name} on {@code ref}, earlier ones of the
+   * same name included (#1879). {@link #getCheckRuns} gets only the latest of a name, which hides
+   * the one another pull request or an earlier review of the commit left behind.
+   */
+  default List<CheckRunsResponse.CheckRun> getNamedCheckRuns(
+      String auth, String accept, String owner, String repo, String ref, String name) {
+    var response =
+        GitHubIdempotentRetry.DEFAULT.retrying(
+            "check runs named " + name + " of " + ref + " on " + owner + "/" + repo,
+            auth,
+            credential ->
+                getNamedCheckRunsOnce(
+                    credential, accept, owner, repo, ref, name, "all", CI_PER_PAGE));
+    return response == null ? List.of() : response.checkRuns();
+  }
+
+  @GET
   @Path("/repos/{owner}/{repo}/commits/{ref}/status")
   @Produces(MediaType.APPLICATION_JSON)
   CombinedStatus getCombinedStatusOnce(
@@ -313,7 +343,8 @@ public interface GitHubCheckRunClient {
      * the checked code controls, so every consumer treats it as untrusted. {@code checkSuite} ties
      * a GitHub Actions check run to its workflow run (#1575). {@code startedAt} is GitHub's {@code
      * started_at}, an ISO 8601 instant: when this check run began, which a job that is not run
-     * again keeps while its workflow run is started again (#1578).
+     * again keeps while its workflow run is started again (#1578). {@code detailsUrl} is the page
+     * the app that made the run links it to: a session's, for the bot's own (#1879).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CheckRun(
@@ -324,7 +355,21 @@ public interface GitHubCheckRunClient {
         App app,
         CheckRunOutput output,
         @JsonProperty("check_suite") CheckSuite checkSuite,
-        @JsonProperty("started_at") String startedAt) {
+        @JsonProperty("started_at") String startedAt,
+        @JsonProperty("details_url") String detailsUrl) {
+
+      /** A check run whose details page is not known. */
+      public CheckRun(
+          long id,
+          String name,
+          String status,
+          String conclusion,
+          App app,
+          CheckRunOutput output,
+          CheckSuite checkSuite,
+          String startedAt) {
+        this(id, name, status, conclusion, app, output, checkSuite, startedAt, null);
+      }
 
       /** A check run whose start time is not known. */
       public CheckRun(

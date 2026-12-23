@@ -360,7 +360,7 @@ public class WebhookEvents {
               repo.name(),
               pr.number(),
               "PR is paused via /pause");
-          reviewDispatcher.ruleOut(scope(payload), pr.number());
+          reviewDispatcher.ruleOut(scope(payload), pr.number(), ReviewSkipReason.PAUSED);
           yield withdrawalQueued;
         }
 
@@ -374,7 +374,7 @@ public class WebhookEvents {
               pr.number(),
               skipReason.get().detail());
           // The pull request is not to be reviewed now, so neither is a head a limit held back.
-          reviewDispatcher.ruleOut(scope(payload), pr.number());
+          reviewDispatcher.ruleOut(scope(payload), pr.number(), skipReason.get().reason());
           yield withdrawalQueued;
         }
 

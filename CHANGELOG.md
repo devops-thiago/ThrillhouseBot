@@ -21,6 +21,16 @@ Check these before you upgrade an existing installation:
 
 ### Added
 
+- **A review a restart interrupted is run again after the next start** (#1879): a review that
+  outlasted `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`, or that a crash or a kill cut off, left its pull request
+  without a verdict until someone pushed or commented `/review`. The bot now runs each one again,
+  once, within 24 hours and at most 20 for each start, when the pull request is still open, not
+  paused and not reviewed since. The re-run reviews the current head, a `/review` stays one, and an
+  automatic review passes the usual filters and limits. Nothing the interrupted review had posted is
+  posted again, and a check run it left in progress is concluded. A verdict it had posted stands, and
+  its findings are now known to the next review, which could approve over their open threads before.
+  Turn it off with `REVIEW_RERUN_INTERRUPTED_ENABLED=false`.
+
 - **Custom App name and separate webhook/dashboard hosts in the installer** (#1460): the offline
   (`install.html`), hosted (`website/public/install.html`) and bundled
   (`src/main/resources/META-INF/resources/install.html`) installers now accept optional **App
@@ -105,6 +115,23 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A closed finding no longer stays open in `finding_state`** (#1437): a finding the bot closed on
+  its own, because its suggested fix landed or a maintainer cleared it while the model said nothing
+  of it, was shown to the model again as open. An answer that called it unresolved opened its row
+  after its thread was resolved, and the next review dropped it from the count with the row still
+  `open`. It is now settled like any other close. A row was also left open for good when it could
+  not be written: the next review writes the missing close. The other failures are made up for too:
+  a closed finding whose thread could not be resolved has it tried again, and an open finding whose
+  round was never stored, which had left the count and the re-check, is counted and checked again,
+  or closed by the maintainer's reply on its thread or on the conversation. One with no file, which no review can check,
+  holds the approval until a push after a review said so.
+  Which came last is read from the review that set the row, kept in a new `statusround` column
+  (migration V9), and a finding whose order is not known stays open. A review that cannot read the
+  stored findings holds its approval and says so, where it could approve over one. A "Things to
+  double-check" item whose code left the diff in the round that raised it again now gets a status,
+  where it left with none. A `resolved` reply that resolves a finding's newest thread closes its row
+  at once, and the log names the key of every finding whose thread the bot resolves, `/resolve`
+  included. `/resolve` still closes no finding, and the README now says so.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of

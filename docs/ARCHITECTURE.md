@@ -594,6 +594,29 @@ it:
   "Things to double-check" item has no thread until a later round posts it inline.
 - A pull request reviewed before the table existed gets rows from its next round: each previous
   finding that round gives a status, with nothing known about how it was anchored.
+- Each row keeps the review session that last set it or raised its finding again (`statusround`),
+  since a commit does not say which of two reviews came last.
+- A finding with no file has a row while the round right after the one that raised it counts it.
+  Once a round no longer does, the row is `superseded`: no older round's finding is held without a
+  file. When the round that raised it was not stored, no review can check it, so each holds its
+  approval and says so. A push after such a hold ends it.
+
+A row is open exactly while the rounds count its finding (#1437). When one of a round's writes is
+lost, the next round makes up for it:
+
+- A finding whose row is still open gets the close of a round that ran after the row was last set
+  (`LeftOutRows`).
+- A closed finding whose thread could not be resolved is stored with no `statushead`, and its
+  thread is tried again (`AddressedThreads`). A thread opened after the close is never tried.
+- An open row of a finding the stored rounds do not count, because its round was not stored or
+  opened it again after a close, is counted and checked again as an older round's finding
+  (`UnrecordedFindings`). When the order is not known, the finding is read as open. A maintainer's
+  reply on such a finding's thread is read the same way, so it is not posted again.
+- When the rows cannot be read, a review that finds nothing else holds its approval and says so.
+
+A maintainer's `@thrillhousebot resolved` reply that resolves a thread closes the row at once, and
+the next review records the close. `/resolve` closes no row: it resolves threads, and the next
+review still counts and checks each finding. The log of each of these names the finding keys.
 
 The next round reads the rows before the earlier rounds' statuses are reconciled
 (`StoredRoundChanges`). A finding whose file has the same blob SHA at this head as at the round
@@ -809,14 +832,35 @@ events sent in between are not replayed — reload the page.
 
 The summary comment is found by its marker each round, not by an id held in memory, so a restart
 does not lose it. On startup `InterruptedSessionReconciler` marks every session still
-`in_progress` as failed. Most of this state is per process, so the bot is designed to run as a
+`in_progress` as failed, and [the interrupted reviews run again](#interrupted-reviews). Most of this state is per process, so the bot is designed to run as a
 single replica; webhook delivery dedup and dashboard login sessions work across instances.
+
+### Interrupted reviews
+
+A review the shutdown drain or a crash cut off leaves a session with the category
+`interrupted_shutdown`. `InterruptedReviewRerun` takes the ones of the last 24 hours, 20 at most,
+from a timer that starts with the application, so neither the start nor readiness waits for it.
+Each is judged by `InterruptedReviewCheck` against the pull request as it is now, and one that is
+to run again goes through `ReviewDispatcher.dispatchRerun` like any other review.
+
+- **Once.** The re-run writes its session row before it does anything else. Its public id is
+  derived from the interrupted session's, and the column is unique, so a second row cannot be
+  written (`InterruptedSessions.claim`). The row says `restart` in `startedby`, and such a session
+  is never run again.
+- **Nothing twice.** A review stores its result before its first post. `InterruptedRounds.settle`
+  then asks GitHub which part of an interrupted review's result is there: the bot's review of that
+  head, the comment that carries one GitHub refused, or its inline comments carrying the findings'
+  keys, each posted while that review ran. That part becomes an earlier round
+  (`interrupted_after_posting`) of whatever reviews the pull request next, re-run or not.
+- **The check run** a killed review left in progress is found by name, app and start time, and
+  concluded (`LeftOverCheckRuns`): as its posted verdict says only when it links to that review's
+  session, since two pull requests can have one head, and as cancelled otherwise.
 
 ## Persistence
 
 | Entity | Table | Holds |
 |---|---|---|
-| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
+| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, what started it, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
 | `PausedPr` | `PausedPr` | PRs paused with `/pause`. |
 | `FindingFeedback` | `finding_feedback` | 👍/👎 reactions and reply signals on findings. See [Finding feedback](https://devops-thiago.github.io/ThrillhouseBot/feedback/). |
 | `ReviewLearning` | `review_learning` | Review learnings, scoped to installation and repository. A retracted row stays, with `active` cleared. |

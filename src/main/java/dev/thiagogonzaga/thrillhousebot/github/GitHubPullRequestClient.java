@@ -146,7 +146,13 @@ public interface GitHubPullRequestClient {
       // open or closed (a merged pull request is closed); null when GitHub gives none.
       String state,
       // false when GitHub gives none.
-      boolean draft) {
+      boolean draft,
+      // The login that opened it; null when the account is gone.
+      String author,
+      // The numeric id of the repository it is in; 0 when GitHub gives none.
+      long repositoryId,
+      // That repository's default branch; null when GitHub gives none.
+      String defaultBranch) {
 
     /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
     public PullRequestDetails {
@@ -156,10 +162,10 @@ public interface GitHubPullRequestClient {
 
     /**
      * Starts the details of a pull request with nothing known: no title, no description, no head
-     * and no base, zero changed files, additions and deletions, no state, and not a draft. It takes
-     * no argument: the title and the description are adjacent strings, the head and the base
-     * adjacent refs, and the three counts adjacent {@code int}s, so each is set by name. The
-     * component names are GitHub's field names.
+     * and no base, zero changed files, additions and deletions, no state, not a draft, no author
+     * and no repository. It takes no argument: the title and the description are adjacent strings,
+     * the head and the base adjacent refs, and the three counts adjacent {@code int}s, so each is
+     * set by name. The component names are GitHub's field names.
      */
     public static Builder builder() {
       return new Builder();
@@ -179,7 +185,10 @@ public interface GitHubPullRequestClient {
           .additions(additions)
           .deletions(deletions)
           .state(state)
-          .draft(draft);
+          .draft(draft)
+          .author(author)
+          .repositoryId(repositoryId)
+          .defaultBranch(defaultBranch);
     }
 
     /**
@@ -196,6 +205,9 @@ public interface GitHubPullRequestClient {
       private int deletions;
       private String state;
       private boolean draft;
+      private String author;
+      private long repositoryId;
+      private String defaultBranch;
 
       private Builder() {}
 
@@ -245,9 +257,38 @@ public interface GitHubPullRequestClient {
         return this;
       }
 
+      /** The login that opened the pull request; null, the default, when the account is gone. */
+      public Builder author(String author) {
+        this.author = author;
+        return this;
+      }
+
+      /** The numeric id of the repository the pull request is in. */
+      public Builder repositoryId(long repositoryId) {
+        this.repositoryId = repositoryId;
+        return this;
+      }
+
+      /** The default branch of the repository the pull request is in. */
+      public Builder defaultBranch(String defaultBranch) {
+        this.defaultBranch = defaultBranch;
+        return this;
+      }
+
       public PullRequestDetails build() {
         return new PullRequestDetails(
-            title, body, head, base, changedFiles, additions, deletions, state, draft);
+            title,
+            body,
+            head,
+            base,
+            changedFiles,
+            additions,
+            deletions,
+            state,
+            draft,
+            author,
+            repositoryId,
+            defaultBranch);
       }
     }
   }

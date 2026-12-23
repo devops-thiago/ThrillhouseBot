@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -38,10 +39,13 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewContextLoader;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
+import dev.thiagogonzaga.thrillhousebot.review.SuggestionFormatter;
 import dev.thiagogonzaga.thrillhousebot.review.UnitTestGenerator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -657,6 +661,43 @@ class CommentCommandServiceTest {
         "✅ Resolved 1 ThrillhouseBot finding thread(s). ⚠️ 1 more could not be resolved and"
             + " stay(s) open; the bot's log has GitHub's reason.",
         postedBody());
+  }
+
+  /** #1437: the command closes no finding; its log names each finding whose thread it resolved. */
+  @Test
+  void resolveLogsTheKeyOfEachFindingWhoseThreadItResolved() {
+    authorize(true);
+    var marked =
+        PullRequestComment.builder(100L)
+            .path("src/Foo.java")
+            .body("secret title " + SuggestionFormatter.findingMarker(1, "src/Foo.java", 3, "NPE"))
+            .user(new ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
+    when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(List.of(marked, comment(102L, null, "thrillhousebot[bot]")));
+    when(reviewThreadService.threadsByRootComment(any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(
+            Map.of(
+                100L, new ReviewThreadService.ThreadRef("T100", false),
+                102L, new ReviewThreadService.ThreadRef("T102", false)));
+    when(reviewThreadService.resolve(any(), any())).thenReturn(true);
+
+    try (var log = CapturedLog.of(CommentCommandService.class)) {
+      service.handle(ctx(CommentCommand.RESOLVE));
+
+      var lines = log.at(Level.INFO).toString();
+      assertTrue(lines.contains(SuggestionFormatter.findingKey("src/Foo.java", 3, "NPE")), lines);
+      assertTrue(lines.contains("not marked"), lines);
+      assertFalse(lines.contains("secret title"), lines);
+    }
+    var logger = Logger.getLogger(CommentCommandService.class.getName());
+    try (var log = CapturedLog.of(CommentCommandService.class)) {
+      logger.setLevel(Level.WARNING);
+      service.handle(ctx(CommentCommand.RESOLVE));
+
+      assertEquals(List.of(), log.at(Level.INFO), "nothing is worked out for a line that is off");
+    }
+    verify(reviewThreadService, times(4)).resolve(any(), any());
   }
 
   /** A custom App names itself in each notice the hider finds by its opening. */
