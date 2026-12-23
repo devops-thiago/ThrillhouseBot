@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -1633,6 +1634,35 @@ class FollowUpAnalyzerTest {
         List.of(),
         FollowUpAnalyzer.openEarlierRoundFindings(List.of(raising), diff, Map.of(), threads, bot),
         "one still open there is shown under its number");
+  }
+
+  /**
+   * #1437: nothing on the pull request names a finding with no file, so a stored close of one is no
+   * reason to leave out a finding raised now.
+   */
+  @Test
+  void aStoredCloseOfAFindingWithNoFileAnswersNothing() {
+    var noFile = ReviewResponse.Finding.builder().risk("high").title("No tests").build();
+    var raised = ReviewResponse.builder().findings(List.of(noFile)).build();
+    var closing = ReviewResponse.builder().closedEarlierRound(List.of(noFile)).build();
+    var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
+
+    assertSame(
+        raised,
+        FollowUpAnalyzer.withoutConversationCleared(
+            raised,
+            List.of(closing),
+            List.of(Instant.EPOCH),
+            List.of(
+                IssueComments.of(
+                    1,
+                    "@thrillhousebot resolved No tests",
+                    maintainer,
+                    "OWNER",
+                    "2026-01-01T00:00:00Z")),
+            new DiffLineResolver(Map.of()),
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            KnownWriters.ALL));
   }
 
   /** #1437: a round of findings only a row holds is never the round a review compares with. */
