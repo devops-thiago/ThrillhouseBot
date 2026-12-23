@@ -267,10 +267,25 @@ async function dashboard(read) {
     summary: { totalReviews, completedReviews, totalCost, topModel },
     costs: { monthCost, costs },
     tokens: { totalTokens, tokens },
-    // The totals only: the native images answer 500 to `?repository=` (#1881).
+    // The totals only: v0.9.3 and v0.10.0 answer 500 to `?repository=` (#1881). See feedbackRows().
     feedback: await read('feedback'),
     learnings: await read(`learnings?repository=${encodeURIComponent(REPOSITORY.full_name)}`),
   };
+}
+
+/** Reads the repository's feedback rows from the candidate, and checks them against the seeded ones. */
+async function feedbackRows(read, seeded) {
+  const { recent } = await read(`feedback?repository=${encodeURIComponent(REPOSITORY.full_name)}`);
+  // PostgreSQL and the bot write the same instant differently.
+  const at = (time) => new Date(time).toISOString();
+  const stored = seeded.map((row) => ({
+    id: row.id, repository: row.repository, prNumber: row.prnumber, githubCommentId: row.githubcommentid,
+    findingIndex: row.findingindex, signal: row.signal, source: row.source, reactorLogin: row.reactorlogin,
+    githubReactionId: row.githubreactionid, createdAt: at(row.createdat),
+  }));
+  // The endpoint lists the newest first.
+  stored.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  expectNone(keptProblems(stored, recent.map((event) => ({ ...event, createdAt: at(event.createdAt) }))), 'the dashboard lists the seeded feedback rows');
 }
 
 /** The old release's answer with the documented change of the interrupted review applied. */
@@ -359,6 +374,7 @@ async function upgrade({ version, image, seeds, adds, ...baseline }, candidateIm
 
     const read = await signIn(address);
     expectNone(keptProblems(withInterruptedClosed(oldAnswer), await dashboard(read)), `the dashboard answers from the old rows what ${version} answered`);
+    await feedbackRows(read, seeded.get('finding_feedback').rows);
     await webhooks(installation, candidate, address, read);
     installation.stop(candidate);
     failed = false;
