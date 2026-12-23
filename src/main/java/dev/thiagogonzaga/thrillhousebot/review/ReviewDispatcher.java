@@ -39,6 +39,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -318,7 +319,7 @@ public final class ReviewDispatcher {
    * review that is dropped: the event's skip stands for it.
    */
   public void ruleOut(RepoScope scope, int prNumber) {
-    dropUnstarted(scope, prNumber);
+    dropUnstarted(scope, prNumber, null);
   }
 
   /**
@@ -335,7 +336,7 @@ public final class ReviewDispatcher {
    * second event finds nothing left to drop.
    */
   public void ruleOut(RepoScope scope, int prNumber, ReviewSkipReason reason, String detail) {
-    dropUnstarted(scope, prNumber)
+    dropUnstarted(scope, prNumber, reason)
         .ifPresent(
             dropped ->
                 skipEmitter.recordSkip(
@@ -361,11 +362,14 @@ public final class ReviewDispatcher {
 
   /**
    * Drops the pull request's held review that has not started, in the store and on its worker. Both
-   * are always asked: the worker's mark does not depend on the store still having the entry.
+   * are always asked: the worker's mark does not depend on the store still having the entry. So is
+   * the re-run of an interrupted review, which {@code reason} may or may not stop ({@link
+   * PerPrState#ruleOutRerun}).
    *
    * @return the review that was dropped and will not run, if there was one
    */
-  private Optional<ReviewOrchestrator.ReviewRequest> dropUnstarted(RepoScope scope, int prNumber) {
+  private Optional<ReviewOrchestrator.ReviewRequest> dropUnstarted(
+      RepoScope scope, int prNumber, ReviewSkipReason reason) {
     var notWithAWorker =
         deferredReviews
             .forget(scope, prNumber)
@@ -375,7 +379,11 @@ public final class ReviewDispatcher {
     // repository renamed while its reviews wait has one under each name for the same pull request.
     var stoppedOnTheirWorkers =
         states.values().stream()
-            .map(state -> state.ruleOutHeld(scope, prNumber, anyHead -> true))
+            .flatMap(
+                state ->
+                    Stream.of(
+                        state.ruleOutHeld(scope, prNumber, anyHead -> true),
+                        state.ruleOutRerun(scope, prNumber, reason)))
             .flatMap(Optional::stream)
             .toList();
     return stoppedOnTheirWorkers.stream().findFirst().or(() -> notWithAWorker);
@@ -725,7 +733,9 @@ public final class ReviewDispatcher {
     try {
       if (req.isManualTrigger()) {
         withdrawWhatArrivedSince(state, req);
-        reviewBatch(state, batch, served);
+        if (notRuledOut(state, req)) {
+          reviewBatch(state, batch, served);
+        }
       } else if (!skippedAsThrottled(state, req)) {
         withdrawWhatArrivedSince(state, req);
         reviewWithinRepositoryLimit(state, batch, served);
@@ -840,8 +850,8 @@ public final class ReviewDispatcher {
   /** The event that ruled the pull request out recorded the skip, where one was due. */
   private void logRuledOut(ReviewOrchestrator.ReviewRequest req) {
     log.info(
-        "Not running the review a limit held back for {}/{} #{}: the pull request was ruled out"
-            + " after the review was handed back",
+        "Not running the review that waited for {}/{} #{}: the pull request was ruled out"
+            + " meanwhile",
         req.owner(),
         req.repo(),
         req.prNumber());
@@ -965,7 +975,7 @@ public final class ReviewDispatcher {
    */
   private boolean heldMayStart(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
     if (!state.holdsUnstarted(req)) {
-      return true;
+      return notRuledOut(state, req);
     }
     var draft = heldDraftCheck.skipFor(req);
     if (state.leaveHeld(req) == PerPrState.Held.RULED_OUT) {
@@ -985,6 +995,18 @@ public final class ReviewDispatcher {
           req.prNumber(),
           draft.get().detail() + "; the review a limit held back for it is dropped");
     }
+    return false;
+  }
+
+  /**
+   * Whether no event ruled out the re-run of an interrupted review while it waited; true of any
+   * other request, which is not one an event stops.
+   */
+  private boolean notRuledOut(PerPrState state, ReviewOrchestrator.ReviewRequest req) {
+    if (state.leaveHeld(req) != PerPrState.Held.RULED_OUT) {
+      return true;
+    }
+    logRuledOut(req);
     return false;
   }
 
@@ -1293,6 +1315,17 @@ public final class ReviewDispatcher {
     private boolean heldInHandRuledOut;
 
     /**
+     * The re-run of an interrupted review that was dispatched here and has not started, queued or
+     * in the worker's hand; {@code null} once it started, ended otherwise or was replaced. One is
+     * enough: a re-run is dispatched only to a pull request with no review to run. It has no entry
+     * in {@link DeferredReviews} to go back to, so it is no held review; one a limit put there is.
+     */
+    private ReviewOrchestrator.ReviewRequest rerunUnstarted;
+
+    /** Whether an event ruled {@link #rerunUnstarted} out. */
+    private boolean rerunRuledOut;
+
+    /**
      * The last {@code /review} that a later request replaced in the queue, {@code null} when none
      * was or once the worker took the queued request. Whatever runs for the queued request serves
      * that command too; when the queued request is dropped instead, the command is answered.
@@ -1394,6 +1427,9 @@ public final class ReviewDispatcher {
         if (latestRequest == heldQueued) {
           // The held review that was queued is replaced by this request, and never starts.
           heldQueued = null;
+        }
+        if (latestRequest == rerunUnstarted) {
+          rerunUnstarted = null;
         }
         if (latestRequest != null && latestRequest.isManualTrigger()) {
           replacedCommand = latestRequest;
@@ -1498,7 +1534,12 @@ public final class ReviewDispatcher {
         if (running && !(onlyWithdrawing && latestRequest == null)) {
           return Optional.empty();
         }
-        return Optional.of(onDispatch(req, trigger));
+        var result = onDispatch(req, trigger);
+        if (!result.removeAndRetry()) {
+          rerunUnstarted = req;
+          rerunRuledOut = false;
+        }
+        return Optional.of(result);
       }
     }
 
@@ -1537,6 +1578,29 @@ public final class ReviewDispatcher {
       }
     }
 
+    /**
+     * Rules out the re-run that has not started, when it is of the pull request {@code prNumber} of
+     * {@code scope}. The re-run of a command is stopped only by what stops a command, a pause or a
+     * closed pull request: the filters never applied to it. {@code reason} is {@code null} for an
+     * event that recorded the skip itself.
+     *
+     * @return the re-run when this call stopped it
+     */
+    Optional<ReviewOrchestrator.ReviewRequest> ruleOutRerun(
+        RepoScope scope, int prNumber, ReviewSkipReason reason) {
+      synchronized (lock) {
+        if (rerunRuledOut
+            || !isOf(rerunUnstarted, scope, prNumber, anyHead -> true)
+            || (rerunUnstarted.isManualTrigger()
+                && reason != ReviewSkipReason.PAUSED
+                && reason != ReviewSkipReason.PULL_REQUEST_CLOSED)) {
+          return Optional.empty();
+        }
+        rerunRuledOut = true;
+        return Optional.of(rerunUnstarted);
+      }
+    }
+
     private static boolean isOf(
         ReviewOrchestrator.ReviewRequest held,
         RepoScope scope,
@@ -1546,6 +1610,19 @@ public final class ReviewDispatcher {
           && held.prNumber() == prNumber
           && held.scope().equals(scope)
           && ofHead.test(held.commitSha());
+    }
+
+    /**
+     * Takes {@code req} off the mark of the re-run that has not started, like {@link #leaveHeld}.
+     *
+     * @return whether an event ruled its pull request out, so that it must not run
+     */
+    private boolean leaveRerun(ReviewOrchestrator.ReviewRequest req) {
+      if (req != rerunUnstarted) {
+        return false;
+      }
+      rerunUnstarted = null;
+      return rerunRuledOut;
     }
 
     /** Whether {@code req}, which the worker has in hand, is a held review not started yet. */
@@ -1560,12 +1637,13 @@ public final class ReviewDispatcher {
      * reading whether an event ruled its pull request out. The worker calls it as the review starts
      * and at every other way a held review ends, so an event either stops the review before this or
      * finds it gone after, and never counts a review that the worker then starts, keeps again or
-     * counts itself.
+     * counts itself. The re-run of an interrupted review is asked the same way, and answers {@link
+     * Held#NO} when no event ruled it out: it is then kept like any request an event dispatched.
      */
     Held leaveHeld(ReviewOrchestrator.ReviewRequest req) {
       synchronized (lock) {
         if (req != heldInHand) {
-          return Held.NO;
+          return leaveRerun(req) ? Held.RULED_OUT : Held.NO;
         }
         heldInHand = null;
         return heldInHandRuledOut ? Held.RULED_OUT : Held.YES;
