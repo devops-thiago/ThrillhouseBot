@@ -185,17 +185,27 @@ class LineMentionsPlacementTest {
     assertEquals("Foo.java:45 checks `customer.isBlank()` first.", placed.description());
   }
 
-  /** Each clause speaks for itself. */
+  /** One text numbers its lines one way, so a mention beside no quote stays with one that does. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Foo.java:42 is `if (customer.isBlank() || retries > 2) {`. Foo.java:42 returns early.",
+        "Foo.java:42 returns before the write. The guard is `retries > 2` (Foo.java:42).",
+        "- Foo.java:42 tests `retries > 2`\n- Foo.java:42 returns",
+      })
+  void aMentionBesideNoQuoteStaysWithOneThatQuotesTheOldLine(String description) {
+    assertEquals(description, movedTo45(description));
+  }
+
+  /** With each line's code quoted beside the same number, the number is not used one way. */
   @Test
-  void onlyTheMentionBesideTheOldLinesCodeStays() {
+  void aMentionBesideNoQuoteIsMovedWhenAnotherQuotesTheNewCode() {
     assertEquals(
-        "The write at Foo.java:45 is lost; Foo.java:42 returns on `retries > 2`. See Foo.java:45.",
+        "Foo.java:45 calls `save(customer, order.id())`; Foo.java:42 returns on `retries > 2`."
+            + " See Foo.java:45.",
         movedTo45(
-            "The write at Foo.java:42 is lost; Foo.java:42 returns on `retries > 2`."
-                + " See Foo.java:42."));
-    assertEquals(
-        "- Foo.java:42 tests `retries > 2`\n- Foo.java:45 writes",
-        movedTo45("- Foo.java:42 tests `retries > 2`\n- Foo.java:42 writes"));
+            "Foo.java:42 calls `save(customer, order.id())`; Foo.java:42 returns on"
+                + " `retries > 2`. See Foo.java:42."));
   }
 
   @ParameterizedTest

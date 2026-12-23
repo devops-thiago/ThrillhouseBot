@@ -1,8 +1,8 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import java.util.function.Predicate;
+import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.regex.MatchResult;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -24,12 +24,12 @@ final class LineMentions {
 
   /** {@code text} with each mention of {@code file} at line {@code from} moved to {@code to}. */
   static String moved(String text, String file, int from, int to) {
-    return moved(text, file, from, to, mention -> false);
+    return moved(text, file, from, to, mentions -> mentions);
   }
 
   /**
    * {@code text} with each mention of {@code file} at line {@code from} moved to {@code to}, but
-   * the ones beside a quote of {@code oldLine} ({@link QuotedLineClauses}).
+   * the ones that name the code of {@code oldLine} ({@link QuotedLineClauses}).
    *
    * @param oldLine the text of line {@code from}, or null when it is not known: then every mention
    *     is moved
@@ -39,11 +39,11 @@ final class LineMentions {
     if (text == null || oldLine == null || from == to) {
       return moved(text, file, from, to);
     }
-    return moved(text, file, from, to, new QuotedLineClauses(text, oldLine, newCode)::nameOldLine);
+    return moved(text, file, from, to, new QuotedLineClauses(text, oldLine, newCode)::toMove);
   }
 
   private static String moved(
-      String text, String file, int from, int to, Predicate<MatchResult> stays) {
+      String text, String file, int from, int to, UnaryOperator<List<MatchResult>> toMove) {
     if (text == null || file == null || from == to || from <= 0 || to <= 0) {
       return text;
     }
@@ -63,16 +63,15 @@ final class LineMentions {
                 + "):"
                 + from
                 + "(?!\\d|[-–—]\\d|\\.\\.\\d|,\\s?\\d|\\s+to\\s+\\d)");
-    Matcher matcher = mention.matcher(text);
+    var mentions =
+        mention.matcher(text).results().filter(m -> namesFile(m.group(1), file, name)).toList();
     var out = new StringBuilder(text.length());
-    while (matcher.find()) {
-      String path = matcher.group(1);
-      String replacement =
-          namesFile(path, file, name) && !stays.test(matcher) ? path + ":" + to : matcher.group();
-      matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
+    int copied = 0;
+    for (var moving : toMove.apply(mentions)) {
+      out.append(text, copied, moving.start()).append(moving.group(1)).append(':').append(to);
+      copied = moving.end();
     }
-    matcher.appendTail(out);
-    return out.toString();
+    return out.append(text, copied, text.length()).toString();
   }
 
   private static boolean namesFile(String path, String file, String name) {

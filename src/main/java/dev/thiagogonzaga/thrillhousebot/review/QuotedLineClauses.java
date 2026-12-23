@@ -25,6 +25,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 /**
  * The quotes in a finding's description that tell the line the finding was moved off from the code
@@ -33,7 +34,8 @@ import java.util.regex.Pattern;
  *
  * <p>A quote is a code span that is on one of the two and not on the other. In the clause of a
  * mention, the nearest one says which of the two the mention names, and on a tie it names the old
- * line. A mention with none in its clause is moved.
+ * line. A mention with none in its clause stays when another one of the text names the old line and
+ * none names the new code, since one text numbers its lines one way, and is moved otherwise.
  *
  * <p>Neither mistake is free. A mention wrongly moved cites a line for code it does not hold, and
  * nothing records the number the model wrote. A mention wrongly kept does the same when the model
@@ -74,6 +76,13 @@ final class QuotedLineClauses {
 
   private record Quote(int start, int end, boolean ofOldLine) {}
 
+  /** What the quotes in a mention's clause say it names. */
+  private enum Named {
+    OLD_LINE,
+    NEW_CODE,
+    UNKNOWN
+  }
+
   /**
    * @param text the description
    * @param oldLine the text of the line the finding was moved off
@@ -93,12 +102,28 @@ final class QuotedLineClauses {
     }
   }
 
-  /** Whether the {@code mention} of the old line, found in the description, names its code. */
-  boolean nameOldLine(MatchResult mention) {
+  /** Those of {@code mentions}, every mention of the old line in the description, to be moved. */
+  List<MatchResult> toMove(List<MatchResult> mentions) {
+    var named = mentions.stream().map(this::named).toList();
+    var unknownStays = named.contains(Named.OLD_LINE) && !named.contains(Named.NEW_CODE);
+    return IntStream.range(0, mentions.size())
+        .filter(
+            at ->
+                named.get(at) == Named.NEW_CODE
+                    || (named.get(at) == Named.UNKNOWN && !unknownStays))
+        .mapToObj(mentions::get)
+        .toList();
+  }
+
+  private Named named(MatchResult mention) {
     var clause =
         quotes.subMap(bounds.floor(mention.start()), bounds.higher(mention.start())).values();
     var toOldLine = distance(mention, clause, true);
-    return toOldLine != NOT_QUOTED && toOldLine <= distance(mention, clause, false);
+    var toNewCode = distance(mention, clause, false);
+    if (toOldLine == NOT_QUOTED && toNewCode == NOT_QUOTED) {
+      return Named.UNKNOWN;
+    }
+    return toOldLine <= toNewCode ? Named.OLD_LINE : Named.NEW_CODE;
   }
 
   /** Characters from {@code mention} to the nearest quote in {@code clause} of the line asked. */
@@ -112,14 +137,14 @@ final class QuotedLineClauses {
 
   /** Where the clauses of {@code text} start and end: a mark inside quoted code ends none. */
   private static TreeSet<Integer> clauseBounds(String text, List<Span> spans) {
-    var bounds = new TreeSet<>(List.of(0, text.length()));
+    var ends = new TreeSet<>(List.of(0, text.length()));
     var marks = CLAUSE_MARK.matcher(text);
     while (marks.find()) {
       if (!CodeSpans.inside(marks.start(), spans) && !abbreviates(text, marks.start())) {
-        bounds.add(marks.end());
+        ends.add(marks.end());
       }
     }
-    return bounds;
+    return ends;
   }
 
   /**

@@ -118,10 +118,11 @@ Check these before you upgrade an existing installation:
 - **A finding placed on another line keeps its description's citation of the code it left** (#1706):
   when a finding cited one line and its suggestion quoted another, the thread was posted on the
   quoted line and every `file:line` mention of the first line was changed to match, so the text and
-  the agent prompt could cite one line for two different statements. A mention now stays when
-  the nearest code quoted in its clause is on the old line and not on the code the finding was moved
-  to; quotes of fewer than six characters do not count. Other mentions of the old line still follow
-  the finding.
+  the agent prompt could cite one line for two different statements. A mention now stays when the
+  nearest code quoted in its clause is on the old line and not on the code the finding was moved to;
+  quotes of fewer than six characters do not count. The text's other mentions of the old line stay
+  with it unless one names the new code. With no such quote, every mention still follows the
+  finding.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of
