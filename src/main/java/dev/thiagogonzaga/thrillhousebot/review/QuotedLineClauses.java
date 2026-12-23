@@ -38,9 +38,9 @@ import java.util.stream.IntStream;
  * none names the new code, since one text numbers its lines one way, and is moved otherwise.
  *
  * <p>Neither mistake is free. A mention wrongly moved cites a line for code it does not hold, and
- * nothing records the number the model wrote. A mention wrongly kept does the same when the model
- * had miscounted: it names the new line's code by the old line's number. Nearness is a guess, and
- * "`new code` feeds Foo.java:42, which then tests `old code`" is read wrong.
+ * only the log still has the number the model wrote. A mention wrongly kept does the same when the
+ * model had miscounted: it names the new line's code by the old line's number. Nearness is a guess,
+ * and "`new code` feeds Foo.java:42, which then tests `old code`" is read wrong.
  *
  * <p>A quote is compared by its words and marks, so spacing does not count, a part of the line is
  * enough, and a word matches only a whole word. Code left out as "…" or "..." is skipped. A quote

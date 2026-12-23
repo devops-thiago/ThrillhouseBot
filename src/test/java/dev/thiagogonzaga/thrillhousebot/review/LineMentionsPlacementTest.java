@@ -258,6 +258,25 @@ class LineMentionsPlacementTest {
         placed(PATCH, FILE, 44, SAVE, "Foo.java:44 closes with `}`.").description());
   }
 
+  /** Six characters, blanks aside, are enough to say which line a quote is from; five are not. */
+  @Test
+  void aQuoteNeedsSixCharacters() {
+    var patch =
+        """
+        @@ -0,0 +1,3 @@
+        +if (n > 12) {
+        +  stop();
+        +save(order);
+        """;
+
+    assertEquals(
+        "Foo.java:1 tests `n > 12) {`.",
+        placed(patch, FILE, 1, "save(order);", "Foo.java:1 tests `n > 12) {`.").description());
+    assertEquals(
+        "Foo.java:3 tests `n > 12)`.",
+        placed(patch, FILE, 1, "save(order);", "Foo.java:1 tests `n > 12)`.").description());
+  }
+
   /** A sentence mark inside quoted code ends no clause. */
   @Test
   void aSemicolonInsideAQuoteDoesNotCutTheClause() {
@@ -381,6 +400,16 @@ class LineMentionsPlacementTest {
         "It says “write at Foo.java:42.” The guard `retries > 2` does not help.",
         "Foo.java:42 writes the order, the audit, etc. The guard `retries > 2` does not help.",
         "Foo.java:42 writes the order (and the audit, etc.) The guard `retries > 2` is fine.",
+        "Foo.java:42 WRITES THE ORDER, ETC. The guard `retries > 2` does not help.",
+        "The write at Foo.java:42 is lost! The guard `retries > 2` does not help.",
+        "[See Foo.java:42.] The guard `retries > 2` is fine.",
+        "{See Foo.java:42.} The guard `retries > 2` is fine.",
+        "It says 'write at Foo.java:42.' The guard `retries > 2` does not help.",
+        "It says ‘write at Foo.java:42.’ The guard `retries > 2` does not help.",
+        "It says «write at Foo.java:42.» The guard `retries > 2` does not help.",
+        // An item of a list or a line of the text, with no mark at its end.
+        "- The write at Foo.java:42 is lost\n- The guard is `retries > 2`",
+        "The write at Foo.java:42 is lost\r\nThe guard is `retries > 2`",
       })
   void aQuoteInTheNextSentenceDoesNotKeepTheMention(String description) {
     assertEquals(description.replace(":42", ":45"), movedTo45(description));
