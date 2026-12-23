@@ -117,9 +117,7 @@ class PurposeConformityTest {
   @ParameterizedTest
   @MethodSource("purposeSentencesWithoutClosingClaim")
   void aPurposeWithoutAClosingConformityClaimIsKept(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertKept(purpose);
   }
 
   static Stream<String> purposeSentencesWithoutClosingClaim() {
@@ -253,9 +251,7 @@ class PurposeConformityTest {
   @Test
   void aNonBreakingSpaceBeforeAnAsLeadDoesNotHideItsNegation() {
     var purpose = "It implements the fee, which is not\u00a0as described in the PR body.";
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertKept(purpose);
   }
 
   /**
@@ -271,9 +267,7 @@ class PurposeConformityTest {
         "It does not change the API and implements the fee as the issue asks."
       })
   void aNegationOfAnotherPredicateKeepsAnAsLeadClaim(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertKept(purpose);
   }
 
   @ParameterizedTest
@@ -1063,12 +1057,7 @@ class PurposeConformityTest {
         "It implements the entire set of the features the issue lists."
       })
   void aWholeListQuantifierBeforeAGenericHeadTakesTheSentence(String purpose) {
-    var summary = answer(purpose);
-
-    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
-    assertEquals(
-        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
-    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
+    assertDropped(purpose);
   }
 
   /**
@@ -1215,12 +1204,7 @@ class PurposeConformityTest {
         "It implements the fee in the same way as the issue describes."
       })
   void aSentenceThatIsNothingButAStubGoes(String purpose) {
-    var summary = answer(purpose);
-
-    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
-    assertEquals(
-        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
-    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
+    assertDropped(purpose);
   }
 
   /**
@@ -1299,9 +1283,7 @@ class PurposeConformityTest {
         "Adds the endpoints the issue requires."
       })
   void aSentenceThatMayBeMoreThanAStubIsKeptUnchanged(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertKept(purpose);
   }
 
   /** Only the stub goes: the sentences around it stay (#1862). */
@@ -1888,6 +1870,23 @@ class PurposeConformityTest {
       assertTrue(
           lines.stream().noneMatch(line -> line.contains("billed duration")), lines::toString);
     }
+  }
+
+  /** The screen returns the very summary it was given. */
+  private static void assertKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /** A listed gap takes the whole purpose, in either review language; without one it stays. */
+  private static void assertDropped(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
+    assertEquals(
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
   }
 
   private static ReviewResponse.Summary answer(String purpose) {
