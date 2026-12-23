@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.HashSet;
@@ -31,6 +32,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** #961: a later finding replaces an earlier double-check item only when it is the same defect. */
@@ -486,6 +488,387 @@ class DefectIdentityTest {
     assertApart(mentionsTheKey, docItem);
   }
 
+  /**
+   * #1634, ThrillhouseBot-test#306: one key, a wrong default in the docs and a value nothing
+   * applies. Beside the key both titles only say "documented", which says where the key appears and
+   * not what is wrong with it. The new finding's own description was never logged: the one here is
+   * the issue's account of it.
+   */
+  @Test
+  void aWrongDocumentedDefaultIsNotTheSameKeyNeverApplied() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "rust/src/main.rs",
+            29,
+            "RAIL_ZONES and RAIL_API_TOKEN are parsed and documented but never applied",
+            "docs/CONFIG-RUST.md line 7 says RAIL_ZONES lists 'Track zones the ingester"
+                + " accepts readings for', and config.rs lines 17-19 parse it into cfg.zones."
+                + " But main.rs line 29 constructs the ingester with 'Ingester::new(sink, "
+                + "history, cfg.threshold_c, 300)' — zones is dropped; ingest_batch calls "
+                + "history_for with the reading's own zone (rust/src/ingester.rs line 58) and"
+                + " filters by nothing, so readings from any zone produce alerts exactly as "
+                + "before the key existed. Likewise cfg.api_token (config.rs line 22) is "
+                + "never read by any consumer in the PR — the registry polling in main.rs "
+                + "uses InMemoryApi with no token, and the webhook takes no token. An "
+                + "operator who sets either key sees no behavior change.");
+    var wrongDefault =
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-RUST.md",
+            10,
+            "RAIL_API_TOKEN documented default is 'none' but the code falls back to a "
+                + "built-in token",
+            "The doc row says the default is `none`, while rust/src/config.rs reads "
+                + "get(\"RAIL_API_TOKEN\").unwrap_or_else(|| API_TOKEN.to_string()), so the "
+                + "code falls back to a built-in constant.");
+
+    assertApart(wrongDefault, neverApplied);
+    assertApart(neverApplied, wrongDefault);
+    // The titles decide it, whatever the descriptions say.
+    assertApart(
+        at("low", "low", wrongDefault.file(), 10, wrongDefault.title(), "d"),
+        at("medium", "high", neverApplied.file(), 29, neverApplied.title(), "d"));
+  }
+
+  /** ThrillhouseBot-test#159, posted titles: the same two defects of another key (#1634). */
+  @Test
+  void aBlankDocumentedDefaultIsNotTheSameKeyNeverEnforced() {
+    assertApart(
+        at(
+            "medium",
+            "high",
+            "rust/src/config.rs",
+            27,
+            "COLDCHAIN_MAX_BATCH is parsed and documented but never enforced, contradicting the"
+                + " acceptance criterion",
+            "d"),
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-RUST.md",
+            10,
+            "COLDCHAIN_MAX_BATCH documented with an empty Default column while the code defaults to"
+                + " 1000",
+            "d"));
+  }
+
+  /** A description that names nothing, in the two findings of a pair whose titles are compared. */
+  private static final String ENGLISH_TEXT =
+      "This is new in the change, and an operator has to look at the code to find it.";
+
+  /** A word that says where a key appears is no shared claim, in any of the forms it is written. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "HOLD_TTL is parsed but never applied|HOLD_TTL parsed as an int crashes on '30s'",
+        "HOLD_TTL docs omit the unit|HOLD_TTL docs list a retired option",
+        "HOLD_TTL documentation omits the unit|HOLD_TTL is absent from the documentation index",
+        "HOLD_TTL is defined twice|HOLD_TTL defines a limit nothing enforces",
+        "HOLD_TTL is documented in hours|HOLD_TTL is not documented for operators",
+        "HOLD_TTL README row has the wrong default|HOLD_TTL is in the README but never applied",
+        "HOLD_TTL is read as seconds, the table says minutes|HOLD_TTL is read but never applied",
+        "HOLD_TTL has no upper bound and is documented as seconds|HOLD_TTL is not documented",
+        "HOLD_TTL is never applied as documented|HOLD_TTL is not documented",
+        "HOLD_TTL has no upper bound, documented as seconds|HOLD_TTL is not documented",
+        "HOLD_TTL has no upper bound but is documented|HOLD_TTL is not documented",
+        "HOLD_TTL has no upper bound while the docs name one|HOLD_TTL is not documented",
+        "HOLD_TTL is not enforced. The docs promise it|HOLD_TTL is not documented",
+        "HOLD_TTL is not enforced: the docs promise it|HOLD_TTL is not documented",
+        "HOLD_TTL is not enforced; the docs promise it|HOLD_TTL is not documented",
+        "HOLD_TTL (no upper bound) is documented as seconds|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced although it is documented|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced even though it is documented|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced - documented in README|HOLD_TTL is not documented",
+        "HOLD_TTL is never enforced – documented in README|HOLD_TTL is not documented",
+        "LOGD_MAX_FILE_SIZE never enforced; no rotation despite docs"
+            + "|LOGD_MAX_FILE_SIZE unit is not documented",
+        "METER_ALLOWED_ZONES is never applied despite being documented"
+            + "|METER_ALLOWED_ZONES list separator not documented",
+        "METER_ALLOWED_ZONES is never applied (documented in README)"
+            + "|METER_ALLOWED_ZONES list separator not documented",
+        "METER_ALLOWED_ZONES is never applied — documented in README"
+            + "|METER_ALLOWED_ZONES list separator not documented",
+        "RAIL_API_TOKEN is never applied despite being documented"
+            + "|RAIL_API_TOKEN does not use the documented default 'none'",
+        "README does not mention HOLD_TTL|HOLD_TTL is not documented",
+        "HOLD_TTL Is Never Applied But Documented|HOLD_TTL Is Not Documented",
+      })
+  void aWordSayingWhereAKeyAppearsIsNoSharedClaim(String title, String other) {
+    assertApart(
+        at("medium", "low", "docs/CONFIG.md", 8, title, ENGLISH_TEXT),
+        at("low", "low", "src/config.rs", 24, other, ENGLISH_TEXT));
+  }
+
+  /**
+   * The same words are the claim where both titles deny them, anywhere after a negator in one
+   * clause, and every word for the docs is one word there. The first pair is
+   * ThrillhouseBot-test#69's, posted on the image and on the code: "read" is all its two titles
+   * share beside the key.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "ROTATION_TRUST_STORE is set and documented but no code ever reads it"
+            + "|ROTATION_TRUST_STORE is never read; mounted internal CA trust store is not"
+            + " configured",
+        "HOLD_TTL is not documented|HOLD_TTL was never documented for operators",
+        "HOLD_TTL is undocumented|Operators cannot find HOLD_TTL, an undocumented limit",
+        "HOLD_TTL is undocumented|HOLD_TTL is not documented",
+        "HOLD_TTL is not documented|New setting HOLD_TTL has no documentation",
+        "HOLD_TTL is not documented|HOLD_TTL has no docs",
+        "HOLD_TTL is not documented|HOLD_TTL is not in the README",
+        "HOLD_TTL is not in the docs|HOLD_TTL is not mentioned in the docs",
+        "HOLD_TTL is not yet documented|HOLD_TTL is not documented",
+        "HOLD_TTL is documented but never parsed|No code parses HOLD_TTL",
+        "HOLD_TTL is documented but no code ever parses it|HOLD_TTL is never parsed",
+        "HOLD_TTL is used but never defined|No file defines HOLD_TTL",
+      })
+  void aWordBothTitlesDenyOfAKeyIsAClaim(String title, String other) {
+    assertPaired(
+        at("medium", "low", "Dockerfile", 15, title, ENGLISH_TEXT),
+        at("medium", "low", "src/config.rs", 24, other, ENGLISH_TEXT));
+  }
+
+  /**
+   * ThrillhouseBot-test#304, posted titles: two defects of one key that still pair, as before
+   * #1634. This is a known limit and not the answer wanted: "applied" is denied by one title and
+   * said by the other, and a rule against that also parted "Missing timeout on `fetchUser`" from
+   * "`fetchUser` has no timeout".
+   */
+  @Test
+  void theDefaultTheCodeAppliesAndTheKeyNeverApplied() {
+    assertPaired(
+        at(
+            "low",
+            "high",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE documentation omits the value type and default the code applies",
+            "d"),
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            42,
+            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
+            "d"));
+  }
+
+  /** What one title calls missing and the other denies is one claim, whichever way it is put. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Missing timeout on `fetchUser`|`fetchUser` has no timeout",
+        "HOLD_TTL is missing validation|HOLD_TTL has no validation",
+        "HOLD_TTL lacks a default|HOLD_TTL has no default",
+        "Missing index on `orders_by_day`|No index for `orders_by_day`",
+      })
+  void aMissingThingAndNoSuchThingAreOneDefect(String title, String other) {
+    assertPaired(
+        at("medium", "low", "src/client.js", 30, title, "d"),
+        at("medium", "low", "src/client.js", 52, other, "d"));
+
+    var description =
+        "The review of this change found that nothing guards the call, so a stalled upstream"
+            + " server blocks the request thread until the whole pool is exhausted.";
+    var prior = at("medium", "high", "src/client.js", 30, title, description);
+    var later = at("medium", "high", "src/client.js", 52, other, description);
+    assertTrue(FollowUpAnalyzer.isRepeat(later, prior));
+    assertTrue(FollowUpAnalyzer.isRepeat(prior, later));
+  }
+
+  private static final String README_GAP =
+      "A tabela de configuração do README lista as outras chaves, mas esta não está lá, e quem"
+          + " opera o serviço não descobre que ela existe.";
+
+  private static final String PLAIN_TEXT =
+      "O valor é gravado em texto puro quando a aplicação sobe, e pode ser lido por qualquer"
+          + " pessoa que tenha acesso ao agregador, pois não há filtro.";
+
+  /**
+   * Portuguese findings are compared as before #1634: "não" is no negator here and "no" ("in the")
+   * reads as one, so the location words would tell nothing.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "HOLD_TTL não está no README|HOLD_TTL ausente do README",
+        "HOLD_TTL não aparece no README|README não menciona HOLD_TTL",
+        "HOLD_TTL não é mencionado no README|HOLD_TTL falta na tabela do README",
+        "HOLD_TTL falta nos docs|README não cita HOLD_TTL",
+        "HOLD_TTL sem limite no read|Read de HOLD_TTL trava para sempre",
+        "HOLD_TTL falta no deploy|Deploy sem HOLD_TTL",
+      })
+  void aPortuguesePairSharesItsWordsAsWritten(String title, String other) {
+    assertPaired(
+        at("medium", "low", "docs/CONFIG.md", 9, title, README_GAP),
+        at("medium", "low", "src/config.rs", 24, other, README_GAP));
+    // The two are read together: one description is enough, whichever finding it belongs to.
+    assertPaired(
+        at("medium", "low", "docs/CONFIG.md", 9, title, README_GAP),
+        at("medium", "low", "src/config.rs", 24, other, null));
+    assertPaired(
+        at("medium", "low", "docs/CONFIG.md", 9, title, null),
+        at("medium", "low", "src/config.rs", 24, other, README_GAP));
+  }
+
+  /** Portuguese too short to be told is not English either, and is compared as before #1634. */
+  @Test
+  void aShortPortuguesePairIsNotReadAsEnglish() {
+    var item =
+        at(
+            "medium",
+            "low",
+            "docs/CONFIG.md",
+            9,
+            "HOLD_TTL falta no README",
+            "A tabela de configuração do README omite HOLD_TTL, lida em config.rs. Operadores ficam"
+                + " sem saber da opção.");
+    var thread =
+        at(
+            "medium",
+            "high",
+            "docs/CONFIG.md",
+            24,
+            "HOLD_TTL ausente da tabela do README",
+            "O README omite HOLD_TTL na tabela de configuração. Inclua uma linha com o nome, o"
+                + " valor padrão e a unidade.");
+
+    assertPaired(thread, item);
+    assertTrue(replacesWhenRatedForAThread(thread, item));
+  }
+
+  /** The note the bot adds to an unscreened finding is English whatever the finding is in. */
+  @Test
+  void theUnverifiedNoteDoesNotMakeAPortuguesePairEnglish() {
+    assertPaired(
+        at(
+            "medium",
+            "low",
+            "docs/CONFIG.md",
+            9,
+            "HOLD_TTL não está no README",
+            README_GAP + FindingVerificationService.UNVERIFIED_NOTE),
+        at(
+            "medium",
+            "low",
+            "src/config.rs",
+            24,
+            "HOLD_TTL ausente do README",
+            README_GAP + FindingVerificationService.UNVERIFIED_NOTE));
+  }
+
+  /** Beside a citation a key's own words count too, as before #1634. */
+  @Test
+  void aPortugueseCitationPairsOnTheWordsOfTheKey() {
+    assertPaired(
+        at(
+            "medium",
+            "low",
+            "docs/CONFIG.md",
+            9,
+            "HIVE_IDS nunca é usado",
+            "O valor lido em config.rs:24 não chega a HIVE_IDS quando a coleta começa."),
+        at("medium", "low", "src/config.rs", 24, "Valor de HIVE_IDS é ignorado", PLAIN_TEXT));
+  }
+
+  /** "No log" and "no Dockerfile" say where a token is, and deny nothing. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Log de inicialização inclui API_TOKEN|API_TOKEN exposto no log",
+        "API_TOKEN fixo no Dockerfile|Dockerfile grava API_TOKEN na imagem",
+      })
+  void aPortugueseNoBeforeASharedWordDeniesNothing(String title, String other) {
+    var item = at("medium", "low", "src/config.py", 20, title, PLAIN_TEXT);
+    var thread = at("medium", "high", "src/app.py", 60, other, PLAIN_TEXT);
+
+    assertPaired(thread, item);
+    assertTrue(replacesWhenRatedForAThread(thread, item));
+    assertPaired(
+        at("medium", "high", "src/app.py", 60, other, null),
+        at("medium", "low", "src/config.py", 20, title, null));
+  }
+
+  /**
+   * A gap reworded further down one file under the same description is still its repeat (#1634).
+   */
+  @Test
+  void anUndocumentedKeyRaisedAgainFurtherDownIsARepeat() {
+    var description =
+        "The new HOLD_TTL setting controls how many seconds a hold lives before the sweeper"
+            + " releases it, and the configuration table lists every other key except this one, so"
+            + " operators cannot find it.";
+    assertTrue(
+        FollowUpAnalyzer.isRepeat(
+            at("medium", "high", "docs/CONFIG.md", 30, "HOLD_TTL is not documented", description),
+            at("medium", "high", "docs/CONFIG.md", 9, "HOLD_TTL is undocumented", description)));
+  }
+
+  /** A location word that is part of the name both titles give is the name, denied or not. */
+  @Test
+  void aLocationWordInsideTheSharedNameIsNoClaim() {
+    assertApart(
+        at("medium", "low", "docs/API.md", 9, "Nothing retries `read` on a timeout", "d"),
+        at("medium", "low", "src/client.rs", 24, "No caller closes the stream `read` opens", "d"));
+  }
+
+  /**
+   * ThrillhouseBot-test#303's missing-table thread and the double-check item five lines above it,
+   * with the texts the bot posted. They are one defect. Apart is only what the predicate answers
+   * today: #1630 is to pair them, and this test changes to {@code assertPaired} with it.
+   */
+  @Test
+  void theBucketsTableItemAndTheThreadFiveLinesBelowIt() {
+    var item =
+        at(
+            "medium",
+            "low",
+            "zig/src/store.zig",
+            22,
+            "saveBucket assumes a buckets table that nothing in this change creates",
+            "saveBucket executes `\"sqlite3 {s} \\\"INSERT INTO "
+                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES "
+                + "('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` via `sh -c` (store.zig lines 25-31),"
+                + " but no added file initializes that schema: the Dockerfile only runs `apk "
+                + "add --no-cache sqlite`, no migration or CREATE TABLE step appears anywhere"
+                + " in the diff, and the configured default "
+                + "`BEEHIVE_DB_PATH=/data/beehive.db` points at a database path this PR also "
+                + "creates nothing at. On a fresh database the sqlite3 tool exits non-zero "
+                + "with \"no such table: buckets\", saveBucket returns error.SqliteFailed, and "
+                + "main.zig aborts on the first bucket. If the schema is provisioned outside "
+                + "this service, verify and document it; otherwise create the table (IF NOT "
+                + "EXISTS) before the inserts.");
+    var thread =
+        at(
+            "medium",
+            "medium",
+            "zig/src/store.zig",
+            27,
+            "INSERT targets a buckets table nothing in this change creates",
+            "store.saveBucket runs the statement \"INSERT INTO "
+                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES (...)\" through the "
+                + "sqlite3 CLI, but no file in this pull request creates that table. "
+                + "store.zig is the only code that touches the database, and main.zig goes "
+                + "straight from compact() to saveBucket (zig/src/main.zig lines 20-22) with "
+                + "no setup step. sqlite3 creates a missing database file but not a missing "
+                + "table, so even once the /data directory problem is addressed, the very "
+                + "first saveBucket call fails with \"no such table: buckets\" and main exits "
+                + "with an error before any bucket is stored. Verify whether a migration or "
+                + "external setup step creates the schema; if not, the INSERT needs a CREATE "
+                + "TABLE IF NOT EXISTS prefix.");
+
+    assertApart(thread, item);
+  }
+
   /** ThrillhouseBot-test#186: a reworded concurrency re-raise two lines away (#972). */
   @Test
   void aReworderedRaceTwoLinesAwayNamingTheSameTypeIsTheSameDefect() {
@@ -675,6 +1058,9 @@ class DefectIdentityTest {
     assertApart(
         at("medium", "high", inline.file(), inline.line(), "Event handler logs too much", citing),
         item);
+    assertApart(
+        at("medium", "high", inline.file(), inline.line(), "Malformed date in the footer", citing),
+        item);
   }
 
   /** ThrillhouseBot-test#186 (round 14): a race and an off-by-one on one limit check (#964). */
@@ -820,8 +1206,7 @@ class DefectIdentityTest {
   @Test
   void theUnverifiedNoteNeverPairsTwoFindings() {
     var description =
-        "The handler rejects the request.\n\n"
-            + dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService.UNVERIFIED_NOTE;
+        "The handler rejects the request.\n\n" + FindingVerificationService.UNVERIFIED_NOTE;
     var later = at("high", "medium", MAIN, 46, "Request rejected on retry", description);
     var prior = at("low", "low", MAIN, 46, "Is the `audit` table created?", "d");
 
@@ -917,6 +1302,75 @@ class DefectIdentityTest {
                 citing.formatted("30")),
             cited),
         "one shared defect class (crash) is enough beside the citation");
+  }
+
+  /**
+   * ThrillhouseBot-test#304, posted titles: a citation is no evidence for two findings whose titles
+   * share only the key's own words (#1634). {@code FERRY_MAX_QUEUE} alone brings three of them.
+   */
+  @Test
+  void aCitationDoesNotPairTwoDefectsOfTheKeyBothTitlesName() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            42,
+            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
+            "d");
+    var citing =
+        "The definition, go/config.go lines 40-42, establishes an integer type for FERRY_MAX_QUEUE.";
+
+    assertApart(
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE docs omit type and default",
+            citing),
+        neverApplied);
+    // Nor does a word that says where the key appears.
+    assertApart(
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE is parsed as an integer, which the docs leave out",
+            citing),
+        neverApplied);
+  }
+
+  /**
+   * ThrillhouseBot-test#292, posted titles: beside a citation, both titles being about the docs is
+   * no evidence either (#1634).
+   */
+  @Test
+  void aCitationDoesNotPairTwoFindingsThatOnlyBothNameTheDocs() {
+    var neverApplied =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            18,
+            "FERRY_MAX_QUEUE is parsed and documented but never applied",
+            "d");
+    var omittedDefault =
+        at(
+            "low",
+            "low",
+            "docs/CONFIG-GO.md",
+            10,
+            "FERRY_MAX_QUEUE documentation omits the default value",
+            "The default of FERRY_MAX_QUEUE is set in go/config.go:18.");
+
+    assertEquals(
+        Set.of("documentation"),
+        DefectIdentity.defectClasses(neverApplied.title()),
+        "precondition: both titles name the class");
+    assertEquals(Set.of("documentation"), DefectIdentity.defectClasses(omittedDefault.title()));
+    assertApart(omittedDefault, neverApplied);
   }
 
   /** A citation worded in prose counts as one in the file:line form does. */

@@ -401,6 +401,23 @@ Check these before you upgrade an existing installation:
   one's within three lines. Whether a pair is compared by content words or by all its words is
   still decided with the English stop words, so a short pair is not measured by the raw token
   overlap only because Portuguese function words were left out. English reviews are unchanged.
+- **A finding on a setting is no longer dropped as a repeat of another defect of that setting**
+  (#1634): a new double-check item was taken for an open finding when both titles named one setting
+  and shared a word such as "documented" or "parsed", which says where the setting appears and not
+  what is wrong with it. "RAIL_API_TOKEN documented default is 'none' but the code falls back to a
+  built-in token" was dropped as a repeat of "RAIL_ZONES and RAIL_API_TOKEN are parsed and
+  documented but never applied", and no other finding reported it. "Documented", "docs", "readme",
+  "parsed", "defined" and "read" now count only when both titles deny them: the new item above is
+  listed, and "is undocumented" and "has no docs" are still one finding. Nor does a finding that
+  cites the open one's line repeat it when their titles share only the setting's own words: the
+  missing separator of `HIVE_IDS` is not the finding that nothing uses its value. Findings that
+  do not read as English are still compared on all the words of their titles. The same comparison decides
+  when a finding replaces a double-check item, when the summary says "Same issue as", whether a
+  medium or low finding more than nine lines from the open one is its repeat, and whether a finding
+  carried over from a superseded run is one the new run raised again. So an item that was replaced
+  this way is listed again, and a gap one title puts another way may now be listed or posted twice:
+  "README does not mention KEY" beside "KEY is not documented", or "KEY is missing from the docs"
+  beside "KEY is undocumented".
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
