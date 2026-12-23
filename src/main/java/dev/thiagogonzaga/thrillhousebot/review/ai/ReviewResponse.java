@@ -51,9 +51,9 @@ public record ReviewResponse(
     // every answer, and the orchestrator sets it only after the verdict.
     @JsonInclude(JsonInclude.Include.NON_DEFAULT) @JsonProperty("held_for_unreadable_round")
         boolean heldForUnreadableRound,
-    // Open findings the stored finding rows hold and no stored round accounts for (#1437), which
-    // UnrecordedFindings hands the follow-up as rounds of their own. Never stored, sent or read
-    // from an answer: every other response has none.
+    // Findings that only their stored rows know, since the round that raised them was not stored
+    // (#1437). UnrecordedFindings hands them to the follow-up as rounds of their own. Every other
+    // response has none, and they are never stored, sent or read from an answer.
     @JsonIgnore List<Finding> unrecordedFindings) {
   public ReviewResponse {
     findings = List.copyOf(findings != null ? findings : List.of());
