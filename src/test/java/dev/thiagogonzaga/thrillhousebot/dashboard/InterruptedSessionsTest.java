@@ -307,6 +307,7 @@ class InterruptedSessionsTest extends ReviewSessionTestSupport {
 
     assertEquals(List.of("{\"posted\":1}"), persistence.findAllPriorAiResponseJsons(SCOPE, PR, -1));
     assertEquals(List.of("head"), persistence.findAllPriorCommitShas(SCOPE, PR, -1));
+    assertEquals(List.of(interrupted.id), persistence.findAllPriorIds(SCOPE, PR, -1));
     ReviewSession stored = ReviewSession.findById(interrupted.id);
     assertEquals(ReviewSession.STATUS_FAILED, stored.getStatus());
     assertEquals(FailureCategory.INTERRUPTED_AFTER_POSTING.wireName(), stored.getFailureCategory());

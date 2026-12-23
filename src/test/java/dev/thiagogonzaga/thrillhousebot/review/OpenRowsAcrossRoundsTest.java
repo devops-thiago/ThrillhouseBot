@@ -263,6 +263,27 @@ class OpenRowsAcrossRoundsTest {
     assertFalse(pr.lastMoved);
   }
 
+  /**
+   * A restart stopped the round after it had posted (#1879): its result is stored, and neither the
+   * row nor the thread was reached.
+   */
+  @Test
+  void aCloseOfARoundARestartStoppedIsFinishedByTheNextReview() {
+    pr.round(List.of(RACE));
+    pr.states.losesWrites = true;
+    pr.unresolvedThreads = Set.of(key(RACE));
+    fixedBy(FILE);
+    pr.states.losesWrites = false;
+    pr.unresolvedThreads = Set.of();
+    assertEquals(Set.of(key(RACE)), pr.states.openKeys());
+
+    pr.round(List.of());
+
+    assertEquals(List.of(key(RACE)), handedOn());
+    assertEquals(1, pr.lastThreads.getFirst().rootIds().size());
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
   /** The threads the newest round handed on, by finding key. */
   private List<String> handedOn() {
     return pr.lastThreads.stream().map(AddressedThreads.Left::key).toList();
