@@ -117,9 +117,7 @@ class PurposeConformityTest {
   @ParameterizedTest
   @MethodSource("purposeSentencesWithoutClosingClaim")
   void aPurposeWithoutAClosingConformityClaimIsKept(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertKept(purpose);
   }
 
   static Stream<String> purposeSentencesWithoutClosingClaim() {
@@ -253,35 +251,23 @@ class PurposeConformityTest {
   @Test
   void aNonBreakingSpaceBeforeAnAsLeadDoesNotHideItsNegation() {
     var purpose = "It implements the fee, which is not\u00a0as described in the PR body.";
-    var summary = answer(purpose);
-
-    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+    assertKept(purpose);
   }
 
+  /**
+   * A denier anywhere before an English "as" claim keeps the sentence: whether it governs the claim
+   * or another predicate cannot be told, and a cut may post a denial nobody wrote (#1862).
+   */
   @ParameterizedTest
   @ValueSource(
       strings = {
         "It implements the fee, which is not arbitrary, as described in the PR body.",
-        "It implements the fee, which is not arbitrary as described in the PR body."
+        "It implements the fee, which is not arbitrary as described in the PR body.",
+        "It implements the fee, which is not so arbitrary as described in the PR body.",
+        "It does not change the API and implements the fee as the issue asks."
       })
-  void aNegationOfAnotherPredicateDoesNotProtectAnAsLeadClaim(String purpose) {
-    assertEquals(
-        "It implements the fee, which is not arbitrary.",
-        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
-  }
-
-  /** "so" is a degree word only in front of "much": here it leads to a predicate of its own. */
-  @Test
-  void anIntensifierBeforeAnotherPredicateDoesNotProtectAnAsLeadClaim() {
-    assertEquals(
-        "It implements the fee, which is not so arbitrary.",
-        PurposeConformity.screen(
-                answer(
-                    "It implements the fee, which is not so arbitrary as described in the PR"
-                        + " body."),
-                true,
-                PATHS)
-            .prPurpose());
+  void aNegationOfAnotherPredicateKeepsAnAsLeadClaim(String purpose) {
+    assertKept(purpose);
   }
 
   @ParameterizedTest
@@ -1071,12 +1057,7 @@ class PurposeConformityTest {
         "It implements the entire set of the features the issue lists."
       })
   void aWholeListQuantifierBeforeAGenericHeadTakesTheSentence(String purpose) {
-    var summary = answer(purpose);
-
-    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
-    assertEquals(
-        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
-    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
+    assertDropped(purpose);
   }
 
   /**
@@ -1201,15 +1182,189 @@ class PurposeConformityTest {
             .prPurpose());
   }
 
+  /** A sentence that is nothing but a stub without its claim goes (#1862). */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "It explains as the issue describes.",
+        "It implements the fee the same way as the issue describes.",
+        "This PR explains as the issue describes.",
+        "This pull request implements as described in the PR body.",
+        "This PR will explain as the issue describes.",
+        "The change works like the issue asks",
+        "They explain as the issue describes.",
+        "We apply as the issue asks.",
+        "It explains, as the issue describes.",
+        "It explains as the issue describes.",
+        "It now explains as the issue describes.",
+        "It will simply explain as the issue describes.",
+        "It explains and documents as the issue describes.",
+        "It works the same way as the issue describes.",
+        "It implements the fee in the same manner as described in the PR body.",
+        "It implements the fee in the same way as the issue describes."
+      })
+  void aSentenceThatIsNothingButAStubGoes(String purpose) {
+    assertDropped(purpose);
+  }
+
+  /**
+   * A cut that would post a denial, split a degree word from its lead, or leave a stub in a
+   * sentence that says more is not made: the sentence stays as written (#1862).
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        // Denied facts.
+        "It does not implement the fee as the issue asks.",
+        "It does not explain as the issue describes.",
+        "It doesn’t yet explain, as the issue describes.",
+        "It does not parse and validate as the issue describes.",
+        "It does not cap fees (as the issue asks).",
+        "It adds a guard, but it does not explain as the issue describes.",
+        "It neither parses nor validates as the issue describes.",
+        "However, it does not explain as the issue describes.",
+        "It has not written as the issue describes.",
+        "It is not idempotent as the issue asks.",
+        "It does not change the API and implements the fee the same way as the issue asks.",
+        "No endpoint behaves as the issue describes.",
+        "It hardly works as the issue asks.",
+        "The API no longer returns null, as the issue asks.",
+        // A degree word before "as" or "like".
+        "It implements the fee just as the issue asks.",
+        "It implements the fee, exactly as the issue asks.",
+        "It implements the fee just like the issue asks.",
+        "It implements the fee **just** as the issue asks.",
+        "It implements the fee precisely as described in the PR body.",
+        "It explains exactly as the issue describes.",
+        "It fails to cap fees exactly as the issue asks.",
+        "No endpoint behaves exactly as the issue describes.",
+        "Nothing works exactly as the issue describes.",
+        "The store rarely works exactly as the issue describes.",
+        // Earlier clauses, items or lines.
+        "Adds:\n- the store\n- the endpoints\n- the cap the same way as the issue describes.",
+        "It adds the store, the endpoints and the migration, and caps the fee the same way as"
+            + " the issue describes.",
+        "It adds the fee, and it retries as the issue asks.",
+        "Overall, it explains as the issue describes.",
+        "## Summary\nIt explains as the issue describes.",
+        // Markup or a list number that a drop would break or leave alone.
+        "**It** explains as the issue describes.",
+        "**It explains as the issue describes. It adds the tests.**",
+        "**It adds the store. It explains as the issue describes.**",
+        "\"It explains as the issue describes.\"",
+        "- It explains as the issue describes.",
+        "2. It explains as the issue describes.",
+        "1. It adds the store.\n2. It explains as the issue describes.\n3. It adds the tests.",
+        "1. It explains as the issue describes. It adds the tests.",
+        // A clause that says more than the credit.
+        "It retries, capping each fee the issue lists.",
+        "It fails, returning the error code the issue describes.",
+        "It paginates, but skips the rows the issue lists.",
+        "It validates, then stores the payload the PR description lists.",
+        "It retries — every endpoint now skips failed calls the issue lists.",
+        "It retries, which the issue requires.",
+        "It explains — the features the PR description states.",
+        "It retries as a worker/daemon the issue describes.",
+        "It runs like CI/CD jobs the issue describes.",
+        // Comparisons the claim may complete.
+        "It retries twice the same way as the issue asks.",
+        "It caps fees the same way like the issue asks.",
+        "It is as strict as the issue requires.",
+        "It allows as many retries as the issue asks.",
+        "It adds such limits as the issue asks.",
+        "It sends the same payload as the issue describes.",
+        "It implements the fee the same as the issue describes.",
+        "It implements the fee similarly as the issue describes.",
+        "It implements the fee the way as the issue describes.",
+        "It implements the fee in an identical manner as the issue describes.",
+        "It implements the fee in the **same way** as the issue describes.",
+        "It exports fees as CSV the same way the issue describes.",
+        "It implements the fee the same way the issue describes.",
+        "Adds the endpoints the issue requires."
+      })
+  void aSentenceThatMayBeMoreThanAStubIsKeptUnchanged(String purpose) {
+    assertKept(purpose);
+  }
+
+  /** Only the stub goes: the sentences around it stay (#1862). */
   @Test
-  void anEnglishNegationOfAnEarlierCoordinateVerbDoesNotGovernTheClaim() {
+  void theSentencesAroundAStubStay() {
     assertEquals(
-        "It does not change the API and implements the fee.",
+        "This pull request changes files under src/main/ and src/test/. It adds the tests.",
         PurposeConformity.screen(
-                answer("It does not change the API and implements the fee as the issue asks."),
+                answer("It explains as the issue describes. It adds the tests."), true, PATHS)
+            .prPurpose());
+    assertEquals(
+        "It adds the store. It adds the tests.",
+        PurposeConformity.screen(
+                answer(
+                    "It adds the store. It implements the fee the same way as the issue"
+                        + " describes. It adds the tests."),
                 true,
                 PATHS)
             .prPurpose());
+    assertEquals(
+        "2. It adds the tests.",
+        PurposeConformity.screen(
+                answer("2. It implements what the issue asks. It adds the tests."), true, PATHS)
+            .prPurpose());
+  }
+
+  /** Any other facts keep the clean cut they had (#1862). */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "It implements the fee as the issue asks.|It implements the fee.",
+        "It retries twice as the issue asks.|It retries twice.",
+        "It retries, twice, as the issue asks.|It retries, twice.",
+        "It returns `null` as the issue asks.|It returns `null`.",
+        "It explains fees and taxes as the issue asks.|It explains fees and taxes.",
+        "It is cached as the issue asks.|It is cached.",
+        "It has pagination as the issue asks.|It has pagination.",
+        "It partially works as the issue describes.|It partially works.",
+        "They apply limits as the issue asks.|They apply limits.",
+        "We tally votes as the issue asks.|We tally votes.",
+        "IT support, as the issue asks.|IT support.",
+        "The change log, as the issue asks.|The change log.",
+        "The endpoint paginates as the issue asks.|The endpoint paginates.",
+        "It treats both the same way, as the issue asks.|It treats both the same way.",
+        "It opens the gateway as the issue asks.|It opens the gateway.",
+        "It runs as root, as the issue asks.|It runs as root.",
+        "It runs as root and caps the fee as the issue asks.|It runs as root and caps the fee.",
+        "Documentation and tests, as the issue asks.|Documentation and tests.",
+        "Only documentation, as the issue asks.|Only documentation.",
+        "Read-only access, as the issue asks.|Read-only access.",
+        "Weekly digests, as the issue asks.|Weekly digests.",
+        "Now idempotent, as the issue asks.|Now idempotent."
+      })
+  void anEnglishCutThatLeavesNoStubKeepsItsFacts(String purpose, String facts) {
+    assertEquals(facts, PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
+  }
+
+  /** The Portuguese "no" denies nothing and "as" is an article (#1862). */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "No checkout, como a issue pede.|No checkout.",
+        "Adiciona as rotas como a issue pede.|Adiciona as rotas.",
+        "Adiciona o cache no checkout, as rotas que a issue exige.|Adiciona o cache no checkout."
+      })
+  void portugueseFactsAreNoEnglishStub(String purpose, String facts) {
+    assertEquals(
+        facts,
+        PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
+  /** Thousands of repeated words before the claim are read in linear time (#1862). */
+  @ParameterizedTest
+  @ValueSource(strings = {"now ", "it now ", "it and ", "the same way ", "same ", "just ", "*_"})
+  void aLongEnglishClauseIsReadForStubsInLinearTime(String repeated) {
+    var purpose = "It " + repeated.repeat(5_000) + "explains as the issue describes.";
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(10), () -> PurposeConformity.screen(answer(purpose), true, PATHS));
   }
 
   /** A pt-BR cut through a "como" with a facts clause before it keeps those facts. */
@@ -1715,6 +1870,23 @@ class PurposeConformityTest {
       assertTrue(
           lines.stream().noneMatch(line -> line.contains("billed duration")), lines::toString);
     }
+  }
+
+  /** The screen returns the very summary it was given. */
+  private static void assertKept(String purpose) {
+    var summary = answer(purpose);
+
+    assertSame(summary, PurposeConformity.screen(summary, true, PATHS));
+  }
+
+  /** A listed gap takes the whole purpose, in either review language; without one it stays. */
+  private static void assertDropped(String purpose) {
+    var summary = answer(purpose);
+
+    assertEquals("", PurposeConformity.screen(summary, true, PATHS).prPurpose());
+    assertEquals(
+        "", PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+    assertSame(summary, PurposeConformity.screen(summary, false, PATHS));
   }
 
   private static ReviewResponse.Summary answer(String purpose) {

@@ -106,9 +106,10 @@ import java.util.stream.Stream;
  * the article "as" is no clause break. After a verb of explaining or showing ("explica", "mostra",
  * "documenta", "detalha", "ilustra", "demonstra", "descreve"), "como", paired or not ("exatamente
  * como"), asks how and leads into nothing. A negation anywhere in the clause before the lead keeps
- * the sentence, even across an "e" or "mas" that coordinates a second verb, where English cuts: a
- * known difference, since keeping a claim is safer than posting a denial the author never wrote. A
- * cut that would leave a lone word, "para" and one of a closed list of infinitives ("para
+ * the sentence, even across an "e" or "mas" that coordinates a second verb, since keeping a claim
+ * is safer than posting a denial the author never wrote; so does a denier anywhere before an
+ * English "as" or "like" claim. {@link EnglishStubs} settles what an English cut may post (#1862).
+ * A cut that would leave a lone word, "para" and one of a closed list of infinitives ("para
  * explicar", "para cobrir"), or a preposition contraction and "forma", "jeito", "modo" or "maneira"
  * running straight into the cut "como" ("na forma como", "desse jeito como", "da mesma forma como")
  * drops the sentence instead; after a bare article the noun is a direct object and stands
@@ -129,7 +130,7 @@ import java.util.stream.Stream;
 final class PurposeConformity {
 
   private static final String SPACE_CLASS = "[\\s\\p{Zs}]";
-  private static final String SPACE = SPACE_CLASS + "++";
+  static final String SPACE = SPACE_CLASS + "++";
 
   /** The pull request's own text a claim may credit, with an optional possessive. */
   private static final String PR_SOURCE =
@@ -680,7 +681,8 @@ final class PurposeConformity {
     var previous = -1;
     for (int at = 0; at < sentences.size(); at++) {
       var sentence = sentences.get(at);
-      var screened = screened(sentence, language);
+      var before = at == 0 ? "" : sentences.get(at - 1);
+      var screened = EnglishStubs.settle(before, sentence, screened(sentence, language), language);
       if (screened == null) {
         log("cut purpose sentence", at, sentences.size());
         cut = true;
@@ -833,10 +835,10 @@ final class PurposeConformity {
 
   /**
    * Whether a negation governs {@code claim}, whose clause starts at {@code clauseStart}. In an
-   * English review a claim led by "as" or "like" is negated only by what stands right before that
-   * word; in a pt-BR review a negation anywhere in the clause before the lead governs it, even
-   * across an "e" or "mas" that coordinates a second verb (a known difference from English, which
-   * cuts there: keeping a claim is safer than posting a denial the author never wrote).
+   * English review only what stands right before an "as" or "like" is read here, and {@link
+   * EnglishStubs#settle} reads the rest of the sentence; in a pt-BR review a negation anywhere in
+   * the clause before the lead governs it, even across an "e" or "mas" that coordinates a second
+   * verb (keeping a claim is safer than posting a denial the author never wrote).
    */
   private static boolean claimNegated(
       String masked, Claim claim, int clauseStart, String language) {
