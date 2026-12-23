@@ -93,6 +93,17 @@ public class ReviewSessionPersistence {
   }
 
   /**
+   * Ids of the same sessions {@link #findAllPriorAiResponseJsons} returns, in the same newest-first
+   * order: the order the rounds ran in, which the stored findings are read against (#1437).
+   */
+  @Transactional
+  public List<Long> findAllPriorIds(RepoScope scope, int prNumber, long excludeSessionId) {
+    return priorRounds(scope, prNumber, excludeSessionId).stream()
+        .map(session -> session.id)
+        .toList();
+  }
+
+  /**
    * Start times of the same sessions {@link #findAllPriorAiResponseJsons} returns, in the same
    * newest-first order, so a follow-up can tell which prior rounds a comment was written after.
    */
@@ -104,6 +115,9 @@ public class ReviewSessionPersistence {
         .toList();
   }
 
+  /**
+   * The sessions {@link #PRIOR_ROUNDS_QUERY} selects: what every list of prior rounds is read of.
+   */
   private PanacheQuery<ReviewSession> priorRounds(
       RepoScope scope, int prNumber, long excludeSessionId) {
     return repository.find(

@@ -77,8 +77,9 @@ class CarriedFindingIdentityTest {
    * A step that changes a finding builds its result with {@code Finding.with} or a copy through
    * {@code toBuilder()}, which keep the identity. Building one anew drops it, and the summary would
    * then count a posted finding as left out. Only the places that make a finding from nothing may:
-   * the deterministic scan's two and the decline guard's probe. A new such place is added here with
-   * the reason it has no finding to start from.
+   * the deterministic scan's two, the decline guard's probe, and a stored finding row, whose
+   * finding no stored round holds (#1437). A new such place is added here with the reason it has no
+   * finding to start from.
    */
   @Test
   void noStepOfTheReviewBuildsAChangedFindingAnew() throws IOException {
@@ -99,7 +100,9 @@ class CarriedFindingIdentityTest {
       }
     }
 
-    assertEquals(Map.of("DeclineLearningGuard.java", 1L, "SecurityScan.java", 2L), builtAnew);
+    assertEquals(
+        Map.of("DeclineLearningGuard.java", 1L, "FindingLedger.java", 1L, "SecurityScan.java", 2L),
+        builtAnew);
   }
 
   /** What the scan counts, and what it leaves alone. */

@@ -27,6 +27,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -1586,6 +1587,99 @@ class FollowUpAnalyzerTest {
     assertEquals(List.of(a), FollowUpAnalyzer.justifiedByLatestRound(List.of(roundB, roundA)));
     assertEquals(List.of(), FollowUpAnalyzer.justifiedByLatestRound(List.of(roundA)));
     assertEquals(List.of(), FollowUpAnalyzer.justifiedByLatestRound(List.of()));
+  }
+
+  /**
+   * #1437: finding 1 of the effective round was closed and opened again by a round that was not
+   * stored. The prompt hides its number as settled, so it is listed as an older open finding is.
+   */
+  @Test
+  void aFindingOpenedAgainIsListedAsOpenThoughTheEffectiveRoundHoldsItsClosedCopy() {
+    var finding =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/A.java")
+            .line(3)
+            .title("Race on the map")
+            .description("d")
+            .suggestionOld("map.put(id);")
+            .build();
+    var raising = ReviewResponse.builder().findings(List.of(finding)).build();
+    var closing =
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
+    var openedAgain = ReviewResponse.builder().unrecordedFindings(List.of(finding)).build();
+    var bot = dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]"));
+    var threads =
+        List.of(
+            GitHubReviewClient.PullRequestComment.builder(7L)
+                .path("src/A.java")
+                .body(SuggestionFormatter.findingMarker(1, "src/A.java", 3, "Race on the map"))
+                .user(new GitHubReviewClient.ReviewResponse.User("bot[bot]"))
+                .build());
+    var diff = new DiffLineResolver(Map.of("src/A.java", "@@ -0,0 +3,1 @@\n+map.put(id);"));
+
+    assertEquals(
+        List.of(finding),
+        FollowUpAnalyzer.openEarlierRoundFindings(
+            List.of(openedAgain, closing, raising), diff, Map.of(), threads, bot));
+    assertEquals(
+        List.of(),
+        FollowUpAnalyzer.openEarlierRoundFindings(
+            List.of(closing, raising), diff, Map.of(), threads, bot));
+    assertEquals(
+        List.of(),
+        FollowUpAnalyzer.openEarlierRoundFindings(List.of(raising), diff, Map.of(), threads, bot),
+        "one still open there is shown under its number");
+  }
+
+  /**
+   * #1437: nothing on the pull request names a finding with no file, so a stored close of one is no
+   * reason to leave out a finding raised now.
+   */
+  @Test
+  void aStoredCloseOfAFindingWithNoFileAnswersNothing() {
+    var noFile = ReviewResponse.Finding.builder().risk("high").title("No tests").build();
+    var raised = ReviewResponse.builder().findings(List.of(noFile)).build();
+    var closing = ReviewResponse.builder().closedEarlierRound(List.of(noFile)).build();
+    var maintainer = new GitHubReviewClient.ReviewResponse.User("maintainer");
+
+    assertSame(
+        raised,
+        FollowUpAnalyzer.withoutConversationCleared(
+            raised,
+            List.of(closing),
+            List.of(Instant.EPOCH),
+            List.of(
+                IssueComments.of(
+                    1,
+                    "@thrillhousebot resolved No tests",
+                    maintainer,
+                    "OWNER",
+                    "2026-01-01T00:00:00Z")),
+            new DiffLineResolver(Map.of()),
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            KnownWriters.ALL));
+  }
+
+  /** #1437: a round of findings only a row holds is never the round a review compares with. */
+  @Test
+  void theRoundComparedWithIsAStoredOneUnlessThereIsNone() {
+    var unrecorded =
+        ReviewResponse.builder()
+            .unrecordedFindings(
+                List.of(ReviewResponse.Finding.builder().file("A.java").title("t").build()))
+            .build();
+    var quiet = ReviewResponse.builder().build();
+
+    assertEquals(1, FollowUpAnalyzer.previousRoundIndex(List.of(unrecorded, quiet)));
+    assertEquals(0, FollowUpAnalyzer.previousRoundIndex(List.of(unrecorded)));
+    assertEquals(0, FollowUpAnalyzer.previousRoundIndex(List.of()));
+    assertEquals(0, FollowUpAnalyzer.previousRoundIndex(null));
+    assertEquals(1, FollowUpAnalyzer.previousRoundIndex(Arrays.asList(unrecorded, null)));
   }
 
   @Test
@@ -8149,7 +8243,7 @@ class FollowUpAnalyzerTest {
   }
 
   @Test
-  void carriedByReplacementKeepsOnlyAHoldThisRoundReplaced() {
+  void carriedByReplacementKeepsWhatThisRoundReplacedAsAHoldOrTheCloseItIs() {
     var item =
         ReviewResponse.Finding.builder()
             .risk("medium")
@@ -8177,7 +8271,9 @@ class FollowUpAnalyzerTest {
 
     assertSame(hold, FollowUpAnalyzer.carriedByReplacement(hold, Set.of(), Map.of()));
     assertEquals(null, FollowUpAnalyzer.carriedByReplacement(hold, replaced, Map.of()));
-    assertEquals(null, FollowUpAnalyzer.carriedByReplacement(standing, replaced, now));
+    assertEquals(null, FollowUpAnalyzer.carriedByReplacement(standing, replaced, Map.of()));
+    // #1437: closed in the round that raised it again, the item still leaves with its status.
+    assertSame(standing, FollowUpAnalyzer.carriedByReplacement(standing, replaced, now));
     var carried = FollowUpAnalyzer.carriedByReplacement(hold, replaced, now);
     assertEquals(FollowUpAnalyzer.REPLACED_NOTE, carried.status().note());
     assertEquals(hold.status().earlierRound(), carried.status().earlierRound());

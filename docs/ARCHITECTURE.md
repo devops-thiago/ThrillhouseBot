@@ -587,6 +587,29 @@ it:
   "Things to double-check" item has no thread until a later round posts it inline.
 - A pull request reviewed before the table existed gets rows from its next round: each previous
   finding that round gives a status, with nothing known about how it was anchored.
+- Each row keeps the review session that last set it or raised its finding again (`statusround`),
+  since a commit does not say which of two reviews came last.
+- A finding with no file has a row while the round right after the one that raised it counts it.
+  Once a round no longer does, the row is `superseded`: no older round's finding is held without a
+  file. When the round that raised it was not stored, no review can check it, so each holds its
+  approval and says so. A push after such a hold ends it.
+
+A row is open exactly while the rounds count its finding (#1437). When one of a round's writes is
+lost, the next round makes up for it:
+
+- A finding whose row is still open gets the close of a round that ran after the row was last set
+  (`LeftOutRows`).
+- A closed finding whose thread could not be resolved is stored with no `statushead`, and its
+  thread is tried again (`AddressedThreads`). A thread opened after the close is never tried.
+- An open row of a finding the stored rounds do not count, because its round was not stored or
+  opened it again after a close, is counted and checked again as an older round's finding
+  (`UnrecordedFindings`). When the order is not known, the finding is read as open. A maintainer's
+  reply on such a finding's thread is read the same way, so it is not posted again.
+- When the rows cannot be read, a review that finds nothing else holds its approval and says so.
+
+A maintainer's `@thrillhousebot resolved` reply that resolves a thread closes the row at once, and
+the next review records the close. `/resolve` closes no row: it resolves threads, and the next
+review still counts and checks each finding. The log of each of these names the finding keys.
 
 The next round reads the rows before the earlier rounds' statuses are reconciled
 (`StoredRoundChanges`). A finding whose file has the same blob SHA at this head as at the round

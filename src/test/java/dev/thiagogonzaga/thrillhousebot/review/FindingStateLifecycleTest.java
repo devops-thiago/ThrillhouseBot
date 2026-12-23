@@ -75,7 +75,7 @@ class FindingStateLifecycleTest {
         new FindingLedger.Subject("src/A.java", 3, "high", "medium", "Title " + key, "x();"),
         new RaisedAnchor(Side.LEFT, false),
         "blob",
-        new FindingLedger.Status(status, "head1", "head2"),
+        new FindingLedger.Status(status, "head1", "head2", 5L),
         new FindingLedger.Thread(77L, "head1"));
   }
 
@@ -140,6 +140,26 @@ class FindingStateLifecycleTest {
         changes.raisedAnchor("aaaa0002"));
   }
 
+  /** #1437: a reply that resolves a thread closes the row at once; the next round finishes it. */
+  @Test
+  void aReplyClosesOnlyAnOpenRowAndLeavesItsCloseUnfinished() {
+    store(SCOPE, PR, "aaaa0003");
+    states.save(
+        SCOPE, "owner/repo", PR, Map.of("aaaa0004", row("aaaa0004", FindingLedger.JUSTIFIED)));
+
+    assertTrue(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0003"));
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0003"), "closed already");
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0004"), "declined");
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0005"), "no such row");
+
+    var rows = states.load(SCOPE, PR);
+    assertEquals(
+        new FindingLedger.Status(FindingLedger.RESOLVED, "head1", null, 5L),
+        rows.get("aaaa0003").status());
+    assertTrue(rows.get("aaaa0003").status().unfinished());
+    assertEquals(row("aaaa0004", FindingLedger.JUSTIFIED), rows.get("aaaa0004"));
+  }
+
   @Test
   void anOverlongModelWrittenValueIsCutToItsColumn() {
     var longTitle = "t".repeat(FindingStates.TITLE_LENGTH + 20);
@@ -155,7 +175,7 @@ class FindingStateLifecycleTest {
                 "x"),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.OPEN, null, "h"),
+            new FindingLedger.Status(FindingLedger.OPEN, null, "h", null),
             FindingLedger.Thread.NONE);
 
     states.save(SCOPE, "owner/repo", PR, Map.of(row.key(), row));
@@ -174,7 +194,7 @@ class FindingStateLifecycleTest {
             new FindingLedger.Subject(null, 0, null, null, null, null),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.OPEN, null, "h"),
+            new FindingLedger.Status(FindingLedger.OPEN, null, "h", null),
             FindingLedger.Thread.NONE);
     states.save(SCOPE, "owner/repo", PR, Map.of(bare.key(), bare));
 
@@ -456,6 +476,7 @@ class FindingStateLifecycleTest {
     when(ctx.lineResolver())
         .thenReturn(new DiffLineResolver(Map.of("src/A.java", "@@ -1 +1 @@\n-a();\n+b();")));
     when(ctx.inlineComments()).thenReturn(List.of());
+    when(ctx.roundId()).thenReturn(9L);
     return ctx;
   }
 
@@ -469,7 +490,7 @@ class FindingStateLifecycleTest {
     states.save(round1);
     var row = states.load(SCOPE, PR).values().iterator().next();
     assertEquals("blob-h", row.blobSha());
-    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, "head1", "head1"), row.status());
+    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, "head1", "head1", 9L), row.status());
 
     var previous =
         List.of(
@@ -493,7 +514,7 @@ class FindingStateLifecycleTest {
     assertTrue(round3.moved(fixes));
     states.save(round3);
     assertEquals(
-        new FindingLedger.Status(FindingLedger.RESOLVED, "head1", "head3"),
+        new FindingLedger.Status(FindingLedger.RESOLVED, "head1", "head3", 9L),
         states.load(SCOPE, PR).values().iterator().next().status());
 
     var raisesAgain =

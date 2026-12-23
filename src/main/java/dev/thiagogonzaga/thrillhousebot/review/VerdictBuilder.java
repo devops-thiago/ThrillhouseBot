@@ -697,8 +697,8 @@ public class VerdictBuilder {
                 ctx.reviewLanguage(),
                 ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList()),
             new ReviewResult.CheckRunSettings(
-                effectiveCheckFailOn(ctx.repoCheckFailOn()),
-                checkRunSettings.blockingStrictness())),
+                effectiveCheckFailOn(ctx.repoCheckFailOn()), checkRunSettings.blockingStrictness()),
+            ctx.heldUntilPush()),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
@@ -974,9 +974,9 @@ public class VerdictBuilder {
    */
   private static String unreadableRoundsSummaryFor(ReviewResult result) {
     if (result.ciHoldsApproval() || result.truncated()) {
-      return verdictSummaryFor(result) + " " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
+      return verdictSummaryFor(result) + " " + result.priorRoundsBrief();
     }
-    return "No new issues found. " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
+    return "No new issues found. " + result.priorRoundsBrief();
   }
 
   private static String verdictSummaryFor(ReviewResult result) {
@@ -1352,7 +1352,8 @@ public class VerdictBuilder {
       boolean overviewCarried,
       CiFailureCitations ciCitations,
       PrSummaryGenerator.SummaryInputs summaryInputs,
-      ReviewResult.CheckRunSettings checkRunSettings) {}
+      ReviewResult.CheckRunSettings checkRunSettings,
+      boolean heldUntilPush) {}
 
   /**
    * The verdict of a round given its inputs directly, with no loaded context: the entry the tests
@@ -1389,7 +1390,8 @@ public class VerdictBuilder {
             false,
             CiFailureCitations.NONE,
             PrSummaryGenerator.SummaryInputs.NONE,
-            checkRunSettings),
+            checkRunSettings,
+            false),
         ciEvaluation,
         backstopStatuses,
         false);
@@ -1474,7 +1476,10 @@ public class VerdictBuilder {
         ReviewResult.builder(
                 tally.findings(),
                 new ReviewResult.Verdict(
-                    state, heldOnUnreadableRounds, summaryInputs.checkRunSettings()))
+                    state,
+                    heldOnUnreadableRounds,
+                    summaryInputs.checkRunSettings(),
+                    summaryInputs.heldUntilPush()))
             .criticalCount(tally.critical())
             .highCount(tally.high())
             .mediumCount(tally.medium())
@@ -1510,9 +1515,7 @@ public class VerdictBuilder {
     if (withheldByConfidence > 0) {
       summaryMarkdown = ReviewResult.confidenceHoldNotice(withheldByConfidence) + summaryMarkdown;
     }
-    if (heldOnUnreadableRounds) {
-      summaryMarkdown = ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE + summaryMarkdown;
-    }
+    summaryMarkdown = summaryRound.priorRoundsNotice() + summaryMarkdown;
     summaryMarkdown =
         withCoverageBanners(summaryMarkdown, diffStats, summaryInputs.overviewCarried());
 
