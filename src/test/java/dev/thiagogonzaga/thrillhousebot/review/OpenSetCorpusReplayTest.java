@@ -1121,7 +1121,7 @@ class OpenSetCorpusReplayTest {
     var ctx = context(priorRounds, List.of(separator), List.of());
 
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             ReviewResponse.builder().findings(List.of(separator)).build(),
             priorRounds,
             List.of(),
