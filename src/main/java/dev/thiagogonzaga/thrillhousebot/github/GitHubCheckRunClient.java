@@ -179,9 +179,9 @@ public interface GitHubCheckRunClient {
       @QueryParam("per_page") int perPage);
 
   /**
-   * The check runs called {@code name} on {@code ref}, the newest {@value #CI_PER_PAGE}, earlier
-   * ones of the same name included (#1879). {@link #getCheckRuns} gets only the latest of a name,
-   * which hides the one another pull request or an earlier review of the commit left behind.
+   * Up to {@value #CI_PER_PAGE} check runs called {@code name} on {@code ref}, earlier ones of the
+   * same name included (#1879). {@link #getCheckRuns} gets only the latest of a name, which hides
+   * the one another pull request or an earlier review of the commit left behind.
    */
   default List<CheckRunsResponse.CheckRun> getNamedCheckRuns(
       String auth, String accept, String owner, String repo, String ref, String name) {

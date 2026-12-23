@@ -30,6 +30,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions;
 import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions.Interrupted;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun;
@@ -39,6 +40,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,10 +65,11 @@ class LeftOverCheckRunsTest {
   private static final App OWN = new App(12345L, "thrillhousebot", "ThrillhouseBot");
   private static final InterruptedRounds.Posted NOTHING = new InterruptedRounds.Posted(null);
 
+  private final InterruptedSessions sessions = mock(InterruptedSessions.class);
   private final GitHubCheckRunClient client = mock(GitHubCheckRunClient.class);
   private final ThrillhouseConfig config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
   private final LeftOverCheckRuns leftOver =
-      new LeftOverCheckRuns(client, new CheckRunManager(client), config);
+      new LeftOverCheckRuns(sessions, client, new CheckRunManager(client), config);
 
   @BeforeEach
   void ownApp() {
@@ -164,6 +167,79 @@ class LeftOverCheckRunsTest {
     assertEquals("cancelled", concludedAs());
   }
 
+  /** A review of this process on the same head: its session was stored after the start. */
+  private void reviewing(String publicId) {
+    when(sessions.createdSince(TestScopes.scope("o/r"), HEAD, PROCESS_START))
+        .thenReturn(List.of(publicId));
+  }
+
+  private static CheckRun started(String at, String page) {
+    return new CheckRun(11, NAME, RUNNING, null, OWN, null, null, at, page);
+  }
+
+  /** This host's clock ahead of GitHub's makes such a check run look older than the process. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "2026-12-22T09:59:55Z, https://bot.example/session/id-9",
+        "2026-12-22T09:00:00Z, https://bot.example/session/id-9",
+        "2026-12-22T09:59:55Z, none",
+        "2026-12-22T09:59:00Z, none",
+        "2026-12-22T10:00:05Z, https://github.com/apps/bot",
+        "none, none",
+        "not a time, none"
+      })
+  void theCheckRunOfAReviewOfThisProcessIsNeverConcluded(String at, String page) {
+    reviewing("id-9");
+    onHead(started(at, page));
+
+    assertTrue(leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART));
+
+    assertNothingConcluded();
+  }
+
+  /** What the last process left on that head is still concluded beside it. */
+  @ParameterizedTest
+  @CsvSource(
+      nullValues = "none",
+      value = {
+        "2026-12-22T10:00:40Z, https://bot.example/session/id-6",
+        "2026-12-22T09:58:59Z, none"
+      })
+  void anotherCheckRunOfThatHeadIsConcludedAllTheSame(String at, String page) {
+    reviewing("id-9");
+    onHead(started(at, page));
+
+    leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART);
+
+    assertEquals("cancelled", concludedAs());
+  }
+
+  @Test
+  void aReviewStartsWithItsOwnCheckRunInGitHubsTime() {
+    onHead(
+        started("2026-12-22T09:00:00Z", "https://bot.example/session/id-4"),
+        started("2026-12-22T09:30:05Z", OWN_PAGE),
+        started("2026-12-22T09:30:00Z", OWN_PAGE),
+        started(null, OWN_PAGE),
+        started("2026-12-22T09:00:00Z", null));
+
+    assertEquals(
+        Optional.of(Instant.parse("2026-12-22T09:30:00Z")), leftOver.startOf(AUTH, session(HEAD)));
+  }
+
+  @Test
+  void aStartThatIsNotKnownIsEmpty() {
+    onHead(started("2026-12-22T09:00:00Z", null));
+    assertEquals(Optional.empty(), leftOver.startOf(AUTH, session(HEAD)));
+    assertEquals(Optional.empty(), leftOver.startOf(AUTH, session("")));
+
+    when(client.getNamedCheckRuns(any(), any(), any(), any(), any(), any()))
+        .thenThrow(new WebApplicationException(502));
+    assertEquals(Optional.empty(), leftOver.startOf(AUTH, session(HEAD)));
+  }
+
   /** The start of a check run is GitHub's time, and this host's clock can be behind it. */
   @Test
   void theReviewsOwnRunIsLeftOverWhateverTheClocksSay() {
@@ -209,11 +285,7 @@ class LeftOverCheckRunsTest {
         run(2, NAME, "completed", OWN, BEFORE),
         run(3, NAME, RUNNING, new App(9L, "other", "Other"), BEFORE),
         run(4, NAME, RUNNING, new App(null, "other", "Other"), BEFORE),
-        run(5, NAME, RUNNING, null, BEFORE),
-        // A review of this process runs behind it.
-        run(6, NAME, RUNNING, OWN, "2026-12-22T10:00:00Z"),
-        run(7, NAME, RUNNING, OWN, null),
-        run(8, NAME, RUNNING, OWN, "not a time"));
+        run(5, NAME, RUNNING, null, BEFORE));
 
     leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART);
 

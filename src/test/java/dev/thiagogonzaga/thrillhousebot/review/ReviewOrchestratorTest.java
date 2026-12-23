@@ -432,6 +432,11 @@ class ReviewOrchestratorTest {
                 new ReviewListing(reviewClient, mock(GitHubGraphQLClient.class), BOT_ID),
                 reviewClient,
                 commentClient,
+                new LeftOverCheckRuns(
+                    interruptedSessions,
+                    checkRunClient,
+                    new CheckRunManager(checkRunClient),
+                    config),
                 BOT_ID,
                 mapper)),
         ciHoldRegistry,

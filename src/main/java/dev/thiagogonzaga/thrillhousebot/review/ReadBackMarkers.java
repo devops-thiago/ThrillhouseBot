@@ -97,7 +97,7 @@ final class ReadBackMarkers {
    * count either, nor does one the write path put a notice of a lost reply ahead of.
    */
   static boolean isRefusedReview(String body) {
-    return body.startsWith(REFUSED_REVIEW + "\n");
+    return body.startsWith(REFUSED_REVIEW + "\n") || body.startsWith(REFUSED_REVIEW + "\r\n");
   }
 
   /** Whether a rendered gap bullet names a finding, so is not a gap of its own. */

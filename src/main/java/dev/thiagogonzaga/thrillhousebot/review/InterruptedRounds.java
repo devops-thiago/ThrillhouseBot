@@ -59,7 +59,7 @@ public class InterruptedRounds {
   private static final String PENDING = "PENDING";
   private static final String COMMENTED = "COMMENTED";
 
-  /** How far this host's clock may be from GitHub's before a post is missed or misread. */
+  /** How far this host's clock may be from GitHub's where a time of one bounds one of the other. */
   static final Duration CLOCK_DIFFERENCE = Duration.ofMinutes(1);
 
   /** {@link Posted#verdict} of a review whose body is on the pull request as a comment. */
@@ -70,6 +70,7 @@ public class InterruptedRounds {
   private final ReviewListing reviews;
   private final GitHubReviewClient reviewClient;
   private final GitHubCommentClient commentClient;
+  private final LeftOverCheckRuns checkRuns;
   private final BotIdentity botIdentity;
   private final ObjectMapper mapper;
 
@@ -80,6 +81,7 @@ public class InterruptedRounds {
       ReviewListing reviews,
       @RestClient GitHubReviewClient reviewClient,
       @RestClient GitHubCommentClient commentClient,
+      LeftOverCheckRuns checkRuns,
       BotIdentity botIdentity,
       ObjectMapper mapper) {
     this.persistence = persistence;
@@ -87,6 +89,7 @@ public class InterruptedRounds {
     this.reviews = reviews;
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
+    this.checkRuns = checkRuns;
     this.botIdentity = botIdentity;
     this.mapper = mapper;
   }
@@ -157,12 +160,12 @@ public class InterruptedRounds {
       return;
     }
     var onGitHub = read(auth, request.owner(), request.repo(), request.prNumber());
-    interrupted.forEach(session -> settle(session, onGitHub));
+    interrupted.forEach(session -> settle(session, whileItRan(auth, session), onGitHub));
   }
 
   /** Settles one interrupted review no other one followed, and says what it had posted. */
   Posted settle(String auth, Interrupted session) {
-    return settle(session, read(auth, session.owner(), session.repo(), session.prNumber()));
+    return settle(session, whileItRan(auth, session), read(auth, session));
   }
 
   /**
@@ -171,8 +174,11 @@ public class InterruptedRounds {
    */
   Posted postedBy(String auth, Interrupted session) {
     return new Posted(
-        verdictOf(session, read(auth, session.owner(), session.repo(), session.prNumber()))
-            .orElse(null));
+        verdictOf(session, whileItRan(auth, session), read(auth, session)).orElse(null));
+  }
+
+  private OnGitHub read(String auth, Interrupted session) {
+    return read(auth, session.owner(), session.repo(), session.prNumber());
   }
 
   private OnGitHub read(String auth, String owner, String repo, int prNumber) {
@@ -182,8 +188,8 @@ public class InterruptedRounds {
         commentClient.listComments(auth, ACCEPT, owner, repo, prNumber));
   }
 
-  private Posted settle(Interrupted session, OnGitHub onGitHub) {
-    var verdict = verdictOf(session, onGitHub);
+  private Posted settle(Interrupted session, Predicate<String> during, OnGitHub onGitHub) {
+    var verdict = verdictOf(session, during, onGitHub);
     if (verdict.isPresent()) {
       // The whole round is on the pull request, the findings with no thread included. A result that
       // was not stored is recorded as one that was lost, and the next clean round is held for it.
@@ -192,7 +198,6 @@ public class InterruptedRounds {
           Optional.ofNullable(session.aiResponseJson()).orElse(SummaryCall.RESULT_NOT_STORED));
       return new Posted(verdict.get());
     }
-    var during = whileItRan(session);
     var opened =
         onGitHub.threads().stream()
             .filter(thread -> session.commitSha().equalsIgnoreCase(thread.originalCommitId()))
@@ -208,8 +213,8 @@ public class InterruptedRounds {
     return new Posted(null);
   }
 
-  private Optional<String> verdictOf(Interrupted session, OnGitHub onGitHub) {
-    var during = whileItRan(session);
+  private Optional<String> verdictOf(
+      Interrupted session, Predicate<String> during, OnGitHub onGitHub) {
     var reviewed =
         onGitHub.reviews().stream()
             .filter(review -> isVerdictOn(session.commitSha(), review))
@@ -224,21 +229,19 @@ public class InterruptedRounds {
   }
 
   /**
-   * Whether a time GitHub gives lies in the run of {@code session}, whose start and whose next
-   * review's start are times of this host. The two clocks may differ by {@link #CLOCK_DIFFERENCE},
-   * so the run is taken that much longer at both ends. The review before it had posted all it did
-   * when it ended, which bounds that at the front: its threads are not taken for this run's.
+   * Whether a time GitHub gives lies in the run of {@code session}. The run opens when GitHub
+   * created the session's check run, which no difference between the clocks moves: everything the
+   * pull request's earlier reviews posted is from before, an approval once CI turned green
+   * included. With no check run that links to the session it opens at the session's own start, a
+   * time of this host. It ends when the next review started, also a time of this host, and {@link
+   * #CLOCK_DIFFERENCE} is allowed for there.
    */
-  private Predicate<String> whileItRan(Interrupted session) {
-    // GitHub gives whole seconds, so what was posted in the second the last one ended is that
-    // one's.
-    var afterTheLast =
-        sessions
-            .previousEnd(session)
-            .map(end -> end.truncatedTo(ChronoUnit.SECONDS).plusSeconds(1))
-            .orElse(Instant.MIN);
-    var early = session.startedAt().minus(CLOCK_DIFFERENCE).truncatedTo(ChronoUnit.SECONDS);
-    var from = afterTheLast.isAfter(early) ? afterTheLast : early;
+  private Predicate<String> whileItRan(String auth, Interrupted session) {
+    // GitHub gives whole seconds.
+    var from =
+        checkRuns
+            .startOf(auth, session)
+            .orElseGet(() -> session.startedAt().truncatedTo(ChronoUnit.SECONDS));
     var until = sessions.nextEndedStart(session).map(start -> start.plus(CLOCK_DIFFERENCE));
     return time -> {
       if (time == null) {

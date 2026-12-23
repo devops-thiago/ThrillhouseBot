@@ -2754,7 +2754,9 @@ The orchestrator reaches all of this through `ReviewStandDown`, not through a fi
 is at Sonar's limit of dependencies. A leftover check run ends as a success only when it links to
 the session whose approval was posted (`LeftOverCheckRuns`): another pull request can have the same
 head. One that links to a session still to be looked at is left to it, so the order changes nothing,
-and one GitHub failed to conclude is tried again apart from the re-run. List check runs for this with
+and one GitHub failed to conclude is tried again apart from the re-run. A review of this process is
+told by its stored session (`InterruptedSessions.createdSince`), never by GitHub's time against this
+host's while the check run has a link. List check runs for this with
 `getNamedCheckRuns`: the plain listing gives only the newest of a name. The bounds (24 hours, 20 a start, 2 seconds
 apart) are constants. The start must stay free of GitHub calls and of the wait for them.
 **A review writes its result to its row before its first post** (`InterruptedRounds.storeResult`),
@@ -2763,9 +2765,12 @@ and every review settles the interrupted ones before it (`InterruptedRounds.sett
 bot's own review of that head, submitted while the session ran, or its comments carrying the
 findings' keys, on that head and posted while it ran, make it an earlier round
 (`PRIOR_ROUNDS_QUERY`). A key alone proves nothing: a finding raised again has the key of the thread
-an earlier round opened and closed. GitHub's times are compared with this host's, so the run is taken
-a minute longer at both ends (`InterruptedRounds.CLOCK_DIFFERENCE`), but never into the review before
-it. A verdict GitHub refused is found by the marker its comment opens with
+an earlier round opened and closed. The run opens at the `started_at` of the review's own check run,
+GitHub's own time and after everything earlier reviews posted, a CI-held approval included; without
+a check run that links to the session (no `DASHBOARD_URL`) it opens at the session's start by this
+host's clock, with no allowance. Only its end, where the next review started, allows a minute
+(`InterruptedRounds.CLOCK_DIFFERENCE`).
+A verdict GitHub refused is found by the marker its comment opens with
 (`ReadBackMarkers.REFUSED_REVIEW`), not by its visible text. With no verdict, only the findings that
 have a thread are kept. A read that fails there fails the review: going on could approve over
 threads it does not know of. Keep a new write to the pull request after `storeResult`.

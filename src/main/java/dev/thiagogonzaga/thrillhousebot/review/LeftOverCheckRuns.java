@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions;
 import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions.Interrupted;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCheckRunClient.CheckRunsResponse.CheckRun;
@@ -25,14 +26,16 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
  * Concludes the check run a killed review left in progress (#1879). Nothing stores a check run's
- * id, so it is looked for on the head the review was of: the bot's own, not completed, and started
- * before this process, whose own reviews are running.
+ * id, so it is looked for on the head the review was of: the bot's own, not completed, and with no
+ * review of this process behind it.
  */
 @ApplicationScoped
 class LeftOverCheckRuns {
@@ -41,17 +44,21 @@ class LeftOverCheckRuns {
 
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String COMPLETED = "completed";
+  private static final String SESSION_PAGE = "/session/";
   private static final InterruptedRounds.Posted NOTHING = new InterruptedRounds.Posted(null);
 
+  private final InterruptedSessions sessions;
   private final GitHubCheckRunClient client;
   private final CheckRunManager checkRuns;
   private final ThrillhouseConfig config;
 
   @Inject
   LeftOverCheckRuns(
+      InterruptedSessions sessions,
       @RestClient GitHubCheckRunClient client,
       CheckRunManager checkRuns,
       ThrillhouseConfig config) {
+    this.sessions = sessions;
     this.client = client;
     this.checkRuns = checkRuns;
     this.config = config;
@@ -75,8 +82,9 @@ class LeftOverCheckRuns {
    * posted} says the review ended, any other as cancelled. Two pull requests can have one head, so
    * a check run is the session's own only when it links to that session's page; with no {@code
    * DASHBOARD_URL} none does, and an approval then concludes nothing as a success. One that links
-   * to a session still to be looked at is left to that session, whichever comes first. Nothing is
-   * read for a session that never got as far as a head, since its check run is created on one.
+   * to a session still to be looked at is left to that session, whichever comes first, and one of a
+   * review of this process is never touched ({@link #isRunning}). Nothing is read for a session
+   * that never got as far as a head, since its check run is created on one.
    *
    * @return {@code false} when GitHub failed and asking again may do better. A refusal, as for a
    *     commit a force-push removed, is logged and final
@@ -89,25 +97,57 @@ class LeftOverCheckRuns {
     var where = session.repository() + " #" + session.prNumber();
     List<CheckRun> onHead;
     try {
-      onHead =
-          client.getNamedCheckRuns(
-              auth,
-              ACCEPT,
-              session.owner(),
-              session.repo(),
-              session.commitSha(),
-              CheckRunManager.CHECK_NAME);
+      onHead = onHeadOf(auth, session);
     } catch (RuntimeException e) {
       return isFinal(e, "look for a check run left in progress on the head of " + where);
     }
+    // Asked after the listing: a review stores its session before it creates its check run.
+    var ofThisProcess =
+        sessions.createdSince(session.scope(), session.commitSha(), restart.processStart());
     var done = true;
     for (var run : onHead) {
       var own = isOwn(run, session);
-      if (isLeftOver(run) && (own || isNobodysNow(run, restart))) {
+      if (isInProgress(run)
+          && (own
+              || !isRunning(run, ofThisProcess, restart.processStart())
+                  && restart.stillToCome().stream().noneMatch(id -> linksTo(run, id)))) {
         done &= conclude(auth, session, own ? posted : NOTHING, run.id(), where);
       }
     }
     return done;
+  }
+
+  /**
+   * When {@code session} created its check run, in GitHub's time: after all the pull request's
+   * earlier reviews had posted, and before this one posted anything. Empty when no check run links
+   * to the session, which is so with no {@code DASHBOARD_URL}, and when they cannot be read.
+   */
+  Optional<Instant> startOf(String auth, Interrupted session) {
+    if (session.commitSha().isBlank()) {
+      return Optional.empty();
+    }
+    try {
+      return onHeadOf(auth, session).stream()
+          .filter(run -> isOwn(run, session))
+          .map(run -> parsed(run.startedAt()))
+          .flatMap(Optional::stream)
+          .min(Comparator.naturalOrder());
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Could not read when the interrupted review of %s #%d created its check run: %s",
+          session.repository(), session.prNumber(), LogSafe.oneLine(e.toString()));
+      return Optional.empty();
+    }
+  }
+
+  private List<CheckRun> onHeadOf(String auth, Interrupted session) {
+    return client.getNamedCheckRuns(
+        auth,
+        ACCEPT,
+        session.owner(),
+        session.repo(),
+        session.commitSha(),
+        CheckRunManager.CHECK_NAME);
   }
 
   private boolean conclude(
@@ -148,20 +188,31 @@ class LeftOverCheckRuns {
   }
 
   /**
-   * Whether a check run that is not the session's has neither a review of this process behind it
-   * nor a session still to be looked at. Its start is GitHub's time and the process's is this
-   * host's; the session's own needs no such comparison.
+   * Whether a review of this process is, or may be, behind a check run. The sessions of this
+   * process on the head tell: with none, no such review can be, and a link names its session. Only
+   * a check run with no link is left to GitHub's time, compared with this host's, and then the one
+   * started within {@link InterruptedRounds#CLOCK_DIFFERENCE} of this process's start may be one.
    */
-  private static boolean isNobodysNow(CheckRun run, Restart restart) {
-    return startedBefore(run.startedAt(), restart.processStart())
-        && restart.stillToCome().stream().noneMatch(publicId -> linksTo(run, publicId));
+  private static boolean isRunning(CheckRun run, List<String> ofThisProcess, Instant processStart) {
+    if (ofThisProcess.isEmpty()) {
+      return false;
+    }
+    return hasLink(run)
+        ? ofThisProcess.stream().anyMatch(publicId -> linksTo(run, publicId))
+        : parsed(run.startedAt())
+            .filter(processStart.minus(InterruptedRounds.CLOCK_DIFFERENCE)::isAfter)
+            .isEmpty();
+  }
+
+  private static boolean hasLink(CheckRun run) {
+    return run.detailsUrl() != null && run.detailsUrl().contains(SESSION_PAGE);
   }
 
   private static boolean linksTo(CheckRun run, String publicId) {
-    return run.detailsUrl() != null && run.detailsUrl().endsWith("/session/" + publicId);
+    return run.detailsUrl() != null && run.detailsUrl().endsWith(SESSION_PAGE + publicId);
   }
 
-  private boolean isLeftOver(CheckRun run) {
+  private boolean isInProgress(CheckRun run) {
     return CheckRunManager.CHECK_NAME.equals(run.name())
         && !COMPLETED.equals(run.status())
         && isOwnApp(run.app());
@@ -173,14 +224,14 @@ class LeftOverCheckRuns {
         && config.github().appId().strip().equals(app.id().toString());
   }
 
-  private static boolean startedBefore(String startedAt, Instant processStart) {
-    if (startedAt == null) {
-      return false;
+  private static Optional<Instant> parsed(String time) {
+    if (time == null) {
+      return Optional.empty();
     }
     try {
-      return Instant.parse(startedAt).isBefore(processStart);
+      return Optional.of(Instant.parse(time));
     } catch (DateTimeParseException _) {
-      return false;
+      return Optional.empty();
     }
   }
 

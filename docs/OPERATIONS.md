@@ -336,10 +336,11 @@ the same waits as below, whether or not the review is running again by then. Whe
 GitHub refuses, for example because a force-push removed the commit, that is
 logged and stops nothing.
 
-Keep the host's clock synchronised, for example with NTP. The bot compares
-GitHub's times with its own to tell what an interrupted review had posted. It
-allows a difference of a minute; past that, comments can be posted a second time
-or an earlier round's taken for the interrupted one's.
+Keep the host's clock synchronised, for example with NTP, and set
+`DASHBOARD_URL`. To tell what an interrupted review had posted, the bot goes by
+the time GitHub created that review's check run, which it finds by the session
+link. Without the link it has to compare GitHub's times with the host's own, and
+a clock that is ahead can then make it miss a comment and post it a second time.
 
 A review that had posted its verdict before the bot stopped is not run again,
 unless commits were pushed while the bot was down. Its session then carries the

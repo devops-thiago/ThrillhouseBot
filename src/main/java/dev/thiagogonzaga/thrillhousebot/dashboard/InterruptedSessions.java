@@ -160,8 +160,8 @@ public class InterruptedSessions {
   }
 
   /**
-   * When the pull request's next review that has ended started, if there was one. The review that
-   * is asking is still in progress and has posted nothing yet, so it bounds nothing.
+   * When the pull request's next review that has ended started, if there was one. One in progress
+   * bounds nothing: it is the review that is asking, or it settled {@code session} when it started.
    */
   @Transactional
   public Optional<Instant> nextEndedStart(Interrupted session) {
@@ -178,20 +178,21 @@ public class InterruptedSessions {
   }
 
   /**
-   * When the pull request's review before {@code session} ended, if there was one: its start for
-   * one a restart interrupted, whose end nobody recorded.
+   * The public ids of the sessions that review {@code commitSha} in {@code scope}'s repository and
+   * were created at or after {@code since}, a time of this host as theirs are.
    */
   @Transactional
-  public Optional<Instant> previousEnd(Interrupted session) {
+  public List<String> createdSince(RepoScope scope, String commitSha, Instant since) {
     return repository
         .find(
-            SAME_PULL_REQUEST + " and id < ?4 order by id desc",
-            session.scope().installationId(),
-            session.scope().repositoryId(),
-            session.prNumber(),
-            session.id())
-        .firstResultOptional()
-        .map(previous -> previous.getTimestamp().plusMillis(previous.getDurationMs()));
+            "installationId = ?1 and repositoryId = ?2 and commitSha = ?3 and timestamp >= ?4",
+            scope.installationId(),
+            scope.repositoryId(),
+            commitSha,
+            since)
+        .stream()
+        .map(ReviewSession::getPublicId)
+        .toList();
   }
 
   private Optional<ReviewSession> next(RepoScope scope, int prNumber, long id) {

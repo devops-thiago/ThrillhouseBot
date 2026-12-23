@@ -223,21 +223,10 @@ class InterruptedSessionsTest extends ReviewSessionTestSupport {
   }
 
   @Test
-  void theReviewsAroundASessionBoundIt() throws Exception {
-    var earlier =
-        store(
-            s -> {
-              completed(s);
-              s.setDurationMs(5_000);
-            });
-    store(session(SCOPE, PR + 1), InterruptedSessionsTest::completed);
+  void theNextReviewThatEndedBoundsASession() throws Exception {
     store(InterruptedSessionsTest::interrupted);
     var session = sessions.since(DAY_AGO, 1).getFirst();
-    assertEquals(
-        earlier.getTimestamp().plusSeconds(5).toEpochMilli(),
-        sessions.previousEnd(session).get().toEpochMilli());
 
-    // The review that asks is in progress and has posted nothing.
     store(s -> {});
     assertTrue(sessions.nextEndedStart(session).isEmpty());
 
@@ -247,10 +236,14 @@ class InterruptedSessionsTest extends ReviewSessionTestSupport {
   }
 
   @Test
-  void theFirstReviewOfAPullRequestHasNoneBeforeIt() throws Exception {
-    store(InterruptedSessionsTest::interrupted);
+  void theSessionsOfThisProcessOnAHeadAreFoundByItsOwnClock() throws Exception {
+    store(s -> s.setTimestamp(NOW.minusSeconds(1)));
+    store(s -> s.setCommitSha("other"));
+    store(session(new RepoScope(2L, SCOPE.repositoryId()), PR), s -> {});
+    store(session(new RepoScope(SCOPE.installationId(), 9L), PR), s -> {});
+    var running = store(session(SCOPE, PR + 1), s -> s.setTimestamp(NOW));
 
-    assertTrue(sessions.previousEnd(sessions.since(DAY_AGO, 1).getFirst()).isEmpty());
+    assertEquals(List.of(running.getPublicId()), sessions.createdSince(SCOPE, "head", NOW));
   }
 
   @Test

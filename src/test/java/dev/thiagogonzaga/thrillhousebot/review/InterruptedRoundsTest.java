@@ -74,10 +74,11 @@ class InterruptedRoundsTest {
   private final ReviewListing listing = mock(ReviewListing.class);
   private final GitHubReviewClient reviewClient = mock(GitHubReviewClient.class);
   private final GitHubCommentClient commentClient = mock(GitHubCommentClient.class);
+  private final LeftOverCheckRuns checkRuns = mock(LeftOverCheckRuns.class);
   private final ObjectMapper mapper = TestMappers.strict();
   private final InterruptedRounds rounds =
       new InterruptedRounds(
-          persistence, sessions, listing, reviewClient, commentClient, IDENTITY, mapper);
+          persistence, sessions, listing, reviewClient, commentClient, checkRuns, IDENTITY, mapper);
 
   private final ReviewResponse.Finding threaded = finding("Leak", 3);
   private final ReviewResponse.Finding unposted = finding("Race", 40);
@@ -86,7 +87,7 @@ class InterruptedRoundsTest {
   void nothingOnGitHub() {
     onGitHub(List.of(), List.of());
     when(sessions.nextEndedStart(any())).thenReturn(Optional.empty());
-    when(sessions.previousEnd(any())).thenReturn(Optional.empty());
+    when(checkRuns.startOf(any(), any())).thenReturn(Optional.empty());
   }
 
   private void onGitHub(
@@ -304,7 +305,7 @@ class InterruptedRoundsTest {
             review(r -> r.user(new User("dev"))),
             review(r -> r.user(null)),
             review(r -> r.commitId("other")),
-            review(r -> r.submittedAt("2026-12-22T09:58:59Z")),
+            review(r -> r.submittedAt("2026-12-22T09:59:59Z")),
             review(r -> r.submittedAt("not a time")),
             review(r -> r.submittedAt(null))),
         List.of());
@@ -359,7 +360,6 @@ class InterruptedRoundsTest {
   /** An earlier round's thread of the same finding, which a later round had closed. */
   @Test
   void aThreadAnEarlierRoundOpenedIsNotThisReviews() {
-    when(sessions.previousEnd(any())).thenReturn(Optional.of(STARTED.minusMillis(300)));
     var own = thread(threaded).toBuilder();
     onGitHub(
         List.of(),
@@ -367,23 +367,63 @@ class InterruptedRoundsTest {
             own.originalCommitId("earlier").build(),
             own.originalCommitId(null).build(),
             // On this head too, by the round before this one.
-            own.originalCommitId(HEAD).createdAt("2026-12-22T10:00:00Z").build(),
+            own.originalCommitId(HEAD).createdAt("2026-12-22T09:59:59Z").build(),
             own.createdAt(null).build()));
 
     assertNothingRecorded(rounds.settle(AUTH, interrupted(stored(threaded))));
   }
 
-  /** This host's clock is up to a minute ahead of GitHub's, or behind it. */
+  private void checkRunCreated(String at) {
+    when(checkRuns.startOf(AUTH, interrupted(stored(threaded))))
+        .thenReturn(Optional.of(Instant.parse(at)));
+  }
+
+  /** The session says 10:00:00 by this host's clock, which is 40 seconds ahead, then behind. */
   @ParameterizedTest
-  @CsvSource({"2026-12-22T09:59:20Z,", "2026-12-22T10:06:40Z,2026-12-22T10:06:00Z"})
-  void aDifferenceBetweenTheClocksDoesNotHideWhatWasPosted(String at, Instant nextStart) {
-    when(sessions.previousEnd(any())).thenReturn(Optional.of(STARTED.minusSeconds(3600)));
+  @CsvSource({
+    "2026-12-22T09:59:21Z,2026-12-22T09:59:50Z,",
+    "2026-12-22T10:00:41Z,2026-12-22T10:06:40Z,2026-12-22T10:06:00Z"
+  })
+  void aDifferenceBetweenTheClocksDoesNotHideWhatWasPosted(
+      String checkRun, String posted, Instant nextStart) {
+    checkRunCreated(checkRun);
     when(sessions.nextEndedStart(any())).thenReturn(Optional.ofNullable(nextStart));
-    onGitHub(List.of(), List.of(thread(threaded).toBuilder().createdAt(at).build()));
+    onGitHub(List.of(), List.of(thread(threaded).toBuilder().createdAt(posted).build()));
 
     rounds.settle(AUTH, interrupted(stored(threaded)));
 
     assertEquals(List.of(threaded), mapper.readValue(recorded(), ReviewResponse.class).findings());
+  }
+
+  /**
+   * What a review before this one posted late, on the same head: the approval it held until CI was
+   * green, or the review it posted right before it was killed. This host's clock is in step with
+   * GitHub's, ahead, and behind.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "2026-12-22T10:00:01Z,2026-12-22T09:59:58Z",
+    "2026-12-22T09:59:21Z,2026-12-22T09:59:18Z",
+    "2026-12-22T10:00:41Z,2026-12-22T10:00:38Z"
+  })
+  void whatAnEarlierReviewPostedLateIsNotThisOnes(String checkRun, String posted) {
+    checkRunCreated(checkRun);
+    onGitHub(
+        List.of(
+            review(r -> r.state("APPROVED").body("").submittedAt(posted)),
+            review(r -> r.submittedAt(posted))),
+        List.of(thread(threaded).toBuilder().createdAt(posted).build()));
+
+    assertNothingRecorded(rounds.settle(AUTH, interrupted(stored(threaded))));
+  }
+
+  /** With no check run to tell, the session's own start does. */
+  @Test
+  void withoutItsCheckRunAReviewOpensAtItsOwnStart() {
+    onGitHub(
+        List.of(review(r -> r.state("APPROVED").submittedAt("2026-12-22T09:59:58Z"))), List.of());
+
+    assertNothingRecorded(rounds.settle(AUTH, interrupted(stored(threaded))));
   }
 
   private static IssueComment comment(String login, String createdAt, String body) {
@@ -399,9 +439,10 @@ class InterruptedRoundsTest {
         .thenReturn(List.of(comments));
   }
 
-  @Test
-  void aVerdictGitHubRefusedAsAReviewCountsAsPosted() {
-    conversation(comment(BOT, WHILE_IT_RAN, refusedReview()));
+  @ParameterizedTest
+  @ValueSource(strings = {"\n", "\r\n"})
+  void aVerdictGitHubRefusedAsAReviewCountsAsPosted(String lineEnd) {
+    conversation(comment(BOT, WHILE_IT_RAN, refusedReview().replace("\n", lineEnd)));
 
     var posted = rounds.settle(AUTH, interrupted(stored(threaded, unposted)));
 
