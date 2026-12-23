@@ -2587,11 +2587,13 @@ structured command replies, and generator output) must preserve these invariants
   (`notification/NotificationPayloads`).
   Quarkus registers by itself only what a REST method declares as its return or body type, not a
   record behind a `Response`, a `Map<String, Object>` or an `ObjectMapper` call.
-  `nativeimage/JsonReflectionRegistrationTest` finds those types with the compiler and fails when
-  one is not registered (#1881); the Javadoc of `JsonBoundTypes` says what it cannot see. To list
-  what a build registers without a native toolchain, run `./mvnw package -DskipTests
-  -Dquarkus.native.enabled=true -Dquarkus.native.sources-only=true` and read
-  `META-INF/native-image/reflect` in the runner jar under `target/native-sources`.
+  `nativeimage/JsonReflectionRegistrationTest` reads the arguments of the calls that hand a value
+  to `Response` or Jackson, or store one in a collection such as a `Map<String, Object>`, and
+  fails on a type of the project that is not registered (#1881). It is a guard, not a proof: the
+  Javadoc of `JsonBoundTypes` lists what it misses. To list what a build registers without a
+  native toolchain, run `./mvnw package -DskipTests -Dquarkus.native.enabled=true
+  -Dquarkus.native.sources-only=true` and read `META-INF/native-image/reflect` in the runner jar
+  under `target/native-sources`.
 - Classes holding a static `SecureRandom` are initialized at run time
   (`quarkus.native.additional-build-args` in `application.properties`). Add a new one there.
 - Classpath resources read at run time must be listed in `quarkus.native.resources.includes`

@@ -16,15 +16,24 @@
 package dev.thiagogonzaga.thrillhousebot.nativeimage;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.sun.source.tree.CaseTree;
+import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeCastTree;
+import com.sun.source.tree.YieldTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import java.io.IOException;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,6 +44,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -43,6 +53,7 @@ import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
@@ -57,25 +68,31 @@ import javax.tools.ToolProvider;
  * listed anywhere. Two kinds of call count:
  *
  * <ul>
- *   <li>a call to {@code Response}, to its builder or to Jackson: every project type in the types
- *       of its arguments, generic ones and {@code X.class} included;
- *   <li>a value put in a collection whose element type names no project type, such as a {@code
- *       Map<String, Object>}. Wherever that collection goes, nobody can see what it holds.
+ *   <li>a call of, or a reference to, a method of {@code Response}, its builder or Jackson: every
+ *       project type in the types of its arguments, generic ones and {@code X.class} included;
+ *   <li>a call of {@link #STORING_CALLS} on a collection whose element type names no project type
+ *       and can hold a JSON value, such as a {@code Map<String, Object>}. Whether that collection
+ *       reaches JSON is not known.
  * </ul>
  *
- * <p>From each of those types the scan goes on to what Jackson reads from it: record components,
- * getters, public fields, its superclass and, for a sealed type, the permitted subclasses.
+ * <p>From each of those types the scan goes on to its record components, public getters, public
+ * fields, superclass and permitted subclasses.
  *
- * <p>It does not follow values, so it misses a type that is gone from the static type before one of
- * those calls:
+ * <p>This is a guard, not a proof. It does not follow values, so it misses:
  *
  * <ul>
- *   <li>a variable, parameter or method result declared as {@code Object}, {@code List<?>} or a
- *       type variable, such as the {@code Class<T>} of {@code TruncatedResponseSalvager};
- *   <li>a value a stream collector or a constructor puts in a collection of {@code Object};
- *   <li>a subclass of a type that is not sealed;
- *   <li>a type of a library.
+ *   <li>what is declared as {@code Object}, {@code List<?>} or a type variable, such as the {@code
+ *       Class<T>} of {@code TruncatedResponseSalvager};
+ *   <li>a value stored by anything but a call of {@link #STORING_CALLS}: another method, a method
+ *       reference, a constructor, a stream collector, the result of a lambda;
+ *   <li>a type bound only through an interface's default getter, a setter, {@code @JsonCreator},
+ *       {@code @JsonValue} or a {@code @JsonProperty} field that is not public;
+ *   <li>a subclass of a type that is not sealed, and a type of a library;
+ *   <li>a method reference passed as a functional interface without type arguments.
  * </ul>
+ *
+ * <p>It does not read {@code targets} and {@code classNames} of {@code @RegisterForReflection}, so
+ * it reports a type registered only that way.
  */
 final class JsonBoundTypes extends TreePathScanner<Void, Void> {
 
@@ -85,28 +102,27 @@ final class JsonBoundTypes extends TreePathScanner<Void, Void> {
   private static final List<String> JSON_CALLS =
       List.of("jakarta.ws.rs.core.Response", "tools.jackson.", "io.vertx.core.json.");
 
-  /** The methods of {@code java.util} that store their arguments in a collection. */
+  /** The methods of {@code java.util} read for the values they store in a collection. */
   private static final Set<String> STORING_CALLS =
       Set.of(
-          "of",
-          "ofEntries",
-          "entry",
-          "asList",
-          "put",
-          "putIfAbsent",
-          "putAll",
-          "add",
-          "addAll",
-          "singletonMap",
-          "singletonList");
+          ("of ofEntries entry copyOf asList put putIfAbsent putAll putFirst putLast replace merge"
+                  + " add addAll addFirst addLast set push offer offerFirst offerLast"
+                  + " singleton singletonMap singletonList")
+              .split(" "));
+
+  /** The interfaces a JSON value can be held as; behind another one it is taken for no value. */
+  private static final String VALUE_INTERFACES =
+      "java\\.(util\\.[A-Z].*|io\\.Serializable|lang\\.(Comparable|Iterable|constant\\..*))";
 
   private final Trees trees;
+  private final Elements elements;
 
-  /** Whether each type found is registered for reflection, by its name in the source. */
+  /** Whether each type found is registered for reflection, by its binary name. */
   private final Map<String, Boolean> found = new TreeMap<>();
 
-  private JsonBoundTypes(Trees trees) {
-    this.trees = trees;
+  private JsonBoundTypes(JavacTask task) {
+    this.trees = Trees.instance(task);
+    this.elements = task.getElements();
   }
 
   /**
@@ -130,36 +146,99 @@ final class JsonBoundTypes extends TreePathScanner<Void, Void> {
     if (!errors.isEmpty()) {
       throw new IllegalArgumentException("the sources do not compile: " + errors);
     }
-    var scan = new JsonBoundTypes(Trees.instance(task));
+    var scan = new JsonBoundTypes(task);
     scan.scan(units, null);
     return scan.found;
   }
 
   @Override
   public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
-    if (trees.getElement(getCurrentPath()) instanceof ExecutableElement method) {
-      var owner = ((TypeElement) method.getEnclosingElement()).getQualifiedName().toString();
-      if (JSON_CALLS.stream().anyMatch(owner::startsWith)) {
-        call.getArguments().forEach(argument -> oursIn(typeOf(argument)).forEach(this::bind));
-      } else if (owner.startsWith("java.util.")
-          && STORING_CALLS.contains(method.getSimpleName().toString())) {
-        bindHidden(call);
-      }
+    var method = trees.getElement(getCurrentPath());
+    if (handsToJson(method)) {
+      call.getArguments().forEach(this::bindIn);
+    } else if (ownerOf(method).startsWith("java.util.")
+        && STORING_CALLS.contains(method.getSimpleName().toString())) {
+      bindHidden(call);
     }
     return super.visitMethodInvocation(call, unused);
   }
 
-  /** Binds the project types of the arguments whose parameter names none. */
+  /** A method reference has no argument to read, but its target type names what it is given. */
+  @Override
+  public Void visitMemberReference(MemberReferenceTree reference, Void unused) {
+    if (handsToJson(trees.getElement(getCurrentPath()))) {
+      ((DeclaredType) typeOf(reference)).getTypeArguments().forEach(this::bindIn);
+    }
+    return super.visitMemberReference(reference, unused);
+  }
+
+  private static boolean handsToJson(Element method) {
+    return JSON_CALLS.stream().anyMatch(ownerOf(method)::startsWith);
+  }
+
+  private static String ownerOf(Element method) {
+    return method == null ? "" : method.getEnclosingElement().toString();
+  }
+
+  /** Binds the project types of the arguments that a collection takes and does not name. */
   private void bindHidden(MethodInvocationTree call) {
     var parameters = ((ExecutableType) typeOf(call.getMethodSelect())).getParameterTypes();
     var arguments = call.getArguments();
+    // Collections.addAll infers its parameters from the values; the collection comes first.
+    var intoFirst = ownerOf(trees.getElement(getCurrentPath())).equals("java.util.Collections");
     for (var i = 0; i < arguments.size(); i++) {
       // The last parameter can stand for several arguments.
-      var parameter = parameters.get(Math.min(i, parameters.size() - 1));
-      if (oursIn(parameter).isEmpty()) {
-        oursIn(typeOf(arguments.get(i))).forEach(this::bind);
+      var slot =
+          intoFirst
+              ? typeOf(arguments.getFirst())
+              : parameters.get(Math.min(i, parameters.size() - 1));
+      if (namedIn(slot).stream().allMatch(this::mayHoldAValue)) {
+        bindIn(arguments.get(i));
       }
     }
+  }
+
+  /** Whether a collection whose element type names {@code named} can hide a JSON value. */
+  private boolean mayHoldAValue(TypeElement named) {
+    return !isOurs(named)
+        && (!named.getKind().isInterface() || named.toString().matches(VALUE_INTERFACES));
+  }
+
+  /**
+   * Binds the project types that {@code value} names, and those of an expression whose value it
+   * passes on: the compiler may type the whole by its target, such as {@code Object}.
+   */
+  private void bindIn(ExpressionTree value) {
+    bindIn(typeOf(value));
+    switch (value) {
+      case ParenthesizedTree inner -> bindIn(inner.getExpression());
+      case TypeCastTree cast -> bindIn(cast.getExpression());
+      case ConditionalExpressionTree either ->
+          List.of(either.getTrueExpression(), either.getFalseExpression()).forEach(this::bindIn);
+      case SwitchExpressionTree choice -> choice.getCases().forEach(this::bindResults);
+      default -> {
+        // Its own type says what it is.
+      }
+    }
+  }
+
+  /** Binds the results of {@code branch}, with those of a switch expression inside its block. */
+  private void bindResults(CaseTree branch) {
+    if (branch.getBody() instanceof ExpressionTree result) {
+      bindIn(result);
+      return;
+    }
+    new TreeScanner<Void, Void>() {
+      @Override
+      public Void visitYield(YieldTree result, Void unused) {
+        bindIn(result.getValue());
+        return null;
+      }
+    }.scan(branch, null);
+  }
+
+  private void bindIn(TypeMirror type) {
+    namedIn(type).stream().filter(this::isOurs).forEach(this::bind);
   }
 
   private TypeMirror typeOf(Tree tree) {
@@ -167,14 +246,13 @@ final class JsonBoundTypes extends TreePathScanner<Void, Void> {
   }
 
   private void bind(TypeElement type) {
-    if (found.putIfAbsent(type.getQualifiedName().toString(), isRegistered(type)) == null) {
+    if (found.putIfAbsent(elements.getBinaryName(type).toString(), isRegistered(type)) == null) {
       Stream.of(
               propertiesOf(type),
               Stream.of(type.getSuperclass()),
               type.getPermittedSubclasses().stream())
           .flatMap(types -> types)
-          .flatMap(next -> oursIn(next).stream())
-          .forEach(this::bind);
+          .forEach(this::bindIn);
     }
   }
 
@@ -183,21 +261,18 @@ final class JsonBoundTypes extends TreePathScanner<Void, Void> {
     if (type.getKind() == ElementKind.ENUM) {
       return Stream.empty();
     }
-    var members = type.getEnclosedElements();
+    var members = type.getEnclosedElements().stream().filter(JsonBoundTypes::isRead).toList();
+    var isRecord = type.getKind() == ElementKind.RECORD;
     var fields =
         ElementFilter.fieldsIn(members).stream()
-            .filter(field -> isPublicMember(field) || type.getKind() == ElementKind.RECORD);
+            .filter(field -> isRecord || field.getModifiers().contains(Modifier.PUBLIC));
     var getters =
         ElementFilter.methodsIn(members).stream()
-            .filter(method -> isPublicMember(method) && method.getParameters().isEmpty())
+            .filter(method -> method.getModifiers().contains(Modifier.PUBLIC))
+            .filter(method -> method.getParameters().isEmpty())
             .filter(method -> method.getSimpleName().toString().matches("(get|is)\\p{Lu}.*"));
     return Stream.concat(
-        fields.filter(JsonBoundTypes::isRead).map(Element::asType),
-        getters.filter(JsonBoundTypes::isRead).map(ExecutableElement::getReturnType));
-  }
-
-  private static boolean isPublicMember(Element member) {
-    return member.getModifiers().contains(Modifier.PUBLIC);
+        fields.map(Element::asType), getters.map(ExecutableElement::getReturnType));
   }
 
   private static boolean isRead(Element member) {
@@ -207,44 +282,43 @@ final class JsonBoundTypes extends TreePathScanner<Void, Void> {
 
   /** The annotation also registers the classes declared inside the one that carries it. */
   private static boolean isRegistered(TypeElement type) {
-    if (type.getAnnotation(RegisterForReflection.class) != null) {
-      return true;
-    }
-    for (var around = type.getEnclosingElement();
-        around instanceof TypeElement;
-        around = around.getEnclosingElement()) {
-      var registration = around.getAnnotation(RegisterForReflection.class);
-      if (registration != null && !registration.ignoreNested()) {
+    for (Element at = type; at instanceof TypeElement; at = at.getEnclosingElement()) {
+      var registration = at.getAnnotation(RegisterForReflection.class);
+      if (registration != null && (at.equals(type) || !registration.ignoreNested())) {
         return true;
       }
     }
     return false;
   }
 
-  /** The project's types that {@code type} names, as itself or in its type arguments. */
-  private static Set<TypeElement> oursIn(TypeMirror type) {
-    var ours = new LinkedHashSet<TypeElement>();
-    collect(type, ours);
-    return ours;
+  private boolean isOurs(TypeElement type) {
+    return elements.getBinaryName(type).toString().startsWith(OURS);
   }
 
-  private static void collect(TypeMirror type, Set<TypeElement> ours) {
+  /** The types that {@code type} names, as itself or in its type arguments. */
+  private static Set<TypeElement> namedIn(TypeMirror type) {
+    var named = new HashSet<TypeElement>();
+    collect(type, named);
+    return named;
+  }
+
+  private static void collect(TypeMirror type, Set<TypeElement> named) {
     switch (type) {
-      case ArrayType array -> collect(array.getComponentType(), ours);
-      case IntersectionType all -> all.getBounds().forEach(bound -> collect(bound, ours));
+      case ArrayType array -> collect(array.getComponentType(), named);
+      case IntersectionType all -> all.getBounds().forEach(bound -> collect(bound, named));
       case WildcardType wildcard ->
           Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
               .filter(Objects::nonNull)
-              .forEach(bound -> collect(bound, ours));
+              .forEach(bound -> collect(bound, named));
       case DeclaredType declared -> {
         var element = (TypeElement) declared.asElement();
-        if (element.getQualifiedName().isEmpty()) {
-          // An anonymous class, such as a TypeReference: what it extends names the type.
-          collect(element.getSuperclass(), ours);
-        } else if (element.getQualifiedName().toString().startsWith(OURS)) {
-          ours.add(element);
+        if (element.getNestingKind() == NestingKind.ANONYMOUS) {
+          // Such as a TypeReference: what it extends names the type. A local record has a name.
+          collect(element.getSuperclass(), named);
+        } else {
+          named.add(element);
         }
-        declared.getTypeArguments().forEach(argument -> collect(argument, ours));
+        declared.getTypeArguments().forEach(argument -> collect(argument, named));
       }
       default -> {
         // A primitive, null, or a type variable, which names no type here.

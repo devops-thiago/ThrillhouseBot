@@ -39,10 +39,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Every project type Jackson reads or writes out of Quarkus's sight is registered for reflection.
- * On the JVM a missing registration shows nowhere. In the native image the endpoint answers 500,
- * and only once it has such a value to write (#1881). {@link JsonBoundTypes} finds the types in the
- * sources and says what it cannot see.
+ * The project types found on their way to JSON out of Quarkus's sight are registered for
+ * reflection. On the JVM a missing registration shows nowhere. In the native image the endpoint
+ * answers 500, and only once it has such a value to write (#1881). This is a guard, not a proof:
+ * {@link JsonBoundTypes} reads the ordinary shapes and says what it misses.
  */
 class JsonReflectionRegistrationTest {
 
@@ -57,6 +57,7 @@ class JsonReflectionRegistrationTest {
       import io.quarkus.runtime.annotations.RegisterForReflection;
       import jakarta.ws.rs.core.Response;
       import java.util.*;
+      import java.util.function.Supplier;
       import tools.jackson.core.type.TypeReference;
       import tools.jackson.databind.ObjectMapper;
 
@@ -78,11 +79,22 @@ class JsonReflectionRegistrationTest {
         @RegisterForReflection(ignoreNested = true) record Alone(Inner inner) {
           record Inner(int id) {}
         }
+        record Task(int id) implements Runnable, AutoCloseable {
+          public void run() {}
+          public void close() {}
+        }
 
         ObjectMapper mapper;
         List<Row> rows;
         List<Other> others;
         List<Map<String, String>> plain;
+        Row row;
+        int size;
+        List<Object> objects;
+        Deque<Object> deque;
+        Map<String, Object> map;
+        List<AutoCloseable> closeables;
+        Queue<Runnable> tasks;
 
         Object run() throws Exception {
           return %s;
@@ -103,13 +115,14 @@ class JsonReflectionRegistrationTest {
             SessionEventBroadcaster.SessionEvent.class,
             VerificationResponse.Verdict.class,
             WebhookPayload.PullRequest.class)) {
-      assertTrue(found.containsKey(known.getCanonicalName()), () -> "the scan missed " + known);
+      assertTrue(found.containsKey(known.getName()), () -> "the scan missed " + known);
     }
     assertEquals(
         List.of(),
         unregistered(found),
-        "Jackson reads or writes these types and the native image has no reflection data for them:"
-            + " annotate each with @RegisterForReflection");
+        "These types may reach JSON out of Quarkus's sight, and the native image has no reflection"
+            + " data for them. Annotate each that does with @RegisterForReflection, and give a"
+            + " collection that does not a narrower element type");
   }
 
   @ParameterizedTest
@@ -126,6 +139,23 @@ class JsonReflectionRegistrationTest {
         "mapper.writer().writeValueAsString(rows)",
         "mapper.readValue(\"\", Row.class)",
         "mapper.readValue(\"\", new TypeReference<List<? extends Row>>() {})",
+        // The compiler types these arguments by the parameter, which is Object.
+        "Response.ok(size > 0 ? row : Map.of()).build()",
+        "Response.ok(size > 0 ? Map.of() : row).build()",
+        "map.put(\"r\", size > 0 ? row : null)",
+        "Response.ok((size > 0 ? row : plain)).build()",
+        "Response.ok((Object) row).build()",
+        "Response.ok(switch (size) { case 0 -> row; default -> plain; }).build()",
+        "Response.ok(switch (size) { case 0 -> plain; default -> { yield row; } }).build()",
+        "Response.ok(switch (size) { case 0: yield plain; default: yield row; }).build()",
+        "rows.stream().map(Response::ok).toList()",
+        "rows.stream().map(mapper::writeValueAsString).toList()",
+        "map.replace(\"r\", row)",
+        "map.merge(\"r\", row, (a, b) -> a)",
+        "objects.set(0, row)",
+        "deque.offerLast(row)",
+        "Set.<Object>copyOf(rows)",
+        "Collections.addAll(objects, row)",
       })
   void aTypeThatOnlyAnArgumentNamesIsFound(String expression) throws IOException {
     assertEquals(List.of("Row"), unregisteredIn(expression));
@@ -143,9 +173,21 @@ class JsonReflectionRegistrationTest {
   }
 
   @Test
+  void aRecordDeclaredInAMethodIsFoundWithItsComponents() throws IOException {
+    assertEquals(
+        List.of("1Local", "Row"),
+        unregisteredIn(
+            """
+            ((Supplier<Object>) () -> {
+              record Local(Row row) {}
+              return Response.ok(new Local(row)).build();
+            }).get()"""));
+  }
+
+  @Test
   void anAnnotationCoversTheClassesDeclaredInsideUnlessItSaysNot() throws IOException {
     assertEquals(List.of(), unregisteredIn("mapper.writeValueAsString((Known) null)"));
-    assertEquals(List.of("Alone.Inner"), unregisteredIn("mapper.writeValueAsString((Alone) null)"));
+    assertEquals(List.of("Alone$Inner"), unregisteredIn("mapper.writeValueAsString((Alone) null)"));
   }
 
   @ParameterizedTest
@@ -155,6 +197,12 @@ class JsonReflectionRegistrationTest {
         "Map.of(\"id\", new Row(1).id())",
         "rows.contains(new Row(1))",
         "String.valueOf(new Row(1))",
+        "closeables.add(new Task(1))",
+        "closeables.addAll(List.of(new Task(1)))",
+        "tasks.offer(new Task(1))",
+        "Map.<String, Runnable>of(\"task\", new Task(1))",
+        "rows.stream().map(String::valueOf).toList()",
+        "switch (size) { case 0 -> row; default -> plain; }",
       })
   void aTypeThatStaysNamedOrNeverReachesJsonIsNotFound(String expression) throws IOException {
     assertEquals(List.of(), unregisteredIn(expression));
@@ -178,7 +226,7 @@ class JsonReflectionRegistrationTest {
   private static List<String> unregisteredIn(String expression) throws IOException {
     var fixture = source(URI.create("mem:///Fixture.java"), FIXTURE.formatted(expression));
     return unregistered(JsonBoundTypes.in(List.of(fixture))).stream()
-        .map(name -> name.substring("dev.thiagogonzaga.fixture.Fixture.".length()))
+        .map(name -> name.substring("dev.thiagogonzaga.fixture.Fixture$".length()))
         .toList();
   }
 
