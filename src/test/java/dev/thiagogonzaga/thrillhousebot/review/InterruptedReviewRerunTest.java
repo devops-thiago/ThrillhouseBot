@@ -37,6 +37,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions;
 import dev.thiagogonzaga.thrillhousebot.dashboard.InterruptedSessions.Interrupted;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.review.InterruptedReviewCheck.Decision;
 import io.vertx.core.Handler;
 import io.vertx.core.Vertx;
 import jakarta.ws.rs.WebApplicationException;
@@ -45,6 +46,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.IntStream;
@@ -107,6 +109,13 @@ class InterruptedReviewRerunTest {
         .build();
   }
 
+  private static final InterruptedRounds.Posted APPROVED = new InterruptedRounds.Posted("APPROVED");
+  private static final Decision LEAVE = new Decision(Optional.empty(), Optional.empty());
+
+  private static Decision runAgain(int prNumber) {
+    return new Decision(Optional.of(request(prNumber)), Optional.empty());
+  }
+
   private void found(int... prNumbers) {
     when(sessions.since(any(), anyInt()))
         .thenReturn(IntStream.of(prNumbers).mapToObj(InterruptedReviewRerunTest::session).toList());
@@ -150,9 +159,8 @@ class InterruptedReviewRerunTest {
   @Test
   void eachPassLooksAtOneReviewUntilNoneIsLeft() {
     found(1, 2);
-    when(check.rerunOf(any(), any()))
-        .thenAnswer(
-            invocation -> Optional.of(request(invocation.<Interrupted>getArgument(0).prNumber())));
+    when(check.decide(any(), any()))
+        .thenAnswer(invocation -> runAgain(invocation.<Interrupted>getArgument(0).prNumber()));
     when(dispatcher.dispatchRerun(any())).thenReturn(true, false);
 
     passes(1);
@@ -170,7 +178,7 @@ class InterruptedReviewRerunTest {
   @Test
   void aReviewThatIsNotToRunAgainIsNotDispatched() {
     found(1);
-    when(check.rerunOf(any(), any())).thenReturn(Optional.empty());
+    when(check.decide(any(), any())).thenReturn(LEAVE);
 
     passes(1);
 
@@ -190,14 +198,14 @@ class InterruptedReviewRerunTest {
   @Test
   void ageAndCountBoundWhatIsLookedAt() {
     found(IntStream.rangeClosed(1, InterruptedReviewRerun.MAX_PER_START + 1).toArray());
-    when(check.rerunOf(any(), any())).thenReturn(Optional.empty());
+    when(check.decide(any(), any())).thenReturn(LEAVE);
 
     passes(InterruptedReviewRerun.MAX_PER_START + 5);
 
     verify(sessions)
         .since(NOW.minus(InterruptedReviewRerun.MAX_AGE), InterruptedReviewRerun.MAX_PER_START + 1);
-    verify(check, times(InterruptedReviewRerun.MAX_PER_START)).rerunOf(any(), any());
-    verify(check, never()).rerunOf(eq(session(InterruptedReviewRerun.MAX_PER_START + 1)), any());
+    verify(check, times(InterruptedReviewRerun.MAX_PER_START)).decide(any(), any());
+    verify(check, never()).decide(eq(session(InterruptedReviewRerun.MAX_PER_START + 1)), any());
   }
 
   @Test
@@ -214,14 +222,14 @@ class InterruptedReviewRerunTest {
   @ValueSource(ints = {429, 500, 502})
   void anOutageIsWaitedOutAndDoesNotHoldTheOthersUp(int status) {
     found(1, 2);
-    when(check.rerunOf(eq(session(1)), any()))
+    when(check.decide(eq(session(1)), any()))
         .thenThrow(new IllegalStateException(answered(status)))
-        .thenReturn(Optional.of(request(1)));
-    when(check.rerunOf(eq(session(2)), any())).thenReturn(Optional.empty());
+        .thenReturn(runAgain(1));
+    when(check.decide(eq(session(2)), any())).thenReturn(LEAVE);
 
     passes(5);
-    verify(check, times(1)).rerunOf(eq(session(1)), any());
-    verify(check).rerunOf(eq(session(2)), any());
+    verify(check, times(1)).decide(eq(session(1)), any());
+    verify(check).decide(eq(session(2)), any());
     verify(vertx, never()).cancelTimer(TIMER);
 
     rerun.pass(NOW.plus(InterruptedReviewRerun.RETRY_AFTER.getFirst()));
@@ -233,7 +241,7 @@ class InterruptedReviewRerunTest {
   @Test
   void anOutageThatLastsIsACountedSkip() {
     found(1);
-    when(check.rerunOf(any(), any())).thenThrow(new IllegalStateException("connection refused"));
+    when(check.decide(any(), any())).thenThrow(new IllegalStateException("connection refused"));
 
     var at = NOW;
     rerun.pass(at);
@@ -252,7 +260,7 @@ class InterruptedReviewRerunTest {
   @ValueSource(ints = {401, 403, 404, 422})
   void aRefusalIsNotAskedAgain(int status) {
     found(1);
-    when(check.rerunOf(any(), any())).thenThrow(answered(status));
+    when(check.decide(any(), any())).thenThrow(answered(status));
 
     passes(1);
 
@@ -260,10 +268,89 @@ class InterruptedReviewRerunTest {
     verify(vertx).cancelTimer(TIMER);
   }
 
+  private void passAfter(int waits) {
+    var at = NOW;
+    for (var wait : InterruptedReviewRerun.RETRY_AFTER.subList(0, waits)) {
+      at = at.plus(wait);
+    }
+    rerun.pass(at);
+  }
+
+  @Test
+  void aCheckRunThatWasNotConcludedIsTriedAgainWhileTheReviewRuns() {
+    found(1);
+    when(check.decide(any(), any()))
+        .thenReturn(new Decision(Optional.of(request(1)), Optional.of(APPROVED)));
+    when(check.conclude(any(), any(), any()))
+        .thenReturn(false)
+        .thenThrow(new IllegalStateException("connection refused"))
+        .thenReturn(true);
+
+    passes(3);
+    verify(dispatcher).dispatchRerun(request(1));
+    verify(check, never()).conclude(any(), any(), any());
+
+    passAfter(1);
+    passAfter(2);
+    verify(vertx, never()).cancelTimer(TIMER);
+    passAfter(3);
+
+    verify(check, times(3)).conclude(eq(session(1)), eq(APPROVED), any());
+    verify(check, times(1)).decide(any(), any());
+    verify(dispatcher, times(1)).dispatchRerun(any());
+    verify(vertx).cancelTimer(TIMER);
+    verifyNoInteractions(skips);
+  }
+
+  @Test
+  void aCheckRunThatIsNeverConcludedEndsWithoutASkip() {
+    found(1);
+    when(check.decide(any(), any()))
+        .thenReturn(new Decision(Optional.empty(), Optional.of(APPROVED)));
+    when(check.conclude(any(), any(), any())).thenReturn(false);
+
+    passes(1);
+    for (var waits = 1; waits <= InterruptedReviewRerun.RETRY_AFTER.size(); waits++) {
+      passAfter(waits);
+    }
+
+    verify(check, times(InterruptedReviewRerun.RETRY_AFTER.size())).conclude(any(), any(), any());
+    verify(vertx).cancelTimer(TIMER);
+    verifyNoInteractions(skips);
+  }
+
+  @Test
+  void aRefusalToConcludeIsFinalAndNoSkip() {
+    found(1);
+    when(check.decide(any(), any()))
+        .thenReturn(new Decision(Optional.empty(), Optional.of(APPROVED)));
+    when(check.conclude(any(), any(), any())).thenThrow(answered(404));
+
+    passes(1);
+    passAfter(1);
+
+    verify(vertx).cancelTimer(TIMER);
+    verifyNoInteractions(skips);
+  }
+
+  @Test
+  void eachLookKnowsWhichReviewsAreStillToCome() {
+    found(1, 2);
+    when(check.decide(any(), any())).thenReturn(LEAVE);
+
+    passes(2);
+
+    var restarts = ArgumentCaptor.forClass(LeftOverCheckRuns.Restart.class);
+    verify(check, times(2)).decide(any(), restarts.capture());
+    assertEquals(
+        List.of(Set.of("id-2"), Set.of()),
+        restarts.getAllValues().stream().map(LeftOverCheckRuns.Restart::stillToCome).toList());
+  }
+
   @Test
   void aTickRunsOnePassAtATimeOffTheEventLoop() {
     found(1);
-    when(check.rerunOf(any(), any())).thenReturn(Optional.empty());
+    when(check.decide(any(), any())).thenReturn(LEAVE);
 
     timer.getFirst().handle(TIMER);
     timer.getFirst().handle(TIMER);
@@ -271,10 +358,11 @@ class InterruptedReviewRerunTest {
     verifyNoInteractions(check);
 
     submitted.removeFirst().run();
-    var processStart = ArgumentCaptor.forClass(Instant.class);
-    verify(check).rerunOf(eq(session(1)), processStart.capture());
-    assertEquals(0, processStart.getValue().getNano());
-    assertFalse(processStart.getValue().isAfter(Instant.now()));
+    var restart = ArgumentCaptor.forClass(LeftOverCheckRuns.Restart.class);
+    verify(check).decide(eq(session(1)), restart.capture());
+    var processStart = restart.getValue().processStart();
+    assertEquals(0, processStart.getNano());
+    assertFalse(processStart.isAfter(Instant.now()));
 
     timer.getFirst().handle(TIMER);
     assertEquals(1, submitted.size());

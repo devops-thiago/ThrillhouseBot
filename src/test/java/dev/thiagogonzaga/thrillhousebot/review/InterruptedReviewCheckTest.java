@@ -44,6 +44,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,8 @@ class InterruptedReviewCheckTest {
   private static final String OWNER = "owner";
   private static final String REPO = "repo";
   private static final int PR = 7;
-  private static final Instant PROCESS_START = Instant.parse("2026-12-22T10:00:00Z");
+  private static final LeftOverCheckRuns.Restart RESTART =
+      new LeftOverCheckRuns.Restart(Instant.parse("2026-12-22T10:00:00Z"), Set.of("id-6"));
   private static final String EVENT = "event";
   private static final String COMMAND = "command";
 
@@ -80,6 +82,7 @@ class InterruptedReviewCheckTest {
     when(sessions.nextStart(any())).thenReturn(Optional.empty());
     when(rounds.settle(any(), any(Interrupted.class))).thenAnswer(_ -> posted);
     when(filter.skipReason(any(), any())).thenReturn(Optional.empty());
+    when(checkRuns.conclude(any(), any(), any(), any())).thenReturn(true);
     pullRequest(open().build());
   }
 
@@ -118,18 +121,21 @@ class InterruptedReviewCheckTest {
 
   private Optional<ReviewOrchestrator.ReviewRequest> rerunOf(
       Interrupted session, List<String> allowed) {
+    return check(allowed).decide(session, RESTART).rerun();
+  }
+
+  private InterruptedReviewCheck check(List<String> allowed) {
     return new InterruptedReviewCheck(
-            sessions,
-            rounds,
-            checkRuns,
-            new AllowedAccounts(allowed),
-            pauses,
-            filter,
-            labels,
-            authClient,
-            pulls,
-            skips)
-        .rerunOf(session, PROCESS_START);
+        sessions,
+        rounds,
+        checkRuns,
+        new AllowedAccounts(allowed),
+        pauses,
+        filter,
+        labels,
+        authClient,
+        pulls,
+        skips);
   }
 
   private void assertSkipped(ReviewSkipReason reason) {
@@ -145,7 +151,7 @@ class InterruptedReviewCheckTest {
 
   private void assertTidied(Interrupted session) {
     verify(rounds).settle(AUTH, session);
-    verify(checkRuns).conclude(AUTH, session, posted, PROCESS_START);
+    verify(checkRuns).conclude(AUTH, session, posted, RESTART);
   }
 
   @ParameterizedTest
@@ -225,7 +231,7 @@ class InterruptedReviewCheckTest {
 
     assertTrue(rerunOf(session).isEmpty());
 
-    verify(checkRuns).conclude(AUTH, session, before, PROCESS_START);
+    verify(checkRuns).conclude(AUTH, session, before, RESTART);
     // The review that followed settled it when it started.
     verify(rounds, never()).settle(any(), any(Interrupted.class));
   }
@@ -258,6 +264,46 @@ class InterruptedReviewCheckTest {
 
     assertTidied(session);
     assertSkipped(ReviewSkipReason.PULL_REQUEST_CLOSED);
+  }
+
+  /** Settling and concluding take calls of their own before the decision is made. */
+  @Test
+  void whatHappensToThePullRequestWhileItsRemainsAreTidiedCounts() {
+    when(checkRuns.conclude(any(), any(), any(), any()))
+        .thenAnswer(
+            _ -> {
+              pullRequest(open().state("closed").build());
+              return true;
+            });
+
+    assertTrue(rerunOf(session(EVENT)).isEmpty());
+
+    assertSkipped(ReviewSkipReason.PULL_REQUEST_CLOSED);
+  }
+
+  @Test
+  void aHeadPushedWhileItsRemainsAreTidiedIsTheOneReviewed() {
+    when(checkRuns.conclude(any(), any(), any(), any()))
+        .thenAnswer(
+            _ -> {
+              pullRequest(open().head(new Ref("newest", "feature")).build());
+              return true;
+            });
+
+    assertEquals("newest", rerunOf(session(EVENT)).orElseThrow().commitSha());
+  }
+
+  @Test
+  void aCheckRunGitHubDidNotConcludeIsToldWithWhatTheReviewHadPosted() {
+    posted = new InterruptedRounds.Posted("APPROVED");
+    var session = session(EVENT);
+    var check = check(List.of());
+
+    assertTrue(check.decide(session, RESTART).toConclude().isEmpty());
+
+    when(checkRuns.conclude(AUTH, session, posted, RESTART)).thenReturn(false, true);
+    assertEquals(Optional.of(posted), check.decide(session, RESTART).toConclude());
+    assertTrue(check.conclude(session, posted, RESTART));
   }
 
   @ParameterizedTest

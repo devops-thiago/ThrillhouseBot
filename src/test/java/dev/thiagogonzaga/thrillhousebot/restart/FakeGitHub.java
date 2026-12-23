@@ -354,7 +354,10 @@ final class FakeGitHub implements AutoCloseable {
               .flatMap(pull -> pull.checkRuns.stream())
               .filter(run -> checkRuns.group(1).equals(run.get("head_sha")))
               .toList();
-      return ok(Map.of("total_count", onHead.size(), "check_runs", onHead));
+      // GitHub gives only the newest run of a name unless every one is asked for.
+      var skipped = request.uri().contains("filter=all") ? 0 : Math.max(0, onHead.size() - 1);
+      var given = onHead.subList(skipped, onHead.size());
+      return ok(Map.of("total_count", given.size(), "check_runs", given));
     }
     if (HEAD_STATUS.matcher(path).matches()) {
       return ok(Map.of("state", "success", "total_count", 0, "statuses", List.of()));

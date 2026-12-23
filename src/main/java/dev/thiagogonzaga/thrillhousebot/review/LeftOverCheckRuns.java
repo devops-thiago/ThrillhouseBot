@@ -25,6 +25,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Set;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 /**
@@ -56,35 +58,64 @@ class LeftOverCheckRuns {
   }
 
   /**
-   * Concludes what is left in progress on {@code session}'s head: its own check run as {@code
-   * posted} says the review ended, any other as cancelled. Two pull requests can have one head, so
-   * a check run is the session's own only when it links to that session's page; with no {@code
-   * DASHBOARD_URL} none does, and an approval then concludes nothing as a success. Nothing is read
-   * for a session that never got as far as a head, since its check run is created on one. A check
-   * run that cannot be read or concluded, as for a commit a force-push removed, is logged and stops
-   * nothing.
+   * What a pass knows of the start that interrupted the reviews.
+   *
+   * @param processStart when this process started
+   * @param stillToCome the public ids of the other interrupted sessions the start will still look
+   *     at
    */
-  void conclude(
-      String auth, Interrupted session, InterruptedRounds.Posted posted, Instant processStart) {
-    if (session.commitSha().isBlank()) {
-      return;
-    }
-    try {
-      client
-          .getAllCheckRuns(auth, ACCEPT, session.owner(), session.repo(), session.commitSha())
-          .stream()
-          .filter(run -> isLeftOver(run, processStart))
-          .forEach(
-              run -> conclude(auth, session, isOwn(run, session) ? posted : NOTHING, run.id()));
-    } catch (RuntimeException e) {
-      Log.warnf(
-          "Could not look for a check run left in progress by an interrupted review of %s #%d: %s",
-          session.repository(), session.prNumber(), LogSafe.oneLine(e.toString()));
+  record Restart(Instant processStart, Set<String> stillToCome) {
+    Restart {
+      stillToCome = Set.copyOf(stillToCome);
     }
   }
 
-  private void conclude(
-      String auth, Interrupted session, InterruptedRounds.Posted posted, long checkRunId) {
+  /**
+   * Concludes what is left in progress on {@code session}'s head: its own check run as {@code
+   * posted} says the review ended, any other as cancelled. Two pull requests can have one head, so
+   * a check run is the session's own only when it links to that session's page; with no {@code
+   * DASHBOARD_URL} none does, and an approval then concludes nothing as a success. One that links
+   * to a session still to be looked at is left to that session, whichever comes first. Nothing is
+   * read for a session that never got as far as a head, since its check run is created on one.
+   *
+   * @return {@code false} when GitHub failed and asking again may do better. A refusal, as for a
+   *     commit a force-push removed, is logged and final
+   */
+  boolean conclude(
+      String auth, Interrupted session, InterruptedRounds.Posted posted, Restart restart) {
+    if (session.commitSha().isBlank()) {
+      return true;
+    }
+    var where = session.repository() + " #" + session.prNumber();
+    List<CheckRun> onHead;
+    try {
+      onHead =
+          client.getCheckRunsNamed(
+              auth,
+              ACCEPT,
+              session.owner(),
+              session.repo(),
+              session.commitSha(),
+              CheckRunManager.CHECK_NAME);
+    } catch (RuntimeException e) {
+      return isFinal(e, "look for a check run left in progress on the head of " + where);
+    }
+    var done = true;
+    for (var run : onHead) {
+      var own = isOwn(run, session);
+      if (isLeftOver(run) && (own || isNobodysNow(run, restart))) {
+        done &= conclude(auth, session, own ? posted : NOTHING, run.id(), where);
+      }
+    }
+    return done;
+  }
+
+  private boolean conclude(
+      String auth,
+      Interrupted session,
+      InterruptedRounds.Posted posted,
+      long checkRunId,
+      String where) {
     try {
       checkRuns.updateCheckRun(
           new CheckRunManager.CheckRunUpdate(
@@ -98,25 +129,42 @@ class LeftOverCheckRuns {
               summary(posted),
               null));
       Log.infof(
-          "Concluded check run %d, which an interrupted review left in progress on the head of %s"
-              + " #%d",
-          checkRunId, session.repository(), session.prNumber());
+          "Concluded check run %d, which an interrupted review left in progress on the head of %s",
+          checkRunId, where);
+      return true;
     } catch (RuntimeException e) {
-      Log.warnf(
-          "Could not conclude check run %d on the head of %s #%d: %s",
-          checkRunId, session.repository(), session.prNumber(), LogSafe.oneLine(e.toString()));
+      return isFinal(e, "conclude check run " + checkRunId + " on the head of " + where);
     }
   }
 
-  private static boolean isOwn(CheckRun run, Interrupted session) {
-    return run.detailsUrl() != null && run.detailsUrl().endsWith("/session/" + session.publicId());
+  /** Logs a failure, and says whether GitHub refused, so that nothing is left to try. */
+  private static boolean isFinal(RuntimeException e, String what) {
+    Log.warnf("Could not %s: %s", what, LogSafe.oneLine(e.toString()));
+    return InterruptedReviewRerun.refused(e);
   }
 
-  private boolean isLeftOver(CheckRun run, Instant processStart) {
+  private static boolean isOwn(CheckRun run, Interrupted session) {
+    return linksTo(run, session.publicId());
+  }
+
+  /**
+   * Whether a check run that is not the session's has neither a review of this process behind it
+   * nor a session still to be looked at. Its start is GitHub's time and the process's is this
+   * host's; the session's own needs no such comparison.
+   */
+  private static boolean isNobodysNow(CheckRun run, Restart restart) {
+    return startedBefore(run.startedAt(), restart.processStart())
+        && restart.stillToCome().stream().noneMatch(publicId -> linksTo(run, publicId));
+  }
+
+  private static boolean linksTo(CheckRun run, String publicId) {
+    return run.detailsUrl() != null && run.detailsUrl().endsWith("/session/" + publicId);
+  }
+
+  private boolean isLeftOver(CheckRun run) {
     return CheckRunManager.CHECK_NAME.equals(run.name())
         && !COMPLETED.equals(run.status())
-        && isOwnApp(run.app())
-        && startedBefore(run.startedAt(), processStart);
+        && isOwnApp(run.app());
   }
 
   private boolean isOwnApp(CheckRun.App app) {

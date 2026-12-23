@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 /**
  * Runs the reviews a restart interrupted again, once each (#1879). At startup it only sets a timer,
@@ -86,8 +87,14 @@ public class InterruptedReviewRerun {
   private final Vertx vertx;
   private final ExecutorService executor;
 
-  /** One interrupted review that waits to be looked at, after {@code failures} failed attempts. */
-  private record Waiting(Interrupted session, int failures, Instant dueAt) {}
+  /**
+   * One interrupted review that waits for GitHub, after {@code failures} failed attempts.
+   *
+   * @param posted {@code null} for one still to be decided about. Else what it had posted: that was
+   *     decided, and only its check run is still to be concluded
+   */
+  private record Waiting(
+      Interrupted session, InterruptedRounds.Posted posted, int failures, Instant dueAt) {}
 
   /** Read and changed by one pass at a time, which {@link #running} sees to. */
   private final Queue<Waiting> waiting = new ArrayDeque<>();
@@ -185,7 +192,7 @@ public class InterruptedReviewRerun {
     }
     found.stream()
         .limit(MAX_PER_START)
-        .forEach(session -> waiting.add(new Waiting(session, 0, now)));
+        .forEach(session -> waiting.add(new Waiting(session, null, 0, now)));
     if (!found.isEmpty()) {
       Log.infof(
           "Looking at %d review(s) a restart interrupted, to run again once each%s",
@@ -198,22 +205,54 @@ public class InterruptedReviewRerun {
 
   private void look(Waiting next, Instant now) {
     var session = next.session();
+    var restart =
+        new LeftOverCheckRuns.Restart(
+            processStart,
+            waiting.stream()
+                .map(other -> other.session().publicId())
+                .collect(Collectors.toUnmodifiableSet()));
     try {
-      check.rerunOf(session, processStart).ifPresent(this::dispatch);
-    } catch (RuntimeException e) {
-      if (refused(e) || next.failures() >= RETRY_AFTER.size()) {
-        giveUp(session, e);
+      if (next.posted() != null) {
+        if (!check.conclude(session, next.posted(), restart)) {
+          tryAgain(next, next.posted(), now);
+        }
         return;
       }
-      var wait = RETRY_AFTER.get(next.failures());
-      waiting.add(new Waiting(session, next.failures() + 1, now.plus(wait)));
+      var decision = check.decide(session, restart);
+      decision.rerun().ifPresent(this::dispatch);
+      decision
+          .toConclude()
+          .ifPresent(posted -> tryAgain(new Waiting(session, posted, 0, now), posted, now));
+    } catch (RuntimeException e) {
       Log.warnf(
-          "Could not look at the interrupted review of %s #%d, trying again in %ds: %s",
-          session.repository(),
-          session.prNumber(),
-          wait.toSeconds(),
-          LogSafe.oneLine(e.toString()));
+          "Could not look at the interrupted review of %s #%d: %s",
+          session.repository(), session.prNumber(), LogSafe.oneLine(e.toString()));
+      if ((refused(e) || !tryAgain(next, next.posted(), now)) && next.posted() == null) {
+        giveUp(session, e);
+      }
     }
+  }
+
+  /**
+   * Makes {@code next} wait for its next attempt, with only its check run left to conclude when
+   * {@code posted} is there.
+   *
+   * @return {@code false} when it has none left
+   */
+  private boolean tryAgain(Waiting next, InterruptedRounds.Posted posted, Instant now) {
+    var session = next.session();
+    if (next.failures() >= RETRY_AFTER.size()) {
+      Log.warnf(
+          "Not asking GitHub again about the interrupted review of %s #%d on this start",
+          session.repository(), session.prNumber());
+      return false;
+    }
+    var wait = RETRY_AFTER.get(next.failures());
+    waiting.add(new Waiting(session, posted, next.failures() + 1, now.plus(wait)));
+    Log.infof(
+        "Asking GitHub again about the interrupted review of %s #%d in %ds",
+        session.repository(), session.prNumber(), wait.toSeconds());
+    return true;
   }
 
   private void dispatch(ReviewOrchestrator.ReviewRequest request) {
@@ -242,7 +281,7 @@ public class InterruptedReviewRerun {
   }
 
   /** Whether GitHub answered and refused, which another attempt would not change. */
-  private static boolean refused(RuntimeException e) {
+  static boolean refused(RuntimeException e) {
     return Throwables.findCause(e, WebApplicationException.class)
         .filter(failure -> failure.getResponse().getStatusInfo().getFamily() == CLIENT_ERROR)
         .flatMap(GitHubApiError::of)

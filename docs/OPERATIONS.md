@@ -331,8 +331,15 @@ arrives while a re-run waits for its turn stops it.
 A check run the interrupted review left in progress is concluded: as the review
 it had posted says, or as cancelled. The bot knows its check run by the session
 link on it, so with no `DASHBOARD_URL` it always ends as cancelled, and a
-`/review` replaces it. A check run that cannot be concluded, for example because
-a force-push removed its commit, is logged and stops nothing.
+`/review` replaces it. When GitHub fails at that moment, the bot asks again after
+the same waits as below, whether or not the review is running again by then. When
+GitHub refuses, for example because a force-push removed the commit, that is
+logged and stops nothing.
+
+Keep the host's clock synchronised, for example with NTP. The bot compares
+GitHub's times with its own to tell what an interrupted review had posted. It
+allows a difference of a minute; past that, comments can be posted a second time
+or an earlier round's taken for the interrupted one's.
 
 A review that had posted its verdict before the bot stopped is not run again,
 unless commits were pushed while the bot was down. Its session then carries the

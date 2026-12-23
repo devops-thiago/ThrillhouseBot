@@ -27,7 +27,6 @@ import dev.thiagogonzaga.thrillhousebot.webhook.WebhookPayload;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -83,36 +82,63 @@ class InterruptedReviewCheck {
   }
 
   /**
-   * The request that reviews {@code session}'s pull request again at its current head, or empty
-   * when it is not to be reviewed again, which is logged with its reason.
+   * What becomes of an interrupted review.
    *
-   * @param processStart when this process started: a check run from before it has no review behind
-   *     it any more
+   * @param rerun the request that reviews its pull request again at its current head, or empty when
+   *     it is not to be reviewed again, which is logged with its reason
+   * @param toConclude what it had posted, when GitHub failed to take that as the end of its check
+   *     run and {@link #conclude} is to be asked again
    */
-  Optional<ReviewOrchestrator.ReviewRequest> rerunOf(Interrupted session, Instant processStart) {
+  record Decision(
+      Optional<ReviewOrchestrator.ReviewRequest> rerun,
+      Optional<InterruptedRounds.Posted> toConclude) {}
+
+  /** Decides about {@code session}, after tidying what it left behind. */
+  Decision decide(Interrupted session, LeftOverCheckRuns.Restart restart) {
     if (!allowedAccounts.allows(session.owner())) {
-      return leave(session, "its account is not one the bot serves");
+      return new Decision(
+          leave(session, "its account is not one the bot serves"), Optional.empty());
     }
     var auth = authClient.getAuthHeader(session.scope().installationId(), session.repo());
-    var pr =
-        prClient.getPullRequest(auth, ACCEPT, session.owner(), session.repo(), session.prNumber());
-    if (pr.repositoryId() != session.scope().repositoryId()) {
+    if (read(auth, session).repositoryId() != session.scope().repositoryId()) {
       // The name is another repository's now, and nothing on it is this review's.
-      return leave(session, "its repository has another name");
+      return new Decision(leave(session, "its repository has another name"), Optional.empty());
     }
     var reviewedSince = sessions.nextStart(session).isPresent();
     var posted = reviewedSince ? rounds.postedBy(auth, session) : rounds.settle(auth, session);
-    checkRuns.conclude(auth, session, posted, processStart);
+    var concluded = checkRuns.conclude(auth, session, posted, restart);
+    return new Decision(
+        rerunOf(auth, session, reviewedSince, posted),
+        concluded ? Optional.empty() : Optional.of(posted));
+  }
+
+  /** Asks again for the check run {@link #decide} could not conclude; {@code false} as there. */
+  boolean conclude(
+      Interrupted session, InterruptedRounds.Posted posted, LeftOverCheckRuns.Restart restart) {
+    var auth = authClient.getAuthHeader(session.scope().installationId(), session.repo());
+    return checkRuns.conclude(auth, session, posted, restart);
+  }
+
+  private Optional<ReviewOrchestrator.ReviewRequest> rerunOf(
+      String auth, Interrupted session, boolean reviewedSince, InterruptedRounds.Posted posted) {
     if (session.isRerun()) {
       return leave(session, "it was a re-run already, and a review is run again once");
     }
     if (reviewedSince) {
       return leave(session, "the pull request was reviewed since");
     }
+    // Read again, last: settling and concluding take calls of their own, and the pull request can
+    // be closed, converted to draft or pushed to meanwhile.
+    var pr = read(auth, session);
     if (posted.hasVerdict() && session.commitSha().equalsIgnoreCase(pr.head().sha())) {
       return leave(session, "its review had been posted");
     }
     return ruledOut(auth, session, pr) ? Optional.empty() : Optional.of(request(session, pr));
+  }
+
+  private PullRequestDetails read(String auth, Interrupted session) {
+    return prClient.getPullRequest(
+        auth, ACCEPT, session.owner(), session.repo(), session.prNumber());
   }
 
   private static Optional<ReviewOrchestrator.ReviewRequest> leave(

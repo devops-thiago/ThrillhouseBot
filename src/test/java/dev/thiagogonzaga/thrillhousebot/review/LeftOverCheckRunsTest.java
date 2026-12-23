@@ -15,8 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -39,6 +39,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -57,6 +58,8 @@ class LeftOverCheckRunsTest {
   private static final String RUNNING = "in_progress";
   private static final String BEFORE = "2026-12-22T09:59:59Z";
   private static final Instant PROCESS_START = Instant.parse("2026-12-22T10:00:00Z");
+  private static final LeftOverCheckRuns.Restart RESTART =
+      new LeftOverCheckRuns.Restart(PROCESS_START, Set.of());
   private static final App OWN = new App(12345L, "thrillhousebot", "ThrillhouseBot");
   private static final InterruptedRounds.Posted NOTHING = new InterruptedRounds.Posted(null);
 
@@ -76,11 +79,12 @@ class LeftOverCheckRunsTest {
   }
 
   private void onHead(CheckRun... runs) {
-    when(client.getAllCheckRuns(any(), any(), any(), any(), any())).thenReturn(List.of(runs));
+    when(client.getCheckRunsNamed(any(), any(), any(), any(), any(), any()))
+        .thenReturn(List.of(runs));
   }
 
   private static CheckRun run(long id, String name, String status, App app, String startedAt) {
-    return new CheckRun(id, name, status, null, app, null, null, startedAt, OWN_PAGE);
+    return new CheckRun(id, name, status, null, app, null, null, startedAt, null);
   }
 
   private static CheckRun linkedTo(String page) {
@@ -100,27 +104,75 @@ class LeftOverCheckRunsTest {
   void aRunThatIsNotKnownToBeTheReviewsOwnLetsNoMergeThrough(String page) {
     onHead(linkedTo(page));
 
-    leftOver.conclude(AUTH, session(HEAD), new InterruptedRounds.Posted("APPROVED"), PROCESS_START);
+    leftOver.conclude(AUTH, session(HEAD), new InterruptedRounds.Posted("APPROVED"), RESTART);
 
     assertEquals("cancelled", concludedAs());
   }
 
-  @Test
-  void aCheckRunThatCannotBeConcludedStopsNothing() {
-    onHead(linkedTo(OWN_PAGE), linkedTo(OWN_PAGE));
-    doThrow(new WebApplicationException(422))
-        .when(client)
-        .updateCheckRun(any(), any(), any(), any(), anyLong(), any());
+  private static CheckRun ownRun(long id) {
+    return new CheckRun(id, NAME, RUNNING, null, OWN, null, null, BEFORE, OWN_PAGE);
+  }
 
-    assertDoesNotThrow(() -> leftOver.conclude(AUTH, session(HEAD), NOTHING, PROCESS_START));
+  private void failToConclude(long id, int status) {
+    doThrow(new WebApplicationException(status))
+        .when(client)
+        .updateCheckRun(any(), any(), any(), any(), eq(id), any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"422,true", "404,true", "500,false", "429,false"})
+  void oneThatFailsDoesNotKeepTheNextFromBeingConcluded(int status, boolean done) {
+    onHead(ownRun(1), ownRun(2));
+    failToConclude(1, status);
+
+    assertEquals(done, leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART));
+
+    verify(client).updateCheckRun(any(), any(), any(), any(), eq(2L), any());
   }
 
   @Test
-  void aCommitThatIsGoneStopsNothing() {
-    when(client.getAllCheckRuns(any(), any(), any(), any(), any()))
-        .thenThrow(new WebApplicationException(422));
+  void theLastOneFailingIsToldToo() {
+    onHead(ownRun(1), ownRun(2));
+    failToConclude(2, 503);
 
-    assertDoesNotThrow(() -> leftOver.conclude(AUTH, session(HEAD), NOTHING, PROCESS_START));
+    assertFalse(leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"422,true", "502,false"})
+  void aListingThatFailsIsAskedForAgainUnlessGitHubRefusedIt(int status, boolean done) {
+    when(client.getCheckRunsNamed(any(), any(), any(), any(), any(), any()))
+        .thenThrow(new WebApplicationException(status));
+
+    assertEquals(done, leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART));
+  }
+
+  /** The order in which two interrupted reviews of one head are looked at changes nothing. */
+  @Test
+  void aRunOfASessionStillToBeLookedAtIsLeftToIt() {
+    onHead(linkedTo("https://bot.example/session/id-6"));
+
+    assertTrue(
+        leftOver.conclude(
+            AUTH,
+            session(HEAD),
+            NOTHING,
+            new LeftOverCheckRuns.Restart(PROCESS_START, Set.of("id-6"))));
+    assertNothingConcluded();
+
+    leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART);
+    assertEquals("cancelled", concludedAs());
+  }
+
+  /** The start of a check run is GitHub's time, and this host's clock can be behind it. */
+  @Test
+  void theReviewsOwnRunIsLeftOverWhateverTheClocksSay() {
+    onHead(
+        new CheckRun(11, NAME, RUNNING, null, OWN, null, null, "2026-12-22T10:00:40Z", OWN_PAGE));
+
+    leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART);
+
+    assertEquals("cancelled", concludedAs());
   }
 
   private void assertNothingConcluded() {
@@ -138,9 +190,9 @@ class LeftOverCheckRunsTest {
         "CHANGES_REQUESTED, failure"
       })
   void theCheckRunEndsAsTheReviewDid(String verdict, String conclusion) {
-    onHead(run(11, NAME, RUNNING, OWN, BEFORE));
+    onHead(ownRun(11));
 
-    leftOver.conclude(AUTH, session(HEAD), new InterruptedRounds.Posted(verdict), PROCESS_START);
+    leftOver.conclude(AUTH, session(HEAD), new InterruptedRounds.Posted(verdict), RESTART);
 
     var update = ArgumentCaptor.forClass(UpdateCheckRunRequest.class);
     verify(client).updateCheckRun(eq(AUTH), any(), eq("o"), eq("r"), eq(11L), update.capture());
@@ -163,15 +215,15 @@ class LeftOverCheckRunsTest {
         run(7, NAME, RUNNING, OWN, null),
         run(8, NAME, RUNNING, OWN, "not a time"));
 
-    leftOver.conclude(AUTH, session(HEAD), NOTHING, PROCESS_START);
+    leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART);
 
     assertNothingConcluded();
-    verify(client).getAllCheckRuns(eq(AUTH), any(), eq("o"), eq("r"), eq(HEAD));
+    verify(client).getCheckRunsNamed(eq(AUTH), any(), eq("o"), eq("r"), eq(HEAD), eq(NAME));
   }
 
   @Test
   void aReviewThatNeverReadAHeadHasNoCheckRun() {
-    leftOver.conclude(AUTH, session(""), NOTHING, PROCESS_START);
+    leftOver.conclude(AUTH, session(""), NOTHING, RESTART);
 
     verifyNoInteractions(client);
     assertTrue(session("").commitSha().isBlank());

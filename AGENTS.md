@@ -2753,7 +2753,9 @@ that has not started (`PerPrState.rerunUnstarted`), one of a command only for a 
 The orchestrator reaches all of this through `ReviewStandDown`, not through a field of its own: it
 is at Sonar's limit of dependencies. A leftover check run ends as a success only when it links to
 the session whose approval was posted (`LeftOverCheckRuns`): another pull request can have the same
-head. The bounds (24 hours, 20 a start, 2 seconds
+head. One that links to a session still to be looked at is left to it, so the order changes nothing,
+and one GitHub failed to conclude is tried again apart from the re-run. List check runs for this with
+`getCheckRunsNamed`: the plain listing gives only the newest of a name. The bounds (24 hours, 20 a start, 2 seconds
 apart) are constants. The start must stay free of GitHub calls and of the wait for them.
 **A review writes its result to its row before its first post** (`InterruptedRounds.storeResult`),
 and every review settles the interrupted ones before it (`InterruptedRounds.settle`) before
@@ -2761,9 +2763,11 @@ and every review settles the interrupted ones before it (`InterruptedRounds.sett
 bot's own review of that head, submitted while the session ran, or its comments carrying the
 findings' keys, on that head and posted while it ran, make it an earlier round
 (`PRIOR_ROUNDS_QUERY`). A key alone proves nothing: a finding raised again has the key of the thread
-an earlier round opened and closed. A verdict GitHub refused is found by the note its comment opens
-with (`OutdatedOutputHider.isRefusedReview`), in the bot's own comments only. With no verdict, only
-the findings that have a thread are kept. A read that fails there fails the review: going on could approve over
+an earlier round opened and closed. GitHub's times are compared with this host's, so the run is taken
+a minute longer at both ends (`InterruptedRounds.CLOCK_DIFFERENCE`), but never into the review before
+it. A verdict GitHub refused is found by the marker its comment opens with
+(`ReadBackMarkers.REFUSED_REVIEW`), not by its visible text. With no verdict, only the findings that
+have a thread are kept. A read that fails there fails the review: going on could approve over
 threads it does not know of. Keep a new write to the pull request after `storeResult`.
 
 A `ReviewSession` row's `status` (`completed`, `completed_degraded`, `failed`, `superseded`,

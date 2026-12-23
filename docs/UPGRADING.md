@@ -79,7 +79,8 @@ notes in the changelog say what else changed.
   either, so a `/review` it left in progress is run again as an automatic
   review, which the trigger filters can stop. It also stored no result before
   posting: inline comments it had posted without a verdict are not recognised,
-  and the re-run can post them again.
+  and neither is a verdict it had posted as a plain comment, so the re-run can
+  post them again.
 - Migrations: V6 adds the `dashboard_session` and `dashboard_socket_ticket`
   tables, V7 adds the `failurecategory` and `degradedreasons` columns to
   `reviewsession`, and V8 adds its `startedby` column. The columns are empty on

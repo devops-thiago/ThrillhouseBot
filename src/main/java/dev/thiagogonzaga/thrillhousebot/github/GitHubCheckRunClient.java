@@ -166,6 +166,36 @@ public interface GitHubCheckRunClient {
   }
 
   @GET
+  @Path("/repos/{owner}/{repo}/commits/{ref}/check-runs")
+  @Produces(MediaType.APPLICATION_JSON)
+  CheckRunsResponse getNamedCheckRunsOnce(
+      @HeaderParam("Authorization") String auth,
+      @HeaderParam("Accept") String accept,
+      @PathParam("owner") String owner,
+      @PathParam("repo") String repo,
+      @PathParam("ref") String ref,
+      @QueryParam("check_name") String name,
+      @QueryParam("filter") String filter,
+      @QueryParam("per_page") int perPage);
+
+  /**
+   * The check runs called {@code name} on {@code ref}, the newest {@value #CI_PER_PAGE}, earlier
+   * ones of the same name included (#1879). {@link #getCheckRuns} gets only the latest of a name,
+   * which hides the one another pull request or an earlier review of the commit left behind.
+   */
+  default List<CheckRunsResponse.CheckRun> getCheckRunsNamed(
+      String auth, String accept, String owner, String repo, String ref, String name) {
+    var response =
+        GitHubIdempotentRetry.DEFAULT.retrying(
+            "check runs named " + name + " of " + ref + " on " + owner + "/" + repo,
+            auth,
+            credential ->
+                getNamedCheckRunsOnce(
+                    credential, accept, owner, repo, ref, name, "all", CI_PER_PAGE));
+    return response == null ? List.of() : response.checkRuns();
+  }
+
+  @GET
   @Path("/repos/{owner}/{repo}/commits/{ref}/status")
   @Produces(MediaType.APPLICATION_JSON)
   CombinedStatus getCombinedStatusOnce(

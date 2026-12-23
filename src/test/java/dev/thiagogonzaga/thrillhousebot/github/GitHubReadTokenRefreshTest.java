@@ -233,6 +233,26 @@ class GitHubReadTokenRefreshTest {
     assertSame(runs, client.getCheckRuns(DEAD, "json", "o", "r", "sha", 100, 1));
   }
 
+  /** Every run of the name is asked for: GitHub gives only the newest of each by default. */
+  @Test
+  void theCheckRunsOfOneNameAreReadWithTheEarlierOnes() {
+    var client = mock(GitHubCheckRunClient.class);
+    doCallRealMethod()
+        .when(client)
+        .getCheckRunsNamed(
+            anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+    var run =
+        new GitHubCheckRunClient.CheckRunsResponse.CheckRun(1L, "Name", "completed", null, null);
+    when(client.getNamedCheckRunsOnce(DEAD, "json", "o", "r", "sha", "Name", "all", 100))
+        .thenThrow(badCredentials());
+    when(client.getNamedCheckRunsOnce(FRESH, "json", "o", "r", "sha", "Name", "all", 100))
+        .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(run)))
+        .thenReturn(null);
+
+    assertEquals(List.of(run), client.getCheckRunsNamed(DEAD, "json", "o", "r", "sha", "Name"));
+    assertEquals(List.of(), client.getCheckRunsNamed(FRESH, "json", "o", "r", "sha", "Name"));
+  }
+
   @Test
   void aCombinedStatusPageRejectedForItsCredentialIsRepeatedWithAFreshOne() {
     var client = mock(GitHubCheckRunClient.class);
