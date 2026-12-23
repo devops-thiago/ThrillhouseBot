@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -689,6 +690,14 @@ class CommentCommandServiceTest {
       assertTrue(lines.contains("not marked"), lines);
       assertFalse(lines.contains("secret title"), lines);
     }
+    var logger = Logger.getLogger(CommentCommandService.class.getName());
+    try (var log = CapturedLog.of(CommentCommandService.class)) {
+      logger.setLevel(Level.WARNING);
+      service.handle(ctx(CommentCommand.RESOLVE));
+
+      assertEquals(List.of(), log.at(Level.INFO), "nothing is worked out for a line that is off");
+    }
+    verify(reviewThreadService, times(4)).resolve(any(), any());
   }
 
   /** A custom App names itself in each notice the hider finds by its opening. */

@@ -573,13 +573,7 @@ public class CommentCommandService {
       try {
         if (reviewThreadService.resolve(auth, thread.id())) {
           resolved++;
-          log.info(
-              "Resolved thread {} on {} #{} for /resolve; its finding stays open until a review"
-                  + " closes it: finding key {}",
-              thread.id(),
-              repository(ctx),
-              num(ctx),
-              SuggestionFormatter.parseFindingKey(root.body()).orElse("not marked"));
+          logResolved(ctx, thread, root);
         } else {
           failed++;
         }
@@ -593,6 +587,22 @@ public class CommentCommandService {
       }
     }
     return resolveOutcome(resolved, failed, botName());
+  }
+
+  /** Names a thread {@code /resolve} closed by its finding's key, never by the finding's text. */
+  private static void logResolved(
+      CommandContext ctx,
+      ReviewThreadService.ThreadRef thread,
+      GitHubReviewClient.PullRequestComment root) {
+    if (log.isInfoEnabled()) {
+      log.info(
+          "Resolved thread {} on {} #{} for /resolve; its finding stays open until a review"
+              + " closes it: finding key {}",
+          thread.id(),
+          repository(ctx),
+          num(ctx),
+          SuggestionFormatter.parseFindingKey(root.body()).orElse("not marked"));
+    }
   }
 
   private static boolean notPermitted(RuntimeException e) {
