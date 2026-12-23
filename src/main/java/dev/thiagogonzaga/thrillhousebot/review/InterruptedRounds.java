@@ -181,6 +181,12 @@ public class InterruptedRounds {
     return read(auth, session.owner(), session.repo(), session.prNumber());
   }
 
+  /**
+   * Everything the settling is told from. Each of the three calls walks the pages itself, 100
+   * entries at a time: {@link ReviewListing#list} keeps the newest 1000 reviews and adds the bot's
+   * own approvals from before them, and the two comment lists stop at a short page or after 1000
+   * entries.
+   */
   private OnGitHub read(String auth, String owner, String repo, int prNumber) {
     return new OnGitHub(
         reviews.list(auth, owner, repo, prNumber),
