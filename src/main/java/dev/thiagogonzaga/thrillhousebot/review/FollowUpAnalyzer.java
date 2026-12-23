@@ -373,15 +373,21 @@ public class FollowUpAnalyzer {
   /**
    * Position of the round a follow-up compares itself with: {@link #effectivePreviousRoundIndex}'s,
    * else the newest stored round, which raised nothing; {@code 0} when there is neither. A round of
-   * unrecorded findings ({@link UnrecordedFindings}) holds nothing but them.
+   * unrecorded findings ({@link UnrecordedFindings}) holds nothing but them. No list or slot is
+   * absent in a review ({@link #parsePreviousResponses} and the context copy see to that); one that
+   * is reads as there: no round, and a round that raised nothing.
    */
   public static int previousRoundIndex(List<ReviewResponse> priorAiResponses) {
     var effective = effectivePreviousRoundIndex(priorAiResponses);
     if (effective >= 0) {
       return effective;
     }
+    if (priorAiResponses == null) {
+      return 0;
+    }
     for (var i = 0; i < priorAiResponses.size(); i++) {
-      if (priorAiResponses.get(i).unrecordedFindings().isEmpty()) {
+      var response = priorAiResponses.get(i);
+      if (response == null || response.unrecordedFindings().isEmpty()) {
         return i;
       }
     }

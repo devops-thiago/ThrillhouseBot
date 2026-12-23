@@ -1648,6 +1648,8 @@ class FollowUpAnalyzerTest {
     assertEquals(1, FollowUpAnalyzer.previousRoundIndex(List.of(unrecorded, quiet)));
     assertEquals(0, FollowUpAnalyzer.previousRoundIndex(List.of(unrecorded)));
     assertEquals(0, FollowUpAnalyzer.previousRoundIndex(List.of()));
+    assertEquals(0, FollowUpAnalyzer.previousRoundIndex(null));
+    assertEquals(1, FollowUpAnalyzer.previousRoundIndex(Arrays.asList(unrecorded, null)));
   }
 
   @Test
