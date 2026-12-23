@@ -28,10 +28,12 @@
   "overrides": {
     "postcss": "8.5.23",
     "nanoid": "^3.3.17",
-    "postcss-selector-parser": "^7.1.6",
+    "postcss-selector-parser": "^7.2.1",
     "astro-mermaid": {
       "mermaid": "$mermaid"
-    }
+    },
+    "css-select": "7.0.0",
+    "css-what": "8.1.0"
   },
   "devDependencies": {
     "@astrojs/markdown-remark": "^7.2.2",

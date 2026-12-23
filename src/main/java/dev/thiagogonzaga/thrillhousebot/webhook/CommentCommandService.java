@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewContextLoader;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
+import dev.thiagogonzaga.thrillhousebot.review.SuggestionFormatter;
 import dev.thiagogonzaga.thrillhousebot.review.UnitTestGenerator;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -75,8 +76,10 @@ public class CommentCommandService {
   private static final String ACCEPT = "application/vnd.github+json";
 
   /** Posted when a review-generating command lands on a paused PR. */
-  static final String PAUSED_NOTICE =
-      "⏸️ ThrillhouseBot is paused on this PR. Comment `/resume` to re-enable reviews.";
+  static String pausedNotice(String botName) {
+    return OutdatedOutputHider.pauseOpening(botName)
+        + "paused on this PR. Comment `/resume` to re-enable reviews.";
+  }
 
   /** Posted when {@code /review} lands on a closed or merged PR (#1458). */
   static final String CLOSED_NOTICE =
@@ -104,9 +107,11 @@ public class CommentCommandService {
    * only regenerates a summary that is missing, so the way to get a fresh one is to delete the
    * existing comment first.
    */
-  static final String SUMMARY_ALREADY_PRESENT =
-      "📋 A ThrillhouseBot summary is already on this PR, so `/summary` did nothing. "
-          + "Delete that summary comment and comment `/summary` again to regenerate it.";
+  static String summaryAlreadyPresent(String botName) {
+    return OutdatedOutputHider.summaryPresentOpening(botName)
+        + ", so `/summary` did nothing. Delete that summary comment and comment `/summary` again to"
+        + " regenerate it.";
+  }
 
   private static final String HELP_BODY_TEMPLATE =
       """
@@ -245,7 +250,7 @@ public class CommentCommandService {
 
   /** Posts the paused notice asynchronously — used when a {@code /review} lands on a paused PR. */
   public void notifyPaused(CommandContext ctx) {
-    postNotice(ctx, PAUSED_NOTICE, "paused");
+    postNotice(ctx, pausedNotice(botName()), "paused");
   }
 
   /**
@@ -309,7 +314,7 @@ public class CommentCommandService {
 
   static String helpText(BrandChrome chrome, BotIdentity identity) {
     var effectiveIdentity = identity != null ? identity : BotIdentity.from(null);
-    var safeName = MarkdownSafe.inline(BrandChrome.displayName(effectiveIdentity));
+    var safeName = BrandChrome.proseName(effectiveIdentity);
     var safeMention = MarkdownSafe.inlineCode(effectiveIdentity.primaryMention());
     var sb =
         new StringBuilder(chrome.botHeading(2, effectiveIdentity, "commands"))
@@ -330,7 +335,7 @@ public class CommentCommandService {
       return;
     }
     if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
-      postComment(auth, ctx, PAUSED_NOTICE);
+      postComment(auth, ctx, pausedNotice(botName()));
       return;
     }
     if (contextLoader.botSummaryCommentExists(auth, ctx.owner(), ctx.repo(), ctx.prNumber())) {
@@ -339,7 +344,7 @@ public class CommentCommandService {
           ctx.owner(),
           ctx.repo(),
           num(ctx));
-      postComment(auth, ctx, SUMMARY_ALREADY_PRESENT);
+      postComment(auth, ctx, summaryAlreadyPresent(botName()));
       return;
     }
     log.info(
@@ -349,20 +354,15 @@ public class CommentCommandService {
         num(ctx),
         ctx.login());
     reviewDispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            ctx.owner(),
-            ctx.repo(),
-            ctx.prNumber(),
-            "",
-            "(manual summary)",
-            "",
-            "",
-            ctx.defaultBranch(),
-            ctx.installationId(),
-            ctx.repositoryId(),
-            true,
-            "",
-            true));
+        ReviewOrchestrator.ReviewRequest.builder(ctx.owner(), ctx.repo(), ctx.prNumber())
+            .prTitle("(manual summary)")
+            .prDescription("")
+            .defaultBranch(ctx.defaultBranch())
+            .installationId(ctx.installationId())
+            .repositoryId(ctx.repositoryId())
+            .manualTrigger(true)
+            .forceSummary(true)
+            .build());
   }
 
   private void handleDescribe(CommandContext ctx, String auth) {
@@ -371,7 +371,7 @@ public class CommentCommandService {
       return;
     }
     if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
-      postComment(auth, ctx, PAUSED_NOTICE);
+      postComment(auth, ctx, pausedNotice(botName()));
       return;
     }
     log.info(
@@ -397,7 +397,7 @@ public class CommentCommandService {
       return;
     }
     if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
-      postComment(auth, ctx, PAUSED_NOTICE);
+      postComment(auth, ctx, pausedNotice(botName()));
       return;
     }
     log.info(
@@ -427,7 +427,7 @@ public class CommentCommandService {
       return;
     }
     if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
-      postComment(auth, ctx, PAUSED_NOTICE);
+      postComment(auth, ctx, pausedNotice(botName()));
       return;
     }
     log.info(
@@ -451,7 +451,7 @@ public class CommentCommandService {
       return;
     }
     if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
-      postComment(auth, ctx, PAUSED_NOTICE);
+      postComment(auth, ctx, pausedNotice(botName()));
       return;
     }
     log.info(
@@ -476,7 +476,7 @@ public class CommentCommandService {
       return;
     }
     if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
-      postComment(auth, ctx, PAUSED_NOTICE);
+      postComment(auth, ctx, pausedNotice(botName()));
       return;
     }
     log.info(
@@ -498,26 +498,34 @@ public class CommentCommandService {
   }
 
   /** Posted when {@code /fix} is used as a PR-level comment instead of on a finding thread. */
-  static final String FIX_USAGE =
-      "🔧 `/fix` works on a specific finding: reply `/fix` directly on a ThrillhouseBot finding"
-          + " thread (an inline review comment) and ThrillhouseBot will draft the change on a bot"
-          + " branch and open a PR targeting this PR's branch.";
+  static String fixUsage(String botName) {
+    return "🔧 `/fix` works on a specific finding: reply `/fix` directly on "
+        + BrandChrome.withArticle(botName)
+        + " finding thread (an inline review comment) and "
+        + botName
+        + " will draft the change on a bot branch and open a PR targeting this PR's branch.";
+  }
 
   /**
    * A {@code /fix} typed as a PR-level comment cannot name a finding, so it gets a usage pointer
-   * instead of a fix. The review-thread form is routed directly to {@code FixService} by the
-   * webhook entry and never reaches here.
+   * instead of a fix; a paused pull request gets the paused notice instead, as for the other
+   * commands. The review-thread form is routed directly to {@code FixService} by the webhook entry
+   * and never reaches here.
    */
   private void handleFix(CommandContext ctx, String auth) {
     if (!authorized(ctx)) {
       log.info("Ignoring unauthorized /fix from @{} on PR #{}", ctx.login(), num(ctx));
       return;
     }
+    if (prPauseService.isPaused(ctx.scope(), ctx.owner(), ctx.repo(), ctx.prNumber())) {
+      postComment(auth, ctx, pausedNotice(botName()));
+      return;
+    }
     if (!config.review().fix().enabled()) {
       declineAsDisabled(ctx, auth, "/fix", "fix.enabled");
       return;
     }
-    postComment(auth, ctx, FIX_USAGE);
+    postComment(auth, ctx, fixUsage(botName()));
   }
 
   private void handleResolve(CommandContext ctx, String auth) {
@@ -525,9 +533,9 @@ public class CommentCommandService {
       log.info("Ignoring unauthorized /resolve from @{} on PR #{}", ctx.login(), num(ctx));
       return;
     }
-    var botRootCommentIds = botRootCommentIds(auth, ctx);
-    if (botRootCommentIds.isEmpty()) {
-      postComment(auth, ctx, OutdatedOutputHider.NOTHING_TO_RESOLVE_NOTICE);
+    var botRoots = botRootComments(auth, ctx);
+    if (botRoots.isEmpty()) {
+      postComment(auth, ctx, OutdatedOutputHider.nothingToResolveNotice(botName()));
       return;
     }
     Map<Long, ReviewThreadService.ThreadRef> threads;
@@ -542,25 +550,30 @@ public class CommentCommandService {
           notPermitted(e) ? RESOLVE_NOT_PERMITTED_NOTICE : RESOLVE_LISTING_FAILED_NOTICE);
       return;
     }
-    postComment(auth, ctx, resolveThreads(ctx, auth, botRootCommentIds, threads));
+    postComment(auth, ctx, resolveThreads(ctx, auth, botRoots, threads));
   }
 
-  /** Resolves each open bot thread and returns the reply for what happened to them. */
+  /**
+   * Resolves each open bot thread and returns the reply for what happened to them. This closes no
+   * finding: the command names none and gives no reason, and the code may still hold every defect,
+   * so each finding's stored row stays open and the next review counts and checks it (#1437).
+   */
   private String resolveThreads(
       CommandContext ctx,
       String auth,
-      List<Long> botRootCommentIds,
+      List<GitHubReviewClient.PullRequestComment> botRoots,
       Map<Long, ReviewThreadService.ThreadRef> threads) {
     var resolved = 0;
     var failed = 0;
-    for (long rootCommentId : botRootCommentIds) {
-      var thread = threads.get(rootCommentId);
+    for (var root : botRoots) {
+      var thread = threads.get(root.id());
       if (thread == null || thread.resolved()) {
         continue;
       }
       try {
         if (reviewThreadService.resolve(auth, thread.id())) {
           resolved++;
+          logResolved(ctx, thread, root);
         } else {
           failed++;
         }
@@ -568,12 +581,28 @@ public class CommentCommandService {
         log.warn(
             "Failed to resolve thread {} on {} #{}", thread.id(), repository(ctx), num(ctx), e);
         if (notPermitted(e)) {
-          return resolveRefused(resolved);
+          return resolveRefused(resolved, botName());
         }
         failed++;
       }
     }
-    return resolveOutcome(resolved, failed);
+    return resolveOutcome(resolved, failed, botName());
+  }
+
+  /** Names a thread {@code /resolve} closed by its finding's key, never by the finding's text. */
+  private static void logResolved(
+      CommandContext ctx,
+      ReviewThreadService.ThreadRef thread,
+      GitHubReviewClient.PullRequestComment root) {
+    if (log.isInfoEnabled()) {
+      log.info(
+          "Resolved thread {} on {} #{} for /resolve; its finding stays open until a review"
+              + " closes it: finding key {}",
+          thread.id(),
+          repository(ctx),
+          num(ctx),
+          SuggestionFormatter.parseFindingKey(root.body()).orElse("not marked"));
+    }
   }
 
   private static boolean notPermitted(RuntimeException e) {
@@ -585,12 +614,12 @@ public class CommentCommandService {
    * notice alone when nothing was resolved, and otherwise the threads resolved before the refusal
    * as well, so the reply never says they all stay open when some were closed.
    */
-  private static String resolveRefused(int resolved) {
+  private static String resolveRefused(int resolved, String botName) {
     return resolved == 0
         ? RESOLVE_NOT_PERMITTED_NOTICE
         : OutdatedOutputHider.RESOLVED_OPENING
             + resolved
-            + OutdatedOutputHider.FINDING_THREADS
+            + OutdatedOutputHider.findingThreads(botName)
             + ". ⚠️ GitHub then refused to let this App resolve"
             + " review threads, so the rest stay open."
             + RESOLVE_GRANT_HINT;
@@ -600,27 +629,27 @@ public class CommentCommandService {
    * What {@code /resolve} answers: the threads it resolved, and the ones it tried and GitHub left
    * open, so a run where every attempt failed never reads as nothing to resolve (#1471).
    */
-  private static String resolveOutcome(int resolved, int failed) {
+  private static String resolveOutcome(int resolved, int failed, String botName) {
     if (failed == 0) {
       return resolved > 0
           ? OutdatedOutputHider.RESOLVED_OPENING
               + resolved
-              + OutdatedOutputHider.FINDING_THREADS
+              + OutdatedOutputHider.findingThreads(botName)
               + "."
-          : OutdatedOutputHider.NOTHING_TO_RESOLVE_NOTICE;
+          : OutdatedOutputHider.nothingToResolveNotice(botName);
     }
     var leftOpen = " could not be resolved and stay(s) open; the bot's log has GitHub's reason.";
     return resolved > 0
         ? OutdatedOutputHider.RESOLVED_OPENING
             + resolved
-            + OutdatedOutputHider.FINDING_THREADS
+            + OutdatedOutputHider.findingThreads(botName)
             + ". ⚠️ "
             + failed
             + " more"
             + leftOpen
         : OutdatedOutputHider.LEFT_OPEN_OPENING
             + failed
-            + OutdatedOutputHider.FINDING_THREADS
+            + OutdatedOutputHider.findingThreads(botName)
             + leftOpen;
   }
 
@@ -636,7 +665,7 @@ public class CommentCommandService {
     postComment(
         auth,
         ctx,
-        OutdatedOutputHider.PAUSE_OPENING
+        OutdatedOutputHider.pauseOpening(botName())
             + "now paused on this PR — automatic and manual reviews are silenced. "
             + "Comment `/resume` to re-enable.");
   }
@@ -695,8 +724,9 @@ public class CommentCommandService {
         auth,
         ctx,
         wasPaused
-            ? OutdatedOutputHider.RESUMED_NOTICE + " Comment `/review` to run a review now."
-            : OutdatedOutputHider.NOT_PAUSED_NOTICE);
+            ? OutdatedOutputHider.resumedNotice(botName())
+                + " Comment `/review` to run a review now."
+            : OutdatedOutputHider.notPausedNotice(botName()));
   }
 
   /**
@@ -719,10 +749,12 @@ public class CommentCommandService {
   }
 
   /**
-   * Root-comment ids of the bot's own inline finding comments (thread roots carry no reply id).
-   * Walks every page so a PR with many comments does not leave later-page bot threads unresolved.
+   * The bot's own inline finding comments, each the root of its thread (a root carries no reply
+   * id). Walks every page so a PR with many comments does not leave later-page bot threads
+   * unresolved.
    */
-  private List<Long> botRootCommentIds(String auth, CommandContext ctx) {
+  private List<GitHubReviewClient.PullRequestComment> botRootComments(
+      String auth, CommandContext ctx) {
     return reviewClient
         .listPullRequestComments(auth, ACCEPT, ctx.owner(), ctx.repo(), ctx.prNumber())
         .stream()
@@ -731,7 +763,6 @@ public class CommentCommandService {
                 c.inReplyToId() == null
                     && c.user() != null
                     && triggerDetector.isBotComment(c.user().login()))
-        .map(GitHubReviewClient.PullRequestComment::id)
         .toList();
   }
 
@@ -749,8 +780,9 @@ public class CommentCommandService {
         ctx,
         OutdatedOutputHider.DISABLED_OPENING
             + command
-            + "` is disabled on this ThrillhouseBot deployment. An administrator can turn it back"
-            + " on with `thrillhousebot.review."
+            + "` is disabled on this "
+            + botName()
+            + " deployment. An administrator can turn it back on with `thrillhousebot.review."
             + configKey
             + "=true`.");
   }
@@ -761,13 +793,18 @@ public class CommentCommandService {
    * and when every batch call failed — so the notice names both rather than assert a verdict the
    * caller cannot support.
    */
-  private static String noOutputNotice(String command) {
-    return OutdatedOutputHider.NO_OUTPUT_OPENING
+  private String noOutputNotice(String command) {
+    return OutdatedOutputHider.noOutputOpening(botName())
         + command
         + "` output to post for this PR — it found nothing to suggest, or the generation did not"
         + " complete. Re-run `"
         + command
         + "` to try again.";
+  }
+
+  /** The bot's name as the replies write it. */
+  private String botName() {
+    return BrandChrome.proseName(botIdentity);
   }
 
   private boolean authorized(CommandContext ctx) {

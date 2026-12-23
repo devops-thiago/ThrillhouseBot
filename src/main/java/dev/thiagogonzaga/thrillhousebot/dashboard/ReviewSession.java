@@ -18,6 +18,9 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubUrls;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
+import dev.thiagogonzaga.thrillhousebot.review.ReviewTerminalOutcome;
 import io.quarkus.hibernate.orm.panache.PanacheEntity;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.persistence.Column;
@@ -26,7 +29,10 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Entity
 @Table(
@@ -42,8 +48,12 @@ import java.util.UUID;
 public class ReviewSession extends PanacheEntity {
 
   public static final String STATUS_IN_PROGRESS = "in_progress";
-  public static final String STATUS_COMPLETED = "completed";
-  public static final String STATUS_FAILED = "failed";
+  public static final String STATUS_COMPLETED = ReviewTerminalOutcome.COMPLETED.wireName();
+  public static final String STATUS_COMPLETED_DEGRADED =
+      ReviewTerminalOutcome.COMPLETED_DEGRADED.wireName();
+  public static final String STATUS_FAILED = ReviewTerminalOutcome.FAILED.wireName();
+  public static final String STATUS_SUPERSEDED = ReviewTerminalOutcome.SUPERSEDED.wireName();
+  public static final String STATUS_SKIPPED = ReviewTerminalOutcome.SKIPPED.wireName();
 
   /** Unguessable identifier for links posted publicly on GitHub — never the sequential id. */
   @Column(name = "public_id", unique = true, updatable = false, length = 36)
@@ -103,8 +113,18 @@ public class ReviewSession extends PanacheEntity {
   int mediumFindings;
   int lowFindings;
 
-  String status; // STATUS_IN_PROGRESS, STATUS_COMPLETED, STATUS_FAILED
-  String errorMessage; // sanitized; set by the final failure only, null once completed
+  String status; // in_progress, completed, completed_degraded, failed, superseded, skipped
+  String errorMessage; // sanitized; set by the final failure/stand-down, null once completed
+
+  /** {@link ReviewStart#wireName()} of what started the review; null on rows from before V8. */
+  @Column(name = "startedby", length = 16)
+  String startedBy;
+
+  @Column(name = "failurecategory", length = 64)
+  String failureCategory;
+
+  @Column(name = "degradedreasons", length = 255)
+  String degradedReasonsRaw;
 
   @Column(columnDefinition = "TEXT")
   String aiResponseJson; // serialized ReviewResponse from the model
@@ -215,6 +235,36 @@ public class ReviewSession extends PanacheEntity {
     return errorMessage;
   }
 
+  public String getFailureCategory() {
+    return failureCategory;
+  }
+
+  /**
+   * What started the review ({@link ReviewStart}): {@code event}, {@code command} or {@code
+   * restart}; {@code null} on a session from before this was recorded (#1879).
+   */
+  public String getStartedBy() {
+    return startedBy;
+  }
+
+  public void setStartedBy(ReviewStart start) {
+    this.startedBy = start.wireName();
+  }
+
+  /**
+   * Stable degradation reasons recorded for this session (#1372), parsed from the persisted
+   * comma-separated column into an unmodifiable list.
+   */
+  public List<String> getDegradedReasons() {
+    if (degradedReasonsRaw == null || degradedReasonsRaw.isBlank()) {
+      return List.of();
+    }
+    return Arrays.stream(degradedReasonsRaw.split(","))
+        .map(String::strip)
+        .filter(s -> !s.isEmpty())
+        .toList();
+  }
+
   @JsonIgnore
   public String getAiResponseJson() {
     return aiResponseJson;
@@ -299,6 +349,25 @@ public class ReviewSession extends PanacheEntity {
 
   public void setErrorMessage(String errorMessage) {
     this.errorMessage = errorMessage;
+  }
+
+  public void setFailureCategory(String failureCategory) {
+    this.failureCategory = failureCategory;
+  }
+
+  /** Sets {@link #failureCategory} from its canonical enum value, or clears it when null. */
+  public void setFailureCategory(FailureCategory category) {
+    this.failureCategory = category == null ? null : category.wireName();
+  }
+
+  /** Stores canonical {@link DegradationReason} wire names, or clears the column when empty. */
+  public void setDegradedReasons(List<DegradationReason> reasons) {
+    if (reasons == null || reasons.isEmpty()) {
+      this.degradedReasonsRaw = null;
+      return;
+    }
+    this.degradedReasonsRaw =
+        reasons.stream().map(DegradationReason::wireName).collect(Collectors.joining(","));
   }
 
   public void setAiResponseJson(String aiResponseJson) {

@@ -29,10 +29,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -44,6 +42,8 @@ import java.util.logging.Level;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.OngoingStubbing;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 
 class ReviewListingTest {
 
@@ -63,30 +63,40 @@ class ReviewListingTest {
             LongStream.range(0, ReviewListing.MAX_LISTED_REVIEWS)
                 .mapToObj(
                     i ->
-                        new ReviewResponse(
-                            1_000 + i, "", "COMMENTED", "sha9", new ReviewResponse.User("someone")))
+                        ReviewResponse.builder(1_000 + i)
+                            .body("")
+                            .state("COMMENTED")
+                            .commitId("sha9")
+                            .user(new ReviewResponse.User("someone"))
+                            .build())
                 .toList());
     when(reviewClient.listReviews("auth", ACCEPT, "o", "r", 1)).thenReturn(reviews);
     return reviews;
   }
 
-  private void approvalsBy(String login, String nodes) throws JsonProcessingException {
+  private void approvalsBy(String login, String nodes) throws JacksonException {
     ownReviewsBy(login, nodes, "");
   }
 
   private void ownReviewsBy(String login, String approved, String dismissed)
-      throws JsonProcessingException {
+      throws JacksonException {
     ownReviewsBy(login, approved, dismissed, "");
   }
 
-  private static JsonNode json(String text) throws JsonProcessingException {
-    return new ObjectMapper().readTree(text);
+  private static JsonNode json(String text) throws JacksonException {
+    return TestMappers.strict().readTree(text);
   }
 
   @Test
   void listingBelowTheLimitIsReturnedAsReadWithoutASecondCall() {
     var reviews =
-        List.of(new ReviewResponse(1L, "", "APPROVED", "sha1", new ReviewResponse.User(BOT)));
+        List.of(
+            ReviewResponse.builder(1L)
+                .body("")
+                .state("APPROVED")
+                .commitId("sha1")
+                .user(new ReviewResponse.User(BOT))
+                .build());
     when(reviewClient.listReviews("auth", ACCEPT, "o", "r", 1)).thenReturn(reviews);
 
     assertSame(reviews, listing.list("auth", "o", "r", 1));
@@ -173,8 +183,7 @@ class ReviewListingTest {
       "{\"fullDatabaseId\":\"50\",\"commit\":{\"oid\":\"sha5\"}}";
 
   /** The first answer for {@code login}: one approval, one dismissed review, and a page before. */
-  private void firstPageOfManyDismissedBy(String login, String pageInfo)
-      throws JsonProcessingException {
+  private void firstPageOfManyDismissedBy(String login, String pageInfo) throws JacksonException {
     when(graphQLClient.execute(
             eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
         .thenReturn(
@@ -482,7 +491,7 @@ class ReviewListingTest {
 
   /** The answer for {@code login} with each of the three lists it is asked for. */
   private void ownReviewsBy(String login, String approved, String dismissed, String pending)
-      throws JsonProcessingException {
+      throws JacksonException {
     when(graphQLClient.execute(
             eq("auth"), argThat(request -> login.equals(request.variables().get("author")))))
         .thenReturn(
@@ -543,7 +552,12 @@ class ReviewListingTest {
     var listed = fullListing();
     listed.set(
         listed.size() - 1,
-        new ReviewResponse(5_000L, "", "PENDING", "sha1", new ReviewResponse.User(BOT)));
+        ReviewResponse.builder(5_000L)
+            .body("")
+            .state("PENDING")
+            .commitId("sha1")
+            .user(new ReviewResponse.User(BOT))
+            .build());
     ownReviewsBy(BOT, "", "", nodeWithBothIds(5_000L, "sha1"));
     approvalsBy(OTHER_BOT, "");
 
@@ -615,7 +629,12 @@ class ReviewListingTest {
     var listed = fullListing();
     listed.set(
         listed.size() - 1,
-        new ReviewResponse(5_000L, "", "APPROVED", "sha1", new ReviewResponse.User(BOT)));
+        ReviewResponse.builder(5_000L)
+            .body("")
+            .state("APPROVED")
+            .commitId("sha1")
+            .user(new ReviewResponse.User(BOT))
+            .build());
     approvalsBy(
         BOT, "{\"fullDatabaseId\":\"5000\",\"commit\":{\"oid\":\"sha1\"}},{\"commit\":null}");
     approvalsBy(OTHER_BOT, "");

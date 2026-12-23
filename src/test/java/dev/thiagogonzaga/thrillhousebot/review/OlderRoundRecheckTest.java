@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Older rounds' open findings are put back to the model each round (#1316), and its answer can
@@ -46,7 +47,7 @@ import org.junit.jupiter.api.Test;
  */
 class OlderRoundRecheckTest {
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -59,8 +60,7 @@ class OlderRoundRecheckTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private static final Map<String, String> PATCHES =
       Map.of(
@@ -86,31 +86,38 @@ class OlderRoundRecheckTest {
 
   /** The finding of {@code 6645243e}: on the code, fixed in the document. */
   private static final ReviewResponse.Finding DOCS_MISMATCH =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          CODE,
-          41,
-          "DATABASE.md lists 4 credit_transactions.type values but code writes 'reversal'",
-          "The schema reference documents purchase, usage, refund and bonus only.",
-          "        + \" VALUES (:u, :c, 'reversal', :d)\";",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file(CODE)
+          .line(41)
+          .title("DATABASE.md lists 4 credit_transactions.type values but code writes 'reversal'")
+          .description("The schema reference documents purchase, usage, refund and bonus only.")
+          .suggestionOld("        + \" VALUES (:u, :c, 'reversal', :d)\";")
+          .build();
 
   /** The item of {@code 16d6e397}: low confidence, so listed under "Things to double-check". */
   private static final ReviewResponse.Finding DOUBLE_CHECK =
-      new ReviewResponse.Finding(
-          "medium",
-          "low",
-          OTHER,
-          141,
-          "Reversal may run twice when the audit call fails",
-          "A retry after a failed audit write reverses the credits again.",
-          "",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(OTHER)
+          .line(141)
+          .title("Reversal may run twice when the audit call fails")
+          .description("A retry after a failed audit write reverses the credits again.")
+          .suggestionOld("")
+          .build();
 
   private static ReviewResponse.Finding raised(int line, String title) {
-    return new ReviewResponse.Finding(
-        "high", "high", OTHER, line, title, title + ".", "audit.log(userId, credits);", null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file(OTHER)
+        .line(line)
+        .title(title)
+        .description(title + ".")
+        .suggestionOld("audit.log(userId, credits);")
+        .build();
   }
 
   private final VerdictBuilder builder =
@@ -134,17 +141,16 @@ class OlderRoundRecheckTest {
         var finding = round.findings().get(i);
         if (Finding.fromAiResponse(finding).postsInline()) {
           comments.add(
-              new GitHubReviewClient.PullRequestComment(
-                  1000L + comments.size(),
-                  null,
-                  finding.file(),
-                  "**"
-                      + finding.title()
-                      + "**\n\n"
-                      + SuggestionFormatter.findingMarker(
-                          i + 1, finding.file(), finding.line(), finding.title()),
-                  BOT_USER,
-                  null));
+              GitHubReviewClient.PullRequestComment.builder(1000L + comments.size())
+                  .path(finding.file())
+                  .body(
+                      "**"
+                          + finding.title()
+                          + "**\n\n"
+                          + SuggestionFormatter.findingMarker(
+                              i + 1, finding.file(), finding.line(), finding.title()))
+                  .user(BOT_USER)
+                  .build());
         }
       }
     }
@@ -157,34 +163,29 @@ class OlderRoundRecheckTest {
       List<GitHubCommentClient.IssueComment> conversation) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var files = new ArrayList<FileDiff>();
-    PATCHES.forEach((path, patch) -> files.add(new FileDiff(path, "modified", 1, 0, 1, patch)));
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            true,
-            jsons.get(0),
-            threads(priorRounds),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
+    PATCHES.forEach(
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch(patch)
+                    .build()));
+    return ReviewContextLoader.ReviewContext.builder(
             files,
             () ->
                 new DiffLineResolver(
-                    PATCHES, PATCHES.keySet(), DiffLineResolver.HeadFiles.NONE, changes),
-            null,
-            conversation,
-            List.of())
+                    PATCHES, PATCHES.keySet(), DiffLineResolver.HeadFiles.NONE, changes))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads(priorRounds))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(conversation)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -204,7 +205,7 @@ class OlderRoundRecheckTest {
           new ReviewResponse.PreviousFindingStatus(
               i + 1, resolves.test(finding) ? "resolved" : "unresolved", "note", keyOf(finding)));
     }
-    var raw = new ReviewResponse(raised, statuses, null);
+    var raw = ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -230,7 +231,7 @@ class OlderRoundRecheckTest {
    */
   @Test
   void aDocsFindingFixedInTheDocumentIsAskedAgainAndClosed() {
-    var round1 = new ReviewResponse(List.of(DOCS_MISMATCH), List.of(), null);
+    var round1 = ReviewResponse.builder().findings(List.of(DOCS_MISMATCH)).build();
     var nothingChanged = changedOnly(Set.of());
     var r2 =
         replay(
@@ -260,7 +261,7 @@ class OlderRoundRecheckTest {
   /** With its file and the document unchanged, nothing could bear out a resolved: it is held. */
   @Test
   void aDocsFindingWithNothingItNamesChangedIsHeldWithoutAsking() {
-    var round1 = new ReviewResponse(List.of(DOCS_MISMATCH), List.of(), null);
+    var round1 = ReviewResponse.builder().findings(List.of(DOCS_MISMATCH)).build();
     var r2 =
         replay(
             List.of(round1),
@@ -291,7 +292,7 @@ class OlderRoundRecheckTest {
    */
   @Test
   void aRoundOneDoubleCheckItemGetsAStatusEveryRoundAndADirectiveClosesIt() {
-    var round1 = new ReviewResponse(List.of(DOUBLE_CHECK), List.of(), null);
+    var round1 = ReviewResponse.builder().findings(List.of(DOUBLE_CHECK)).build();
     var unknown = DiffLineResolver.RoundChanges.NONE;
     var priors = new ArrayList<ReviewResponse>(List.of(round1));
     for (var line = 142; line <= 144; line++) {

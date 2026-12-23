@@ -149,6 +149,27 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
     assertEquals(
         java.util.List.of(startedAt(second), startedAt(first)),
         persistence.findAllPriorStartTimes(TestScopes.scope("owner/repo"), 3, current.id));
+    assertEquals(
+        java.util.List.of(second.id, first.id),
+        persistence.findAllPriorIds(TestScopes.scope("owner/repo"), 3, current.id));
+  }
+
+  @Test
+  void completedDegradedRoundsStayInPriorHistoryWhileSupersededAndSkippedStayOut()
+      throws Exception {
+    persistSessionWith(
+        "owner/repo", 9, ReviewSession.STATUS_COMPLETED_DEGRADED, "{\"v\":10}", "sha-deg");
+    persistSessionWith("owner/repo", 9, ReviewSession.STATUS_SUPERSEDED, "{\"v\":11}", "sha-sup");
+    persistSessionWith("owner/repo", 9, ReviewSession.STATUS_SKIPPED, "{\"v\":12}", "sha-skip");
+    var current =
+        persistSessionWith("owner/repo", 9, ReviewSession.STATUS_IN_PROGRESS, null, "sha-now");
+
+    assertEquals(
+        Optional.of("{\"v\":10}"),
+        persistence.findPreviousAiResponseJson(TestScopes.scope("owner/repo"), 9, current.id));
+    assertEquals(
+        java.util.List.of("{\"v\":10}"),
+        persistence.findAllPriorAiResponseJsons(TestScopes.scope("owner/repo"), 9, current.id));
   }
 
   /** The start time as the database holds it, which may be coarser than the one set. */

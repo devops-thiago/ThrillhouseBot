@@ -21,8 +21,9 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -87,7 +88,7 @@ class PrImprovementServiceTest {
 
   private final ReviewDiffFormatter diffFormatter = new ReviewDiffFormatter(List.of(), 5000);
   private final SuggestionFormatter suggestionFormatter = new SuggestionFormatter();
-  private final ImprovementParser parser = new ImprovementParser(new ObjectMapper());
+  private final ImprovementParser parser = new ImprovementParser(TestMappers.strict());
 
   private PrImprovementService service;
 
@@ -110,6 +111,18 @@ class PrImprovementServiceTest {
   }
 
   private PrImprovementService serviceWith(ReviewDiffFormatter formatter) {
+    return serviceWith(formatter, BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private static String defaultBotName() {
+    return BrandChrome.displayName(BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private static String nothingToImproveForDefaultBot() {
+    return PrImprovementService.nothingToImprove(defaultBotName());
+  }
+
+  private PrImprovementService serviceWith(ReviewDiffFormatter formatter, BotIdentity identity) {
     return new PrImprovementService(
         prClient,
         reviewClient,
@@ -123,7 +136,8 @@ class PrImprovementServiceTest {
         new DiffBudgetPlanner(formatter, new TokenCounter(), config, activeModel),
         activeModel,
         config,
-        mock(ReviewTokenLedger.class));
+        mock(ReviewTokenLedger.class),
+        identity);
   }
 
   private PrImprovementService.ImproveTask task() {
@@ -132,17 +146,33 @@ class PrImprovementServiceTest {
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref(HEAD_SHA), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref(HEAD_SHA))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", 4, 0, 4, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(4)
+        .changes(4)
+        .patch(PATCH)
+        .build();
   }
 
   private static FileDiff indentedFoo() {
-    return new FileDiff("src/Foo.java", "modified", 2, 0, 2, INDENTED_PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(2)
+        .changes(2)
+        .patch(INDENTED_PATCH)
+        .build();
   }
 
   private void assistantReturns(String json) {
@@ -192,6 +222,39 @@ class PrImprovementServiceTest {
     var summary = postedSummary();
     assertTrue(summary.contains("**1** committable improvement(s)"), summary);
     assertFalse(summary.contains("partial coverage"), summary);
+  }
+
+  @Test
+  void theSummaryHeadingAndFooterNameACustomBot() {
+    var branding = mock(ThrillhouseConfig.BrandingConfig.class);
+    when(reviewConfig.branding()).thenReturn(branding);
+    when(branding.iconEnabled()).thenReturn(false);
+    when(branding.siteLinksEnabled()).thenReturn(false);
+    prWithFiles(foo());
+    assistantReturns(
+        """
+        {"improvements":[{"file":"src/Foo.java","line":1,
+        "title":"Close the stream","category":"error-handling",
+        "rationale":"The stream leaks.",
+        "suggestion_old":"var in = Files.newInputStream(path);",
+        "suggestion_new":"try (var in = Files.newInputStream(path)) {"}]}
+        """);
+
+    serviceWith(diffFormatter, BotIdentity.of("acme-bot[bot]")).handle(task(), AUTH);
+
+    assertEquals(
+        """
+        ## 🤖 Acme-bot — suggested improvements
+
+        Proposed **1** committable improvement(s) inline on the changed lines.
+
+
+        ---
+        *Nothing was committed — review each suggestion and commit the ones you want. \
+        Re-run with `/improve`.*
+
+        <sub><b>Acme-bot</b></sub>""",
+        postedSummary());
   }
 
   @Test
@@ -267,13 +330,23 @@ class PrImprovementServiceTest {
   }
 
   @Test
+  void theNothingToImproveNoticeNamesACustomBot() {
+    prWithFiles(foo());
+    assistantReturns("{\"improvements\":[]}");
+
+    serviceWith(diffFormatter, BotIdentity.of("acme-bot[bot]")).handle(task(), AUTH);
+
+    assertEquals(PrImprovementService.nothingToImprove("Acme-bot"), postedSummary());
+  }
+
+  @Test
   void postsTheNothingToImproveNoticeWhenTheModelFoundNothing() {
     prWithFiles(foo());
     assistantReturns("{\"improvements\":[]}");
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.NOTHING_TO_IMPROVE, postedSummary());
+    assertEquals(nothingToImproveForDefaultBot(), postedSummary());
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
   }
@@ -284,7 +357,7 @@ class PrImprovementServiceTest {
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.NO_CHANGES, postedSummary());
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
     verifyNoInteractions(improveAssistant);
   }
 
@@ -295,7 +368,7 @@ class PrImprovementServiceTest {
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.GENERATION_FAILED, postedSummary());
+    assertEquals(PrImprovementService.generationFailed(defaultBotName()), postedSummary());
   }
 
   @Test
@@ -306,7 +379,7 @@ class PrImprovementServiceTest {
 
     service.handle(task(), AUTH);
 
-    assertEquals(PrImprovementService.GENERATION_FAILED, postedSummary());
+    assertEquals(PrImprovementService.generationFailed(defaultBotName()), postedSummary());
   }
 
   @Test
@@ -352,7 +425,8 @@ class PrImprovementServiceTest {
     assertTrue(summary.contains("posted no improvements"), summary);
     assertTrue(summary.contains("per-run comment cap was reached"), summary);
     assertTrue(summary.contains("**1**"), summary);
-    assertNotEquals(PrImprovementService.NOTHING_TO_IMPROVE, summary);
+    assertNotEquals(nothingToImproveForDefaultBot(), summary);
+    assertTrue(summary.contains("ThrillhouseBot posted no improvements"), summary);
   }
 
   @Test
@@ -422,7 +496,13 @@ class PrImprovementServiceTest {
     // An inline comment needs a commit to anchor to; without one the improvements must still be
     // delivered rather than silently dropped.
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", new Ref("  "), new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(new Ref("  "))
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(foo()));
     assistantReturns(
@@ -446,7 +526,13 @@ class PrImprovementServiceTest {
   void fallsBackToCopyPasteWhenThePrDetailsCarryNoHeadRef() {
     // A PR payload can arrive with a null head ref; that must degrade, not NPE.
     when(prClient.getPullRequest(any(), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", null, new Ref("basesha")));
+        .thenReturn(
+            PullRequestDetails.builder()
+                .title("Title")
+                .body("Body")
+                .head(null)
+                .base(new Ref("basesha"))
+                .build());
     when(prClient.getPullRequestFiles(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(foo()));
     assistantReturns(
@@ -465,6 +551,21 @@ class PrImprovementServiceTest {
   }
 
   @Test
+  void postsTheNoChangesNoticeWhenTheOnlyFileIsIgnored() {
+    // The file was reviewable, so this is not the empty-diff notice. After the repository ignore
+    // removes it the plan has no batch and nothing was omitted, which is still nothing to improve.
+    when(repoSettingsResolver.resolve(any(), any(), any(), anyLong()))
+        .thenReturn(
+            new RepoSettings(List.of("src/Foo.java"), List.of(), ".github/thrillhousebot.yml"));
+    prWithFiles(foo());
+
+    service.handle(task(), AUTH);
+
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
+    verifyNoInteractions(improveAssistant);
+  }
+
+  @Test
   void postsTheNoChangesNoticeWithoutRenderingWhenNothingIsReviewable() {
     // #474: an empty reviewable list is the whole "nothing to work from" signal. The whole-PR
     // render used to be built here and read only for its emptiness, so a PR with nothing in scope
@@ -476,7 +577,7 @@ class PrImprovementServiceTest {
     serviceWith(nothingReviewable).handle(task(), AUTH);
 
     verify(nothingReviewable, never()).buildDiffStringWithStats(anyList(), anyList());
-    assertEquals(PrImprovementService.NO_CHANGES, postedSummary());
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
     verifyNoInteractions(improveAssistant);
     verify(prClient, never()).getPullRequest(any(), any(), any(), any(), anyInt());
   }
@@ -502,7 +603,7 @@ class PrImprovementServiceTest {
     // calling the model or NPE-ing on the null list.
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertEquals(PrImprovementService.NO_CHANGES, postedSummary());
+    assertEquals(PrImprovementService.noChanges(defaultBotName()), postedSummary());
     verifyNoInteractions(improveAssistant);
   }
 
@@ -577,7 +678,7 @@ class PrImprovementServiceTest {
 
     verify(reviewClient, never())
         .createPullRequestComment(any(), any(), any(), any(), anyInt(), any());
-    assertEquals(PrImprovementService.NOTHING_TO_IMPROVE, postedSummary());
+    assertEquals(nothingToImproveForDefaultBot(), postedSummary());
   }
 
   @Test
@@ -613,7 +714,12 @@ class PrImprovementServiceTest {
       +log.info("done");""";
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", 3, 0, 3, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   /**
@@ -733,7 +839,13 @@ class PrImprovementServiceTest {
     // Room for the small file only: the large one cannot be clipped into any batch, so it is
     // omitted by the plan — and the disclosure must now come from that, not from the line cap.
     budgetWithDiffRoom(30);
-    var big = new FileDiff("src/Huge.java", "modified", 400, 0, 400, hugePatch());
+    var big =
+        FileDiff.builder("src/Huge.java")
+            .status("modified")
+            .additions(400)
+            .changes(400)
+            .patch(hugePatch())
+            .build();
     prWithFiles(otherFile(), big);
     assistantReturns("{\"improvements\":[]}");
 
@@ -828,7 +940,12 @@ class PrImprovementServiceTest {
       +Thread.sleep(backoffMillis);""";
 
   private static FileDiff lateFile() {
-    return new FileDiff("src/Late.java", "modified", 2, 0, 2, LATE_PATCH);
+    return FileDiff.builder("src/Late.java")
+        .status("modified")
+        .additions(2)
+        .changes(2)
+        .patch(LATE_PATCH)
+        .build();
   }
 
   private static final String LATE_IMPROVEMENT =
@@ -923,7 +1040,7 @@ class PrImprovementServiceTest {
     service.handle(task(), AUTH);
 
     var body = postedSummary();
-    assertTrue(body.startsWith(PrImprovementService.NOT_COVERED), body);
+    assertTrue(body.startsWith(PrImprovementService.notCovered(defaultBotName())), body);
     assertTrue(body.contains("src/Foo.java"), body);
     assertTrue(body.contains("partial coverage"), body);
     verifyNoInteractions(improveAssistant);

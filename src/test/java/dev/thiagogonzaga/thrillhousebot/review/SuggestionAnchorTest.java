@@ -483,7 +483,15 @@ class SuggestionAnchorTest {
 
   private static ReviewResponse.Finding finding(
       String file, int line, String suggestionOld, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "medium", "high", file, line, "Title", "Desc", suggestionOld, suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title("Title")
+        .description("Desc")
+        .suggestionOld(suggestionOld)
+        .suggestionNew(suggestionNew)
+        .build();
   }
 }

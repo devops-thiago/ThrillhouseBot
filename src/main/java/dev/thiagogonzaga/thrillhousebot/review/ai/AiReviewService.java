@@ -27,11 +27,9 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig.AiPricingConfig.ReasoningConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
-import dev.thiagogonzaga.thrillhousebot.review.DiffLineNumbers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponses.ModelLane;
 import io.quarkiverse.langchain4j.runtime.aiservice.QuarkusAiServiceTokenStream;
 import io.quarkus.logging.Log;
-import io.quarkus.qute.TemplateData;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serial;
@@ -574,10 +572,11 @@ public class AiReviewService {
         .flatMap(text -> repairService.fileSummaries(ReviewTokenLedger.keyFor(session), text))
         .map(
             rows ->
-                new ReviewResponse(
-                    response.findings(),
-                    response.previousFindingsStatus(),
-                    summary.withFileSummaries(rows)))
+                ReviewResponse.builder()
+                    .findings(response.findings())
+                    .previousFindingsStatus(response.previousFindingsStatus())
+                    .summary(summary.withFileSummaries(rows))
+                    .build())
         .orElse(response);
   }
 
@@ -680,143 +679,6 @@ public class AiReviewService {
 
     Duration waited() {
       return waited;
-    }
-  }
-
-  /**
-   * The prompt sections sent to the model for one review, pre-escaped for templating. The
-   * instructions section arrives pre-rendered with its header and source attribution.
-   *
-   * <p>{@code repoInstructions} is the review call's trailing guidance; {@code summaryInstructions}
-   * is the summary call's (#664) — the label and diagram requests, which gate summary fields the
-   * review call no longer writes, plus the repository's own instructions. The two are assembled
-   * together so each call carries only the guidance its response acts on.
-   *
-   * <p>{@code reviewSystemPrompt} is the system prompt the review call sends (#665): {@link
-   * PrReviewPrompts#SYSTEM} with dimension routing off, otherwise the routed prompt for the call's
-   * files. The assembler sets the whole pull request's, which is the largest any batch of it can
-   * get and what the budget planner sizes the shared overhead from; the pipeline swaps in each
-   * batch's own. {@code null} reads as {@link PrReviewPrompts#SYSTEM}.
-   *
-   * <p>{@code linkedIssues} is the unfenced linked-issue section (#58) both calls already carry
-   * inside their guidance, kept apart as well so the summary's {@code Linked issue #N} entries can
-   * be checked against the issues actually linked (#923). {@code null} reads as {@code ""}.
-   *
-   * <p>The record itself is the review call's one template variable (#993): {@link
-   * PrReviewer#reviewStream} binds it as {@code inputs}, and {@link PrReviewPrompts#USER} and the
-   * system message read its components as {@code {{inputs.diff}}} and so on. {@code @TemplateData}
-   * has the template engine generate those accessors at build time, so the native image reads them
-   * without reflection.
-   */
-  @TemplateData
-  public record PromptInputs(
-      String diff,
-      String prContext,
-      String baseComparison,
-      String projectStack,
-      String relatedTests,
-      String previousFindings,
-      String repoInstructions,
-      String summaryInstructions,
-      String reviewSystemPrompt,
-      String linkedIssues) {
-
-    public PromptInputs {
-      reviewSystemPrompt = reviewSystemPrompt == null ? PrReviewPrompts.SYSTEM : reviewSystemPrompt;
-      linkedIssues = linkedIssues == null ? "" : linkedIssues;
-    }
-
-    /** Inputs that carry no linked-issue section of their own. */
-    public PromptInputs(
-        String diff,
-        String prContext,
-        String baseComparison,
-        String projectStack,
-        String relatedTests,
-        String previousFindings,
-        String repoInstructions,
-        String summaryInstructions,
-        String reviewSystemPrompt) {
-      this(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          summaryInstructions,
-          reviewSystemPrompt,
-          "");
-    }
-
-    /**
-     * The diff slot as the review call's template renders it: the same text with a new-side line
-     * number on every added and context line (#1320), so the model reads {@code line} instead of
-     * counting it. {@link #diff} stays the plain patch for the stages that parse it.
-     */
-    public String numberedDiff() {
-      return DiffLineNumbers.annotate(diff);
-    }
-
-    /** These inputs with the summary call's guidance replaced; every other slot is kept. */
-    public PromptInputs withSummaryInstructions(String replacement) {
-      return new PromptInputs(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          replacement,
-          reviewSystemPrompt,
-          linkedIssues);
-    }
-
-    /** Inputs whose review call carries the monolithic system prompt, every dimension included. */
-    public PromptInputs(
-        String diff,
-        String prContext,
-        String baseComparison,
-        String projectStack,
-        String relatedTests,
-        String previousFindings,
-        String repoInstructions,
-        String summaryInstructions) {
-      this(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          summaryInstructions,
-          PrReviewPrompts.SYSTEM);
-    }
-
-    /**
-     * Inputs with no summary-call guidance of their own: no label section, no diagram request, no
-     * repository instructions reach the summary call. For callers that only drive the review call.
-     */
-    public PromptInputs(
-        String diff,
-        String prContext,
-        String baseComparison,
-        String projectStack,
-        String relatedTests,
-        String previousFindings,
-        String repoInstructions) {
-      this(
-          diff,
-          prContext,
-          baseComparison,
-          projectStack,
-          relatedTests,
-          previousFindings,
-          repoInstructions,
-          "");
     }
   }
 
@@ -1230,6 +1092,39 @@ public class AiReviewService {
   static boolean isProviderFailure(Throwable failure) {
     return isThrottle(failure)
         || Throwables.findCause(failure, AiReviewService::namesAServerFailure).isPresent();
+  }
+
+  /**
+   * Whether a failure represents an AI provider outage or rate limit after retries (#1372): a
+   * {@linkplain #isThrottle throttle}, a 5xx server error, or a network failure ({@link
+   * java.net.SocketException}, {@link java.net.SocketTimeoutException}, {@link
+   * java.net.UnknownHostException}, or {@link java.net.http.HttpTimeoutException}) inside an {@link
+   * AiReviewException}. Does not treat model misconfiguration ({@link ModelNotFoundException}) or
+   * JSON parse failures (including LangChain4j's Jackson 2 {@code JsonProcessingException}, which
+   * extends {@link java.io.IOException}, and Jackson 3 {@code JacksonException}) as an outage.
+   */
+  public static boolean isProviderUnavailable(Throwable failure) {
+    if (isThrottle(failure)) {
+      return true;
+    }
+    if (Throwables.findCause(
+            failure,
+            cause ->
+                cause instanceof InternalServerException
+                    || (cause instanceof HttpException http
+                        && http.statusCode() >= FIRST_SERVER_ERROR))
+        .isPresent()) {
+      return true;
+    }
+    return Throwables.findCause(failure, AiReviewException.class).isPresent()
+        && Throwables.findCause(failure, AiReviewService::namesANetworkFailure).isPresent();
+  }
+
+  private static boolean namesANetworkFailure(Throwable cause) {
+    return cause instanceof java.net.SocketException
+        || cause instanceof java.net.SocketTimeoutException
+        || cause instanceof java.net.UnknownHostException
+        || cause instanceof java.net.http.HttpTimeoutException;
   }
 
   private static boolean namesAServerFailure(Throwable cause) {

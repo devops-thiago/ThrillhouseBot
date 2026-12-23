@@ -20,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,7 +31,9 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class PrSummaryGeneratorTest {
@@ -67,10 +70,16 @@ class PrSummaryGeneratorTest {
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
 
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
+
     var fromConfig = new PrSummaryGenerator(config);
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary =
         fromConfig.generate(
@@ -80,6 +89,13 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("### Risk Assessment\n| Risk | Count |"), summary);
 
     assertTrue(summary.contains("Impact: **none** (no open findings)"), summary);
+    // The footer names the bot this install answers to (#1663); the heading keeps its fixed form,
+    // which the summary is found and read back by, and the footer stays below its marker.
+    var footer = summary.substring(summary.indexOf(ReadBackMarkers.FOOTER));
+    assertTrue(footer.contains("<b>Acme-reviewer</b>"), footer);
+    assertFalse(footer.contains("<b>ThrillhouseBot</b>"), footer);
+    assertTrue(PrSummaryGenerator.headingEnd(summary) > 0, summary);
+    assertTrue(summary.contains(PrSummaryGenerator.ICON_SUMMARY_HEADING + "\n\n"), summary);
     // The same config wiring carries the nudge policy; this 1-file PR is under both bounds.
     assertFalse(summary.contains(LargePrNudge.NUDGE_HEADING), summary);
     assertTrue(
@@ -90,23 +106,50 @@ class PrSummaryGeneratorTest {
     var doubtful =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 3, "Maybe", "desc", null, null);
     var withDoubt =
-        new ReviewResult(
-            List.of(doubtful),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubtful), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .build();
     assertTrue(
         fromConfig
             .generate(1, 5, 0, List.of(), null, withDoubt)
             .contains("comment `@acme-reviewer resolved <path>:<line> — <title>` on this"));
+    assertTrue(
+        fromConfig
+            .generate(
+                2,
+                30,
+                10,
+                List.of(
+                    new PrSummaryGenerator.ChangedFile("src/main/java/A.java", "modified"),
+                    new PrSummaryGenerator.ChangedFile("src/test/java/ATest.java", "modified")),
+                null,
+                result)
+            .contains("<summary><strong>Merge Risk</strong> — 🟢 Low (2 areas)</summary>"));
+  }
+
+  @Test
+  void mergeRiskSectionIsOffByDefaultAndRendersAfterRiskAssessmentWhenEnabled() {
+    var files =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/main/java/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/test/java/ATest.java", "modified"));
+    var result =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
+
+    var defaultSummary = generator.generate(2, 20, 5, files, null, result);
+    assertFalse(defaultSummary.contains("<strong>Merge Risk</strong>"));
+
+    var enabledGenerator = new PrSummaryGenerator(false, new MergeRiskSection(true, 2));
+    var enabledSummary = enabledGenerator.generate(2, 20, 5, files, null, result);
+    assertTrue(
+        enabledSummary.contains(
+            "<summary><strong>Merge Risk</strong> — 🟢 Low (2 areas)</summary>"));
+    assertTrue(
+        enabledSummary.indexOf("### Risk Assessment")
+            < enabledSummary.indexOf("<strong>Merge Risk</strong>"));
   }
 
   @Test
@@ -131,11 +174,16 @@ class PrSummaryGeneratorTest {
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
     when(review.blockingStrictness()).thenReturn("balanced");
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
 
     var fromConfig = new PrSummaryGenerator(config);
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = fromConfig.generate(1, 5, 0, List.of(), null, result);
 
@@ -150,19 +198,12 @@ class PrSummaryGeneratorTest {
             new Finding(RiskLevel.MEDIUM, "src/B.java", 2, "Smell", "desc", null, null));
 
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            1,
-            1,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(3, 120, 45, List.of(), null, result);
 
@@ -184,19 +225,13 @@ class PrSummaryGeneratorTest {
         new Finding(
             RiskLevel.MEDIUM, Confidence.LOW, "src/B.java", 22, "Possible NPE", "desc", null, null);
     var result =
-        new ReviewResult(
-            List.of(inline, lowConfidence),
-            0,
-            1,
-            1,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(inline, lowConfidence), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 10, 2, List.of(), null, result);
 
@@ -239,19 +274,13 @@ class PrSummaryGeneratorTest {
             null,
             null);
     var result =
-        new ReviewResult(
-            List.of(inline, lowConfidence),
-            0,
-            1,
-            1,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(inline, lowConfidence), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 30, 4, List.of(), null, result);
 
@@ -288,19 +317,13 @@ class PrSummaryGeneratorTest {
             null,
             null);
     var result =
-        new ReviewResult(
-            List.of(inline, unrelated),
-            0,
-            1,
-            0,
-            1,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(inline, unrelated), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .lowCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 30, 4, List.of(), null, result);
 
@@ -334,19 +357,12 @@ class PrSummaryGeneratorTest {
             null,
             null);
     var result =
-        new ReviewResult(
-            List.of(inline, fake),
-            0,
-            1,
-            1,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(inline, fake), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 30, 4, List.of(), null, result);
 
@@ -377,19 +393,12 @@ class PrSummaryGeneratorTest {
             null,
             null);
     var result =
-        new ReviewResult(
-            List.of(producer, consumer),
-            0,
-            2,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(producer, consumer), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(2)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 20, 3, List.of(), null, result);
 
@@ -404,19 +413,12 @@ class PrSummaryGeneratorTest {
             new Finding(RiskLevel.MEDIUM, Confidence.LOW, "a.java", 1, "One", "d", null, null),
             new Finding(RiskLevel.LOW, Confidence.LOW, "b.java", 2, "Two", "d", null, null));
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            1,
-            1,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .lowCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 1, 0, List.of(), null, result);
 
@@ -436,19 +438,12 @@ class PrSummaryGeneratorTest {
     var inline =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, hostilePath, 9, hostileTitle, "d", null, null);
     var result =
-        new ReviewResult(
-            List.of(inline, lowConf),
-            0,
-            1,
-            1,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(inline, lowConf), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -470,19 +465,17 @@ class PrSummaryGeneratorTest {
     // #58: the summary call lists acceptance criteria the change leaves unaddressed as
     // description gaps; the intro then names the linked issue, not only the PR description.
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds retries.",
-            List.of(
-                "Linked issue #7: document the setting — no README or docs path is in the change"));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds retries.")
+            .descriptionGaps(
+                List.of(
+                    "Linked issue #7: document the setting — no README or docs path is in the change"))
+            .build();
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -506,18 +499,16 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldRenderPrPurposeAndDescriptionGaps() {
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds a user update endpoint with validation.",
-            List.of("Description claims tests were added, but no test files changed", "  "));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a user update endpoint with validation.")
+            .descriptionGaps(
+                List.of("Description claims tests were added, but no test files changed", "  "))
+            .build();
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -532,20 +523,18 @@ class PrSummaryGeneratorTest {
   @Test
   void aMentionAnywhereInTheModelsSummaryIsPostedSoItNotifiesNobody() {
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Lets @octocat rotate keys.",
-            List.of(
-                "The description credits @acme/security, but `@PreAuthorize` is not added <!-- x"
-                    + " -->"));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Lets @octocat rotate keys.")
+            .descriptionGaps(
+                List.of(
+                    "The description credits @acme/security, but `@PreAuthorize` is not added <!-- x"
+                        + " -->"))
+            .build();
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -569,8 +558,9 @@ class PrSummaryGeneratorTest {
             new ReviewResponse.FileSummary(
                 "src/@types/a.ts", "Typed by @octocat with `@internal` <b>tags</b>"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 1, changedFiles, aiSummary, result);
 
@@ -584,10 +574,12 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldNeutralizeHostilePrPurpose() {
     var hostilePurpose = "Legit purpose.\n### Injected heading\n</details>\n```\n| pipe";
-    var aiSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", hostilePurpose, List.of());
+    var aiSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(hostilePurpose).build();
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -603,10 +595,14 @@ class PrSummaryGeneratorTest {
   @Test
   void keepsACodeSpanInThePurposeParagraph() {
     var aiSummary =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a `POST /readings` path.", List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a `POST /readings` path.")
+            .build();
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -622,12 +618,19 @@ class PrSummaryGeneratorTest {
 
   @Test
   void shouldOmitPurposeAndGapSectionsWhenTheSummaryReportsNeither() {
-    var blankSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", " ", List.of());
-    var nullPurposeSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", null, null);
-    var blankGapsSummary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", null, List.of(" ", ""));
+    var blankSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(" ").build();
+    var nullPurposeSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").descriptionGaps(null).build();
+    var blankGapsSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .descriptionGaps(List.of(" ", ""))
+            .build();
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     // A summary came back and reported nothing to flag: the check ran and matched, so the section
     // is omitted rather than restating a clean result on every review (#867).
@@ -645,8 +648,9 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldOmitTheGapSectionEntirelyWhenNoSummaryCameBack() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     // No summary at all is the one absence that is honest: nothing compared the description to the
     // diff, and the summary-degradation banners already say why.
@@ -659,8 +663,9 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldNotRenderSignedZeroLineCounts() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(3, 169, 0, List.of(), null, result);
 
@@ -673,8 +678,9 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldNotIncludeDashboardLink() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     assertFalse(generator.generate(1, 0, 0, List.of(), null, result).contains("View in dashboard"));
   }
@@ -682,8 +688,9 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldGenerateSummaryWithZeroFindings() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -694,8 +701,9 @@ class PrSummaryGeneratorTest {
   @Test
   void cleanReviewCelebratesInsideTheSummary() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -706,8 +714,10 @@ class PrSummaryGeneratorTest {
   @Test
   void truncatedCleanReviewReportsPartialReviewInsteadOfCelebrating() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 2);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(2)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -719,8 +729,9 @@ class PrSummaryGeneratorTest {
   void unresolvedStatusCasingDoesNotEnableCelebration() {
     var statuses = List.of(new ReviewResult.PreviousFindingStatus(1, "UNRESOLVED", "still"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(statuses)
+            .build();
 
     assertFalse(
         generator.generate(1, 10, 2, List.of(), null, result).contains("coming up Thrillhouse"));
@@ -730,8 +741,9 @@ class PrSummaryGeneratorTest {
   void cleanReviewWithUnresolvedPreviousFindingsDoesNotCelebrate() {
     var statuses = List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "Still there"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(statuses)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -742,19 +754,11 @@ class PrSummaryGeneratorTest {
   void reviewWithFindingsDoesNotCelebrate() {
     var findings = List.of(new Finding(RiskLevel.LOW, "src/A.java", 1, "Nit", "d", null, null));
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -770,8 +774,9 @@ class PrSummaryGeneratorTest {
             new ReviewResult.PreviousFindingStatus(2, "unresolved", "Still broken"));
 
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(statuses)
+            .build();
 
     var summary = generator.generate(1, 0, 0, List.of(), null, result);
 
@@ -788,27 +793,19 @@ class PrSummaryGeneratorTest {
             new ReviewResult.PreviousFindingStatus(2, "Superseded", "Code left the diff"));
 
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(statuses)
+            .build();
 
     var summary = generator.generate(1, 0, 0, List.of(), null, result);
 
     assertTrue(summary.contains("🗂️ Superseded (targeted code left the diff) | 1"), summary);
 
     var withoutSuperseded =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "Fixed")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "Fixed")))
+            .build();
 
     assertFalse(
         generator.generate(1, 0, 0, List.of(), null, withoutSuperseded).contains("Superseded"));
@@ -823,8 +820,9 @@ class PrSummaryGeneratorTest {
             new ReviewResult.PreviousFindingStatus(3, "Justified", "Intentional"));
 
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(statuses)
+            .build();
 
     var summary = generator.generate(1, 0, 0, List.of(), null, result);
 
@@ -845,19 +843,14 @@ class PrSummaryGeneratorTest {
             new Finding(RiskLevel.LOW, "f", 1, "L1", "", null, null));
 
     var result =
-        new ReviewResult(
-            findings,
-            2,
-            2,
-            1,
-            1,
-            RiskLevel.CRITICAL,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .criticalCount(2)
+            .highCount(2)
+            .mediumCount(1)
+            .lowCount(1)
+            .highestRisk(RiskLevel.CRITICAL)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(6, 0, 0, List.of(), null, result);
 
@@ -876,8 +869,10 @@ class PrSummaryGeneratorTest {
             new ReviewResult.CiCheck("build", "check-run", "failing", null),
             new ReviewResult.CiCheck("test", "status", "pending", "pending"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(checks)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -898,22 +893,11 @@ class PrSummaryGeneratorTest {
             new ReviewResult.CiCheck("build", "check-run", "failing", null),
             new ReviewResult.CiCheck("test", "status", "pending", "pending"));
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            checks,
-            0,
-            false,
-            false,
-            ReviewResult.TruncationDetail.EMPTY);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(checks)
+            .requiredContextsKnown(false)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -930,8 +914,11 @@ class PrSummaryGeneratorTest {
   void cleanReviewHeldByBothCiAndTruncationReportsBoth() {
     var checks = List.of(new ReviewResult.CiCheck("build", "check-run", "failing", null));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 2);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(checks)
+            .omittedFiles(2)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -946,19 +933,12 @@ class PrSummaryGeneratorTest {
     var findings = List.of(new Finding(RiskLevel.LOW, "src/A.java", 1, "Nit", "d", null, null));
     var checks = List.of(new ReviewResult.CiCheck("lint", "status", "failing", "failure"));
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            checks,
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .offendingCiChecks(checks)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -974,8 +954,10 @@ class PrSummaryGeneratorTest {
     var checks =
         List.of(new ReviewResult.CiCheck("build | strict", "check-run", "failing", "failure"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(checks)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -995,8 +977,10 @@ class PrSummaryGeneratorTest {
     for (var name : PostedNames.HOSTILE) {
       var checks = List.of(new ReviewResult.CiCheck(name, "check-run", "failing", "failure"));
       var result =
-          new ReviewResult(
-              List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .firstReview(true)
+              .offendingCiChecks(checks)
+              .build();
 
       var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -1017,8 +1001,10 @@ class PrSummaryGeneratorTest {
   void shouldRenderDashForNullCheckNameInCiTable() {
     var checks = List.of(new ReviewResult.CiCheck(null, "missing", "pending", null));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), checks, 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(checks)
+            .build();
 
     var summary = generator.generate(1, 10, 2, List.of(), null, result);
 
@@ -1037,8 +1023,9 @@ class PrSummaryGeneratorTest {
             new ReviewResponse.FileSummary("src/A.java", "Adds null guard to parse()"),
             new ReviewResponse.FileSummary("src/B.java", "New cache wrapper"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 10, 1, changedFiles, aiSummary, result);
 
@@ -1046,6 +1033,22 @@ class PrSummaryGeneratorTest {
     assertTrue(summary.contains("| File | Change | Summary |"));
     assertTrue(summary.contains("| `src/A.java` | Modified | Adds null guard to parse() |"));
     assertTrue(summary.contains("| `src/B.java` | Added | New cache wrapper |"));
+  }
+
+  @Test
+  void changedPathsAreEmptyWhenChangedFilesWereNotProvided() {
+    assertEquals(List.of(), PrSummaryGenerator.changedPaths(null));
+  }
+
+  @Test
+  void changedPathsPreserveTheChangedFilesAndTheirOrder() {
+    var changedFiles =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/B.java", "added"));
+
+    assertEquals(
+        List.of("src/A.java", "src/B.java"), PrSummaryGenerator.changedPaths(changedFiles));
   }
 
   /**
@@ -1058,8 +1061,9 @@ class PrSummaryGeneratorTest {
     var changedFiles = List.of(new PrSummaryGenerator.ChangedFile("src/A.java", "modified"));
     var aiSummary = summaryWithFiles(new ReviewResponse.FileSummary("src/Other.java", "unrelated"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 1, 0, changedFiles, aiSummary, result);
 
@@ -1082,8 +1086,9 @@ class PrSummaryGeneratorTest {
             new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
             new PrSummaryGenerator.ChangedFile("src/B.java", "added"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 1, 0, changedFiles, null, result);
 
@@ -1104,8 +1109,9 @@ class PrSummaryGeneratorTest {
             new PrSummaryGenerator.ChangedFile("src/Moved.java", "renamed", true),
             new PrSummaryGenerator.ChangedFile("src/Edited.java", "renamed", false));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 0, 0, changedFiles, summaryWithFiles(), result);
 
@@ -1130,8 +1136,9 @@ class PrSummaryGeneratorTest {
     var aiSummary =
         summaryWithFiles(new ReviewResponse.FileSummary("src/Moved.java", "Moved to the new pkg"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 0, 0, changedFiles, aiSummary, result);
 
@@ -1142,8 +1149,9 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldOmitChangedFilesSectionWhenNoFiles() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(0, 0, 0, List.of(), summaryWithFiles(), result);
 
@@ -1158,8 +1166,9 @@ class PrSummaryGeneratorTest {
       changedFiles.add(new PrSummaryGenerator.ChangedFile("src/F" + i + ".java", "modified"));
     }
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(total, 0, 0, changedFiles, null, result);
 
@@ -1176,8 +1185,9 @@ class PrSummaryGeneratorTest {
       reviewable.add(new PrSummaryGenerator.ChangedFile("src/F" + i + ".java", "modified"));
     }
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(27, 975, 196, reviewable, null, result);
 
@@ -1212,8 +1222,9 @@ class PrSummaryGeneratorTest {
             new ReviewResponse.FileSummary("src/auth.py", "Token refresh on expiry"),
             new ReviewResponse.FileSummary("src/services.py", "New billing service"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
     int total = changedFiles.size();
 
     var summary = generator.generate(total, 0, 0, changedFiles, aiSummary, result);
@@ -1252,8 +1263,9 @@ class PrSummaryGeneratorTest {
             new ReviewResponse.FileSummary("src/F21.java", "Late in the alphabet"),
             new ReviewResponse.FileSummary("src/F3.java", "Early in the alphabet"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(total, 0, 0, changedFiles, aiSummary, result);
 
@@ -1290,8 +1302,9 @@ class PrSummaryGeneratorTest {
             new ReviewResponse.FileSummary(
                 "src/F" + PrSummaryGenerator.MAX_FILE_ROWS + ".java", "The last file"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(reviewable + 9, 0, 0, changedFiles, aiSummary, result);
 
@@ -1323,8 +1336,9 @@ class PrSummaryGeneratorTest {
             new ReviewResponse.FileSummary("billing/", "New billing package"),
             new ReviewResponse.FileSummary("src/views.py", "Wires the billing endpoints"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(3, 0, 0, changedFiles, aiSummary, result);
 
@@ -1345,8 +1359,9 @@ class PrSummaryGeneratorTest {
     var aiSummary =
         summaryWithFiles(new ReviewResponse.FileSummary("src/a|b.java", "handles a | b case"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 1, 0, changedFiles, aiSummary, result);
 
@@ -1361,8 +1376,9 @@ class PrSummaryGeneratorTest {
     var aiSummary =
         summaryWithFiles(new ReviewResponse.FileSummary("src/A.java", "first line\nsecond line"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 1, 0, changedFiles, aiSummary, result);
 
@@ -1385,8 +1401,9 @@ class PrSummaryGeneratorTest {
             new PrSummaryGenerator.ChangedFile("i", "copied"),
             new PrSummaryGenerator.ChangedFile("j", "CHANGED"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(10, 0, 0, changedFiles, null, result);
 
@@ -1405,8 +1422,9 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldOmitChangedFilesSectionWhenChangedFilesNull() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(0, 0, 0, null, null, result);
 
@@ -1428,8 +1446,9 @@ class PrSummaryGeneratorTest {
             new ReviewResponse.FileSummary("src/A.java", "second ignored"),
             new ReviewResponse.FileSummary("src/B.java", "b note"));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 1, 0, changedFiles, aiSummary, result);
 
@@ -1439,16 +1458,19 @@ class PrSummaryGeneratorTest {
   }
 
   private static ReviewResponse.Summary summaryWithFiles(ReviewResponse.FileSummary... files) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(files), null);
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("ok")
+        .fileSummaries(List.of(files))
+        .build();
   }
 
   @Test
   void shouldRenderWalkthroughDiagramAsCollapsibleMermaidBlock() {
     var aiSummary = summaryWithDiagram("flowchart TD\n  A[Start] --> B[End]");
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1462,20 +1484,10 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldRenderCiUnavailableNoteWhenCiUnreadableInsteadOfCelebrating() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            true);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .ciUnreadable(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), null, result);
 
@@ -1493,20 +1505,10 @@ class PrSummaryGeneratorTest {
   @Test
   void approvedDespiteUnreadableCiNotesSoftGatingInSummary() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            true);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .ciUnreadable(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), null, result);
 
@@ -1519,20 +1521,11 @@ class PrSummaryGeneratorTest {
   @Test
   void unreadableCiWithTruncationReportsBothWithoutClaimingNotGreen() {
     var result =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            2,
-            true);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(2)
+            .ciUnreadable(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), null, result);
 
@@ -1550,8 +1543,9 @@ class PrSummaryGeneratorTest {
     var disabled = new PrSummaryGenerator(false);
     var aiSummary = summaryWithDiagram("flowchart TD\n  A[Start] --> B[End]");
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = disabled.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1562,8 +1556,9 @@ class PrSummaryGeneratorTest {
   @Test
   void shouldOmitDiagramSectionWhenBlankOrNull() {
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     for (var aiSummary : List.of(summaryWithDiagram(null), summaryWithDiagram("   "))) {
       var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
@@ -1576,8 +1571,9 @@ class PrSummaryGeneratorTest {
   void shouldStripBacktickFencesSoTheDiagramCannotBreakOut() {
     var aiSummary = summaryWithDiagram("```mermaid\nflowchart TD\n  A --> B\n```");
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1590,8 +1586,9 @@ class PrSummaryGeneratorTest {
   void shouldDropUnrecognizedDiagramSource() {
     var aiSummary = summaryWithDiagram("This change refactors the parser and adds a cache.");
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1603,8 +1600,9 @@ class PrSummaryGeneratorTest {
     var huge = "flowchart TD\n" + "  A --> B\n".repeat(PrSummaryGenerator.MAX_DIAGRAM_CHARS);
     var aiSummary = summaryWithDiagram(huge);
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1615,8 +1613,9 @@ class PrSummaryGeneratorTest {
   void shouldDropDiagramThatIsOnlyAFenceTag() {
     var aiSummary = summaryWithDiagram("```mermaid```");
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1635,8 +1634,9 @@ class PrSummaryGeneratorTest {
               L-->>O: ReviewContext
             """);
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1656,8 +1656,9 @@ class PrSummaryGeneratorTest {
               A->>S: request()
             """);
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1676,8 +1677,9 @@ class PrSummaryGeneratorTest {
               O->>L: "load()"
             """);
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1691,8 +1693,9 @@ class PrSummaryGeneratorTest {
         summaryWithDiagram(
             "sequenceDiagram\n  actor U as User\n  actor B{\"Bot\"}\n  U->>B: ask()");
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1704,8 +1707,9 @@ class PrSummaryGeneratorTest {
   void shouldKeepFlowchartWithBracketLabelsWhenRejectingSequenceParticipants() {
     var aiSummary = summaryWithDiagram("flowchart TD\n  A[\"call foo()\"] --> B{\"ready?\"}");
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), aiSummary, result);
 
@@ -1720,8 +1724,9 @@ class PrSummaryGeneratorTest {
     // now also says that on a change this size, that is worth checking by hand.
     var nudging = new PrSummaryGenerator(false, new LargePrNudge(true, 20, 1000));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = nudging.generate(42, 3102, 876, List.of(), null, result);
 
@@ -1740,8 +1745,9 @@ class PrSummaryGeneratorTest {
   void shouldNotRenderLargePrNudgeOnASmallCleanPr() {
     var nudging = new PrSummaryGenerator(false, new LargePrNudge(true, 20, 1000));
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = nudging.generate(3, 120, 45, List.of(), null, result);
 
@@ -1754,8 +1760,9 @@ class PrSummaryGeneratorTest {
     // The shipped default: the test-visible single-arg constructor leaves the nudge disabled, so
     // even a huge finding-free PR renders exactly the summary it renders today.
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(120, 20000, 9000, List.of(), null, result);
 
@@ -1763,8 +1770,10 @@ class PrSummaryGeneratorTest {
   }
 
   private static ReviewResponse.Summary summaryWithDiagram(String diagram) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(), diagram);
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("ok")
+        .walkthroughDiagram(diagram)
+        .build();
   }
 
   private static int countOccurrences(String haystack, String needle) {
@@ -1797,41 +1806,30 @@ class PrSummaryGeneratorTest {
                 null,
                 null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "ok",
-            null,
-            List.of(
-                "The runnable entry point passes a hardcoded empty task list to `dispatchDueTasks`,"
-                    + " so the shipped service cannot actually dispatch any task.",
-                "PR says TaskRunRepository persists run history, but the added class only contains"
-                    + " searchRunsByTaskName; no insert/update/upsert write path is present in the"
-                    + " diff."),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary(
-                    "src/main/java/com/thrillhouse/scheduler/Main.java",
-                    "Added one-shot entry point; hardcodes an empty task list and reads only"
-                        + " registry URL env var")),
-            null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .descriptionGaps(
+                List.of(
+                    "The runnable entry point passes a hardcoded empty task list to `dispatchDueTasks`,"
+                        + " so the shipped service cannot actually dispatch any task.",
+                    "PR says TaskRunRepository persists run history, but the added class only contains"
+                        + " searchRunsByTaskName; no insert/update/upsert write path is present in the"
+                        + " diff."))
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary(
+                        "src/main/java/com/thrillhouse/scheduler/Main.java",
+                        "Added one-shot entry point; hardcodes an empty task list and reads only"
+                            + " registry URL env var")))
+            .build();
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary =
         generator.generate(
@@ -1883,38 +1881,27 @@ class PrSummaryGeneratorTest {
             null,
             null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            6,
-            5,
-            0,
-            1,
-            0,
-            "ok",
-            null,
-            List.of(
-                "Periodic banned-IP refresh claimed in the PR is not implemented: banlist_fetch is"
-                    + " called only once at startup (src/main.c:45) and LOGD_BAN_REFRESH_INTERVAL"
-                    + " is read into cfg.ban_refresh_interval (src/config.c:46) but never used.",
-                "Duplicate skipping is claimed to last 'within a connection's lifetime', but dedup"
-                    + " state is process-global in rotator.c (already_seen/remember), so identical"
-                    + " messages from different clients/connections are also dropped."),
-            List.of(),
-            List.of(),
-            null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(6)
+            .critical(5)
+            .medium(1)
+            .overallAssessment("ok")
+            .descriptionGaps(
+                List.of(
+                    "Periodic banned-IP refresh claimed in the PR is not implemented: banlist_fetch is"
+                        + " called only once at startup (src/main.c:45) and LOGD_BAN_REFRESH_INTERVAL"
+                        + " is read into cfg.ban_refresh_interval (src/config.c:46) but never used.",
+                    "Duplicate skipping is claimed to last 'within a connection's lifetime', but dedup"
+                        + " state is process-global in rotator.c (already_seen/remember), so identical"
+                        + " messages from different clients/connections are also dropped."))
+            .build();
     var result =
-        new ReviewResult(
-            findings,
-            5,
-            0,
-            1,
-            0,
-            RiskLevel.CRITICAL,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .criticalCount(5)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.CRITICAL)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(2, 60, 0, List.of(), aiSummary, result);
 
@@ -1935,35 +1922,22 @@ class PrSummaryGeneratorTest {
                 null,
                 null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "ok",
-            null,
-            List.of(
-                "Per-source 'rotated' log files and LOGD_MAX_FILE_SIZE rollover claimed in the PR"
-                    + " and docs: rotator_write always appends to <source>.log and never reads"
-                    + " r->max_file_size (src/rotator.c:13,45); no rotation logic exists."),
-            List.of(),
-            List.of(),
-            null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .descriptionGaps(
+                List.of(
+                    "Per-source 'rotated' log files and LOGD_MAX_FILE_SIZE rollover claimed in the PR"
+                        + " and docs: rotator_write always appends to <source>.log and never reads"
+                        + " r->max_file_size (src/rotator.c:13,45); no rotation logic exists."))
+            .build();
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 0, List.of(), aiSummary, result);
 
@@ -2006,22 +1980,18 @@ class PrSummaryGeneratorTest {
                 null,
                 null));
     var aiSummary =
-        new ReviewResponse.Summary(
-            1, 0, 0, 1, 0, "ok", null, List.of(gap), List.of(), List.of(), null);
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .descriptionGaps(List.of(gap))
+            .build();
     var result =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 0, List.of(), aiSummary, result);
 
@@ -2035,10 +2005,14 @@ class PrSummaryGeneratorTest {
   @Test
   void descriptionGapsSectionIsOmittedWhenTheModelReportedNoGap() {
     var aiSummary =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds a cache wrapper.", List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds a cache wrapper.")
+            .build();
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 0, List.of(), aiSummary, result);
 
@@ -2069,19 +2043,11 @@ class PrSummaryGeneratorTest {
                 "Dedup + append to <source>.log using an unvalidated client source path"),
             new ReviewResponse.FileSummary("src/banlist.h", "Declares banlist API"));
     var result =
-        new ReviewResult(
-            findings,
-            1,
-            0,
-            0,
-            0,
-            RiskLevel.CRITICAL,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .criticalCount(1)
+            .highestRisk(RiskLevel.CRITICAL)
+            .firstReview(true)
+            .build();
 
     var summary =
         generator.generate(
@@ -2114,29 +2080,20 @@ class PrSummaryGeneratorTest {
             RiskLevel.MEDIUM, Confidence.LOW, "src/Old.java", 9, "Maybe racy", "d", null, null);
     var fresh = new Finding(RiskLevel.HIGH, "src/New.java", 3, "Unchecked cast", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(fresh),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            // The state a high finding at high confidence gives; a comment review would mark its
-            // row.
-            ReviewState.REQUEST_CHANGES,
-            false,
-            "",
-            List.of(
-                new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there"),
-                new ReviewResult.PreviousFindingStatus(2, "unresolved", "still there")),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY,
-            0,
-            List.of(carriedLow, carriedDoubleCheck),
-            false);
+        ReviewResult.builder(
+                List.of(fresh),
+                // The state a high finding at high confidence gives; a comment review would mark
+                // its row.
+                new ReviewResult.Verdict(
+                    ReviewState.REQUEST_CHANGES, false, ReviewResult.CheckRunSettings.DEFAULT))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .previousStatuses(
+                List.of(
+                    new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there"),
+                    new ReviewResult.PreviousFindingStatus(2, "unresolved", "still there")))
+            .openPreviousFindings(List.of(carriedLow, carriedDoubleCheck))
+            .build();
 
     var summary = new PrSummaryGenerator(false).generate(2, 3, 1, List.of(), null, round);
 
@@ -2171,8 +2128,7 @@ class PrSummaryGeneratorTest {
   @Test
   void currentStateIsTheRoundItselfWhenNothingEarlierIsOpen() {
     var round =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
     var state = PrSummaryGenerator.currentState(round, BlockingStrictness.BALANCED);
     assertSame(round, state.result());
     assertTrue(state.carried().isEmpty());
@@ -2183,25 +2139,13 @@ class PrSummaryGeneratorTest {
   }
 
   private static ReviewResult roundWith(List<Finding> own, List<Finding> open) {
-    return new ReviewResult(
-        own,
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        false,
-        "",
-        List.of(),
-        List.of(),
-        0,
-        false,
-        false,
-        null,
-        0,
-        open,
-        false);
+    return ReviewResult.builder(
+            own,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .requiredContextsKnown(false)
+        .openPreviousFindings(open)
+        .build();
   }
 
   @Test
@@ -2316,8 +2260,11 @@ class PrSummaryGeneratorTest {
             10,
             0,
             List.of(),
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", "p", List.of(), List.of(), List.of(), diagram, List.of()),
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("p")
+                .walkthroughDiagram(diagram)
+                .build(),
             roundWith(List.of(), List.of()));
     assertFalse(summary.contains("Control-Flow Diagram"), summary);
   }
@@ -2333,8 +2280,11 @@ class PrSummaryGeneratorTest {
             10,
             0,
             List.of(),
-            new ReviewResponse.Summary(
-                0, 0, 0, 0, 0, "ok", "p", List.of(), List.of(), List.of(), directive, List.of()),
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("p")
+                .walkthroughDiagram(directive)
+                .build(),
             roundWith(List.of(), List.of()));
 
     assertFalse(summary.contains("Control-Flow Diagram"), summary);
@@ -2437,7 +2387,13 @@ class PrSummaryGeneratorTest {
   }
 
   private static ReviewResponse.Summary summaryWithGaps(List<String> gaps) {
-    return new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "Adds a service.", gaps);
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .medium(1)
+        .overallAssessment("ok")
+        .prPurpose("Adds a service.")
+        .descriptionGaps(gaps)
+        .build();
   }
 
   @Test
@@ -2680,8 +2636,7 @@ class PrSummaryGeneratorTest {
     assertSame(negated, PrSummaryGenerator.backedByFindings(negated, List.of()));
 
     var result =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
     var rendered =
         new PrSummaryGenerator(false)
             .generate(1, 5, 0, List.of(), summaryWithGaps(List.of(credited)), result);
@@ -2746,19 +2701,9 @@ class PrSummaryGeneratorTest {
   void leavesFailingChecksInViewAndAddsNoSectionForAGreenCi() {
     var check = new ReviewResult.CiCheck("build", "check-run", "failing", null);
     var failing =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(check),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .offendingCiChecks(List.of(check))
+            .build();
 
     var red = generator.generate(1, 5, 0, List.of(), null, failing);
     var green = generator.generate(1, 5, 0, List.of(), null, withFindings());
@@ -2843,76 +2788,182 @@ class PrSummaryGeneratorTest {
   }
 
   @Test
-  void contextSourcesFooterIsOmittedWhenDisabledAndRenderedWhenEnabled() {
-    var round =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
-    var sources =
-        new ContextSourcesFooter.ContextSources(
-            true,
-            true,
-            5,
-            10,
-            "gpt-4o",
-            1,
-            List.of("#42"),
-            2,
-            CiGatingMode.STRICT,
-            "https://bot.example/session/public-1");
+  void deepLinksFooterUnchangedWhenDisabledEvenWithInputs() {
+    var disabled =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, true, new SummaryRibbon(true, false), false);
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs("https://bot.example/session/abc", "1234567890abcdef");
 
+    var summary =
+        disabled.generate(
+            new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, withFindings()),
+            inputs);
+
+    assertTrue(
+        summary.endsWith(
+            "---\n<sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run</sub>\n"),
+        summary);
+    assertFalse(summary.contains("View session"), summary);
+    assertFalse(summary.contains("Last reviewed commit"), summary);
+  }
+
+  @Test
+  void deepLinksFooterIncludesSessionAndShortCommitWhenEnabled() {
+    var enabled =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, true, new SummaryRibbon(true, false), true);
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            "  https://bot.example/session/abc  ", "1234567890abcdef");
+
+    var summary =
+        enabled.generate(
+            new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, withFindings()),
+            inputs);
+
+    assertTrue(
+        summary.endsWith(
+            """
+            ---
+            <sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run \
+            · [View session](https://bot.example/session/abc) \
+            · Last reviewed commit: `1234567`</sub>
+            """),
+        summary);
+  }
+
+  @Test
+  void deepLinksFooterHandlesMissingOrShortInputsGracefully() {
+    var enabled =
+        new PrSummaryGenerator(
+            false, LargePrNudge.DISABLED, true, new SummaryRibbon(true, false), true);
+    var request = new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, withFindings());
+
+    var onlyCommit =
+        enabled.generate(request, new PrSummaryGenerator.SummaryInputs("  ", "abcdef1234"));
+    assertFalse(onlyCommit.contains("View session"), onlyCommit);
+    assertTrue(onlyCommit.contains("Last reviewed commit: `abcdef1`"), onlyCommit);
+
+    var onlySession =
+        enabled.generate(
+            request, new PrSummaryGenerator.SummaryInputs("https://bot.example/session/xyz", "  "));
+    assertTrue(
+        onlySession.contains("[View session](https://bot.example/session/xyz)"), onlySession);
+    assertFalse(onlySession.contains("Last reviewed commit"), onlySession);
+
+    var shortSha =
+        enabled.generate(request, new PrSummaryGenerator.SummaryInputs((String) null, "abc12"));
+    assertTrue(shortSha.contains("Last reviewed commit: `abc12`"), shortSha);
+    assertFalse(shortSha.contains("View session"), shortSha);
+
+    var nullInputs = enabled.generate(request, null);
+    assertTrue(
+        nullInputs.endsWith(
+            "---\n<sub><b>ThrillhouseBot</b> · Reply with `/review` to re-run</sub>\n"),
+        nullInputs);
+
+    var nullFilesRequest =
+        new PrSummaryGenerator.SummaryRequest(0, 0, 0, null, null, withFindings());
+    assertTrue(
+        enabled
+            .generate(
+                nullFilesRequest,
+                new PrSummaryGenerator.SummaryInputs(
+                    "https://bot.example/session/xyz", "1234567890"))
+            .contains("[View session](https://bot.example/session/xyz)"),
+        "SummaryRequest should normalize null changedFiles");
+  }
+
+  @Test
+  void configConstructorReadsSummaryDeepLinksFlag() {
+    var config = mockConfigWithDeepLinks(true);
+    var enabled = new PrSummaryGenerator(config);
+    assertTrue(enabled.deepLinksEnabled());
+
+    var falseConfig = mockConfigWithDeepLinks(false);
+    var disabledByFlag = new PrSummaryGenerator(falseConfig);
+    assertFalse(disabledByFlag.deepLinksEnabled());
+
+    var nullDeepLinksConfig = mockConfigWithDeepLinks(null);
+    var disabled = new PrSummaryGenerator(nullDeepLinksConfig);
+    assertFalse(disabled.deepLinksEnabled());
+  }
+
+  @Test
+  void contextSourcesFooterFollowsTheSummaryOnlyWhenEnabled() {
+    var held =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+            .build();
+    var request = new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, held);
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            NO_SOURCES,
+            "https://bot.example/session/public-1",
+            "1234567890",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of(),
+            new ContextSourcesFooter.ContextSources(
+                true, true, 5, 10, "gpt-4o", 1, List.of("#42"), 2, CiGatingMode.STRICT));
+    var config = mockConfigWithDeepLinks(true);
+    var baseline = new PrSummaryGenerator(config).generate(request, inputs);
+    assertFalse(baseline.contains("Context sources"), baseline);
+
+    var footer = mock(ThrillhouseConfig.SummaryContextSourcesConfig.class);
+    when(config.review().summaryContextSources()).thenReturn(footer);
+    assertEquals(baseline, new PrSummaryGenerator(config).generate(request, inputs));
+
+    when(footer.enabled()).thenReturn(true);
+    var enabled = new PrSummaryGenerator(config);
+    var withFooter = enabled.generate(request, inputs);
+    assertEquals(
+        baseline
+            + "\n<details>\n<summary><strong>Context sources</strong></summary>\n\n"
+            + "- **Review mode:** Manual `/review` · dimension routing on (5/10 active)\n"
+            + "- **Model lane:** gpt-4o · 1 batch\n"
+            + "- **Linked issues:** 1 (#42)\n"
+            + "- **Learnings replayed:** 2\n"
+            + "- **CI gating:** strict\n"
+            + "\n</details>\n",
+        withFooter);
+    assertEquals(1, countOccurrences(withFooter, "[View session]"), withFooter);
+
+    var withoutSources =
+        new PrSummaryGenerator.SummaryInputs("https://bot.example/session/public-1", "1234567890");
+    assertEquals(baseline, enabled.generate(request, withoutSources));
+  }
+
+  private static ThrillhouseConfig mockConfigWithDeepLinks(Boolean deepLinksEnabled) {
     var config = mock(ThrillhouseConfig.class);
     var review = mock(ThrillhouseConfig.ReviewConfig.class);
     var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
     var nudge = mock(ThrillhouseConfig.LargePrNudgeConfig.class);
     var collapse = mock(ThrillhouseConfig.SummaryCollapseConfig.class);
     var ribbon = mock(ThrillhouseConfig.SummaryRibbonConfig.class);
-    var summaryConfig = mock(ThrillhouseConfig.SummaryConfig.class);
-    var confidenceConfig = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    var confidence = mock(ThrillhouseConfig.ReviewConfidenceConfig.class);
+    var github = mock(ThrillhouseConfig.GitHubConfig.class);
     when(config.review()).thenReturn(review);
+    when(config.github()).thenReturn(github);
+    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
     when(review.diagram()).thenReturn(diagram);
     when(review.largePrNudge()).thenReturn(nudge);
     when(review.summaryCollapse()).thenReturn(collapse);
-    when(collapse.enabled()).thenReturn(true);
     when(review.summaryRibbon()).thenReturn(ribbon);
-    when(review.reviewConfidence()).thenReturn(confidenceConfig);
-    when(review.summary()).thenReturn(summaryConfig);
-    when(summaryConfig.contextSourcesEnabled()).thenReturn(false);
-    when(ribbon.enabled()).thenReturn(true);
-    when(ribbon.impactLine()).thenReturn(false);
-    var github = mock(ThrillhouseConfig.GitHubConfig.class);
-    when(config.github()).thenReturn(github);
-    when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
-    when(review.blockingStrictness()).thenReturn("balanced");
-
-    var stats = new PrSummaryGenerator.SummaryStats(1, 5, 0);
-    var disabledGenerator = new PrSummaryGenerator(config);
-    var baseline =
-        disabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, "", sources);
-    assertFalse(baseline.contains("Context sources"), baseline);
-
-    when(summaryConfig.contextSourcesEnabled()).thenReturn(true);
-    var enabledGenerator = new PrSummaryGenerator(config);
-    var withFooter =
-        enabledGenerator.generate(stats, List.of(), null, round, NO_SOURCES, "", sources);
-    assertTrue(withFooter.startsWith(baseline), withFooter);
-    assertTrue(
-        withFooter.contains("<details>\n<summary><strong>Context sources</strong></summary>"),
-        withFooter);
-    assertTrue(withFooter.contains("- **Review mode:** Manual `/review`"), withFooter);
-    assertTrue(withFooter.contains("- **Model lane:** gpt-4o · 1 batch"), withFooter);
-    assertTrue(withFooter.contains("- **Linked issues:** 1 (#42)"), withFooter);
-    assertTrue(withFooter.contains("- **Learnings replayed:** 2"), withFooter);
-    assertTrue(withFooter.contains("- **CI gating:** strict (clear)"), withFooter);
-    assertTrue(
-        withFooter.contains(
-            "- **Dashboard:** [View session](https://bot.example/session/public-1)"),
-        withFooter);
-    assertEquals(
-        countOccurrences(withFooter, "<details>"),
-        countOccurrences(withFooter, "</details>"),
-        withFooter);
-    // When no ContextSources record is passed, even an enabled generator leaves the footer out.
-    assertEquals(baseline, enabledGenerator.generate(1, 5, 0, List.of(), null, round));
+    when(review.reviewConfidence()).thenReturn(confidence);
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
+    if (deepLinksEnabled != null) {
+      var deepLinks = mock(ThrillhouseConfig.SummaryDeepLinksConfig.class);
+      when(deepLinks.enabled()).thenReturn(deepLinksEnabled);
+      when(review.summaryDeepLinks()).thenReturn(deepLinks);
+    }
+    return config;
   }
 
   private static ReviewResult withFindings(RiskLevel... risks) {
@@ -2921,66 +2972,44 @@ class PrSummaryGeneratorTest {
             .map(risk -> new Finding(risk, "src/A.java", 1, "Bug " + risk, "desc", null, null))
             .toList();
     var counts = Arrays.stream(risks).toList();
-    return new ReviewResult(
-        findings,
-        Collections.frequency(counts, RiskLevel.CRITICAL),
-        Collections.frequency(counts, RiskLevel.HIGH),
-        Collections.frequency(counts, RiskLevel.MEDIUM),
-        Collections.frequency(counts, RiskLevel.LOW),
-        null,
-        ReviewState.COMMENT,
-        false,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .criticalCount(Collections.frequency(counts, RiskLevel.CRITICAL))
+        .highCount(Collections.frequency(counts, RiskLevel.HIGH))
+        .mediumCount(Collections.frequency(counts, RiskLevel.MEDIUM))
+        .lowCount(Collections.frequency(counts, RiskLevel.LOW))
+        .build();
   }
 
   private static ReviewResult withStatuses(List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .previousStatuses(statuses)
+        .build();
   }
 
   @Test
   void aPurposeThatStartsWithTildesDoesNotHideTheSummarysSections() {
     var gap = "The description says retries are capped, but the loop has no limit.";
     var aiSummary =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "~~~ adds retries", List.of(gap));
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("~~~ adds retries")
+            .descriptionGaps(List.of(gap))
+            .build();
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-            0,
-            false);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+            .build();
     var summary = new PrSummaryGenerator(true).generate(1, 5, 0, List.of(), aiSummary, held);
 
     assertEquals(List.of(gap), DescriptionGapCarryover.listedGaps(summary), summary);
     var released =
         CiSummarySections.refresh(
             summary,
-            new ReviewResult(
-                List.of(),
-                0,
-                0,
-                0,
-                0,
-                null,
-                ReviewState.APPROVE,
-                true,
-                "",
-                List.of(),
-                List.of(),
-                0,
-                false),
+            ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                .firstReview(true)
+                .build(),
             ReviewConfidenceTest.UNCAPPED);
     assertFalse(released.contains("cannot be approved"), released);
     assertFalse(released.contains("CI hold"), released);
@@ -2989,8 +3018,9 @@ class PrSummaryGeneratorTest {
   @Test
   void cleanPassRendersCollapsedWhatWasCheckedFromDeterministicFacts() {
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
     var checked =
         new PrSummaryGenerator.CheckedScope(
             3,
@@ -3046,8 +3076,9 @@ class PrSummaryGeneratorTest {
   @Test
   void whatWasCheckedWritesTheInstructionsPathAsAName() {
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
     var source = "docs/re\u200Bview|rules.md";
     var checked =
         new PrSummaryGenerator.CheckedScope(
@@ -3090,8 +3121,9 @@ class PrSummaryGeneratorTest {
   @Test
   void cleanPassRendersFullSuiteSingularCountsAndOpenHeadingWhenFoldingIsOff() {
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
     var checked =
         new PrSummaryGenerator.CheckedScope(
             1,
@@ -3141,8 +3173,9 @@ class PrSummaryGeneratorTest {
   @Test
   void cleanPassWithoutExplicitScopeDerivesChangedFilesAndOmitsWhenEmpty() {
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
     var files =
         List.of(
             new PrSummaryGenerator.ChangedFile("src/A.java", "modified", false),
@@ -3182,107 +3215,44 @@ class PrSummaryGeneratorTest {
     var sources = NO_SOURCES.withChecked(checked);
 
     var truncated =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 1);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(1)
+            .build();
     var fileGapOnly =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of("a.java"),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .truncation(
+                ReviewResult.TruncationDetail.builder().omittedFileNames(List.of("a.java")).build())
+            .build();
     var degradedSummary =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+                    .build())
+            .build();
     var failOpenVerifier =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                new VerificationCoverage(1, 0)));
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .verification(new VerificationCoverage(1, 0))
+                    .build())
+            .build();
     var failingCiUnderWarn =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "",
-            List.of(),
-            List.of(new ReviewResult.CiCheck("test", "check_run", "failing", "failure")),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("test", "check_run", "failing", "failure")))
+            .build();
     var unreadablePrior =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY,
-            0,
-            List.of(),
-            true);
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+            .build();
 
     for (var result :
         List.of(
@@ -3310,19 +3280,12 @@ class PrSummaryGeneratorTest {
           new Finding(
               RiskLevel.MEDIUM, Confidence.LOW, name, 9, "Cache may be stale", "d", null, null);
       var result =
-          new ReviewResult(
-              List.of(high, unsure),
-              0,
-              1,
-              1,
-              0,
-              RiskLevel.HIGH,
-              ReviewState.COMMENT,
-              true,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(high, unsure), ReviewResult.Verdict.of(ReviewState.COMMENT))
+              .highCount(1)
+              .mediumCount(1)
+              .highestRisk(RiskLevel.HIGH)
+              .firstReview(true)
+              .build();
 
       var summary =
           generator.generate(
@@ -3357,19 +3320,12 @@ class PrSummaryGeneratorTest {
         new Finding(
             RiskLevel.MEDIUM, Confidence.LOW, null, 9, "Cache may be stale", "d", null, null);
     var result =
-        new ReviewResult(
-            List.of(high, unsure),
-            0,
-            1,
-            1,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(high, unsure), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .mediumCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .build();
 
     var summary = generator.generate(1, 10, 1, List.of(), null, result);
 
@@ -3397,19 +3353,12 @@ class PrSummaryGeneratorTest {
         new Finding(
             RiskLevel.LOW, Confidence.LOW, "src/A.java", 5, "Double check me", "desc", null, null);
     var withPreviousAndDoubleCheck =
-        new ReviewResult(
-            List.of(doubleCheck),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "Fixed")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubleCheck), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "Fixed")))
+            .build();
 
     var summary = gen.generate(1, 5, 2, files, null, withPreviousAndDoubleCheck);
 
@@ -3433,8 +3382,9 @@ class PrSummaryGeneratorTest {
         summary);
 
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
     var cleanSummary = gen.generate(1, 5, 2, files, null, clean);
     assertTrue(
         cleanSummary.contains("<details open>\n<summary>What was checked</summary>"), cleanSummary);
@@ -3448,8 +3398,9 @@ class PrSummaryGeneratorTest {
             new PrSummaryGenerator.ChangedFile("src/B.java", "modified"),
             new PrSummaryGenerator.ChangedFile("src/C.java", "modified"));
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var atLimit =
         new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 3));
@@ -3467,6 +3418,42 @@ class PrSummaryGeneratorTest {
   }
 
   @Test
+  void walkthroughMaxFilesComparesAndPrintsThePrChangedFileCount() {
+    var clean =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
+    var capTwo =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 2));
+    var threeReviewed =
+        List.of(
+            new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/B.java", "modified"),
+            new PrSummaryGenerator.ChangedFile("src/C.java", "modified"));
+
+    var threeOfThreeHundred = capTwo.generate(300, 10, 0, threeReviewed, null, clean);
+    assertFalse(threeOfThreeHundred.contains("| File | Change | Summary |"), threeOfThreeHundred);
+    assertTrue(
+        threeOfThreeHundred.contains(
+            "### Changed Files\nChanged Files table omitted (300 files exceeds limit of 2).\n"),
+        threeOfThreeHundred);
+
+    var oneReviewed = List.of(new PrSummaryGenerator.ChangedFile("src/A.java", "modified"));
+    var oneOfThreeHundred = capTwo.generate(300, 10, 0, oneReviewed, null, clean);
+    assertFalse(oneOfThreeHundred.contains("| File | Change | Summary |"), oneOfThreeHundred);
+    assertTrue(
+        oneOfThreeHundred.contains(
+            "### Changed Files\nChanged Files table omitted (300 files exceeds limit of 2).\n"),
+        oneOfThreeHundred);
+
+    var capFive =
+        new PrSummaryGenerator(false, LargePrNudge.DISABLED, new SummaryLayout(true, Set.of(), 5));
+    var underCap = capFive.generate(3, 10, 0, threeReviewed, null, clean);
+    assertTrue(underCap.contains("| File | Change | Summary |"), underCap);
+    assertFalse(underCap.contains("Changed Files table omitted"), underCap);
+  }
+
+  @Test
   void defaultSummaryLayoutMatchesLegacyBooleanConstructor() {
     var legacy = new PrSummaryGenerator(false, LargePrNudge.DISABLED, true);
     var withDefaultLayout =
@@ -3478,8 +3465,9 @@ class PrSummaryGeneratorTest {
             false, LargePrNudge.DISABLED, new SummaryRibbon(true, false), BrandChrome.PLAIN);
     var files = List.of(new PrSummaryGenerator.ChangedFile("src/A.java", "modified"));
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var expected = legacy.generate(1, 5, 2, files, null, clean);
     assertEquals(expected, withDefaultLayout.generate(1, 5, 2, files, null, clean));
@@ -3506,6 +3494,10 @@ class PrSummaryGeneratorTest {
     when(review.summaryRibbon()).thenReturn(ribbon);
     when(review.reviewConfidence()).thenReturn(confidence);
     when(review.blockingStrictness()).thenReturn("balanced");
+    var mergeRisk = mock(ThrillhouseConfig.MergeRiskConfig.class);
+    when(review.mergeRisk()).thenReturn(mergeRisk);
+    when(mergeRisk.enabled()).thenReturn(true);
+    when(mergeRisk.minFiles()).thenReturn(2);
     var github = mock(ThrillhouseConfig.GitHubConfig.class);
     when(config.github()).thenReturn(github);
     when(github.botLogins()).thenReturn(List.of("thrillhousebot[bot]"));
@@ -3516,12 +3508,540 @@ class PrSummaryGeneratorTest {
             new PrSummaryGenerator.ChangedFile("src/A.java", "modified"),
             new PrSummaryGenerator.ChangedFile("src/B.java", "modified"));
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .build();
 
     var summary = fromConfig.generate(2, 5, 0, files, null, clean);
     assertTrue(summary.contains("### Risk Assessment\n<details open>"), summary);
     assertTrue(
         summary.contains("Changed Files table omitted (2 files exceeds limit of 1)."), summary);
+  }
+
+  /** What the summary call wrote on ThrillhouseBot-test#307 in round 20 (#1629). */
+  private static final String PURPOSE_307 =
+      "It implements the billed duration, the payable fee with grace period and rate handling, any"
+          + " refund due to the driver, and a formatted receipt line — the features the PR"
+          + " description states.";
+
+  /** What that paragraph says once the claim is cut at clause level. */
+  private static final String FACTS_307 =
+      "It implements the billed duration, the payable fee with grace period and rate handling, any"
+          + " refund due to the driver, and a formatted receipt line.";
+
+  /** The gap that refutes the claim, as the round's summary listed it. */
+  private static final String GAP_307 =
+      "Description states the daily cap is a ceiling; the code applies it as a floor";
+
+  private static final List<PrSummaryGenerator.ChangedFile> FILES_307 =
+      List.of(
+          new PrSummaryGenerator.ChangedFile("src/main/Fee.java", "modified"),
+          new PrSummaryGenerator.ChangedFile("src/test/FeeTest.java", "added"));
+
+  private static ReviewResult firstReview() {
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .firstReview(true)
+        .build();
+  }
+
+  /**
+   * #307: the paragraph claimed the change delivers what the description states, right above the
+   * section saying it does not. The claim is cut, the facts before the dash stay, and the section
+   * still lists every gap and finding it listed.
+   */
+  @Test
+  void aPurposeClaimingTheDescriptionIsMetIsCutWhileTheSectionListsTheMismatch() {
+    var wrongSign =
+        descriptionFinding(
+            "src/main/Fee.java",
+            42,
+            "Refund is computed with the wrong sign",
+            "The refund is added instead of subtracted, contrary to the PR's stated behavior.");
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .prPurpose(PURPOSE_307)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+
+    var summary =
+        generator.generate(
+            2, 40, 10, FILES_307, aiSummary, roundWith(List.of(wrongSign), List.of()));
+
+    assertTrue(summary.contains("### What this PR does\n" + FACTS_307 + "\n\n"), summary);
+    assertFalse(summary.contains("the features the PR description states"), summary);
+    // The section, its gaps and the finding it names are the same as before the cut.
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+    assertTrue(summary.contains("- " + GAP_307 + "\n"), summary);
+    assertTrue(summary.contains("Refund is computed with the wrong sign"), summary);
+    // The ribbon reads the same screened paragraph: with one sentence left it quotes none, and the
+    // claim is nowhere in the comment.
+  }
+
+  /** With no gap, no unmet criterion and no description finding, the paragraph is untouched. */
+  @Test
+  void theSamePurposeIsRenderedUnchangedWhenTheSectionListsNothing() {
+    var aiSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(PURPOSE_307).build();
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    assertTrue(summary.contains("### What this PR does\n" + PURPOSE_307 + "\n\n"), summary);
+    assertFalse(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  @Test
+  void aPortuguesePurposeClaimIsScreenedByTheConfiguredSummaryLanguage() {
+    var purpose = "Implementa a taxa cobrada — os recursos que a descrição do PR afirma.";
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+    var request =
+        new PrSummaryGenerator.SummaryRequest(2, 40, 10, FILES_307, aiSummary, firstReview());
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(NO_SOURCES, null, null, "", ReviewLanguage.PT_BR);
+
+    var summary = generator.generate(request, inputs);
+
+    assertTrue(summary.contains("### What this PR does\nImplementa a taxa cobrada.\n\n"), summary);
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  /** Naming the issue as the source of the work is not claiming the change meets it. */
+  @Test
+  void aPurposeNamingTheIssueAsItsSourceIsKeptWhileTheSectionListsAGap() {
+    var purpose =
+        "Adds the tool library waitlist from issue ThrillhouseBot-test#289 across the lending and"
+            + " return flows.";
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    assertTrue(summary.contains("### What this PR does\n" + purpose + "\n\n"), summary);
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  /**
+   * rc8 (session 7451): one low-confidence finding about one case, and a gap, never cut the
+   * sentence saying what the change does. Only a conformity claim is read, so it stays.
+   */
+  @Test
+  void aFindingAboutOneCaseNeverCutsTheSentenceSayingWhatTheChangeDoes() {
+    var purpose = "It implements the billed duration and the payable fee with a grace period.";
+    var unsure =
+        new Finding(
+            RiskLevel.LOW,
+            Confidence.LOW,
+            "src/main/Fee.java",
+            7,
+            "Maybe off by one",
+            "d",
+            null,
+            null);
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .low(1)
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+
+    var summary =
+        generator.generate(2, 40, 10, FILES_307, aiSummary, roundWith(List.of(unsure), List.of()));
+
+    assertTrue(summary.contains("### What this PR does\n" + purpose + "\n\n"), summary);
+    assertTrue(summary.contains(PrSummaryGenerator.GAPS_HEADING), summary);
+  }
+
+  /** An unmet linked-issue line refutes the claim as a description gap does. */
+  @Test
+  void aPurposeClaimingTheIssueIsMetIsCutWhileTheSectionListsAnUnmetCriterion() {
+    var purpose = "It adds the waitlist and the lending flow, as issue #289 asks.";
+    var criterion = "Linked issue #289: the waitlist must be capped — no changed file caps it";
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(criterion))
+            .build();
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    assertTrue(
+        summary.contains("### What this PR does\nIt adds the waitlist and the lending flow.\n\n"),
+        summary);
+    assertTrue(summary.contains("- " + criterion + "\n"), summary);
+  }
+
+  /** A record-backed criterion line refutes the claim as a gap does (#1629). */
+  @Test
+  void aPurposeClaimingTheIssueIsMetIsCutWhileARecordListsItUnmet() {
+    var purpose = "It adds the waitlist and the lending flow, as issue #281 asks.";
+    var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
+    var issue =
+        """
+        Issues this pull request is linked to: #281
+
+        ### Issue #281: Ferry terminal lane allocator
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
+        """;
+    var verdicts =
+        List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", "no size check"));
+    var sources =
+        PrSummaryGenerator.DescriptionSources.builder()
+            .linkedIssues(issue)
+            .criterionVerdicts(verdicts)
+            .records(
+                LinkedIssueRecords.standing(
+                    LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h"))
+            .build();
+    var aiSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(purpose).build();
+
+    var summary =
+        generator.generate(
+            2,
+            40,
+            10,
+            FILES_307,
+            new CiFailureOverview.Overview(aiSummary, ""),
+            firstReview(),
+            sources);
+
+    assertTrue(
+        summary.contains("### What this PR does\nIt adds the waitlist and the lending flow.\n\n"),
+        summary);
+    assertTrue(summary.contains("Linked issue #281: " + criterion), summary);
+  }
+
+  @Test
+  void aPointedCriterionLineActivatesPurposeConformityScreen() {
+    var purpose = "It rejects manifest batches larger than 500 vehicles, as issue #281 asks.";
+    var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
+    var issue =
+        """
+        Issues this pull request is linked to: #281
+
+        ### Issue #281: Ferry terminal lane allocator
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
+        """;
+    var finding =
+        descriptionFinding(
+            "src/main/Ferry.java",
+            20,
+            "Issue #281 accepts large manifest batches",
+            "The linked issue requires rejecting manifest batches larger than 500 vehicles.");
+    var sources = PrSummaryGenerator.DescriptionSources.builder().linkedIssues(issue).build();
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .build();
+
+    var summary =
+        generator.generate(
+            2,
+            40,
+            10,
+            FILES_307,
+            new CiFailureOverview.Overview(aiSummary, ""),
+            roundWith(List.of(finding), List.of()),
+            sources);
+
+    assertTrue(
+        summary.contains(
+            "### What this PR does\nIt rejects manifest batches larger than 500 vehicles.\n\n"),
+        summary);
+    assertTrue(
+        summary.contains("Linked issue #281: " + criterion + LinkedIssueCriteria.FINDING_SEPARATOR),
+        summary);
+  }
+
+  @Test
+  void aPurposeClaimIsCutByAnUnmetCriterionRecordedOnTheSameHeadInAnEarlierRound() {
+    var purpose = "It adds the waitlist and the lending flow, as issue #281 asks.";
+    var criterion = "Rejects manifest batches larger than 500 vehicles with HTTP 413";
+    var issue =
+        """
+        Issues this pull request is linked to: #281
+
+        ### Issue #281: Ferry terminal lane allocator
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] Rejects manifest batches larger than 500 vehicles with HTTP 413
+        """;
+    var prior =
+        ReviewResponse.builder()
+            .linkedIssueCriteria(
+                LinkedIssueRecords.ofRound(
+                    List.of(
+                        new ReviewResponse.CriterionVerdict(criterion, "unmet", "no size check")),
+                    issue,
+                    "h"))
+            .build();
+    var records = LinkedIssueRecords.standing(List.of(), List.of(prior), issue, "h");
+    var sources =
+        PrSummaryGenerator.DescriptionSources.builder()
+            .linkedIssues(issue)
+            .records(records)
+            .build();
+    var aiSummary =
+        ReviewResponse.Summary.builder().overallAssessment("ok").prPurpose(purpose).build();
+
+    var summary =
+        generator.generate(
+            2,
+            40,
+            10,
+            FILES_307,
+            new CiFailureOverview.Overview(aiSummary, ""),
+            firstReview(),
+            sources);
+
+    assertTrue(
+        summary.contains("### What this PR does\nIt adds the waitlist and the lending flow.\n\n"),
+        summary);
+    assertTrue(
+        summary.contains("Linked issue #281: " + criterion + " — unmet: no size check"), summary);
+  }
+
+  /** A first sentence that goes is replaced by a lead computed from the changed files (#1626). */
+  @Test
+  void aFirstSentenceThatGoesGetsALeadComputedFromTheChangedFiles() {
+    var purpose =
+        "It implements what the PR description states. The change set also includes tests.";
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+
+    var summary = generator.generate(2, 40, 10, FILES_307, aiSummary, firstReview());
+
+    var lead = "This pull request changes files under src/main/ and src/test/.";
+    assertTrue(
+        summary.contains(
+            "### What this PR does\n" + lead + " The change set also includes tests.\n\n"),
+        summary);
+    assertTrue(summary.contains("> " + lead + "\n"), summary);
+  }
+
+  @Test
+  void aPurposeLeadUsesEveryChangedPathWhenSomeRowsAreOmitted() {
+    var purpose =
+        "It implements what the PR description states. The change set also includes tests.";
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+    var request =
+        new PrSummaryGenerator.SummaryRequest(
+            2,
+            40,
+            10,
+            List.of(new PrSummaryGenerator.ChangedFile("src/main/Fee.java", "modified")),
+            aiSummary,
+            firstReview());
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            NO_SOURCES,
+            null,
+            null,
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of("src/main/Fee.java", "src/test/FeeTest.java"));
+
+    var summary = generator.generate(request, inputs);
+
+    var lead = "This pull request changes files under src/main/ and src/test/.";
+    assertTrue(
+        summary.contains(
+            "### What this PR does\n" + lead + " The change set also includes tests.\n\n"),
+        summary);
+  }
+
+  @Test
+  void summaryInputsTreatNullPurposePathsAsEmpty() {
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            NO_SOURCES, null, null, "", ReviewLanguage.ENGLISH, null);
+
+    assertEquals(List.of(), inputs.purposePaths());
+  }
+
+  /** Nothing to screen when the caller has no changed files to compute a lead from. */
+  @Test
+  void aCutLeadWithNoChangedFilesIsTheGenericOne() {
+    var purpose =
+        "It implements what the PR description states. The change set also includes tests.";
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+
+    var summary = generator.generate(0, 0, 0, null, aiSummary, firstReview());
+
+    assertTrue(
+        summary.contains(
+            "### What this PR does\n"
+                + PurposeLead.GENERIC
+                + " The change set also includes tests.\n\n"),
+        summary);
+  }
+
+  private static final String PURPOSE_SECTION = "### What this PR does\n";
+
+  private static final String LEAD_307 =
+      "This pull request changes files under src/main/ and src/test/.";
+
+  private static final String CI_SENTENCE = "The failing check `build` is not explained.";
+
+  /** The summary of {@link #FILES_307} with a listed gap, so the purpose screen runs. */
+  private String withGap(String purpose, String ciSentences, String language, List<String> paths) {
+    return withGap(purpose, ciSentences, language, paths, paths);
+  }
+
+  /** The same with only {@code rows} of the changed {@code paths} left for the files table. */
+  private String withGap(
+      String purpose, String ciSentences, String language, List<String> rows, List<String> paths) {
+    var aiSummary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(purpose)
+            .descriptionGaps(List.of(GAP_307))
+            .build();
+    var files = rows.stream().map(p -> new PrSummaryGenerator.ChangedFile(p, "modified")).toList();
+    return generator.generate(
+        new PrSummaryGenerator.SummaryRequest(2, 40, 10, files, aiSummary, firstReview()),
+        new PrSummaryGenerator.SummaryInputs(NO_SOURCES, null, null, ciSentences, language, paths));
+  }
+
+  private static List<String> paths307() {
+    return PrSummaryGenerator.changedPaths(FILES_307);
+  }
+
+  /**
+   * A purpose the screen cuts whole leaves the computed lead as the paragraph (#1844). It is the
+   * bot's fixed text, so it is English in a pt-BR review too.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "en, It implements what the PR description states.",
+    "en, It implements what the PR description states. It adds everything the issue requires.",
+    "pt-BR, Implementa o que a descrição do PR afirma."
+  })
+  void aPurposeTheScreenCutsWholeIsReplacedByTheComputedLead(String language, String purpose) {
+    var summary = withGap(purpose, "", language, paths307());
+
+    assertTrue(summary.contains(PURPOSE_SECTION + LEAD_307 + "\n\n"), summary);
+    assertFalse(summary.contains("> " + LEAD_307), summary);
+  }
+
+  @Test
+  void theLeadOfAPurposeCutWholeComesBeforeTheCiSentences() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            CI_SENTENCE,
+            ReviewLanguage.ENGLISH,
+            paths307());
+
+    assertTrue(summary.contains(PURPOSE_SECTION + LEAD_307 + " " + CI_SENTENCE + "\n\n"), summary);
+  }
+
+  /** The ribbon shows a sentence over its limit cut, which must not post a computed one. */
+  @Test
+  void aLongLeadThatStandsAloneIsNotTheRibbonsExcerpt() {
+    var area = "module-" + "long-name-".repeat(6);
+
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of(area + "a/A.java", area + "b/B.java", area + "c/C.java"));
+
+    var opening = "This pull request changes files under " + area;
+    assertTrue(summary.contains(PURPOSE_SECTION + opening), summary);
+    assertFalse(summary.contains("> " + opening), summary);
+  }
+
+  /** A file left out of the table is still part of the change the lead describes. */
+  @Test
+  void theLeadOfAPurposeCutWholeNamesFilesLeftOutOfTheTable() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of("src/main/A.java"),
+            List.of("src/main/A.java", "src/test/ATest.java"));
+
+    assertTrue(summary.contains(PURPOSE_SECTION + LEAD_307 + "\n\n"), summary);
+  }
+
+  /** The files table can be left out, so a lead that names no directory must not point at it. */
+  @Test
+  void aLeadThatNamesNoDirectoryDoesNotPointAtAFileList() {
+    var summary =
+        withGap(
+            "It implements what the PR description states.",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of(),
+            List.of("web/__tests__/a.js"));
+
+    assertTrue(
+        summary.contains(
+            PURPOSE_SECTION + "This pull request changes files in the repository.\n\n"),
+        summary);
+  }
+
+  /** The call wrote no purpose: the screen cut nothing, so no lead stands in for it. */
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "  "})
+  void aPurposeTheCallLeftBlankGetsNoLead(String purpose) {
+    var alone = withGap(purpose, "", ReviewLanguage.ENGLISH, paths307());
+    var withCi = withGap(purpose, CI_SENTENCE, ReviewLanguage.ENGLISH, paths307());
+
+    assertFalse(alone.contains(PURPOSE_SECTION), alone);
+    assertTrue(withCi.contains(PURPOSE_SECTION + CI_SENTENCE + "\n\n"), withCi);
+  }
+
+  /** With no changed path there is no change to describe: no lead. */
+  @Test
+  void aPurposeCutWholeWithNoChangedPathGetsNoLead() {
+    var purpose = "It implements what the PR description states.";
+
+    var alone = withGap(purpose, "", ReviewLanguage.ENGLISH, List.of());
+    var blankPath = withGap(purpose, "", ReviewLanguage.ENGLISH, List.of(" "));
+    var withCi = withGap(purpose, CI_SENTENCE, ReviewLanguage.ENGLISH, List.of());
+
+    assertFalse(alone.contains(PURPOSE_SECTION), alone);
+    assertFalse(blankPath.contains(PURPOSE_SECTION), blankPath);
+    assertTrue(withCi.contains(PURPOSE_SECTION + CI_SENTENCE + "\n\n"), withCi);
   }
 }

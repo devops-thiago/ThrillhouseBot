@@ -441,6 +441,20 @@ class PrReviewPromptsContentTest {
         "contract-free probes must remain low-confidence verification requests");
   }
 
+  /** #1707: a finding posted "Inputs not in the diff that belong to this rule's domain". */
+  @Test
+  void heuristicRequestAsksForTheDomainEvidenceInTheAuthorsTerms() {
+    String req = PrReviewPrompts.HEURISTIC_FAILURE_MODES_REQUEST;
+    assertContains(
+        req,
+        "who or what sends the input",
+        "the description must say why the input can reach the code in the author's words");
+    assertContains(
+        req,
+        "never as the rule's \"domain\"",
+        "the section's own term for that evidence must stay out of the description");
+  }
+
   /**
    * #1386: on #1342 the review reported a dotted name in a Python from-import list, an input the
    * grammar rejects and the upstream capture group cannot produce.
@@ -2076,8 +2090,10 @@ class PrReviewPromptsContentTest {
   @Test
   void promptInputsNumberTheDiffOnlyForThePrompt() {
     var inputs =
-        new AiReviewService.PromptInputs(
-            "```diff\n@@ -1 +3 @@\n+x\n```", "", "", "", "", "", "", "", null);
+        PromptInputs.builder()
+            .diff("```diff\n@@ -1 +3 @@\n+x\n```")
+            .reviewSystemPrompt(null)
+            .build();
 
     assertEquals("```diff\n@@ -1 +3 @@\n3 +x\n```", inputs.numberedDiff());
     assertEquals("```diff\n@@ -1 +3 @@\n+x\n```", inputs.diff());

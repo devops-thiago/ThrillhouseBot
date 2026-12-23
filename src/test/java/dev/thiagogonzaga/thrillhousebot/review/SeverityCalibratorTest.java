@@ -62,16 +62,27 @@ class SeverityCalibratorTest {
 
   private static ReviewResponse.Finding finding(
       String risk, String confidence, String file, String description) {
-    return new ReviewResponse.Finding(
-        risk, confidence, file, 7, "container image finding", description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file(file)
+        .line(7)
+        .title("container image finding")
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        new ReviewResponse.Summary(
-            findings.length, 0, 0, 0, findings.length, "assessment", "purpose", List.of()));
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .low(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .build())
+        .build();
   }
 
   private static ReviewResponse.Finding calibrateOne(ReviewResponse.Finding raw) {
@@ -188,16 +199,16 @@ class SeverityCalibratorTest {
   void anUnpinnedToolVersionIsNotAnExternalReference() {
     ReviewResponse tool =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "low",
-                ".github/workflows/ci.yml",
-                4,
-                "unpinned linter version",
-                "The linter is installed unpinned, so a new release can change which warnings the"
-                    + " job reports.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("low")
+                .file(".github/workflows/ci.yml")
+                .line(4)
+                .title("unpinned linter version")
+                .description(
+                    "The linter is installed unpinned, so a new release can change which warnings the"
+                        + " job reports.")
+                .build());
 
     assertSame(tool, SeverityCalibrator.calibrate(tool));
   }
@@ -328,16 +339,16 @@ class SeverityCalibratorTest {
   void aMissingDigestForSomethingOtherThanAReferenceIsNotAnchored() {
     ReviewResponse archive =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "low",
-                ".github/workflows/ci.yml",
-                9,
-                "downloaded toolchain is not verified",
-                "The step pins the toolchain by version but carries no digest for the archive it"
-                    + " downloads, so a replaced artifact would go unnoticed.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("low")
+                .file(".github/workflows/ci.yml")
+                .line(9)
+                .title("downloaded toolchain is not verified")
+                .description(
+                    "The step pins the toolchain by version but carries no digest for the archive it"
+                        + " downloads, so a replaced artifact would go unnoticed.")
+                .build());
 
     assertSame(archive, SeverityCalibrator.calibrate(archive));
   }
@@ -410,16 +421,16 @@ class SeverityCalibratorTest {
   void anUnpinnedSomethingElseInAWorkflowIsNotAnchored() {
     ReviewResponse cacheKey =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "low",
-                ".github/workflows/ci.yml",
-                7,
-                "stale dependency cache",
-                "The cache key is not pinned to the lockfile hash, so a stale dependency cache"
-                    + " can be restored on a change that should have missed.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("low")
+                .file(".github/workflows/ci.yml")
+                .line(7)
+                .title("stale dependency cache")
+                .description(
+                    "The cache key is not pinned to the lockfile hash, so a stale dependency cache"
+                        + " can be restored on a change that should have missed.")
+                .build());
 
     assertSame(cacheKey, SeverityCalibrator.calibrate(cacheKey));
   }
@@ -529,7 +540,13 @@ class SeverityCalibratorTest {
   @ValueSource(strings = {"low", "medium", "high", "critical"})
   void aFindingWithNoTitleOrDescriptionIsNotAnchored(String risk) {
     ReviewResponse bare =
-        response(new ReviewResponse.Finding(risk, "low", "Dockerfile", 3, null, null, null, null));
+        response(
+            ReviewResponse.Finding.builder()
+                .risk(risk)
+                .confidence("low")
+                .file("Dockerfile")
+                .line(3)
+                .build());
 
     assertSame(bare, SeverityCalibrator.calibrate(bare));
   }
@@ -559,15 +576,16 @@ class SeverityCalibratorTest {
   @Test
   void everyFindingSurvivesWithItsTextAndAnchorIntact() {
     ReviewResponse.Finding raw =
-        new ReviewResponse.Finding(
-            "low",
-            "low",
-            "Dockerfile",
-            12,
-            "unpinned base image",
-            UNPINNED_NODE,
-            "FROM node:20-alpine",
-            "FROM node:20-alpine@sha256:abc");
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file("Dockerfile")
+            .line(12)
+            .title("unpinned base image")
+            .description(UNPINNED_NODE)
+            .suggestionOld("FROM node:20-alpine")
+            .suggestionNew("FROM node:20-alpine@sha256:abc")
+            .build();
 
     ReviewResponse calibrated = SeverityCalibrator.calibrate(response(raw));
 
@@ -613,17 +631,17 @@ class SeverityCalibratorTest {
       })
   void anUnpinnedFindingOnAVersionedCopyFromSourceIsDropped(String anchoredLine) {
     var raw =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            "java/Dockerfile",
-            11,
-            "External image referenced by a mutable tag, no digest",
-            "The COPY --from source image is not pinned to a digest, so the build inputs can"
-                + " change: busybox, grpc-health-probe, nginx-conf, permit-healthcheck and alpine"
-                + " all carry a tag.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file("java/Dockerfile")
+            .line(11)
+            .title("External image referenced by a mutable tag, no digest")
+            .description(
+                "The COPY --from source image is not pinned to a digest, so the build inputs can"
+                    + " change: busybox, grpc-health-probe, nginx-conf, permit-healthcheck and alpine"
+                    + " all carry a tag.")
+            .build();
 
     ReviewResponse calibrated =
         SeverityCalibrator.calibrate(
@@ -637,17 +655,19 @@ class SeverityCalibratorTest {
   @Test
   void theSuggestionOldNamesTheAnchoredLineWhenTheDiffDoesNot() {
     var raw =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "csharp/Dockerfile",
-            10,
-            "permit-healthcheck image is not pinned by digest",
-            "ghcr.io/devops-thiago/permit-healthcheck:1.4.0 carries no digest, so the image can"
-                + " change.",
-            "COPY --from=ghcr.io/devops-thiago/permit-healthcheck:1.4.0 /hc /usr/local/bin/hc\n"
-                + "USER app",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("csharp/Dockerfile")
+            .line(10)
+            .title("permit-healthcheck image is not pinned by digest")
+            .description(
+                "ghcr.io/devops-thiago/permit-healthcheck:1.4.0 carries no digest, so the image can"
+                    + " change.")
+            .suggestionOld(
+                "COPY --from=ghcr.io/devops-thiago/permit-healthcheck:1.4.0 /hc /usr/local/bin/hc\n"
+                    + "USER app")
+            .build();
 
     assertEquals(List.of(), SeverityCalibrator.calibrate(response(raw)).findings());
     assertEquals(
@@ -672,15 +692,14 @@ class SeverityCalibratorTest {
       })
   void anUnpinnedFindingOnAnyOtherLineIsKeptAtLow(String anchoredLine) {
     var raw =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "go/Dockerfile",
-            1,
-            "Base images pinned by mutable tags",
-            UNPINNED_NODE,
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("go/Dockerfile")
+            .line(1)
+            .title("Base images pinned by mutable tags")
+            .description(UNPINNED_NODE)
+            .build();
 
     var calibrated =
         SeverityCalibrator.calibrate(response(raw), (file, line) -> anchoredLine).findings();
@@ -696,15 +715,15 @@ class SeverityCalibratorTest {
   @Test
   void anUnpinnedBaseImageFindingAnchoredOnTheCopyLineIsKept() {
     var misanchored =
-        new ReviewResponse.Finding(
-            "medium",
-            "low",
-            "Dockerfile",
-            2,
-            "Base image is unpinned",
-            "FROM node:20-alpine is an unpinned base image, so the build is not reproducible.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("low")
+            .file("Dockerfile")
+            .line(2)
+            .title("Base image is unpinned")
+            .description(
+                "FROM node:20-alpine is an unpinned base image, so the build is not reproducible.")
+            .build();
 
     var calibrated =
         SeverityCalibrator.calibrate(

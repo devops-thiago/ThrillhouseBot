@@ -15,8 +15,11 @@
  */
 package dev.thiagogonzaga.thrillhousebot.config;
 
+import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.dashboard.SessionCipher;
 import dev.thiagogonzaga.thrillhousebot.notification.NotificationSettings;
 import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
+import dev.thiagogonzaga.thrillhousebot.review.CheckFailOn;
 import io.quarkus.runtime.LaunchMode;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
@@ -25,12 +28,15 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.interceptor.Interceptor;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
@@ -48,7 +54,11 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Every configured GitHub address must be {@code https} ({@link GitHubAddressCheck}). Only in
  * Quarkus's test launch mode is {@code http} accepted, and only on a loopback host, where the test
- * stubs listen.
+ * stubs listen. Every {@code GITHUB_BOT_LOGINS} entry must be shaped like a GitHub login ({@link
+ * BotLoginCheck}).
+ *
+ * <p>Whether the input budget holds the review prompt is a warning of its own, given after this
+ * check passed: {@code review/PromptBudgetCheck}.
  */
 @ApplicationScoped
 public class StartupConfigValidator {
@@ -147,16 +157,19 @@ public class StartupConfigValidator {
         "GITHUB_WEBHOOK_SECRET",
         "thrillhousebot.github.webhook-secret");
     problems.addAll(GitHubAddressCheck.problems(property, loopbackHttpAllowed));
+    problems.addAll(BotLoginCheck.problems(github.botLogins()));
     requirePresent(problems, aiApiKey, "AI_API_KEY", "quarkus.langchain4j.openai.api-key");
     validateReviewBudget(problems, config.review());
     validateFixSettings(problems, config.review().fix());
     validateAutoReviewLimits(problems, config.review());
+    validateShutdownDrain(problems, config.review());
     validateCiGating(problems, config.review());
     validateCiContext(problems, config.review().ciContext());
     validateStaticAnalysis(problems, config.review().staticAnalysis());
     validateTicketContext(problems, config.review().ticketContext());
     validateLearnings(problems, config.review());
     validateBlockingStrictness(problems, config.review());
+    validateCheckFailOn(problems, config.review());
     validateSecurityScan(problems, config.review().securityScan());
     validateModelSettings(problems, config.ai().models());
     validateEffectiveBudget(problems);
@@ -165,6 +178,7 @@ public class StartupConfigValidator {
     validateConciseResponseCap(problems);
     validateModelCallCeiling(problems, config.ai());
     validateModelRouting(problems);
+    validateDashboardSessionKey(problems);
     problems.addAll(NotificationSettings.problems(config.notifications().webhook()));
     problems.addAll(ListenerSettings.problems(property));
     problems.addAll(OutboundTimeouts.problems(config, property));
@@ -184,7 +198,7 @@ public class StartupConfigValidator {
     logActiveModelStatus();
     logConciseModelStatus();
     logModelRoutingStatus();
-    warnUnmappedModelEnvVars(System.getenv());
+    modelEnvWarnings(ConfigProvider.getConfig(), System.getenv()).forEach(log::warn);
     log.info(
         "Configuration validated: GitHub App id, private key, webhook secret, and AI API key are"
             + " present.");
@@ -235,6 +249,22 @@ public class StartupConfigValidator {
               + String.join(", ", BlockingStrictness.ALLOWED)
               + " (thrillhousebot.review.blocking-strictness): "
               + raw);
+    }
+  }
+
+  /**
+   * Rejects an unrecognized {@code REVIEW_CHECK_FAIL_ON} at boot — the same fail-fast pattern as
+   * {@link #validateBlockingStrictness} — so a typo never silently falls back to blocking.
+   */
+  private static void validateCheckFailOn(
+      List<String> problems, ThrillhouseConfig.ReviewConfig review) {
+    var raw = review.checkFailOn();
+    if (CheckFailOn.fromString(raw).isEmpty()) {
+      problems.add(
+          "REVIEW_CHECK_FAIL_ON must be one of "
+              + String.join(", ", CheckFailOn.ALLOWED)
+              + " (thrillhousebot.review.check-fail-on): "
+              + LogSafe.oneLine(String.valueOf(raw)));
     }
   }
 
@@ -290,6 +320,22 @@ public class StartupConfigValidator {
   }
 
   /**
+   * Rejects a zero or negative shutdown drain timeout at boot: it would interrupt the running
+   * reviews at once instead of letting them finish.
+   */
+  private static void validateShutdownDrain(
+      List<String> problems, ThrillhouseConfig.ReviewConfig review) {
+    var drain = review.shutdownDrainTimeout();
+    if (drain.isZero() || drain.isNegative()) {
+      problems.add(
+          "REVIEW_SHUTDOWN_DRAIN_TIMEOUT must be a positive duration: a zero or negative wait"
+              + " interrupts the running reviews at once"
+              + " (thrillhousebot.review.shutdown-drain-timeout): "
+              + drain);
+    }
+  }
+
+  /**
    * Rejects a negative per-repository automatic review limit at boot. {@code 0} is the documented
    * way to turn either limit off, so a negative value is a typo rather than a request.
    */
@@ -314,9 +360,9 @@ public class StartupConfigValidator {
    * The boot warning for a webhook secret shorter than {@value #WEBHOOK_SECRET_MIN_LENGTH}
    * characters. Whoever learns the secret can sign deliveries the bot accepts, and a short one can
    * be found by trying candidates against any signed delivery or, on a server that ran a version
-   * before 0.9.4 with the secret scan on, against the markers its findings carry. A warning and not
-   * a refusal, so a running deployment keeps starting. Length is all that is read, and the secret
-   * is never repeated.
+   * before 0.10.0 with the secret scan on, against the markers its findings carry. A warning and
+   * not a refusal, so a running deployment keeps starting. Length is all that is read, and the
+   * secret is never repeated.
    */
   static Optional<String> shortWebhookSecretWarning(String webhookSecret) {
     if (webhookSecret.strip().length() >= WEBHOOK_SECRET_MIN_LENGTH) {
@@ -1097,91 +1143,20 @@ public class StartupConfigValidator {
         : "not sent (AI_REASONING_ENABLED=false)";
   }
 
-  /** Env-var prefix every per-model setting shares. */
-  private static final String MODEL_ENV_PREFIX = "THRILLHOUSEBOT_AI_MODELS_";
-
-  /** The per-model setting names, in env-var form. */
-  private static final List<String> MODEL_SETTING_SUFFIXES =
-      List.of(
-          "MAX_INPUT_TOKENS",
-          "CONTEXT_TOKENS",
-          "OUTPUT_BUFFER_TOKENS",
-          "TOKEN_SAFETY_MARGIN",
-          "MAX_OUTPUT_TOKENS",
-          "SEPARATE_OUTPUT_BUDGET",
-          "FREQUENCY_PENALTY",
-          "PRESENCE_PENALTY",
-          "TEMPERATURE",
-          "TOP_P",
-          "SEED");
-
   /**
-   * The env-var prefix SmallRye actually reads for a model key. A key that needs quoting in the
-   * properties file because it contains a dot ({@code "gpt-5.5"}) maps with a doubled underscore
-   * either side of the key; a hyphen-only key ({@code deepseek-v4-pro}) maps with single ones.
+   * What {@link ModelEnvCheck} finds in {@code environment}. Package-private so tests can hand in
+   * the configuration and the environment.
    */
-  static String modelEnvPrefix(String model) {
-    var upper = model.toUpperCase(Locale.ROOT).replace('-', '_').replace('.', '_');
-    return model.indexOf('.') >= 0
-        ? MODEL_ENV_PREFIX + "_" + upper + "__"
-        : MODEL_ENV_PREFIX + upper + "_";
-  }
-
-  /** Separator-insensitive form, so both underscore spellings of one key compare equal. */
-  private static String separatorInsensitive(String value) {
-    return value.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
-  }
-
-  /**
-   * Warns about {@code THRILLHOUSEBOT_AI_MODELS_*} variables that map to no configured model.
-   * Choosing the wrong underscore spelling resolves to nothing and the tuning silently never
-   * applies — the model keeps its default cap, and the only downstream signal is a budget that
-   * looks inexplicably small. Package-private so tests can drive an environment map.
-   */
-  void warnUnmappedModelEnvVars(Map<String, String> environment) {
-    unmappedModelEnvWarnings(config.ai().models().keySet(), environment).forEach(log::warn);
-  }
-
-  /**
-   * The warnings {@link #warnUnmappedModelEnvVars} emits, as plain strings so the rule is testable
-   * without a log appender. Sorted so the output is stable across environment iteration order.
-   */
-  static List<String> unmappedModelEnvWarnings(
-      Set<String> configuredModels, Map<String, String> environment) {
-    var warnings = new ArrayList<String>();
-    for (var name : environment.keySet()) {
-      if (!name.startsWith(MODEL_ENV_PREFIX)
-          || configuredModels.stream().anyMatch(model -> name.startsWith(modelEnvPrefix(model)))) {
-        continue;
-      }
-      var intended =
-          configuredModels.stream()
-              .filter(
-                  model ->
-                      separatorInsensitive(name)
-                          .startsWith(separatorInsensitive(modelEnvPrefix(model))))
-              .findFirst();
-      var setting = MODEL_SETTING_SUFFIXES.stream().filter(name::endsWith).findFirst();
-      if (intended.isPresent() && setting.isPresent()) {
-        warnings.add(
-            name
-                + " does not map to any model setting and is being ignored — model '"
-                + intended.get()
-                + "' is read as "
-                + modelEnvPrefix(intended.get())
-                + setting.get()
-                + ". Fix the underscores or the setting will silently never apply.");
-      } else {
-        warnings.add(
-            name
-                + " does not map to any configured model and is being ignored. Known models: "
-                + configuredModels
-                + ". An unlisted model needs an empty stub"
-                + " (thrillhousebot.ai.models.\"<model>\".max-input-tokens=) so its key exists.");
-      }
-    }
-    warnings.sort(String::compareTo);
-    return List.copyOf(warnings);
+  List<String> modelEnvWarnings(Config settings, Map<String, String> environment) {
+    var routing = config.ai().routing();
+    var inUse =
+        Stream.of(
+                Optional.of(activeModel.modelName()),
+                routing.lowRiskModel(),
+                routing.fallbackModel())
+            .flatMap(Optional::stream)
+            .collect(Collectors.toSet());
+    return ModelEnvCheck.warnings(settings, config.ai().models().keySet(), inUse, environment);
   }
 
   private static String orProviderDefault(Optional<? extends Number> value) {
@@ -1280,5 +1255,53 @@ public class StartupConfigValidator {
       return DashboardOauthStatus.DISABLED;
     }
     return DashboardOauthStatus.PARTIAL;
+  }
+
+  /**
+   * The GitHub token each dashboard login holds and the session id inside a WebSocket ticket are
+   * stored AES-encrypted (#23), so the sessions table is useless without its key: while dashboard
+   * OAuth login is enabled, a missing, non-base64 or wrong-length key refuses to start, because
+   * every login would silently fail at its first request. With OAuth off or half-configured, the
+   * key is not required.
+   */
+  private void validateDashboardSessionKey(List<String> problems) {
+    var hasClientId = config.dashboard().clientId().filter(s -> !s.isBlank()).isPresent();
+    var hasClientSecret = config.dashboard().clientSecret().filter(s -> !s.isBlank()).isPresent();
+    if (dashboardOauthStatus(hasClientId, hasClientSecret) != DashboardOauthStatus.ENABLED) {
+      return;
+    }
+    dashboardSessionKeyProblem(config.dashboard().sessionKey().orElse(null))
+        .ifPresent(problems::add);
+  }
+
+  /**
+   * Pure check of the dashboard session key, kept separate so every branch is unit-testable. The
+   * value itself is never named in a problem: it is a key.
+   */
+  static Optional<String> dashboardSessionKeyProblem(String value) {
+    if (value == null || value.isBlank()) {
+      return Optional.of(
+          "DASHBOARD_SESSION_KEY is required while dashboard OAuth login is enabled (both"
+              + " GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are set): it encrypts the GitHub token"
+              + " each login holds, as base64 of exactly 32 bytes"
+              + " (thrillhousebot.dashboard.session-key); generate one with `openssl rand -base64"
+              + " 32`.");
+    }
+    byte[] decoded;
+    try {
+      decoded = Base64.getDecoder().decode(value.trim());
+    } catch (IllegalArgumentException _) {
+      return Optional.of(
+          "DASHBOARD_SESSION_KEY must be base64 of exactly 32 bytes"
+              + " (thrillhousebot.dashboard.session-key); generate one with `openssl rand -base64"
+              + " 32`. The value is not shown.");
+    }
+    if (decoded.length != SessionCipher.KEY_LENGTH) {
+      return Optional.of(
+          "DASHBOARD_SESSION_KEY must be base64 of exactly 32 bytes, but it decodes to "
+              + decoded.length
+              + " (thrillhousebot.dashboard.session-key). The value is not shown.");
+    }
+    return Optional.empty();
   }
 }

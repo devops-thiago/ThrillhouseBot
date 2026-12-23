@@ -25,7 +25,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
@@ -56,22 +57,21 @@ class ReviewNotifierTest {
   private static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-09-29T12:00:00Z"), ZoneOffset.UTC);
   private static final ReviewRequest REQUEST =
-      new ReviewRequest(
-          "octo",
-          "repo",
-          42,
-          "0123456789",
-          "Title",
-          "",
-          "base",
-          "main",
-          1L,
-          TestScopes.REPOSITORY_ID,
-          false);
+      ReviewRequest.builder("octo", "repo", 42)
+          .commitSha("0123456789")
+          .prTitle("Title")
+          .prDescription("")
+          .baseSha("base")
+          .defaultBranch("main")
+          .installationId(1L)
+          .repositoryId(TestScopes.REPOSITORY_ID)
+          .build();
   private static final ReviewResult CLEAN =
-      new ReviewResult(
-          List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+      ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+          .firstReview(true)
+          .build();
   private static final String SESSION = "https://bot.example/session/x";
+  private static final BotIdentity BOT = BotIdentity.of("thrillhousebot[bot]");
 
   private final WebhookDelivery delivery = mock(WebhookDelivery.class);
   private final List<Runnable> queued = new ArrayList<>();
@@ -95,7 +95,7 @@ class ReviewNotifierTest {
   }
 
   private ReviewNotifier notifier(Optional<NotificationSettings> settings) {
-    return new ReviewNotifier(settings, delivery, executor, CLOCK, "0.7.0");
+    return new ReviewNotifier(settings, delivery, executor, CLOCK, "0.7.0", BOT);
   }
 
   private WebhookDelivery.Request runQueuedAndCapture() {
@@ -114,6 +114,34 @@ class ReviewNotifierTest {
         REQUEST, SESSION, CLEAN, () -> new OpenFindings("[{\"file\":\"src/A.java\"}]", 0));
 
     return new String(runQueuedAndCapture().body(), StandardCharsets.UTF_8);
+  }
+
+  /** A custom App names itself in the chat message it sends. */
+  @Test
+  void aCustomLoginNamesItselfInTheChatMessage() {
+    var slack =
+        new NotificationSettings(
+            URI.create("https://hooks.example/secret"),
+            NotificationFormat.SLACK,
+            Optional.empty(),
+            Set.of(ReviewOutcome.Event.COMPLETED),
+            false,
+            false,
+            Duration.ofSeconds(5),
+            3);
+    var notifier =
+        new ReviewNotifier(
+            Optional.of(slack),
+            delivery,
+            executor,
+            CLOCK,
+            "0.7.0",
+            BotIdentity.of("acme-reviewer[bot]"));
+
+    notifier.reviewCompleted(REQUEST, SESSION, CLEAN, null);
+
+    assertThat(new String(runQueuedAndCapture().body(), StandardCharsets.UTF_8))
+        .startsWith("{\"text\":\"Acme-reviewer review of <");
   }
 
   @Test
@@ -183,11 +211,11 @@ class ReviewNotifierTest {
     assertThat(request.event()).isEqualTo("review.completed");
     assertThat(request.userAgent()).isEqualTo("ThrillhouseBot/0.7.0");
     assertThat(request.deliveryId()).isNotBlank();
-    var json = new ObjectMapper().readTree(request.body());
-    assertThat(json.get("timestamp").asText()).isEqualTo("2026-09-29T12:00:00Z");
-    assertThat(json.at("/pull_request/head_sha").asText()).isEqualTo("0123456789");
-    assertThat(json.get("session_url").asText()).isEqualTo(SESSION);
-    assertThat(json.at("/review/verdict").asText()).isEqualTo("APPROVE");
+    var json = TestMappers.strict().readTree(request.body());
+    assertThat(json.get("timestamp").asString()).isEqualTo("2026-09-29T12:00:00Z");
+    assertThat(json.at("/pull_request/head_sha").asString()).isEqualTo("0123456789");
+    assertThat(json.get("session_url").asString()).isEqualTo(SESSION);
+    assertThat(json.at("/review/verdict").asString()).isEqualTo("APPROVE");
   }
 
   @Test
@@ -202,8 +230,8 @@ class ReviewNotifierTest {
 
     var request = runQueuedAndCapture();
     assertThat(request.event()).isEqualTo("review.failed");
-    var json = new ObjectMapper().readTree(request.body());
-    assertThat(json.at("/failure/category").asText()).isEqualTo("ai_timeout");
+    var json = TestMappers.strict().readTree(request.body());
+    assertThat(json.at("/failure/category").asString()).isEqualTo("ai_timeout");
   }
 
   @Test
@@ -228,7 +256,8 @@ class ReviewNotifierTest {
             delivery,
             refusing,
             CLOCK,
-            "v");
+            "v",
+            BOT);
 
     assertThatCode(() -> notifier.reviewCompleted(REQUEST, SESSION, CLEAN, null))
         .doesNotThrowAnyException();
@@ -246,7 +275,7 @@ class ReviewNotifierTest {
     var executorService = mock(ExecutorService.class);
 
     var notifier =
-        new ReviewNotifier(config, HttpClient.newHttpClient(), executorService, "unknown");
+        new ReviewNotifier(config, HttpClient.newHttpClient(), executorService, "unknown", BOT);
     notifier.reviewCompleted(REQUEST, SESSION, CLEAN, null);
 
     verifyNoInteractions(executorService);

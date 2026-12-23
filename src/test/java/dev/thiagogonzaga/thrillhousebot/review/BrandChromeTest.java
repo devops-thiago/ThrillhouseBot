@@ -219,4 +219,63 @@ class BrandChromeTest {
     var plain = BrandChrome.PLAIN.summaryFooter("Custom <Bot>", List.of());
     assertEquals("<sub><b>Custom &lt;Bot></b></sub>", plain);
   }
+
+  /**
+   * A footer and a plain heading are read as markdown, so the name's underscores are escaped there.
+   * A heading with the icon is an HTML block, where a backslash would show, so it keeps the name as
+   * written. Only the name is escaped, never the rest of the title.
+   */
+  @Test
+  void theFooterAndThePlainHeadingEscapeTheUnderscoresOfTheNameAndTheIconHeadingDoesNot() {
+    var underscores = BotIdentity.of("_acme_[bot]");
+
+    assertEquals(
+        "<sub><b>\\_acme\\_</b></sub>", BrandChrome.PLAIN.summaryFooter(underscores, List.of()));
+    assertTrue(
+        BrandChrome.DEFAULT.summaryFooter(underscores, List.of()).contains("<b>\\_acme\\_</b>"));
+    assertEquals(
+        "## 🤖 \\_acme\\_ commands", BrandChrome.PLAIN.botHeading(2, underscores, "commands"));
+    assertEquals("## 🤖 \\_acme\\_ PR Summary", BrandChrome.PLAIN.summaryHeading(underscores));
+    assertTrue(
+        BrandChrome.DEFAULT
+            .botHeading(2, underscores, "commands")
+            .endsWith(" _acme_ commands</h2>"));
+    assertTrue(BrandChrome.DEFAULT.summaryHeading(underscores).endsWith(" _acme_ PR Summary</h2>"));
+    assertEquals(
+        "## 🤖 ThrillhouseBot a_b",
+        BrandChrome.PLAIN.botHeading(2, BotIdentity.of("thrillhousebot[bot]"), "a_b"));
+  }
+
+  /**
+   * A sentence names the bot as its display name, escaped as the headings and footers escape it.
+   */
+  @Test
+  void proseNameIsTheDisplayNameEscapedForProse() {
+    assertEquals("ThrillhouseBot", BrandChrome.proseName(BotIdentity.of("thrillhouse-bot[bot]")));
+    assertEquals("Acme-reviewer", BrandChrome.proseName(BotIdentity.of("acme-reviewer[bot]")));
+    assertEquals("Acme&lt;x&#96;y", BrandChrome.proseName(BotIdentity.of("acme<x`y[bot]")));
+  }
+
+  /**
+   * An underscore at an end of a name would pair with another as emphasis, so prose takes each one
+   * escaped: GitHub shows {@code Acme\_} as {@code Acme_}.
+   */
+  @Test
+  void proseNameEscapesEachUnderscoreOfTheName() {
+    assertEquals("Acme\\_", BrandChrome.proseName(BotIdentity.of("acme_[bot]")));
+    assertEquals("\\_acme\\_", BrandChrome.proseName(BotIdentity.of("_acme_[bot]")));
+    assertEquals("Acme\\_x", BrandChrome.proseName(BotIdentity.of("acme_x[bot]")));
+  }
+
+  /** The article before a name goes by its first letter, upper case or lower. */
+  @Test
+  void theArticleBeforeANameGoesByItsFirstLetter() {
+    assertEquals("a ThrillhouseBot", BrandChrome.withArticle("ThrillhouseBot"));
+    assertEquals("an Acme-reviewer", BrandChrome.withArticle("Acme-reviewer"));
+    assertEquals("an ursa", BrandChrome.withArticle("ursa"));
+    assertEquals("a _bot", BrandChrome.withArticle("_bot"));
+    assertEquals("a ", BrandChrome.withArticle(""));
+    assertEquals("A ThrillhouseBot", BrandChrome.withOpeningArticle("ThrillhouseBot"));
+    assertEquals("An Acme-reviewer", BrandChrome.withOpeningArticle("Acme-reviewer"));
+  }
 }

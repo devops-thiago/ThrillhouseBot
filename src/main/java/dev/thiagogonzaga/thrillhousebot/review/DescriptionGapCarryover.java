@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.DescriptionGapLabels;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -31,6 +32,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -38,6 +40,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Carries the Description vs. Implementation gaps across review rounds (#923), the way #917 carries
@@ -149,36 +152,45 @@ final class DescriptionGapCarryover {
    * The gaps carried into one round and the linked-issue section they are checked against.
    *
    * @param gaps the previous round's listed gaps still linked, oldest listing order
-   * @param linkedIssues the unfenced linked-issue section of this round, {@code ""} when none
+   * @param linkedIssues the unfenced linked-issue section of this round, {@code ""} when none, with
+   *     the keys of every issue the pull request links, read or not (#1846)
    * @param prText the PR title and description the summary call read, unfenced; {@code null} when
    *     not known, which turns the {@link DescriptionGapScreen} off
    * @param headUnchanged whether this round reviews the head the previous round reviewed
    * @param previousPrText the {@linkplain #fingerprint fingerprint} of the PR text the round that
    *     listed {@code gaps} judged, {@code null} when its summary comment carries none (posted
    *     before #1064), which reads as unchanged
+   * @param language the review's language, in which the gaps are held to the linked issue
    */
   record Carry(
       List<String> gaps,
-      String linkedIssues,
+      TicketContextResolver.LinkedIssues linkedIssues,
       String prText,
       boolean headUnchanged,
-      String previousPrText) {
-
-    static final Carry NONE = new Carry(List.of(), "");
+      String previousPrText,
+      String language) {
 
     Carry {
       gaps = List.copyOf(gaps);
-      linkedIssues = linkedIssues == null ? "" : linkedIssues;
+      linkedIssues = linkedIssues == null ? TicketContextResolver.LinkedIssues.NONE : linkedIssues;
+      language = language == null ? ReviewLanguage.ENGLISH : language;
     }
 
-    /** A carry with no PR text to screen against, on a head that moved. */
-    Carry(List<String> gaps, String linkedIssues) {
-      this(gaps, linkedIssues, null, false);
+    /** A carry whose listing round's PR text fingerprint is known, in English. */
+    Carry(
+        List<String> gaps,
+        TicketContextResolver.LinkedIssues linkedIssues,
+        String prText,
+        boolean headUnchanged,
+        String previousPrText) {
+      this(gaps, linkedIssues, prText, headUnchanged, previousPrText, ReviewLanguage.ENGLISH);
     }
 
-    /** A carry whose listing round's PR text is not known. */
-    Carry(List<String> gaps, String linkedIssues, String prText, boolean headUnchanged) {
-      this(gaps, linkedIssues, prText, headUnchanged, null);
+    /**
+     * This carry with its gaps held to the linked issue in the review's {@code language} (#1653).
+     */
+    Carry inLanguage(String language) {
+      return new Carry(gaps, linkedIssues, prText, headUnchanged, previousPrText, language);
     }
 
     /**
@@ -238,7 +250,9 @@ final class DescriptionGapCarryover {
     ReviewResponse.Summary apply(ReviewResponse.Summary summary) {
       if (summary == null) {
         var kept = screened(gaps);
-        return kept.isEmpty() ? null : new ReviewResponse.Summary(0, 0, 0, 0, 0, null, null, kept);
+        return kept.isEmpty()
+            ? null
+            : ReviewResponse.Summary.builder().descriptionGaps(kept).build();
       }
       // The call saw the first carried gaps as G1…Gk, so in its own gaps a G<n> up to k is one of
       // them even when words follow it (#974), short of a name such as "G1 GC" or "G1-specific";
@@ -255,7 +269,7 @@ final class DescriptionGapCarryover {
           screened(
               withLinkedIssueNumbers(
                   DescriptionGapLabels.stripIssued(summary.descriptionGaps(), issued),
-                  linkedIssues));
+                  linkedIssues.section()));
       var merged = screened(merge(current, asked, resolutions(summary.addressedGaps())));
       // Nothing to change leaves the call's own summary as it came.
       return merged.equals(summary.descriptionGaps()) && summary.addressedGaps().isEmpty()
@@ -269,12 +283,17 @@ final class DescriptionGapCarryover {
      * ({@link DescriptionGapScreen#assertsNothing}, #1146) or only guess ({@link
      * DescriptionGapScreen#speculative}, #1127), then through the {@link DescriptionGapScreen},
      * less the omission gaps an edited PR text now covers; only held to the issue and rid of
-     * concessions and guesses with no PR text known.
+     * concessions and guesses with no PR text known. A {@code Linked issue} gap naming an issue
+     * that was not read this round though it is or may be linked ({@link
+     * TicketContextResolver.LinkedIssues#unread}) is not held to the issue, whose text is not there
+     * to hold it to; it still goes through every check of the PR text (#1846).
      */
     private List<String> screened(List<String> list) {
-      var claimed = Objects.requireNonNullElse(prText, "") + "\n" + linkedIssues;
+      var section = linkedIssues.section();
+      var claimed = Objects.requireNonNullElse(prText, "") + "\n" + section;
       var held =
-          LinkedIssueCitations.screenGaps(list, linkedIssues).stream()
+          list.stream()
+              .flatMap(gap -> heldToIssue(gap, section))
               .filter(gap -> !DescriptionGapScreen.concedesNoGap(gap))
               .filter(gap -> !DescriptionGapScreen.assertsNothing(gap))
               .filter(gap -> !DescriptionGapScreen.speculative(gap, claimed))
@@ -282,7 +301,7 @@ final class DescriptionGapCarryover {
       if (prText == null) {
         return held;
       }
-      var kept = DescriptionGapScreen.screen(held, prText, linkedIssues);
+      var kept = DescriptionGapScreen.screen(held, prText, section);
       if (!prTextChanged()) {
         return kept;
       }
@@ -290,6 +309,22 @@ final class DescriptionGapCarryover {
       var open =
           kept.stream().filter(gap -> !DescriptionGapScreen.omissionCovered(gap, source)).toList();
       return open.size() == kept.size() ? kept : open;
+    }
+
+    /** {@code gap} held to the linked issue it names, or as it is when that issue was not read. */
+    private Stream<String> heldToIssue(String gap, String section) {
+      return namesUnreadIssue(gap)
+          ? Stream.of(gap)
+          : LinkedIssueCitations.screenGaps(List.of(gap), section, language).stream();
+    }
+
+    /**
+     * Whether {@code gap} is a {@code Linked issue} gap naming an issue that is or may be linked
+     * but was not read this round, whose text cannot be checked.
+     */
+    private boolean namesUnreadIssue(String gap) {
+      return linkedIssueGap(gap) != null
+          && keyOf(gap).issues().stream().anyMatch(linkedIssues::unread);
     }
 
     /**
@@ -316,33 +351,29 @@ final class DescriptionGapCarryover {
 
   /**
    * The carry for a round: the gaps the bot's latest summary comment on the conversation lists,
-   * less the linked-issue gaps whose issue this round's linked set no longer holds.
+   * screened against {@code prText} (the PR title and description the summary call reads, unfenced;
+   * {@code null} for no screen) and held when {@code headUnchanged}, less the linked-issue gaps
+   * whose issue the pull request no longer links ({@link #stillLinked}) and those whose criterion
+   * an earlier round recorded and the issue no longer lists ({@link #stillListed}). {@code
+   * earlierRounds} are the stored rounds of the pull request; none means no gap is shown gone, so
+   * none leaves on that account.
    */
   static Carry of(
       List<GitHubCommentClient.IssueComment> conversation,
       BotIdentity botIdentity,
-      String linkedIssues) {
-    return of(conversation, botIdentity, linkedIssues, null, false);
-  }
-
-  /**
-   * The carry for a round, screened against {@code prText} (the PR title and description the
-   * summary call reads, unfenced; {@code null} for no screen) and holding its gaps when {@code
-   * headUnchanged}.
-   */
-  static Carry of(
-      List<GitHubCommentClient.IssueComment> conversation,
-      BotIdentity botIdentity,
-      String linkedIssues,
+      TicketContextResolver.LinkedIssues linkedIssues,
       String prText,
-      boolean headUnchanged) {
+      boolean headUnchanged,
+      List<ReviewResponse> earlierRounds) {
     var summaryComment = previousSummary(conversation, botIdentity);
     var previous = summaryComment == null ? List.<String>of() : listedGaps(summaryComment);
     if (previous.isEmpty()) {
-      return new Carry(List.of(), linkedIssues, prText, headUnchanged);
+      return new Carry(List.of(), linkedIssues, prText, headUnchanged, null);
     }
+    var section = linkedIssues.section();
+    var linked = stillLinked(previous, linkedIssues);
     return new Carry(
-        stillLinked(previous, TicketContextResolver.linkedKeys(linkedIssues)),
+        stillListed(linked, section, LinkedIssueRecords.recordedCriteria(earlierRounds)),
         linkedIssues,
         prText,
         headUnchanged,
@@ -537,19 +568,90 @@ final class DescriptionGapCarryover {
 
   /**
    * The gaps whose linked issue is still linked. A description gap names no issue and always stays;
-   * so does every gap when no linked issue was read this round ({@code keys} empty).
+   * so does every gap when no linked issue was read this round. A gap leaves only when the pull
+   * request links none of the issues it names: one whose issue is linked but could not be read this
+   * round stays, and so does every gap when the linked set is not known (#1846), since a gap kept
+   * too long is seen and answered while one dropped early hides an open requirement.
    */
-  static List<String> stillLinked(List<String> gaps, List<String> keys) {
-    if (keys.isEmpty()) {
+  static List<String> stillLinked(List<String> gaps, TicketContextResolver.LinkedIssues linked) {
+    if (TicketContextResolver.linkedKeys(linked.section()).isEmpty()) {
       return gaps;
     }
     return gaps.stream()
         .filter(
             gap -> {
               var issues = keyOf(gap).issues();
-              return issues.isEmpty() || issues.stream().anyMatch(keys::contains);
+              return issues.isEmpty() || !linked.linksNoneOf(issues);
             })
         .toList();
+  }
+
+  /**
+   * {@code gaps} less the {@code Linked issue #N:} gaps whose criterion the issue no longer lists
+   * (#1781), as a criterion's record line leaves with it. A gap leaves only when that is shown, and
+   * stays in every other case, since a gap kept too long is seen and answered while one dropped
+   * early hides an open requirement:
+   *
+   * <ul>
+   *   <li>it names one issue, or none and one issue is read, and that issue's section is read now
+   *       and lists criteria;
+   *   <li>the section is whole: no "(N more not shown)" line, and no truncation note anywhere in
+   *       the linked-issue text, which cuts from its end;
+   *   <li>the gap states a criterion {@code recorded} holds for that issue, which an earlier round
+   *       judged, and states none the section lists now.
+   * </ul>
+   *
+   * <p>A gap worded in the model's own words, one taken from the issue's body, one on a criterion
+   * that was never judged, or one in another language than the issue states no recorded criterion
+   * and stays.
+   *
+   * <p>The test is textual, so a criterion the issue rewords to share too few words with the gap
+   * counts as no longer listed and its carried gap leaves. The round's own summary call reads the
+   * reworded list and judges the new wording afresh.
+   */
+  static List<String> stillListed(
+      List<String> gaps, String linkedIssues, Map<String, List<String>> recorded) {
+    var keys = TicketContextResolver.linkedKeys(linkedIssues);
+    if (keys.isEmpty()
+        || recorded.isEmpty()
+        || linkedIssues.contains(TicketContextResolver.TRUNCATION_NOTE)) {
+      return gaps;
+    }
+    return gaps.stream().filter(gap -> !removed(gap, keys, linkedIssues, recorded)).toList();
+  }
+
+  private static boolean removed(
+      String gap, List<String> keys, String linkedIssues, Map<String, List<String>> recorded) {
+    var linked = linkedIssueGap(gap);
+    var issue = linked == null ? null : issueOf(keyOf(gap).issues(), keys);
+    if (issue == null) {
+      return false;
+    }
+    var section = issueSection(issue, linkedIssues);
+    var listed = LinkedIssueCriteria.criteria(section);
+    var stated = linked.group(2);
+    if (listed.isEmpty()
+        || LinkedIssueCriteria.showsFewerThanListed(section)
+        || statesOneOf(stated, listed) >= 0) {
+      return false;
+    }
+    return statesOneOf(stated, recorded.getOrDefault(issue, List.of())) >= 0;
+  }
+
+  /** The one issue a gap is about: the one it names, or the only one read when it names none. */
+  private static String issueOf(Set<String> named, List<String> keys) {
+    if (named.isEmpty()) {
+      return keys.size() == 1 ? keys.getFirst() : null;
+    }
+    return named.size() == 1 && keys.contains(named.iterator().next())
+        ? named.iterator().next()
+        : null;
+  }
+
+  /** The index of the criterion {@code stated} says, or -1 when it says none of them. */
+  private static int statesOneOf(String stated, List<String> criteria) {
+    var at = CriterionText.ofGap(stated, criteria);
+    return at >= 0 ? at : LinkedIssueCriteria.sharedHalf(criterionOf(stated), criteria);
   }
 
   /**

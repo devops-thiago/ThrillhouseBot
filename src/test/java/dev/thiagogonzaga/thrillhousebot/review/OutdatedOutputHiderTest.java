@@ -25,12 +25,12 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -41,14 +41,19 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 class OutdatedOutputHiderTest {
 
   private static final String BOT = "thrillhousebot[bot]";
+  private static final String ACME = "acme-reviewer[bot]";
+  private static final BotIdentity IDENTITY = BotIdentity.of(BOT);
   private static final Instant START = Instant.parse("2026-01-02T00:00:00Z");
 
   private final ThrillhouseConfig config = mock(ThrillhouseConfig.class, RETURNS_DEEP_STUBS);
@@ -89,9 +94,29 @@ class OutdatedOutputHiderTest {
     verifyNoInteractions(visibility);
   }
 
+  /**
+   * The openings and the pattern of the notices that name the bot are built once for each name, not
+   * for each comment: once the hider has run, reading a thousand earlier comments compiles no more
+   * patterns than reading one.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {BOT, ACME})
+  void readingAThousandCommentsCompilesNoMorePatternsThanReadingOne(String login) {
+    var hiding = new OutdatedOutputHider(config, visibility, BotIdentity.of(login));
+    comments.add(comment("C0", "Finding text 0.", login, 1));
+    hiding.hide("auth", request(), START, List.of(), stillOpen);
+    var one = compilesWhile(() -> hiding.hide("auth", request(), START, List.of(), stillOpen));
+    for (var i = 1; i < 1000; i++) {
+      comments.add(comment("C" + i, "Finding text " + i + ".", login, 1));
+    }
+    var thousand = compilesWhile(() -> hiding.hide("auth", request(), START, List.of(), stillOpen));
+
+    assertEquals(one, thousand);
+  }
+
   @Test
   void aCommentThatOnlyOpensLikeACoveredNoteIsNotOne() {
-    assertFalse(OutdatedOutputHider.isNotice("A review of `main` shows a race."));
+    assertFalse(OutdatedOutputHider.isNotice("A review of `main` shows a race.", IDENTITY));
   }
 
   @Test
@@ -134,13 +159,55 @@ class OutdatedOutputHiderTest {
     assertEquals(List.of("OLD"), hidden());
   }
 
+  /**
+   * A custom App's notices open with its own name, and the ones posted before notices named it open
+   * with the product's: the hider takes both for the bot's, and a notice naming another bot for
+   * none.
+   */
+  @Test
+  void hidesACustomLoginsNoticesUnderEitherName() {
+    var acme = new OutdatedOutputHider(config, visibility, BotIdentity.of(ACME));
+    var refused = " is posting the review as a regular comment instead.\n\nbody";
+    comments.add(comment("NEW", "⏸️ Acme-reviewer is paused on this PR.", ACME, 1));
+    comments.add(comment("OLD", "⏸️ ThrillhouseBot is paused on this PR.", ACME, 1));
+    comments.add(
+        comment("LEFT", "⚠️ 2 Acme-reviewer finding thread(s) could not be resolved.", ACME, 1));
+    comments.add(comment("SUMMARY", "📋 An Acme-reviewer summary is already on this PR", ACME, 1));
+    comments.add(comment("FAILED", "⚠️ **Acme-reviewer review could not be completed.**", ACME, 1));
+    comments.add(comment("OTHER", "⏸️ Another-bot is paused on this PR.", ACME, 1));
+    comments.add(
+        comment("R1", "⚠️ GitHub refused the review post, so ThrillhouseBot" + refused, ACME, 1));
+    comments.add(
+        comment("R2", "⚠️ GitHub refused the review post, so Acme-reviewer" + refused, ACME, 2));
+    comments.add(
+        comment("R3", "⚠️ GitHub refused the review post, so Acme-reviewer" + refused, ACME, 3));
+
+    assertEquals(List.of("NEW", "OLD", "LEFT", "SUMMARY", "FAILED", "R1", "R2"), hiddenBy(acme));
+  }
+
+  /**
+   * A name with underscores goes into a notice with each one escaped, and the hider builds the
+   * openings it looks for the same way, so the notice is still hidden.
+   */
+  @Test
+  void hidesTheNoticesOfANameWithUnderscores() {
+    var login = "_acme_[bot]";
+    var underscores = new OutdatedOutputHider(config, visibility, BotIdentity.of(login));
+    comments.add(comment("NEW", "⏸️ \\_acme\\_ is paused on this PR.", login, 1));
+    comments.add(comment("OLD", "⏸️ ThrillhouseBot is paused on this PR.", login, 1));
+    comments.add(comment("RAW", "⏸️ _acme_ is paused on this PR.", login, 1));
+
+    assertEquals(List.of("NEW", "OLD"), hiddenBy(underscores));
+  }
+
   @Test
   void hidesARefusedReviewBodyOnceSomethingNewerReplacesIt() {
-    var refused = ReviewPublisher.REVIEW_REFUSED_NOTE + "\n\nbody";
-    comments.add(comment("C1", refused, BOT, 1));
-    comments.add(comment("C2", refused, BOT, 3));
+    var note = ReviewPublisher.reviewRefusedNote(BrandChrome.proseName(IDENTITY)) + "\n\nbody";
+    comments.add(comment("C1", note, BOT, 1));
+    comments.add(comment("C2", ReadBackMarkers.REFUSED_REVIEW + "\n" + note, BOT, 2));
+    comments.add(comment("C3", ReadBackMarkers.REFUSED_REVIEW + "\n" + note, BOT, 3));
 
-    assertEquals(List.of("C1"), hidden());
+    assertEquals(List.of("C1", "C2"), hidden());
   }
 
   @Test
@@ -191,8 +258,10 @@ class OutdatedOutputHiderTest {
   void recognizesTheAnswerForThreadsLeftOpenWhateverTheCount() {
     assertTrue(
         OutdatedOutputHider.isNotice(
-            "⚠️ 12 ThrillhouseBot finding thread(s) could not be resolved and stay(s) open."));
-    assertFalse(OutdatedOutputHider.isNotice("⚠️ 12 callers still use the old signature."));
+            "⚠️ 12 ThrillhouseBot finding thread(s) could not be resolved and stay(s) open.",
+            IDENTITY));
+    assertFalse(
+        OutdatedOutputHider.isNotice("⚠️ 12 callers still use the old signature.", IDENTITY));
   }
 
   @Test
@@ -232,9 +301,155 @@ class OutdatedOutputHiderTest {
             MaintainerReplyService.clearDirectiveNoLocatorAck(identity),
             MaintainerReplyService.declineDirectiveNoLocatorAck(identity),
             MaintainerReplyService.clearDirectiveUnauthorizedAck(identity),
-            MaintainerReplyService.declineDirectiveUnauthorizedAck(identity))) {
-      assertTrue(OutdatedOutputHider.isNotice(notice), notice);
+            MaintainerReplyService.declineDirectiveUnauthorizedAck(identity),
+            MaintainerReplyService.MIXED_DIRECTIVE_ACK,
+            MaintainerReplyService.MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK,
+            MaintainerReplyService.mixedDirectiveNoLocatorAck(identity),
+            MaintainerReplyService.mixedDirectiveUnauthorizedAck(identity))) {
+      assertTrue(OutdatedOutputHider.isNotice(notice, identity), notice);
     }
+  }
+
+  @Test
+  void recognizesAndMinimizesMixedDirectiveFeedbackAcknowledgements() {
+    var rows =
+        List.of(
+            new FindingLedger.Row(
+                "r",
+                new FindingLedger.Subject("src/R.java", 10, "medium", "high", "Resolved one", null),
+                null,
+                null,
+                new FindingLedger.Status(FindingLedger.OPEN, null, null, null),
+                null),
+            new FindingLedger.Row(
+                "d",
+                new FindingLedger.Subject("src/D.java", 20, "medium", "high", "Declined one", null),
+                null,
+                null,
+                new FindingLedger.Status(FindingLedger.OPEN, null, null, null),
+                null));
+    var bothMatched =
+        DirectiveFeedback.ack(
+                """
+                @thrillhousebot resolved `src/R.java:10` — Resolved one
+                @thrillhousebot declined `src/D.java:20` — Declined one
+                By design.""",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+    var resolvedOnlyMatched =
+        DirectiveFeedback.ack(
+                """
+                @thrillhousebot resolved `src/R.java:10` — Resolved one
+                @thrillhousebot declined `src/X.java:99` — Unknown""",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+    var declinedOnlyMatched =
+        DirectiveFeedback.ack(
+                """
+                @thrillhousebot resolved `src/X.java:99` — Unknown
+                @thrillhousebot declined `src/D.java:20` — Declined one
+                By design.""",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+    var noneMatched =
+        DirectiveFeedback.ack(
+                """
+                @thrillhousebot resolved `src/X.java:99` — Unknown
+                @thrillhousebot declined `src/Y.java:99` — Unknown""",
+                IDENTITY,
+                rows)
+            .orElseThrow();
+
+    comments.add(comment("M_BOTH", bothMatched, BOT, 1));
+    comments.add(comment("M_RES", resolvedOnlyMatched, BOT, 1));
+    comments.add(comment("M_DEC", declinedOnlyMatched, BOT, 1));
+    comments.add(comment("M_NONE", noneMatched, BOT, 1));
+
+    for (var entry : comments) {
+      assertTrue(OutdatedOutputHider.isNotice(entry.body(), IDENTITY), entry.id());
+    }
+    assertEquals(List.of("M_BOTH", "M_RES", "M_DEC", "M_NONE"), hidden());
+  }
+
+  @Test
+  void recognizesAndMinimizesDirectiveFeedbackAcknowledgementsWithNonOpenFindings() {
+    var open =
+        new FindingLedger.Row(
+            "open",
+            new FindingLedger.Subject("src/Open.java", 10, "medium", "high", "Open issue", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.OPEN, null, null, null),
+            null);
+    var closed =
+        new FindingLedger.Row(
+            "closed",
+            new FindingLedger.Subject(
+                "src/Closed.java", 20, "medium", "high", "Closed issue", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.RESOLVED, null, null, null),
+            null);
+    var closedTwo =
+        new FindingLedger.Row(
+            "closed2",
+            new FindingLedger.Subject("src/Closed2.java", 30, "medium", "high", "Closed two", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.JUSTIFIED, null, null, null),
+            null);
+    var mixedMatched =
+        DirectiveFeedback.ack(
+                """
+                @thrillhousebot resolved `src/Open.java:10` — Open issue
+                @thrillhousebot declined `src/Closed.java:20` — Closed issue
+                By design.""",
+                IDENTITY,
+                List.of(open, closed))
+            .orElseThrow();
+    var mixedOnlyClosedMatched =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue",
+                IDENTITY,
+                List.of(open, closed))
+            .orElseThrow();
+    var closedResolvedOnly =
+        DirectiveFeedback.ack(
+                "@thrillhousebot resolved `src/Closed.java:20` — Closed issue",
+                IDENTITY,
+                List.of(closed))
+            .orElseThrow();
+    var closedDeclinedOnly =
+        DirectiveFeedback.ack(
+                "@thrillhousebot declined `src/Closed.java:20` — Closed issue\nBy design.",
+                IDENTITY,
+                List.of(closed))
+            .orElseThrow();
+    var closedMixed =
+        DirectiveFeedback.ack(
+                """
+                @thrillhousebot resolved `src/Closed.java:20` — Closed issue
+                @thrillhousebot declined `src/Closed2.java:30` — Closed two
+                By design.""",
+                IDENTITY,
+                List.of(closed, closedTwo))
+            .orElseThrow();
+
+    comments.add(comment("MIXED_MATCH", mixedMatched, BOT, 1));
+    comments.add(comment("MIXED_CLOSED", mixedOnlyClosedMatched, BOT, 1));
+    comments.add(comment("CLOSED_RES", closedResolvedOnly, BOT, 1));
+    comments.add(comment("CLOSED_DEC", closedDeclinedOnly, BOT, 1));
+    comments.add(comment("CLOSED_MIXED", closedMixed, BOT, 1));
+
+    for (var entry : comments) {
+      assertTrue(OutdatedOutputHider.isNotice(entry.body(), IDENTITY), entry.id());
+    }
+    assertEquals(
+        List.of("MIXED_MATCH", "MIXED_CLOSED", "CLOSED_RES", "CLOSED_DEC", "CLOSED_MIXED"),
+        hidden());
   }
 
   private void hide() {
@@ -242,6 +457,10 @@ class OutdatedOutputHiderTest {
   }
 
   private List<String> hidden() {
+    return hiddenBy(hider);
+  }
+
+  private List<String> hiddenBy(OutdatedOutputHider hiding) {
     var ids = new ArrayList<String>();
     doAnswer(
             call -> {
@@ -250,24 +469,38 @@ class OutdatedOutputHiderTest {
             })
         .when(visibility)
         .minimize(anyString(), anyString());
-    hide();
+    hiding.hide("auth", request(), START, List.of(), stillOpen);
     return ids;
   }
 
   private static ReviewOrchestrator.ReviewRequest request() {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        7,
-        "abcdefgh",
-        "Test PR",
-        "",
-        "base1234567",
-        "main",
-        123L,
-        1L,
-        false,
-        "main");
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+        .commitSha("abcdefgh")
+        .prTitle("Test PR")
+        .prDescription("")
+        .baseSha("base1234567")
+        .defaultBranch("main")
+        .installationId(123L)
+        .repositoryId(1L)
+        .baseRef("main")
+        .build();
+  }
+
+  /** How many patterns {@code action} compiles. */
+  private static int compilesWhile(Runnable action) {
+    var compiles = new AtomicInteger();
+    try (var _ =
+        mockStatic(
+            Pattern.class,
+            call -> {
+              if ("compile".equals(call.getMethod().getName())) {
+                compiles.incrementAndGet();
+              }
+              return call.callRealMethod();
+            })) {
+      action.run();
+    }
+    return compiles.get();
   }
 
   private static Instant at(int day) {

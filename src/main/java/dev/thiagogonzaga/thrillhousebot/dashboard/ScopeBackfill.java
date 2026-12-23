@@ -26,6 +26,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -46,10 +47,16 @@ import org.slf4j.LoggerFactory;
  * installation of that owner still has it. Everything else stays unmatched, and its rows keep a
  * null scope: a repository deleted, transferred to another account, or no longer installed.
  *
- * <p>A name alone cannot tell a repository from an older one deleted under the same name, so a
- * match fills only the rows stored after the matched repository was created. Older rows belong to
- * the deleted repository and stay hidden, as does every row of a repository whose creation date
- * GitHub does not give.
+ * <p>A name alone cannot tell a repository from another that held the name before it, deleted or
+ * moved since. Older rows are ruled out cheaply first: a match considers only rows stored after the
+ * matched repository was created, and none of a repository whose creation date GitHub does not
+ * give. That is not enough, since a rename or a transfer keeps a repository's creation date: a
+ * repository created years ago and renamed to the name a deleted one had would pass it. So a review
+ * session is filled only when the commit it reviewed is found in the matched repository ({@link
+ * ScopeBackfillCommits}, which also bounds the lookups per start). Feedback and learnings name no
+ * session, only the pull request number; one is filled when every session of that pull request
+ * stored at or before it is filled for the same repository, and stays hidden otherwise. A legacy
+ * pause still follows the name alone ({@link ScopeBackfillStore#apply}).
  *
  * <p>Fails closed. When the installations cannot be listed nothing is written, and an installation
  * whose repositories cannot be listed matches nothing; the next start tries again, since unfilled
@@ -66,17 +73,20 @@ public class ScopeBackfill {
   private final GitHubAuthClient authClient;
   private final GitHubTokenReads tokenReads;
   private final GitHubInstallationClient installationClient;
+  private final ScopeBackfillCommits commits;
 
   @Inject
   public ScopeBackfill(
       ScopeBackfillStore store,
       GitHubAuthClient authClient,
       GitHubTokenReads tokenReads,
-      @RestClient GitHubInstallationClient installationClient) {
+      @RestClient GitHubInstallationClient installationClient,
+      ScopeBackfillCommits commits) {
     this.store = store;
     this.authClient = authClient;
     this.tokenReads = tokenReads;
     this.installationClient = installationClient;
+    this.commits = commits;
   }
 
   /** How many repository names were matched and filled, and how many stay unmatched. */
@@ -112,16 +122,54 @@ public class ScopeBackfill {
     for (var installationId : installationIds) {
       installed(installationId).ifPresent(i -> index(i, byName, byOwner));
     }
-    int matched = 0;
-    int rows = 0;
+    var matches = new LinkedHashMap<String, Match>();
     for (var name : names) {
-      var match = Optional.ofNullable(byName.get(name)).or(() -> renamed(name, byOwner));
-      if (match.isPresent()) {
-        matched++;
-        rows += store.apply(name, match.get().scope(), match.get().createdAt());
-      }
+      Optional.ofNullable(byName.get(name))
+          .or(() -> renamed(name, byOwner))
+          .ifPresent(match -> matches.put(name, match));
     }
-    return new Result(matched, names.size() - matched, rows);
+    var checked = commits.check(lookups(matches));
+    int rows = 0;
+    for (var entry : matches.entrySet()) {
+      var match = entry.getValue();
+      rows +=
+          store.apply(
+              entry.getKey(),
+              match.scope(),
+              match.createdAt(),
+              checked.present(match.scope().repositoryId()));
+    }
+    if (checked.checked() + checked.deferred() > 0) {
+      log.info(
+          "Scope backfill: looked up {} reviewed commit(s): {} found, {} absent, {} failed; {} left"
+              + " for the next start",
+          checked.checked(),
+          checked.present().size(),
+          checked.absent(),
+          checked.failed(),
+          checked.deferred());
+    }
+    return new Result(matches.size(), names.size() - matches.size(), rows);
+  }
+
+  /**
+   * Every distinct pair of matched repository and commit reviewed by one of its unscoped sessions
+   * that is not older than the repository.
+   */
+  private Map<ScopeBackfillCommits.Lookup, ScopeBackfillCommits.Target> lookups(
+      Map<String, Match> matches) {
+    var lookups = new LinkedHashMap<ScopeBackfillCommits.Lookup, ScopeBackfillCommits.Target>();
+    matches.forEach(
+        (name, match) -> {
+          if (match.createdAt() != null) {
+            for (var sha : store.unscopedCommits(name, match.createdAt())) {
+              lookups.putIfAbsent(
+                  new ScopeBackfillCommits.Lookup(match.scope().repositoryId(), sha),
+                  match.target());
+            }
+          }
+        });
+    return lookups;
   }
 
   /** One installation's token and repositories, as {@code owner/repo} (lower-cased) to id. */
@@ -131,13 +179,27 @@ public class ScopeBackfill {
       Map<String, Long> repositories,
       Map<Long, Instant> createdAt) {
 
-    Match match(long repositoryId) {
-      return new Match(new RepoScope(installationId, repositoryId), createdAt.get(repositoryId));
+    Match match(String fullName, long repositoryId) {
+      return new Match(
+          new RepoScope(installationId, repositoryId),
+          createdAt.get(repositoryId),
+          new ScopeBackfillCommits.Target(auth, fullName));
+    }
+
+    /** The repository with this id, under its current (lower-cased) name. */
+    Optional<Match> match(long repositoryId) {
+      return repositories.entrySet().stream()
+          .filter(entry -> entry.getValue() == repositoryId)
+          .findFirst()
+          .map(entry -> match(entry.getKey(), repositoryId));
     }
   }
 
-  /** A matched repository and when it was created ({@code null} when GitHub did not say). */
-  private record Match(RepoScope scope, Instant createdAt) {}
+  /**
+   * A matched repository, when it was created ({@code null} when GitHub did not say), and where its
+   * commits are looked up.
+   */
+  private record Match(RepoScope scope, Instant createdAt, ScopeBackfillCommits.Target target) {}
 
   private Optional<Installed> installed(long installationId) {
     try {
@@ -174,7 +236,7 @@ public class ScopeBackfill {
         .repositories()
         .forEach(
             (name, id) -> {
-              byName.put(name, installed.match(id));
+              byName.put(name, installed.match(name, id));
               byOwner.put(name.substring(0, name.indexOf('/')), installed);
             });
   }
@@ -194,9 +256,7 @@ public class ScopeBackfill {
       response =
           installationClient.getRepository(
               installed.auth(), ACCEPT, name.substring(0, slash), name.substring(slash + 1));
-      return movedTo(response)
-          .filter(id -> installed.repositories().containsValue(id))
-          .map(installed::match);
+      return movedTo(response).flatMap(installed::match);
     } catch (RuntimeException e) {
       log.warn(
           "Scope backfill could not look up {}; its rows stay hidden until the next start: {}",

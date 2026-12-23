@@ -33,10 +33,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.PromptTemplateEscaper;
 import java.io.IOException;
@@ -56,21 +56,21 @@ class SummaryVerificationServiceTest {
 
   /** The kotlin ThrillhouseBot-test#252 summary: S2, R2 and D2 state the planted gap. */
   private static final ReviewResponse.Summary SUMMARY_252 =
-      new ReviewResponse.Summary(
-          1,
-          0,
-          0,
-          1,
-          0,
-          "assessment",
-          "Adds a nightly billing job that totals each tenant's usage. It writes a billing_runs"
-              + " summary row for every run.",
-          List.of(),
-          List.of(),
-          List.of(
-              new ReviewResponse.FileSummary("src/BillingJob.kt", "Totals usage per tenant"),
-              new ReviewResponse.FileSummary("src/BillingRepo.kt", "Writes the billing_runs row")),
-          "flowchart TD\n  A[Trigger] --> B[Total usage]\n  B --> C[Record billing_runs summary]");
+      ReviewResponse.Summary.builder()
+          .totalFindings(1)
+          .medium(1)
+          .overallAssessment("assessment")
+          .prPurpose(
+              "Adds a nightly billing job that totals each tenant's usage. It writes a billing_runs"
+                  + " summary row for every run.")
+          .fileSummaries(
+              List.of(
+                  new ReviewResponse.FileSummary("src/BillingJob.kt", "Totals usage per tenant"),
+                  new ReviewResponse.FileSummary(
+                      "src/BillingRepo.kt", "Writes the billing_runs row")))
+          .walkthroughDiagram(
+              "flowchart TD\n  A[Trigger] --> B[Total usage]\n  B --> C[Record billing_runs summary]")
+          .build();
 
   private static final String DIFF =
       """
@@ -81,15 +81,14 @@ class SummaryVerificationServiceTest {
       """;
 
   private static final ReviewResponse.Finding FINDING =
-      new ReviewResponse.Finding(
-          "medium",
-          "high",
-          "src/BillingJob.kt",
-          1,
-          "No billing_runs row is written",
-          "The job totals usage but never records a run.",
-          null,
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("high")
+          .file("src/BillingJob.kt")
+          .line(1)
+          .title("No billing_runs row is written")
+          .description("The job totals usage but never records a run.")
+          .build();
 
   private final SummaryVerifier verifier = mock(SummaryVerifier.class);
   private final ThrillhouseConfig config = mock(ThrillhouseConfig.class);
@@ -114,7 +113,7 @@ class SummaryVerificationServiceTest {
     return new SummaryVerificationService(
         verifier,
         config,
-        new ObjectMapper(),
+        TestMappers.strict(),
         ledger,
         TestResponseCaps.defaults(),
         new TokenCounter());
@@ -427,9 +426,7 @@ class SummaryVerificationServiceTest {
   /** #1627: whenever the check does not run, nothing earlier is judged or contradicted. */
   @Test
   void anUncheckedSummaryJudgesNoEarlierRow() {
-    var bare =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, "ok", null, List.of(), List.of(), List.of(), null, List.of());
+    var bare = ReviewResponse.Summary.builder().overallAssessment("ok").build();
 
     var alone = service.verify(SESSION, bare, EARLIER_252, material());
     var off =
@@ -644,7 +641,7 @@ class SummaryVerificationServiceTest {
   @Test
   void nothingToCheckOrNothingToCheckAgainstMakesNoCall() {
     var noStatements =
-        new ReviewResponse.Summary(0, 0, 0, 0, 0, "a", " ", List.of(), List.of(), List.of(), null);
+        ReviewResponse.Summary.builder().overallAssessment("a").prPurpose(" ").build();
     assertSame(noStatements, service.verify(SESSION, noStatements, material()));
     assertNull(service.verify(SESSION, null, material()));
     var noEvidence =
@@ -822,21 +819,18 @@ class SummaryVerificationServiceTest {
 
   /** Session 7451's purpose: one sentence, and an edge-case finding as the only evidence. */
   private static final ReviewResponse.Summary SUMMARY_7451 =
-      new ReviewResponse.Summary(
-          1,
-          0,
-          0,
-          0,
-          1,
-          "ok",
-          "This PR fixes how LinkedIssueCriteria interprets overview clauses against acceptance"
-              + " criteria, so a criterion's own words or praise are no longer reported as unmet.",
-          List.of(),
-          List.of(),
-          List.of(
-              new ReviewResponse.FileSummary(
-                  "src/main/java/LinkedIssueCriteria.java", "Reads overview clauses by stem")),
-          null);
+      ReviewResponse.Summary.builder()
+          .totalFindings(1)
+          .low(1)
+          .overallAssessment("ok")
+          .prPurpose(
+              "This PR fixes how LinkedIssueCriteria interprets overview clauses against acceptance"
+                  + " criteria, so a criterion's own words or praise are no longer reported as unmet.")
+          .fileSummaries(
+              List.of(
+                  new ReviewResponse.FileSummary(
+                      "src/main/java/LinkedIssueCriteria.java", "Reads overview clauses by stem")))
+          .build();
 
   /** #1078 rc8, session 7451: a finding alone never removes a purpose sentence. */
   @Test

@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.stream.Stream;
@@ -51,9 +52,12 @@ public class VerdictBuilder {
   private final FollowUpAnalyzer followUpAnalyzer;
   private final BotIdentity botIdentity;
   private final CiGatingMode ciGating;
-  private final BlockingStrictness blockingStrictness;
+  private final ReviewResult.CheckRunSettings checkRunSettings;
   private final SecurityScan securityScan;
   private final IntSupplier maxReviewComments;
+
+  /** The cap the test convenience constructors fall back to when no explicit supplier is given. */
+  private static final IntSupplier UNLIMITED_REVIEW_COMMENTS = () -> Integer.MAX_VALUE;
 
   @Inject
   public VerdictBuilder(
@@ -67,8 +71,10 @@ public class VerdictBuilder {
         followUpAnalyzer,
         botIdentity,
         CiGatingMode.parse(config.review().ciGating()),
-        BlockingStrictness.fromString(config.review().blockingStrictness())
-            .orElse(BlockingStrictness.BALANCED),
+        new ReviewResult.CheckRunSettings(
+            CheckFailOn.fromString(config.review().checkFailOn()).orElse(CheckFailOn.BLOCKING),
+            BlockingStrictness.fromString(config.review().blockingStrictness())
+                .orElse(BlockingStrictness.BALANCED)),
         securityScan,
         () -> config.review().maxReviewComments());
   }
@@ -113,6 +119,24 @@ public class VerdictBuilder {
     this(summaryGenerator, followUpAnalyzer, botIdentity, CiGatingMode.STRICT, blockingStrictness);
   }
 
+  /**
+   * Visible for tests: pins check-fail-on mode; CI gating stays {@link CiGatingMode#STRICT} and
+   * blocking stays {@link BlockingStrictness#BALANCED}.
+   */
+  VerdictBuilder(
+      PrSummaryGenerator summaryGenerator,
+      FollowUpAnalyzer followUpAnalyzer,
+      BotIdentity botIdentity,
+      CheckFailOn checkFailOn) {
+    this(
+        summaryGenerator,
+        followUpAnalyzer,
+        botIdentity,
+        CiGatingMode.STRICT,
+        new ReviewResult.CheckRunSettings(checkFailOn, BlockingStrictness.BALANCED),
+        SecurityScan.disabled());
+  }
+
   /** Visible for tests: pins both modes, with the security scan off. */
   VerdictBuilder(
       PrSummaryGenerator summaryGenerator,
@@ -141,9 +165,9 @@ public class VerdictBuilder {
         followUpAnalyzer,
         botIdentity,
         ciGating,
-        blockingStrictness,
+        new ReviewResult.CheckRunSettings(CheckFailOn.BLOCKING, blockingStrictness),
         securityScan,
-        () -> Integer.MAX_VALUE);
+        UNLIMITED_REVIEW_COMMENTS);
   }
 
   /**
@@ -158,12 +182,47 @@ public class VerdictBuilder {
       BlockingStrictness blockingStrictness,
       SecurityScan securityScan,
       IntSupplier maxReviewComments) {
+    this(
+        summaryGenerator,
+        followUpAnalyzer,
+        botIdentity,
+        ciGating,
+        new ReviewResult.CheckRunSettings(CheckFailOn.BLOCKING, blockingStrictness),
+        securityScan,
+        maxReviewComments);
+  }
+
+  VerdictBuilder(
+      PrSummaryGenerator summaryGenerator,
+      FollowUpAnalyzer followUpAnalyzer,
+      BotIdentity botIdentity,
+      CiGatingMode ciGating,
+      ReviewResult.CheckRunSettings checkRunSettings,
+      SecurityScan securityScan) {
+    this(
+        summaryGenerator,
+        followUpAnalyzer,
+        botIdentity,
+        ciGating,
+        checkRunSettings,
+        securityScan,
+        UNLIMITED_REVIEW_COMMENTS);
+  }
+
+  VerdictBuilder(
+      PrSummaryGenerator summaryGenerator,
+      FollowUpAnalyzer followUpAnalyzer,
+      BotIdentity botIdentity,
+      CiGatingMode ciGating,
+      ReviewResult.CheckRunSettings checkRunSettings,
+      SecurityScan securityScan,
+      IntSupplier maxReviewComments) {
     this.summaryGenerator = summaryGenerator;
     this.followUpAnalyzer = followUpAnalyzer;
     this.botIdentity = botIdentity;
     this.ciGating = ciGating == null ? CiGatingMode.STRICT : ciGating;
-    this.blockingStrictness =
-        blockingStrictness == null ? BlockingStrictness.BALANCED : blockingStrictness;
+    this.checkRunSettings =
+        checkRunSettings == null ? ReviewResult.CheckRunSettings.DEFAULT : checkRunSettings;
     this.securityScan = securityScan;
     this.maxReviewComments = maxReviewComments;
   }
@@ -279,6 +338,67 @@ public class VerdictBuilder {
   }
 
   /**
+   * What the summary is held to and reports beside the response: the claim text the Description vs.
+   * Implementation section is held to, the CI-failure section read back, the linked-issue context,
+   * the pipeline's checked inputs and, for the summary footer, the dashboard session URL and the
+   * reviewed head commit (#1452). Also the PR title and description the review read, alone and
+   * unfenced ({@code prText}), from which the older findings the prompt numbered are listed again
+   * (#1701); blank for none known, which lists none for what the description no longer says. The
+   * claim text cannot stand in for it: it adds the linked-issue section, which the prompt's listing
+   * did not read. Last, what the context-sources footer lists (#1451), {@code null} for none.
+   */
+  record RoundSources(
+      String claimText,
+      CiFailureCitations ciCitations,
+      LinkedIssueContext linked,
+      CheckedInputs checkedInputs,
+      String sessionUrl,
+      String commitSha,
+      String prText,
+      ContextSourcesFooter.ContextSources contextSources) {
+
+    RoundSources {
+      claimText = Objects.requireNonNullElse(claimText, "");
+      ciCitations = Objects.requireNonNullElse(ciCitations, CiFailureCitations.NONE);
+      linked =
+          Objects.requireNonNullElse(linked, new LinkedIssueContext("", BaseCodeCitations.NONE));
+      checkedInputs = Objects.requireNonNullElse(checkedInputs, CheckedInputs.EMPTY);
+      prText = Objects.requireNonNullElse(prText, "");
+    }
+
+    RoundSources(
+        String claimText,
+        CiFailureCitations ciCitations,
+        LinkedIssueContext linked,
+        CheckedInputs checkedInputs,
+        String sessionUrl,
+        String commitSha) {
+      this(claimText, ciCitations, linked, checkedInputs, sessionUrl, commitSha, "");
+    }
+
+    /** Sources with nothing for the context-sources footer to list. */
+    RoundSources(
+        String claimText,
+        CiFailureCitations ciCitations,
+        LinkedIssueContext linked,
+        CheckedInputs checkedInputs,
+        String sessionUrl,
+        String commitSha,
+        String prText) {
+      this(claimText, ciCitations, linked, checkedInputs, sessionUrl, commitSha, prText, null);
+    }
+
+    RoundSources(
+        String claimText,
+        CiFailureCitations ciCitations,
+        LinkedIssueContext linked,
+        String sessionUrl,
+        String commitSha) {
+      this(claimText, ciCitations, linked, CheckedInputs.EMPTY, sessionUrl, commitSha);
+    }
+  }
+
+  /**
    * {@link #build(ReviewContextLoader.ReviewContext, ReviewResponse,
    * CiStatusEvaluator.CiEvaluation, DiffBudgetPlanner.BudgetPlan, String, CiFailureCitations,
    * String)} given the linked-issue section together with the code the PR description cites.
@@ -296,28 +416,7 @@ public class VerdictBuilder {
         aiResponse,
         ciEvaluation,
         plan,
-        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY, null));
-  }
-
-  /**
-   * What the summary is held to and reports beside the response: the claim text the Description vs.
-   * Implementation section is held to, the CI-failure section read back, the linked-issue context,
-   * the pipeline's checked inputs and the deterministic context sources the footer renders (#1451).
-   */
-  record RoundSources(
-      String claimText,
-      CiFailureCitations ciCitations,
-      LinkedIssueContext linked,
-      CheckedInputs checkedInputs,
-      ContextSourcesFooter.ContextSources contextSources) {
-
-    RoundSources(
-        String claimText,
-        CiFailureCitations ciCitations,
-        LinkedIssueContext linked,
-        CheckedInputs checkedInputs) {
-      this(claimText, ciCitations, linked, checkedInputs, null);
-    }
+        new RoundSources(claimText, ciCitations, linked, CheckedInputs.EMPTY, null, null));
   }
 
   ReviewResult build(
@@ -330,7 +429,6 @@ public class VerdictBuilder {
     var ciCitations = inputs.ciCitations();
     var linked = inputs.linked();
     var checkedInputs = inputs.checkedInputs();
-    var contextSources = inputs.contextSources();
     // Budgeted: plan omitted + clipped files, with any file a failed batch left uncovered folded
     // into the omitted set (effective*); legacy: line-cap count — never sum both. Patchless files
     // are the one class both lanes carry (#785): the line cap counts sections it dropped, and a
@@ -355,28 +453,26 @@ public class VerdictBuilder {
     var verificationCoverage = postedCoverage(plan.verificationCoverage(), aiResponse.findings());
     var truncation =
         plan.budgeted()
-            ? new ReviewResult.TruncationDetail(
-                withoutNames(
-                    withoutNames(plan.effectiveOmittedFiles(), ceilingSkipped), callFailed),
-                clipped,
+            ? ReviewResult.TruncationDetail.builder()
+                .omittedFileNames(
+                    withoutNames(
+                        withoutNames(plan.effectiveOmittedFiles(), ceilingSkipped), callFailed))
+                .clippedFileNames(clipped)
                 // Patchless files are their own class (#628): they hold approval like an omission,
                 // but the disclosure must say GitHub returned no content, not blame the budget.
-                plan.patchlessFiles(),
-                ceilingSkipped,
-                responseCut,
-                callFailed,
-                plan.summaryDegradation(),
-                verificationCoverage,
-                plan.callFailureCauses())
-            : new ReviewResult.TruncationDetail(
-                List.of(),
-                List.of(),
-                plan.patchlessFiles(),
-                List.of(),
-                List.of(),
-                List.of(),
-                SummaryDegradation.NONE,
-                verificationCoverage);
+                .patchlessFileNames(plan.patchlessFiles())
+                .spendCeilingSkippedFileNames(ceilingSkipped)
+                .responseCutFileNames(responseCut)
+                .callFailedFileNames(callFailed)
+                .summaryDegradation(plan.summaryDegradation())
+                .verification(verificationCoverage)
+                .callFailureCauses(plan.callFailureCauses())
+                .build()
+            : ReviewResult.TruncationDetail.builder()
+                .patchlessFileNames(plan.patchlessFiles())
+                .summaryDegradation(plan.summaryDegradation())
+                .verification(verificationCoverage)
+                .build();
     var omitted =
         plan.budgeted()
             ? plan.effectiveOmittedFiles().size()
@@ -417,12 +513,13 @@ public class VerdictBuilder {
     var rawStatuses =
         FollowUpAnalyzer.withoutUnconfirmedDeclines(
             ctx.previousFindingsList(),
-            FollowUpAnalyzer.effectiveRoundStatuses(ctx, modelStatuses, botIdentity),
+            FollowUpAnalyzer.effectiveRoundStatuses(
+                ctx, modelStatuses, botIdentity, inputs.prText()),
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters());
     var earlierResolutions =
-        FollowUpAnalyzer.earlierRoundResolutions(ctx, modelStatuses, botIdentity);
+        FollowUpAnalyzer.earlierRoundResolutions(ctx, modelStatuses, botIdentity, inputs.prText());
     // #1318/#1319: nothing whose file is unchanged since the round that raised it is superseded.
     var previousRound = FollowUpAnalyzer.effectivePreviousRoundIndex(ctx.priorAiResponses());
     var currentRenameTargets = renameTargets(ctx.files());
@@ -458,9 +555,10 @@ public class VerdictBuilder {
     // declined — is applied and re-checked the same way here (#709).
     // Read at most once for the re-check here and the backstop's own below (#947).
     var reviewedCode = ReviewContextLoader.memoize(() -> reviewedCode(ctx, plan));
+    var directiveRound = FollowUpAnalyzer.PreviousRound.over(ctx.priorAiResponses());
     effectiveStatuses =
         followUpAnalyzer.recheckDeclines(
-            ctx.previousFindingsList(),
+            directiveRound,
             effectiveStatuses,
             ctx.inlineComments(),
             ctx.conversationComments(),
@@ -473,7 +571,7 @@ public class VerdictBuilder {
     // same directive replied on the finding's own thread is applied too (#1066).
     effectiveStatuses =
         followUpAnalyzer.clearNamedInConversation(
-            ctx.previousFindingsList(),
+            directiveRound,
             effectiveStatuses,
             ctx.conversationComments(),
             ctx.inlineComments(),
@@ -483,6 +581,18 @@ public class VerdictBuilder {
     // reported unresolved twice, or one naming no finding, must not be counted either (#934).
     effectiveStatuses =
         FollowUpAnalyzer.withoutPhantomUnresolved(ctx.previousFindingsList(), effectiveStatuses);
+    // #1631: a finding carried open that reports a secret on lines assigning only an interpolation
+    // or a placeholder is closed, as a new one is dropped, with three more rails for a line read a
+    // round or more later. The effective round's close is recorded by its id here, after the
+    // duplicates above are gone so each id is closed once, and later rounds settle it; an older
+    // round's is the backstop's. Whatever a maintainer said keeps its weight.
+    BiPredicate<ReviewResponse.Finding, Integer> standIns =
+        (finding, round) ->
+            securityScan.reportsCarriedStandInSecret(finding, round, ctx.lineResolver());
+    if (ctx.hasContext()) {
+      effectiveStatuses =
+          FollowUpAnalyzer.closeStandInSecrets(ctx, effectiveStatuses, botIdentity, standIns);
+    }
     // A double-check item that a later round, or this one, raised again as a thread, or as an
     // item rated no lower, is one defect with its later copy, which is the one counted (#951). A
     // stored round's copy counts as a thread only when its thread is on the pull request. An
@@ -505,7 +615,11 @@ public class VerdictBuilder {
         FollowUpAnalyzer.withoutReplaced(
             ctx.previousFindingsList(), effectiveStatuses, replaced, replacedNow);
     var effectiveResponse =
-        new ReviewResponse(aiResponse.findings(), effectiveStatuses, aiResponse.summary());
+        ReviewResponse.builder()
+            .findings(aiResponse.findings())
+            .previousFindingsStatus(effectiveStatuses)
+            .summary(aiResponse.summary())
+            .build();
     // Lazily resolve the shared DiffLineResolver only when the backstop runs — first reviews and
     // other no-context paths never pay for a patch re-parse here (FindingPipeline / postReview
     // still share the same memoized supplier when they need it).
@@ -513,15 +627,12 @@ public class VerdictBuilder {
         ctx.hasContext()
             ? followUpAnalyzer
                 .heldPreviousFindings(
-                    ctx.priorAiResponses(),
+                    ctx,
                     Stream.concat(effectiveStatuses.stream(), earlierResolutions.stream()).toList(),
-                    ctx.inlineComments(),
-                    ctx.conversationComments(),
-                    ctx.lineResolver(),
                     botIdentity,
-                    ctx.verifiedWriters(),
                     currentRenameTargets,
-                    reviewedCode)
+                    reviewedCode,
+                    standIns)
                 .stream()
                 .map(hold -> FollowUpAnalyzer.carriedByReplacement(hold, replaced, replacedNow))
                 .filter(Objects::nonNull)
@@ -561,31 +672,47 @@ public class VerdictBuilder {
             openPrevious,
             PriorOverviewCarryover.carried(effectiveResponse.summary(), ctx),
             ciCitations,
-            new PrSummaryGenerator.DescriptionSources(
-                    claimText,
+            new PrSummaryGenerator.SummaryInputs(
+                PrSummaryGenerator.DescriptionSources.builder()
+                    .claimText(claimText)
                     // On the head the previous round reviewed, the findings it named stay named
-                    // while
-                    // open (#1074): nothing the section is about has changed there.
-                    ctx.previousRoundHeadUnchanged()
-                        ? DescriptionGapCarryover.previousFindingReferences(
-                            ctx.conversationComments(), botIdentity)
-                        : Set.of(),
-                    linked.section(),
-                    linked.baseCode(),
-                    linked.verdicts())
-                .withRound(ctx.previousFindingsList(), addedCode(ctx.files()))
-                // The criteria the rounds on this head leave unmet, as data: never read back from
-                // the posted comment. The response carries this round's own verdicts.
-                .withRecords(
-                    LinkedIssueRecords.standing(
-                        aiResponse.linkedIssueCriteria(),
-                        ctx.priorAiResponses(),
-                        linked.section(),
-                        linked.head()))
-                .withChecked(
-                    checkedScope(
-                        ctx, omitted, verificationCoverage, ciEvaluation, linked, checkedInputs)),
-            contextSources),
+                    // while open (#1074): nothing the section is about has changed there.
+                    .previouslyNamed(
+                        ctx.previousRoundHeadUnchanged()
+                            ? DescriptionGapCarryover.previousFindingReferences(
+                                ctx.conversationComments(), botIdentity)
+                            : Set.of())
+                    .linkedIssues(linked.section())
+                    .baseCode(linked.baseCode())
+                    .criterionVerdicts(linked.verdicts())
+                    .previousFindings(ctx.previousFindingsList())
+                    .addedCode(addedCode(ctx.files()))
+                    // The criteria the rounds on this head leave unmet, as data: never read back
+                    // from the posted comment. The response carries this round's own verdicts.
+                    .records(
+                        LinkedIssueRecords.standing(
+                            aiResponse.linkedIssueCriteria(),
+                            ctx.priorAiResponses(),
+                            linked.section(),
+                            linked.head()))
+                    .checked(
+                        checkedScope(
+                            ctx,
+                            omitted,
+                            verificationCoverage,
+                            ciEvaluation,
+                            linked,
+                            checkedInputs))
+                    .build(),
+                inputs.sessionUrl(),
+                inputs.commitSha(),
+                "",
+                ctx.reviewLanguage(),
+                ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList(),
+                inputs.contextSources()),
+            new ReviewResult.CheckRunSettings(
+                effectiveCheckFailOn(ctx.repoCheckFailOn()), checkRunSettings.blockingStrictness()),
+            ctx.heldUntilPush()),
         ciEvaluation,
         backstopStatuses,
         ctx.priorRoundsUnreadable());
@@ -670,6 +797,10 @@ public class VerdictBuilder {
         configKeyContextUsed);
   }
 
+  private CheckFailOn effectiveCheckFailOn(CheckFailOn repoOverride) {
+    return repoOverride != null ? repoOverride : checkRunSettings.checkFailOn();
+  }
+
   /**
    * The keys of this round's findings the publisher is set to open a thread for ({@link
    * ManifestThreads#setToPost}: rated for one, on a file the pull request changes, within the
@@ -708,6 +839,7 @@ public class VerdictBuilder {
     return added.toString();
   }
 
+  /** The CI gating mode the verdict is held under. */
   CiGatingMode ciGatingMode() {
     return ciGating;
   }
@@ -723,13 +855,9 @@ public class VerdictBuilder {
         && (!ciEvaluation.offendingChecks().isEmpty() || ciEvaluation.unreadable());
   }
 
-  static String conclusionForResult(ReviewResult result) {
-    return result.reviewState().checkRunConclusion();
-  }
-
   /** The check run's title under this builder's blocking mode. */
   String checkTitle(ReviewResult result) {
-    return checkTitleForResult(result, blockingStrictness);
+    return checkTitleForResult(result, checkRunSettings.blockingStrictness());
   }
 
   /**
@@ -741,12 +869,15 @@ public class VerdictBuilder {
    */
   static String checkTitleForResult(ReviewResult result, BlockingStrictness strictness) {
     var open = WeighedFindings.of(result, strictness);
-    return switch (result.reviewState()) {
-      case APPROVE -> "Approved ✅";
-      case REQUEST_CHANGES -> changesRequestedTitle(open.blocking().size());
-      case COMMENT ->
-          commentTitle(result, Math.max(open.listed().size(), result.unresolvedPreviousCount()));
-    };
+    var title =
+        switch (result.reviewState()) {
+          case APPROVE -> "Approved ✅";
+          case REQUEST_CHANGES -> changesRequestedTitle(open.blocking().size());
+          case COMMENT ->
+              commentTitle(
+                  result, Math.max(open.listed().size(), result.unresolvedPreviousCount()));
+        };
+    return title + result.checkRunSettings().checkFailOn().titleSuffix();
   }
 
   private static String changesRequestedTitle(long blocking) {
@@ -862,9 +993,9 @@ public class VerdictBuilder {
    */
   private static String unreadableRoundsSummaryFor(ReviewResult result) {
     if (result.ciHoldsApproval() || result.truncated()) {
-      return verdictSummaryFor(result) + " " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
+      return verdictSummaryFor(result) + " " + result.priorRoundsBrief();
     }
-    return "No new issues found. " + ReviewResult.PRIOR_ROUNDS_UNREADABLE_BRIEF;
+    return "No new issues found. " + result.priorRoundsBrief();
   }
 
   private static String verdictSummaryFor(ReviewResult result) {
@@ -1239,8 +1370,9 @@ public class VerdictBuilder {
       List<Finding> openPrevious,
       boolean overviewCarried,
       CiFailureCitations ciCitations,
-      PrSummaryGenerator.DescriptionSources descriptionSources,
-      ContextSourcesFooter.ContextSources contextSources) {}
+      PrSummaryGenerator.SummaryInputs summaryInputs,
+      ReviewResult.CheckRunSettings checkRunSettings,
+      boolean heldUntilPush) {}
 
   /**
    * The verdict of a round given its inputs directly, with no loaded context: the entry the tests
@@ -1276,8 +1408,9 @@ public class VerdictBuilder {
             unresolvedPrevious,
             false,
             CiFailureCitations.NONE,
-            PrSummaryGenerator.DescriptionSources.NONE,
-            null),
+            PrSummaryGenerator.SummaryInputs.NONE,
+            checkRunSettings,
+            false),
         ciEvaluation,
         backstopStatuses,
         false);
@@ -1299,9 +1432,14 @@ public class VerdictBuilder {
 
     // The set the summary lists (#948).
     var open =
-        WeighedFindings.of(tally.findings(), summaryInputs.openPrevious(), blockingStrictness);
+        WeighedFindings.of(
+            tally.findings(),
+            summaryInputs.openPrevious(),
+            summaryInputs.checkRunSettings().blockingStrictness());
     var outstanding = open.listed();
-    ReviewState state = ReviewState.fromFindings(outstanding, blockingStrictness);
+    var state =
+        ReviewState.fromFindings(
+            outstanding, summaryInputs.checkRunSettings().blockingStrictness());
     // #645: count the outstanding findings whose severity cleared the mode's bar but whose
     // confidence did not, and only when the review is not requesting changes anyway — that is
     // exactly when the hedge, not the risk, is what produced the verdict a maintainer is looking
@@ -1342,47 +1480,51 @@ public class VerdictBuilder {
 
     // The overview's sentence on each failing check is computed over every finding the summary
     // lists, the earlier rounds' still open included (#1075).
-    var roundForSummary =
-        new ReviewResult(
-            tally.findings(),
-            tally.critical(),
-            tally.high(),
-            tally.medium(),
-            tally.low(),
-            tally.highest(),
-            state,
-            isFirstReview,
-            "",
-            previousStatuses,
-            offendingCiChecks,
-            diffStats.omittedFiles(),
-            ciUnreadable,
-            requiredContextsKnown,
-            diffStats.truncation(),
-            withheldByConfidence,
-            summaryInputs.openPrevious(),
-            heldOnUnreadableRounds);
     var overview =
         CiFailureOverview.apply(aiResponse.summary(), summaryInputs.ciCitations(), outstanding);
+    var prSummaryInputs = summaryInputs.summaryInputs();
+    var footerInputs =
+        new PrSummaryGenerator.SummaryInputs(
+            prSummaryInputs.descriptionSources(),
+            prSummaryInputs.sessionUrl(),
+            prSummaryInputs.commitSha(),
+            overview.ciSentences(),
+            prSummaryInputs.reviewLanguage(),
+            prSummaryInputs.purposePaths(),
+            prSummaryInputs.contextSources());
+    var summaryRound =
+        ReviewResult.builder(
+                tally.findings(),
+                new ReviewResult.Verdict(
+                    state,
+                    heldOnUnreadableRounds,
+                    summaryInputs.checkRunSettings(),
+                    summaryInputs.heldUntilPush()))
+            .criticalCount(tally.critical())
+            .highCount(tally.high())
+            .mediumCount(tally.medium())
+            .lowCount(tally.low())
+            .highestRisk(tally.highest())
+            .firstReview(isFirstReview)
+            .previousStatuses(previousStatuses)
+            .offendingCiChecks(offendingCiChecks)
+            .omittedFiles(diffStats.omittedFiles())
+            .ciUnreadable(ciUnreadable)
+            .requiredContextsKnown(requiredContextsKnown)
+            .truncation(diffStats.truncation())
+            .blockingWithheldByConfidence(withheldByConfidence)
+            .openPreviousFindings(summaryInputs.openPrevious())
+            .build();
     var summaryMarkdown =
-        summaryInputs.contextSources() != null && summaryGenerator.contextSourcesEnabled()
-            ? summaryGenerator.generate(
-                new PrSummaryGenerator.SummaryStats(
-                    diffStats.filesChanged(), diffStats.additions(), diffStats.deletions()),
-                changedFiles,
-                overview.summary(),
-                roundForSummary,
-                summaryInputs.descriptionSources(),
-                overview.ciSentences(),
-                summaryInputs.contextSources())
-            : summaryGenerator.generate(
+        summaryGenerator.generate(
+            new PrSummaryGenerator.SummaryRequest(
                 diffStats.filesChanged(),
                 diffStats.additions(),
                 diffStats.deletions(),
                 changedFiles,
-                overview,
-                roundForSummary,
-                summaryInputs.descriptionSources());
+                overview.summary(),
+                summaryRound),
+            footerInputs);
     var scopeNote = reviewScopeNote(summaryInputs);
     if (!scopeNote.isEmpty()) {
       summaryMarkdown =
@@ -1393,31 +1535,11 @@ public class VerdictBuilder {
     if (withheldByConfidence > 0) {
       summaryMarkdown = ReviewResult.confidenceHoldNotice(withheldByConfidence) + summaryMarkdown;
     }
-    if (heldOnUnreadableRounds) {
-      summaryMarkdown = ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE + summaryMarkdown;
-    }
+    summaryMarkdown = summaryRound.priorRoundsNotice() + summaryMarkdown;
     summaryMarkdown =
         withCoverageBanners(summaryMarkdown, diffStats, summaryInputs.overviewCarried());
 
-    return new ReviewResult(
-        tally.findings(),
-        tally.critical(),
-        tally.high(),
-        tally.medium(),
-        tally.low(),
-        tally.highest(),
-        state,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        diffStats.omittedFiles(),
-        ciUnreadable,
-        requiredContextsKnown,
-        diffStats.truncation(),
-        withheldByConfidence,
-        summaryInputs.openPrevious(),
-        heldOnUnreadableRounds);
+    return summaryRound.toBuilder().summaryMarkdown(summaryMarkdown).build();
   }
 
   /**

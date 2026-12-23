@@ -31,7 +31,14 @@ class OwnRejectionTest {
 
   private static ReviewResponse.Finding finding(
       String risk, String file, int line, String title, String description) {
-    return new ReviewResponse.Finding(risk, "high", file, line, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("high")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static final ReviewResponse.Finding CARRIED =
@@ -109,25 +116,25 @@ class OwnRejectionTest {
   @Test
   void oneTitleOnTwoLinesThatReadTheSameIsNotTheFindingItself() {
     var load =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/Config.java",
-            40,
-            "Exception swallowed",
-            "loadConfig hides a failed read of the file.",
-            "} catch (IOException e) {",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Config.java")
+            .line(40)
+            .title("Exception swallowed")
+            .description("loadConfig hides a failed read of the file.")
+            .suggestionOld("} catch (IOException e) {")
+            .build();
     var save =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/Config.java",
-            120,
-            "Exception swallowed",
-            "saveConfig reports success after a failed write.",
-            "} catch (IOException e) {",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Config.java")
+            .line(120)
+            .title("Exception swallowed")
+            .description("saveConfig reports success after a failed write.")
+            .suggestionOld("} catch (IOException e) {")
+            .build();
 
     assertFalse(FollowUpAnalyzer.isOwnRejection(load, save));
     assertTrue(FollowUpAnalyzer.mayBeOwnRejection(load, save));

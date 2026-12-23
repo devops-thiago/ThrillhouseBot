@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Arrays;
 import java.util.Collections;
@@ -112,32 +113,17 @@ class SummaryRibbonTest {
             null,
             null);
     var round =
-        new ReviewResult(
-            List.of(doubtful, scanned),
-            0,
-            1,
-            0,
-            1,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(doubtful, scanned), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .lowCount(1)
+            .firstReview(true)
+            .build();
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            null,
-            null,
-            List.of("The description promises a retry that the change does not add."),
-            List.of(),
-            List.of(),
-            null);
+        ReviewResponse.Summary.builder()
+            .descriptionGaps(
+                List.of("The description promises a retry that the change does not add."))
+            .build();
 
     var summary = generator.generate(2, 5, 0, List.of(), aiSummary, round);
 
@@ -151,19 +137,11 @@ class SummaryRibbonTest {
     var check = new ReviewResult.CiCheck("build", "check-run", "pending", null);
     var finding = new Finding(RiskLevel.LOW, "src/A.java", 1, "Nit", "desc", null, null);
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(check),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .offendingCiChecks(List.of(check))
+            .build();
 
     assertEquals("**Comment** · none blocking", SummaryRibbon.verdict(round, round, 0));
   }
@@ -223,27 +201,21 @@ class SummaryRibbonTest {
     assertTrue(summary.contains("> Moves the files to /etc.\n"), summary);
   }
 
-  @Test
-  void keepsACodeSpanInTheExcerpt() {
-    var summary = withPurpose("Adds a `POST /readings` path. It also drops a flag.");
+  /**
+   * A code span stays whole in the excerpt, and a sentence end inside it (in the first span or a
+   * later one) does not end the first sentence.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds a `POST /readings` path.",
+        "Adds `etc. more` handling.",
+        "Adds `etc. one` and `etc. two` handling."
+      })
+  void keepsTheFirstSentenceAndItsCodeSpansWholeInTheExcerpt(String first) {
+    var summary = withPurpose(first + " It also drops a flag.");
 
-    assertTrue(summary.contains("> Adds a `POST /readings` path.\n"), summary);
-    assertFalse(summary.contains("&#96;"), summary);
-  }
-
-  @Test
-  void doesNotEndTheFirstSentenceInsideACodeSpan() {
-    var summary = withPurpose("Adds `etc. more` handling. It also drops a flag.");
-
-    assertTrue(summary.contains("> Adds `etc. more` handling.\n"), summary);
-    assertFalse(summary.contains("&#96;"), summary);
-  }
-
-  @Test
-  void doesNotEndTheFirstSentenceInsideALaterCodeSpan() {
-    var summary = withPurpose("Adds `etc. one` and `etc. two` handling. It also drops a flag.");
-
-    assertTrue(summary.contains("> Adds `etc. one` and `etc. two` handling.\n"), summary);
+    assertTrue(summary.contains("> " + first + "\n"), summary);
     assertFalse(summary.contains("&#96;"), summary);
   }
 
@@ -264,7 +236,7 @@ class SummaryRibbonTest {
     // of the quote has to sit inside a closed span, or the excerpt would show an open one.
     var backticks = quote.chars().filter(c -> c == '`').count();
     var inSpans =
-        EvidenceText.spans(quote).stream()
+        CodeSpans.spans(quote).stream()
             .mapToLong(span -> (span.content() - span.start()) + (span.end() - span.contentEnd()))
             .sum();
     assertEquals(backticks, inSpans, quote);
@@ -317,19 +289,10 @@ class SummaryRibbonTest {
   void rewritesTheVerdictWhenAHeldApprovalIsReleased() {
     var check = new ReviewResult.CiCheck("build", "check-run", "pending", null);
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(check),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(check))
+            .build();
 
     var summary = generator.generate(1, 5, 0, List.of(), null, held);
     var released =
@@ -393,22 +356,15 @@ class SummaryRibbonTest {
   void warnsInAmberWhenCiFailsOrPartOfTheDiffWasNotRead() {
     var failing = new ReviewResult.CiCheck("build", "check-run", "failing", "failure");
     var withFailingCi =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(failing),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(failing))
+            .build();
     var partial =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, true, "", List.of(), List.of(), 5);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .omittedFiles(5)
+            .build();
 
     assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(withFailingCi, 0));
     assertEquals(BrandChrome.AlertKind.WARNING, SummaryRibbon.alertKind(partial, 0));
@@ -418,35 +374,17 @@ class SummaryRibbonTest {
   void aReleasedHoldTurnsAnAmberCardGreenAndAFailingOneStaysAmber() {
     var pending = new ReviewResult.CiCheck("build", "check-run", "pending", null);
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(pending),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(pending))
+            .build();
     var summary = generator.generate(1, 5, 0, List.of(), null, held);
     var failing = new ReviewResult.CiCheck("build", "check-run", "failing", "failure");
     var stillHeld =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(failing),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(List.of(failing))
+            .build();
 
     var refreshed = CiSummarySections.refresh(summary, stillHeld, ReviewConfidenceTest.UNCAPPED);
 
@@ -611,9 +549,7 @@ class SummaryRibbonTest {
   }
 
   private String withPurpose(String purpose) {
-    var aiSummary =
-        new ReviewResponse.Summary(
-            0, 0, 0, 0, 0, null, purpose, List.of(), List.of(), List.of(), null);
+    var aiSummary = ReviewResponse.Summary.builder().prPurpose(purpose).build();
     return generator.generate(1, 5, 0, List.of(), aiSummary, round(ReviewState.APPROVE, true));
   }
 
@@ -623,18 +559,12 @@ class SummaryRibbonTest {
             .map(risk -> new Finding(risk, "src/A.java", 1, "Bug " + risk, "desc", null, null))
             .toList();
     var counts = Arrays.asList(risks);
-    return new ReviewResult(
-        findings,
-        Collections.frequency(counts, RiskLevel.CRITICAL),
-        Collections.frequency(counts, RiskLevel.HIGH),
-        Collections.frequency(counts, RiskLevel.MEDIUM),
-        Collections.frequency(counts, RiskLevel.LOW),
-        null,
-        state,
-        first,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(state))
+        .criticalCount(Collections.frequency(counts, RiskLevel.CRITICAL))
+        .highCount(Collections.frequency(counts, RiskLevel.HIGH))
+        .mediumCount(Collections.frequency(counts, RiskLevel.MEDIUM))
+        .lowCount(Collections.frequency(counts, RiskLevel.LOW))
+        .firstReview(first)
+        .build();
   }
 }

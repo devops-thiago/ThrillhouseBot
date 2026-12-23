@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.CriterionVerdict;
 import java.util.List;
@@ -52,7 +52,7 @@ class LinkedIssueRecordsTest {
   }
 
   private static ReviewResponse round(CriterionVerdict... stored) {
-    return new ReviewResponse(List.of(), List.of(), null).withLinkedIssueCriteria(List.of(stored));
+    return ReviewResponse.builder().build().withLinkedIssueCriteria(List.of(stored));
   }
 
   @Test
@@ -184,7 +184,7 @@ class LinkedIssueRecordsTest {
 
   @Test
   void aStoredRoundIsWrittenAndReadWithItsRecordsAndAnOlderOneReadsAsHavingNone() throws Exception {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     var response = round(stored("#9", SIZE, "unmet", "none"));
 
     var json = mapper.writeValueAsString(response);

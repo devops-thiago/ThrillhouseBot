@@ -39,8 +39,18 @@ import java.util.Map;
 final class OpenFindingNames {
 
   /**
-   * Opening words of the section. {@code FollowUpAnalyzer.withoutClosedFindingNames} removes the
-   * section by them, so a later round never reads these rows back as new findings (#455).
+   * Opening words of the section, under {@code botName}. {@code
+   * FollowUpAnalyzer.withoutClosedFindingNames} removes the section by the {@link
+   * ReadBackMarkers#PREVIOUS_START} line above them, so a later round never reads these rows back
+   * as new findings (#455).
+   */
+  static String reviewBodyLeadIn(String botName) {
+    return botName + " still lists ";
+  }
+
+  /**
+   * {@link #reviewBodyLeadIn} under the product's name, as builds before the configured name wrote
+   * it: {@code FollowUpAnalyzer} still recognizes a section by it, so it stays word for word.
    */
   static final String REVIEW_BODY_LEAD_IN = "ThrillhouseBot still lists ";
 
@@ -147,7 +157,7 @@ final class OpenFindingNames {
     var leadIn =
         ReadBackMarkers.PREVIOUS_START
             + "\n"
-            + REVIEW_BODY_LEAD_IN
+            + reviewBodyLeadIn(BrandChrome.proseName(threads.botIdentity()))
             + open.size()
             + " previous finding(s) as open:\n\n";
     var references =

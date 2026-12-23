@@ -23,9 +23,11 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestCom
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.RaisedAnchor;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Side;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class FindingLedgerTest {
@@ -55,7 +57,14 @@ class FindingLedgerTest {
   }
 
   private static ReviewResponse.Finding stored(int line, String title) {
-    return new ReviewResponse.Finding("high", FILE, line, title, "d", "x();", null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .file(FILE)
+        .line(line)
+        .title(title)
+        .description("d")
+        .suggestionOld("x();")
+        .build();
   }
 
   private static String keyOf(int line, String title) {
@@ -65,7 +74,13 @@ class FindingLedgerTest {
   private static FindingLedger.Round round(
       String head, List<Finding> raised, Map<String, FindingLedger.Reported> statuses) {
     return new FindingLedger.Round(
-        head, raised, statuses, Map.of(FILE, "blob-a"), RESOLVER, Map.of());
+        HEAD_1.equals(head) ? 1L : 2L,
+        head,
+        raised,
+        statuses,
+        Map.of(FILE, "blob-a"),
+        RESOLVER,
+        Map.of());
   }
 
   private static FindingLedger.Row openRow(int line, String title) {
@@ -74,7 +89,7 @@ class FindingLedgerTest {
         FindingLedger.Subject.of(stored(line, title)),
         new RaisedAnchor(Side.RIGHT, true),
         "blob-a",
-        new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_1),
+        new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_1, 1L),
         FindingLedger.Thread.NONE);
   }
 
@@ -93,7 +108,7 @@ class FindingLedgerTest {
     var head = update.rows().get(keyOf(13, "Fresh is wrong"));
     assertEquals(new RaisedAnchor(Side.RIGHT, true), head.anchor());
     assertEquals("blob-a", head.blobSha());
-    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_1), head.status());
+    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_1, 1L), head.status());
     assertEquals(FindingLedger.Thread.NONE, head.thread());
     assertEquals("medium", head.subject().risk());
     assertEquals("high", head.subject().confidence());
@@ -121,6 +136,139 @@ class FindingLedgerTest {
     assertNull(row.subject().risk());
   }
 
+  /** A closed row with one half of its close still to do (#1437). */
+  private static FindingLedger.Row unfinishedRow(int line, String title, String status) {
+    return openRow(line, title).unfinished(status);
+  }
+
+  /** The round is the first to record what a reply closed, so the pull request hears of it. */
+  @Test
+  void theRoundThatConfirmsAReplysCloseFinishesItAndCountsAsMoved() {
+    var replied = unfinishedRow(3, "Replied", FindingLedger.RESOLVED);
+    var declined = unfinishedRow(4, "Declined", FindingLedger.JUSTIFIED);
+
+    var confirms =
+        FindingLedger.afterRound(
+            Map.of(replied.key(), replied),
+            round(
+                HEAD_2,
+                List.of(),
+                Map.of(
+                    replied.key(),
+                    new FindingLedger.Reported(replied.subject(), FindingLedger.RESOLVED))));
+    assertTrue(confirms.statusMoved());
+    assertEquals(
+        new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_2, 2L),
+        confirms.rows().get(replied.key()).status());
+
+    var standing =
+        FindingLedger.afterRound(
+            Map.of(declined.key(), declined),
+            round(
+                HEAD_2,
+                List.of(),
+                Map.of(
+                    declined.key(),
+                    new FindingLedger.Reported(declined.subject(), FindingLedger.JUSTIFIED))));
+    assertFalse(standing.statusMoved(), "a decline every round reports is no news");
+    assertFalse(standing.rows().get(declined.key()).status().unfinished());
+  }
+
+  /** The next round could not confirm the reply's author, so the finding is open again. */
+  @Test
+  void aReplysCloseTheRoundDoesNotConfirmIsOpenAgain() {
+    var replied = unfinishedRow(3, "Replied", FindingLedger.RESOLVED);
+
+    var update =
+        FindingLedger.afterRound(
+            Map.of(replied.key(), replied),
+            round(
+                HEAD_2,
+                List.of(),
+                Map.of(
+                    replied.key(),
+                    new FindingLedger.Reported(replied.subject(), FindingLedger.OPEN))));
+
+    assertTrue(update.statusMoved());
+    assertEquals(FindingLedger.OPEN, update.rows().get(replied.key()).status().value());
+  }
+
+  @Test
+  void aCloseWhoseThreadCouldNotBeResolvedIsLeftUnfinishedAndAnOpenRowIsNot() {
+    var closed = openRow(3, "Closed").withStatus(FindingLedger.SUPERSEDED, HEAD_2, 2L);
+    var reopened = openRow(4, "Raised again");
+    var update =
+        new FindingLedger.Update(Map.of(closed.key(), closed, reopened.key(), reopened), true);
+
+    var after = update.afterThreads(Set.of(closed.key(), reopened.key(), "deadbeef"));
+
+    assertTrue(after.rows().get(closed.key()).status().unfinished());
+    assertEquals(FindingLedger.SUPERSEDED, after.rows().get(closed.key()).status().value());
+    assertEquals(reopened, after.rows().get(reopened.key()));
+    assertEquals(2, after.rows().size());
+    assertTrue(after.statusMoved());
+  }
+
+  @Test
+  void anOpenRowIsNeverAnUnfinishedClose() {
+    assertFalse(new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, null, null).unfinished());
+    assertFalse(new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_2, 2L).unfinished());
+    assertTrue(new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, null, null).unfinished());
+  }
+
+  /** A finding whose code left the diff or that another replaced is over; any other may be read. */
+  @Test
+  void onlyASupersededOrReplacedRowIsNeverReadForItsFinding() {
+    var subject = new FindingLedger.Subject("src/A.java", 3, "high", "high", "t", "x();");
+    var read = new HashMap<String, Boolean>();
+    for (var status :
+        List.of(
+            FindingLedger.OPEN,
+            FindingLedger.RESOLVED,
+            FindingLedger.JUSTIFIED,
+            FindingLedger.SUPERSEDED,
+            FindingLedger.REPLACED)) {
+      var row =
+          new FindingLedger.Row(
+              subject.key(),
+              subject,
+              null,
+              null,
+              new FindingLedger.Status(status, "h", "h", 1L),
+              FindingLedger.Thread.NONE);
+      read.put(status, row.mayBeUnread());
+    }
+
+    assertEquals(
+        Map.of(
+            FindingLedger.OPEN, true,
+            FindingLedger.RESOLVED, true,
+            FindingLedger.JUSTIFIED, true,
+            FindingLedger.SUPERSEDED, false,
+            FindingLedger.REPLACED, false),
+        read);
+  }
+
+  /** A title cut to its column no longer gives the key its row is held by. */
+  @Test
+  void aStatusOnAFindingReadBackFromACutRowIsThatRows() {
+    var whole = openRow(3, "A title longer than its column");
+    var cut =
+        new FindingLedger.Row(
+            whole.key(),
+            FindingLedger.Subject.of(stored(3, "A title")),
+            null,
+            null,
+            whole.status(),
+            FindingLedger.Thread.NONE);
+    var reported = new FindingLedger.Reported(cut.subject(), FindingLedger.RESOLVED);
+
+    assertEquals(
+        Map.of(whole.key(), reported, "other", reported),
+        FindingLedger.underStoredKeys(
+            Map.of(cut.key(), cut), Map.of(cut.subject().key(), reported, "other", reported)));
+  }
+
   @Test
   void aStatusIsWrittenOnlyWhenItDiffersFromTheStoredOne() {
     var held = openRow(3, "Held");
@@ -136,7 +284,7 @@ class FindingLedgerTest {
     assertTrue(update.statusMoved());
     assertEquals(List.of(fixed.key()), List.copyOf(update.rows().keySet()));
     assertEquals(
-        new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_2),
+        new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_2, 2L),
         update.rows().get(fixed.key()).status());
 
     var again =
@@ -164,7 +312,7 @@ class FindingLedgerTest {
     var row = update.rows().get(key);
     assertNull(row.anchor(), "how it was anchored is not known");
     assertNull(row.blobSha());
-    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, null, HEAD_2), row.status());
+    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, null, HEAD_2, 2L), row.status());
   }
 
   @Test
@@ -177,21 +325,78 @@ class FindingLedgerTest {
             subject,
             new RaisedAnchor(Side.RIGHT, true),
             "blob-a",
-            new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_1),
+            new FindingLedger.Status(FindingLedger.RESOLVED, HEAD_1, HEAD_1, 1L),
             FindingLedger.Thread.NONE);
 
     var reopened =
         FindingLedger.afterRound(
             Map.of(closed.key(), closed), round(HEAD_2, List.of(raised), Map.of()));
     assertEquals(
-        new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_2),
+        new FindingLedger.Status(FindingLedger.OPEN, HEAD_2, HEAD_2, 2L),
         reopened.rows().get(closed.key()).status());
+    assertFalse(reopened.statusMoved(), "a finding raised is news of its own");
+  }
 
-    var stillOpen =
+  /** #1437: the row says which round holds the finding open, so no older close reaches it. */
+  @Test
+  void aReRaisedOpenFindingIsRecordedOnItsRowAndKeepsItsThread() {
+    var raised = finding(13, "Fresh is wrong", "fresh();");
+    var open =
+        FindingLedger.afterRound(Map.of(), round(HEAD_1, List.of(raised), Map.of()))
+            .rows()
+            .values()
+            .iterator()
+            .next()
+            .withThread(new FindingLedger.Thread(7L, HEAD_1));
+
+    var again =
+        FindingLedger.afterRound(Map.of(open.key(), open), round(HEAD_2, List.of(raised), Map.of()))
+            .rows()
+            .get(open.key());
+
+    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, HEAD_2, HEAD_2, 2L), again.status());
+    assertEquals(new FindingLedger.Thread(7L, HEAD_1), again.thread());
+  }
+
+  /** The rounds list a blocker at its grade when a later copy is lower; so does the row. */
+  @Test
+  void aReRaiseRatedLowerKeepsAnOpenRowsRatingAndNotAClosedOnes() {
+    var high = openRow(3, "Held");
+    var medium = finding(3, "Held", "x();");
+
+    var open =
         FindingLedger.afterRound(
-            Map.of(closed.key(), reopened.rows().get(closed.key())),
-            round(HEAD_2, List.of(raised), Map.of()));
-    assertTrue(stillOpen.rows().isEmpty());
+            Map.of(high.key(), high), round(HEAD_2, List.of(medium), Map.of()));
+    assertEquals("high", open.rows().get(high.key()).subject().risk());
+
+    var closed = high.withStatus(FindingLedger.RESOLVED, HEAD_1, 1L);
+    var reopened =
+        FindingLedger.afterRound(
+            Map.of(high.key(), closed), round(HEAD_2, List.of(medium), Map.of()));
+    assertEquals("medium", reopened.rows().get(high.key()).subject().risk());
+  }
+
+  /** A row written before the round was kept learns it from the first round that holds it open. */
+  @Test
+  void anOpenRowWithNoRoundGetsTheOneThatReportsItAndMovesNothing() {
+    var row = openRow(3, "Held");
+    var legacy = row.withStatus(FindingLedger.OPEN, HEAD_1, null);
+    var statuses = Map.of(row.key(), new FindingLedger.Reported(row.subject(), FindingLedger.OPEN));
+
+    var update =
+        FindingLedger.afterRound(Map.of(row.key(), legacy), round(HEAD_2, List.of(), statuses));
+
+    assertFalse(update.statusMoved());
+    assertEquals(
+        new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_1, 2L),
+        update.rows().get(row.key()).status());
+    assertTrue(
+        FindingLedger.afterRound(
+                Map.of(row.key(), legacy),
+                new FindingLedger.Round(
+                    null, HEAD_2, List.of(), statuses, Map.of(), RESOLVER, Map.of()))
+            .rows()
+            .isEmpty());
   }
 
   @Test
@@ -264,7 +469,7 @@ class FindingLedgerTest {
 
     assertTrue(update.statusMoved());
     assertEquals(
-        new FindingLedger.Status(FindingLedger.REPLACED, HEAD_1, HEAD_2),
+        new FindingLedger.Status(FindingLedger.REPLACED, HEAD_1, HEAD_2, 2L),
         update.rows().get(item.key()).status());
     var threadKey = FindingLedger.Subject.of(thread).key();
     assertEquals(FindingLedger.OPEN, update.rows().get(threadKey).status().value());
@@ -289,16 +494,13 @@ class FindingLedgerTest {
 
   private static PullRequestComment comment(
       long id, Long replyTo, String login, String body, String commit) {
-    return new PullRequestComment(
-        id,
-        replyTo,
-        FILE,
-        body,
-        login == null ? null : new GitHubReviewClient.ReviewResponse.User(login),
-        null,
-        null,
-        null,
-        commit);
+    return PullRequestComment.builder(id)
+        .inReplyToId(replyTo)
+        .path(FILE)
+        .body(body)
+        .user(login == null ? null : new GitHubReviewClient.ReviewResponse.User(login))
+        .originalCommitId(commit)
+        .build();
   }
 
   @Test
@@ -348,7 +550,7 @@ class FindingLedgerTest {
     var update =
         FindingLedger.afterRound(
             Map.of(noThread.key(), noThread, threaded.key(), threaded),
-            new FindingLedger.Round(HEAD_2, List.of(), Map.of(), Map.of(), RESOLVER, threads));
+            new FindingLedger.Round(2L, HEAD_2, List.of(), Map.of(), Map.of(), RESOLVER, threads));
 
     assertFalse(update.statusMoved(), "a thread is not a status");
     assertEquals(

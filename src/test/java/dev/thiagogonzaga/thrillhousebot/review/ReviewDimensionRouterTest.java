@@ -48,7 +48,13 @@ class ReviewDimensionRouterTest {
       "@@ -1 +1 @@\n+when(dispatcher.dispatch(any())).thenReturn(false);";
 
   private static FileDiff file(String path, String patch) {
-    return new FileDiff(path, "modified", 1, 1, 2, patch);
+    return FileDiff.builder(path)
+        .status("modified")
+        .additions(1)
+        .deletions(1)
+        .changes(2)
+        .patch(patch)
+        .build();
   }
 
   private static Set<ReviewDimension> routed(FileDiff... files) {

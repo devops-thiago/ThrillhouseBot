@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import io.quarkus.logging.Log;
@@ -413,19 +414,7 @@ final class InventedArtifacts {
         && Objects.equals(assessment, summary.overallAssessment())) {
       return summary;
     }
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        assessment,
-        purpose,
-        summary.descriptionGaps(),
-        summary.suggestedLabels(),
-        summary.fileSummaries(),
-        summary.walkthroughDiagram(),
-        summary.addressedGaps());
+    return summary.toBuilder().overallAssessment(assessment).prPurpose(purpose).build();
   }
 
   /** {@code text} without its sentences introducing an artifact {@code change} does not back. */
@@ -488,11 +477,17 @@ final class InventedArtifacts {
 
   /** {@code prose}, holding no fence, without its sentences that invent an artifact. */
   private static String withoutInventedProse(String prose, Change change, Places places) {
-    // Each paragraph is screened on its own, so a cut never joins two of them.
+    // Each paragraph is screened on its own, so a cut never joins two of them. The purpose is
+    // posted on one line, where a span runs across a paragraph break: a break inside one is no
+    // break, or a cut would take half the span (#1667).
     var out = new StringBuilder();
+    var spans = CodeSpans.spans(prose);
     var breaks = PARAGRAPH_BREAK.matcher(prose);
     var from = 0;
     while (breaks.find()) {
+      if (CodeSpans.inside(breaks.start(), spans)) {
+        continue;
+      }
       out.append(withoutInventedParagraph(prose.substring(from, breaks.start()), change, places))
           .append(breaks.group());
       from = breaks.end();

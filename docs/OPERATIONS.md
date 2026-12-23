@@ -8,7 +8,7 @@ backup if you need to return to an older version.
 
 ## What is stored, and what is not
 
-The bot keeps six tables in PostgreSQL:
+The bot keeps eight tables in PostgreSQL:
 
 | Table | Contents |
 |---|---|
@@ -18,10 +18,11 @@ The bot keeps six tables in PostgreSQL:
 | `review_learning` | Review learnings, when `REVIEW_LEARNINGS_ENABLED` is on |
 | `finding_state` | Each finding of a pull request and its status across review rounds, kept until `FINDINGS_RETENTION` after the pull request is closed or merged |
 | `webhook_delivery` | The webhook delivery ids seen within `WEBHOOK_DEDUP_TTL` (default `24h`), so a redelivery after a restart is still dropped as `DUPLICATE_DELIVERY`. Expired rows are deleted at startup and then hourly |
+| `dashboard_session` | One row per dashboard login (two browsers make two rows): the SHA-256 of the opaque session id, the GitHub token AES-256-GCM encrypted with `DASHBOARD_SESSION_KEY`, the login, avatar URL and display name, and the creation and expiry times. Expired rows are deleted at startup and then every 15 minutes |
+| `dashboard_socket_ticket` | One row per single-use WebSocket ticket: the SHA-256 of the ticket and the session id inside it, encrypted the same way, so a ticket fetched on one replica opens its socket on another. Redeemed at most once, which deletes the row; an unredeemed row is deleted once it expires |
 
 Everything else lives in the process and is lost on a restart:
 
-- dashboard login sessions, so users sign in again;
 - the dashboard's WebSocket replay buffer;
 - the per-PR auto-review window;
 - the findings a superseded review hands to the review that replaces it;
@@ -48,10 +49,13 @@ another installation and starts fresh there. Renames need the App's
 **Repository** event; an App registered before it was in the manifest must
 tick it under **Permissions & events → Subscribe to events**.
 
-The bot deletes only `finding_state` and `webhook_delivery` rows on its own:
+The bot deletes rows on its own: `finding_state` and `webhook_delivery` rows —
 expired delivery ids at startup and hourly, an installation's findings when the
 App is uninstalled (not when it is suspended), and a pull request's once it has
-been closed or merged for longer than `FINDINGS_RETENTION` (see below). To purge
+been closed or merged for longer than `FINDINGS_RETENTION` (see below) — and the
+dashboard's own: expired session and ticket rows at startup and every 15 minutes,
+a session row at logout or when GitHub rejects its token, and a ticket row when
+it is redeemed. To purge
 the rest of an installation's data, for example after it was uninstalled for
 good, delete its rows by installation id (the `installation.id` of its webhook
 deliveries, or `installationid` in the tables), after taking a backup:
@@ -139,6 +143,18 @@ connection reset, a 5xx), the bot cannot tell that from a write that never
 happened. A finding comment or the summary can then be posted a second time,
 and a check run whose creation answer is lost stays in progress.
 
+## Public webhook, private dashboard
+
+When exposing the bot through a tunnel or reverse proxy, GitHub only needs to
+reach `POST /api/webhook` on the public host. Keep the dashboard behind your
+private gate (such as Cloudflare Access, Tailscale or a VPN), register
+`https://<dashboard-host>/api/auth/callback` as the GitHub App's OAuth callback
+URL and set `DASHBOARD_URL=https://<dashboard-host>` in `.env`.
+
+`GET /metrics` (when `PROMETHEUS_METRICS_ENABLED=true`) is unauthenticated and
+belongs behind the same private gate as the dashboard — do not route `/metrics`
+on the public webhook host.
+
 ## Health endpoints
 
 The bot serves the SmallRye Health endpoints on its listener: the plain HTTP
@@ -213,7 +229,7 @@ spec:
         app: thrillhousebot
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 40
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
         runAsUser: 1001
@@ -272,22 +288,74 @@ example sets `runAsUser: 1001`, which works with both images.
 ## Restarts and shutdown
 
 Reviews run in the bot process and are not queued anywhere else. On `SIGTERM`
-the bot stops taking new work and gives running reviews up to 30 seconds to
-finish, then interrupts them.
+the HTTP listener closes first, so the readiness probe can no longer connect and
+the platform stops routing to the bot. The bot then takes no new work and gives the reviews still running up to
+`REVIEW_SHUTDOWN_DRAIN_TIMEOUT` (default `30s`) to finish. Reviews that have not
+started by then are not run.
+
+A review still running after that is interrupted, and it records its failure
+before the process exits: its check run is concluded as failed, the usual
+failure notice with its `/review` retry advice is posted and its session is
+marked failed. That takes up to 10 seconds more, so the grace period must cover
+the drain timeout plus about 10 seconds.
 
 Docker sends `SIGKILL` 10 seconds after `SIGTERM` unless told otherwise, so set
-`stop_grace_period: 40s` on the `thrillhousebot` service to use the full 30
-seconds. In Kubernetes the default `terminationGracePeriodSeconds` is 30; the
-example above sets 40.
+`stop_grace_period: 45s` on the `thrillhousebot` service to cover the default
+30-second drain and the 10 seconds of failure recording. In Kubernetes the
+default `terminationGracePeriodSeconds` is 30; the example above sets 45. Raise
+both when you raise `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`.
 
-A review that does not finish is not resumed. Depending on where it was
-stopped, it either records itself as failed and posts the usual failure notice,
-or leaves its session and its check run on GitHub in progress. A crash or a
-`SIGKILL` always leaves them in progress. On the next start the bot marks every
-session still in progress as failed with "Review interrupted before it finished
+A review that does not finish is not resumed; it is run again from the start.
+A review the drain interrupts records itself as failed, as described above. A
+crash, a `SIGKILL`, or a grace period too short for the recording leaves its
+session and its check run on GitHub in progress. On the next start the bot marks
+every session still in progress as failed with "Review interrupted before it finished
 (bot restart or crash)", keeping the tokens and cost it had spent, and logs how
-many it marked. The check run is not updated. Comment `/review` on the pull
-request to review it again.
+many it marked.
+
+Once it is up, the bot looks at the reviews interrupted either way in the last
+24 hours, the 20 newest at most and one every two seconds, and runs each of
+them again once, as a new session. Neither the start nor the readiness probe
+waits for this. The log has one line for each:
+
+| Log line | Meaning |
+|---|---|
+| `Running the interrupted review of owner/repo #7 again: queued` | It runs again. It says `not now` instead when a review of the pull request is already queued or running |
+| `Not running the interrupted review of owner/repo #7 again: …` | It is not needed: the pull request was reviewed since, the review had posted its verdict, it was a re-run already, or the account or repository is no longer this one |
+| `Automatic review skipped [reason=…] for owner/repo #7: …` | The pull request rules it out: `PULL_REQUEST_CLOSED`, `PAUSED`, or the reason of a trigger filter such as `DRAFT`. With `INTERRUPTED_NOT_RERUN`, GitHub could not be read. A `/review` is logged this way too |
+
+A re-run that is itself interrupted is not run again, so a review that takes the
+bot down with it cannot do so more than twice. A pause, a close or a filter that
+arrives while a re-run waits for its turn stops it.
+
+A check run the interrupted review left in progress is concluded: as the review
+it had posted says, or as cancelled. The bot knows its check run by the session
+link on it, so with no `DASHBOARD_URL` it always ends as cancelled, and a
+`/review` replaces it. When GitHub fails at that moment, the bot asks again after
+the same waits as below, whether or not the review is running again by then. When
+GitHub refuses, for example because a force-push removed the commit, that is
+logged and stops nothing.
+
+Keep the host's clock synchronised, for example with NTP, and set
+`DASHBOARD_URL`. To tell what an interrupted review had posted, the bot goes by
+the time GitHub created that review's check run, which it finds by the session
+link. Without the link it has to compare GitHub's times with the host's own, and
+a clock that is ahead can then make it miss a comment and post it a second time.
+
+A review that had posted its verdict before the bot stopped is not run again,
+unless commits were pushed while the bot was down. Its session then carries the
+category `interrupted_after_posting`, and later reviews read its findings like
+any earlier round's. The next review of the pull request resolves the threads of
+the findings it closed. The rest of what it would have done after posting is
+lost: labels, the outgoing notification, and a verdict held on pending CI, which
+needs a manual `/review`.
+
+If GitHub cannot be read, each pull request is tried again after 1, 2, 5, 10 and
+20 minutes, then counted as skipped (`reason=INTERRUPTED_NOT_RERUN`). That does
+not use up its re-run: the next start tries it again while it is young enough.
+`REVIEW_RERUN_INTERRUPTED_ENABLED=false` turns the re-runs off; the check run is
+then not updated either, and a push or a `/review` reviews the pull request.
+Reviews that were waiting for their turn when the bot stopped are not run again.
 
 Webhooks that arrive while the bot is down fail on GitHub's side and are not
 sent again by themselves. To replay one, redeliver it from the GitHub App's
@@ -298,8 +366,13 @@ request.
 
 Back up the PostgreSQL database and your `.env`. The database holds the review
 history and the data above; `.env` holds the GitHub App's private key, the
-webhook secret and the model API key, and the bot cannot run without them. Keep
-the backup of `.env` somewhere as safe as the secrets themselves.
+webhook secret, the model API key and the dashboard session key
+(`DASHBOARD_SESSION_KEY`), and the bot cannot run without them. Keep the backup
+of `.env` somewhere as safe as the secrets themselves. The database dump holds
+every signed-in user's GitHub token, encrypted with `DASHBOARD_SESSION_KEY`, so
+the backup of that key should not be stored together with the dump: whoever
+gets both can decrypt every stored token. Losing the key signs every user out
+at their next request and loses no other data.
 
 With the bundled Compose file, the database is in the `pgdata` volume. To take
 a backup while the bot runs:
@@ -313,9 +386,13 @@ the restore:
 
 ```bash
 docker compose stop thrillhousebot
-docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse --clean --if-exists < thrillhouse-2026-10-18.dump
+docker compose exec -T db pg_restore -U thrillhouse -d thrillhouse --clean --if-exists --single-transaction < thrillhouse-2026-10-18.dump
 docker compose start thrillhousebot
 ```
+
+Keep `--single-transaction`: with it, a restore that fails, for example on a
+truncated file, leaves the database as it was. Without it, the tables are already
+emptied by then.
 
 Use your `DB_USER` in place of `thrillhouse` after `-U` if you changed it.
 
@@ -324,7 +401,10 @@ Use your `DB_USER` in place of `thrillhouse` after `-U` if you changed it.
 Schema changes ship as Flyway migrations, which run on startup in order and
 are recorded in the `flyway_schema_history` table. Hibernate then checks that
 the schema matches what the release expects, and the start fails with a
-`Schema-validation` error if it does not.
+`Schema validation` error if it does not. The settings are checked last, so a
+start refused over a missing setting may already have migrated the database.
+[Upgrading](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md)
+lists the settings, App permissions and migrations of each version.
 
 A database created before v0.9.0 has the tables but no history table. On its
 first start Flyway records it as version 1, the v0.8.0 schema
@@ -341,6 +421,24 @@ From v0.9.3 the first start runs two more migrations. V4 creates the
 last `WEBHOOK_DEDUP_TTL`. V5 adds a `failedmodelcalls` column to
 `reviewsession`, which is 0 on rows written before it.
 
+From the release after v0.10.0 the first start runs the migrations from V6 on. V9
+adds a nullable `statusround` column to `finding_state`: the review session that
+last set a finding's status, by which a lost write is told from a finding raised
+again. It is null on rows written before it, and the next review of an open pull
+request fills it on the rows whose finding it counts. An older row still open for
+a finding the stored reviews closed is counted and checked in every review until
+one of them closes it, since nothing shows which came last. V8 adds the
+`startedby` column to `reviewsession`, which says whether an event, a command or
+a restart started the review. V7 adds the `failurecategory` and `degradedreasons`
+columns to `reviewsession`. All three are empty on rows written before them. V6
+creates the
+`dashboard_session` and `dashboard_socket_ticket` tables, which start empty and
+hold the dashboard's sign-ins and WebSocket tickets, so they survive a restart
+and are shared by every replica on the database. From this version the bot
+refuses to start while dashboard OAuth login is enabled and
+`DASHBOARD_SESSION_KEY` is not set. Every user is signed out once by the upgrade (the old sessions were
+in memory) and signs in again at their next visit.
+
 From v0.9.0 every stored row carries the GitHub App installation id and the
 repository's numeric id. On the first start after the upgrade the bot fills them
 in for existing rows, matching each `owner/repo` to the installations it can
@@ -349,23 +447,41 @@ row(s)`. Rows of a repository it cannot match (deleted, transferred to another
 account, or no longer installed) stay hidden from the dashboard and from later
 reviews; the bot tries them again on every start. So do rows stored before the
 matched repository was created: they belong to an earlier repository of the same
-name that was deleted. A pause it cannot match is
+name that was deleted. A name is not proof on its own, since a repository renamed
+or transferred to a deleted one's name keeps its creation date, so a review
+session is filled only when the commit it reviewed is found in the matched
+repository, and feedback and learnings only when every earlier session of their
+pull request was. So feedback or a learning on a pull request with no stored
+review session, or with a session whose commit cannot be found, stays hidden.
+Each start looks up at most 100 distinct commits, in a random order, and logs
+`Scope backfill: looked up N reviewed commit(s): F found, A absent, E failed; L
+left for the next start`; the rest are looked up on later starts. The lookups
+stop early, with a warning that says how many were left, when GitHub throttles
+them or after 5 failures in a row, and no new lookup starts once 60 seconds have
+passed (the one in flight still finishes or times out). A session whose commit
+cannot be found stays hidden. A pause it cannot match is
 still honored, and `/resume` lifts it. If GitHub cannot be reached, nothing is
 written and the next start tries again.
 
 To upgrade:
 
-1. Read the release's section in
+1. Read what changes for an existing installation, in
+   [Upgrading](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md)
+   or the release's section in
    [CHANGELOG.md](https://github.com/devops-thiago/ThrillhouseBot/blob/main/CHANGELOG.md),
-   and those of any release you skip. Each starts with what changes for an
-   existing installation.
+   for the release and any you skip. Add the new settings first.
 2. Back up the database as above.
 3. Set `IMAGE_TAG` in `.env` to the new release, if you pin one, and run
    `docker compose pull && docker compose up -d`.
 4. Check the log for the `started in` line and `/q/health/ready` for `UP`.
 
 There is no command to roll a schema change back. To go back to the previous
-release, stop the bot, restore the backup taken before the upgrade, set
-`IMAGE_TAG` to the previous release and start it again. Running an older release
-against a database a newer one has updated is not supported.
+release, stop the bot, restore the backup taken before the upgrade into a new
+database, set `IMAGE_TAG` to the previous release and start it again. The restore
+command under [Backups](#backups) is not enough here: it keeps the tables the
+newer release added, and the next upgrade then fails to create them. The commands
+are in
+[Go back to the previous release](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md#go-back-to-the-previous-release).
+Releases from v0.9.0 on do not start on a database a newer one has migrated.
+v0.8.0 does start, and changes the schema and rows, so never run it on one.
 <!-- docs:operations:end -->

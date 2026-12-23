@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.notification;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
@@ -58,6 +59,7 @@ public class ReviewNotifier {
   private final Executor executor;
   private final Clock clock;
   private final String botVersion;
+  private final BotIdentity botIdentity;
 
   @Inject
   public ReviewNotifier(
@@ -65,13 +67,15 @@ public class ReviewNotifier {
       HttpClient httpClient,
       @ReviewExecutor ExecutorService executor,
       @ConfigProperty(name = "quarkus.application.version", defaultValue = "unknown")
-          String botVersion) {
+          String botVersion,
+      BotIdentity botIdentity) {
     this(
         NotificationSettings.resolve(config.notifications().webhook()),
         new WebhookDelivery(httpClient, Thread::sleep),
         executor,
         Clock.systemUTC(),
-        botVersion);
+        botVersion,
+        botIdentity);
   }
 
   /** Visible for tests: every collaborator injectable, so no test sleeps or opens a socket. */
@@ -80,12 +84,14 @@ public class ReviewNotifier {
       WebhookDelivery delivery,
       Executor executor,
       Clock clock,
-      String botVersion) {
+      String botVersion,
+      BotIdentity botIdentity) {
     this.settings = settings;
     this.delivery = delivery;
     this.executor = executor;
     this.clock = clock;
     this.botVersion = botVersion;
+    this.botIdentity = botIdentity;
   }
 
   /**
@@ -143,7 +149,12 @@ public class ReviewNotifier {
     try {
       var body =
           NotificationPayloads.render(
-              outcome, active.format(), active.includeContent(), clock.instant(), botVersion);
+              outcome,
+              active.format(),
+              active.includeContent(),
+              clock.instant(),
+              botVersion,
+              botIdentity);
       var request =
           new WebhookDelivery.Request(
               event, UUID.randomUUID().toString(), body, "ThrillhouseBot/" + botVersion);

@@ -17,7 +17,6 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.service.Result;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
@@ -33,7 +32,6 @@ import io.quarkus.logging.Log;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -49,6 +48,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Second-pass audit of review findings: a skeptical verifier call re-evaluates each candidate
@@ -732,19 +732,15 @@ public class FindingVerificationService {
     return verify(
         ledgerSessionId,
         response,
-        prContext,
-        diff,
-        projectStack,
-        previousFindings,
-        FindingEvidence.NONE,
+        new Material(prContext, diff, projectStack, previousFindings, FindingEvidence.NONE),
         coverageSink);
   }
 
   /**
-   * The variant that also hands each candidate the material it rests on that the verifier's own
-   * slots do not carry: what its cited {@code path:line} resolves to in the repository at the head
-   * commit (#650), and what the review context sections the verifier is not given say about it
-   * (#475).
+   * The variant the others delegate to, whose {@link Material} also hands each candidate the
+   * evidence it rests on that the verifier's own slots do not carry: what its cited {@code
+   * path:line} resolves to in the repository at the head commit (#650), and what the review context
+   * sections the verifier is not given say about it (#475).
    *
    * <p>The verifier's material is a diff, so a finding whose evidence sits in the same file just
    * outside the nearest hunk — or in a coverage report or a maintainer rule it was never handed —
@@ -756,30 +752,16 @@ public class FindingVerificationService {
    * <p>{@link FindingEvidence#NONE} is the honest default for a caller that resolved none, and
    * leaves both candidate fields out entirely.
    */
-  @SuppressWarnings("java:S107") // One verifier input per prompt slot; see the overloads above.
   public ReviewResponse verify(
       long ledgerSessionId,
       ReviewResponse response,
-      String prContext,
-      String diff,
-      String projectStack,
-      String previousFindings,
-      FindingEvidence evidence,
+      Material material,
       Consumer<VerificationCoverage> coverageSink) {
     return floorEstablishedConfidence(
-        floorInjectionSinkRisk(
-            audit(
-                ledgerSessionId,
-                response,
-                prContext,
-                diff,
-                projectStack,
-                previousFindings,
-                evidence,
-                coverageSink)),
+        floorInjectionSinkRisk(audit(ledgerSessionId, response, material, coverageSink)),
         response,
-        diff,
-        evidence);
+        material.diff(),
+        material.evidence());
   }
 
   /**
@@ -818,16 +800,12 @@ public class FindingVerificationService {
   }
 
   /** The audit itself; {@link #verify} applies the deterministic severity floor to its result. */
-  @SuppressWarnings("java:S107") // Mirrors the public overload it implements.
   private ReviewResponse audit(
       long ledgerSessionId,
       ReviewResponse response,
-      String prContext,
-      String diff,
-      String projectStack,
-      String previousFindings,
-      FindingEvidence evidence,
+      Material material,
       Consumer<VerificationCoverage> coverageSink) {
+    var evidence = material.evidence();
     ReviewResponse screened = demoteHedgedBlockingFindings(dropSelfRetractedFindings(response));
     if (!config.review().verifierEnabled() || screened.findings().isEmpty()) {
       return screened;
@@ -857,10 +835,10 @@ public class FindingVerificationService {
                   () ->
                       verifier.verify(
                           candidates,
-                          Objects.requireNonNullElse(prContext, ""),
-                          diff,
-                          projectStack,
-                          Objects.requireNonNullElse(previousFindings, ""),
+                          Objects.requireNonNullElse(material.prContext(), ""),
+                          material.diff(),
+                          material.projectStack(),
+                          Objects.requireNonNullElse(material.previousFindings(), ""),
                           systemPrompt));
       var raw = answerOrRepeat(ledgerSessionId, call, screened.findings().size());
       if (raw == null || raw.isBlank()) {
@@ -886,7 +864,7 @@ public class FindingVerificationService {
       return applied;
     } catch (AiResponseTruncatedException e) {
       return salvageTruncatedVerdicts(screened, e, evidence.outcomes(), coverageSink);
-    } catch (IOException | RuntimeException e) {
+    } catch (RuntimeException e) {
       Log.warnf(
           e,
           "Finding verification failed — keeping the %d unverified finding(s)",
@@ -911,15 +889,15 @@ public class FindingVerificationService {
    * anything. When nothing at all is recoverable the parse failure is rethrown, so the caller logs
    * and fails open as before.
    */
-  private VerificationResponse parseOrSalvage(String raw, List<ReviewResponse.Finding> findings)
-      throws IOException {
+  private VerificationResponse parseOrSalvage(String raw, List<ReviewResponse.Finding> findings) {
     try {
       return mapper.readValue(ReviewResponseParser.extractJson(raw), VerificationResponse.class);
-    } catch (IOException | RuntimeException e) {
-      var salvaged = salvager.salvageArray(raw, VERDICTS, VerificationResponse.Verdict.class);
-      if (salvaged.isEmpty()) {
-        throw e;
-      }
+    } catch (RuntimeException e) {
+      // Nothing recoverable: the caller gets the parse failure itself.
+      var salvaged =
+          Optional.of(salvager.salvageArray(raw, VERDICTS, VerificationResponse.Verdict.class))
+              .filter(verdicts -> !verdicts.isEmpty())
+              .orElseThrow(() -> e);
       var candidates = findings.size();
       var verified = candidatesCovered(salvaged, findings);
       Log.warnf(
@@ -1151,8 +1129,11 @@ public class FindingVerificationService {
     if (kept.size() == response.findings().size()) {
       return response;
     }
-    return new ReviewResponse(
-        kept, response.previousFindingsStatus(), recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), kept))
+        .build();
   }
 
   /** Whether the text's last non-blank clause is an unretracted no-defect conclusion. */
@@ -1219,7 +1200,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(adjusted, response.previousFindingsStatus(), response.summary());
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -1284,8 +1269,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(
-        adjusted, response.previousFindingsStatus(), recount(response.summary(), adjusted));
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), adjusted))
+        .build();
   }
 
   /**
@@ -1371,7 +1359,11 @@ public class FindingVerificationService {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(adjusted, response.previousFindingsStatus(), response.summary());
+    return ReviewResponse.builder()
+        .findings(adjusted)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -1891,6 +1883,29 @@ public class FindingVerificationService {
   }
 
   /**
+   * What {@link #verify} shows the verifier besides the candidates: one value per slot of its
+   * prompt, each already escaped for prompt templating like the value the review call is handed,
+   * and the evidence each candidate carries into it.
+   *
+   * @param prContext the PR title and description, escaped and fenced the way the review call
+   *     receives them (#711) and bounded to the verifier's share of the call's budget by the
+   *     production caller (#736); empty or {@code null} leaves the section out of the prompt rather
+   *     than sending an empty heading
+   * @param diff the reviewed diff
+   * @param projectStack the project stack section
+   * @param previousFindings the findings of earlier rounds, which let the verifier reject re-raises
+   *     of answered findings; {@code null} reads as empty
+   * @param evidence what each candidate rests on beyond the slots (#650, #475); {@link
+   *     FindingEvidence#NONE} attaches nothing
+   */
+  public record Material(
+      String prContext,
+      String diff,
+      String projectStack,
+      String previousFindings,
+      FindingEvidence evidence) {}
+
+  /**
    * Per-finding evidence about where a finding's cited {@code path:line} really points (#650),
    * resolved deterministically before the call and attached to the candidate it belongs to.
    */
@@ -1974,8 +1989,7 @@ public class FindingVerificationService {
     boolean cites(ReviewResponse.Finding finding);
   }
 
-  String renderCandidates(List<ReviewResponse.Finding> findings, FindingEvidence evidence)
-      throws IOException {
+  String renderCandidates(List<ReviewResponse.Finding> findings, FindingEvidence evidence) {
     var candidates = new ArrayList<Candidate>(findings.size());
     for (var i = 0; i < findings.size(); i++) {
       candidates.add(Candidate.of(i + 1, findings.get(i), evidence));
@@ -2037,8 +2051,11 @@ public class FindingVerificationService {
     Log.infof(
         "Finding verification: %d kept, %d downgraded, %d rejected, %d kept unscreened",
         kept.size() - downgraded - unscreened, downgraded, rejected, unscreened);
-    return new ReviewResponse(
-        kept, response.previousFindingsStatus(), recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(recount(response.summary(), kept))
+        .build();
   }
 
   /** What changed between a finding as raised and as the verifier kept it. */
@@ -2090,10 +2107,12 @@ public class FindingVerificationService {
    * so the summary stands as it is.
    */
   public static ReviewResponse markUnscreened(ReviewResponse response) {
-    return new ReviewResponse(
-        response.findings().stream().map(FindingVerificationService::markUnscreened).toList(),
-        response.previousFindingsStatus(),
-        response.summary());
+    return ReviewResponse.builder()
+        .findings(
+            response.findings().stream().map(FindingVerificationService::markUnscreened).toList())
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(response.summary())
+        .build();
   }
 
   /**
@@ -2239,19 +2258,13 @@ public class FindingVerificationService {
       return null;
     }
     var recounted =
-        new ReviewResponse.Summary(
-            findings.size(),
-            countRisk(findings, RiskLevel.CRITICAL),
-            countRisk(findings, RiskLevel.HIGH),
-            countRisk(findings, RiskLevel.MEDIUM),
-            countRisk(findings, RiskLevel.LOW),
-            original.overallAssessment(),
-            original.prPurpose(),
-            original.descriptionGaps(),
-            original.suggestedLabels(),
-            original.fileSummaries(),
-            original.walkthroughDiagram(),
-            original.addressedGaps());
+        original.toBuilder()
+            .totalFindings(findings.size())
+            .critical(countRisk(findings, RiskLevel.CRITICAL))
+            .high(countRisk(findings, RiskLevel.HIGH))
+            .medium(countRisk(findings, RiskLevel.MEDIUM))
+            .low(countRisk(findings, RiskLevel.LOW))
+            .build();
     return recounted.equals(original) ? original : recounted;
   }
 

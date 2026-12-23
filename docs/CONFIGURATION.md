@@ -55,7 +55,7 @@ These variables set Quarkus and LangChain4j keys rather than a `thrillhousebot.*
 
 ## `thrillhousebot.ai.models.<model>`
 
-Model-specific settings, keyed by the model name (the `AI_MODEL` value). Only the active model's entry is read, so you can keep entries for several models and switch `AI_MODEL` freely. Quote a model name that contains `.` or `/` (`thrillhousebot.ai.models."gpt-5.5".max-input-tokens`). From the environment, hyphen-only names use underscores (`THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000`) and dotted names the quoted form (`THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000`); either needs an empty `max-input-tokens=` line for that model in `application.properties`, which ships one for the models it knows. See [Per-model AI settings](https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings).
+Model-specific settings, keyed by the model name (the `AI_MODEL` value). Only the active model's entry is read, so you can keep entries for several models and switch `AI_MODEL` freely. Quote a model name that contains `.`, `/` or `:` (`thrillhousebot.ai.models."gpt-5.5".max-input-tokens`). The environment variable follows how the key is written: a quoted name takes two underscores on each side (`THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000`) and an unquoted one takes one (`THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000`). Either needs an empty `max-input-tokens=` line for that model in `application.properties`, which ships one for the models it knows. See [Per-model AI settings](https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings).
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
@@ -109,7 +109,8 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `GITHUB_OAUTH_URL`<br>`thrillhousebot.dashboard.github.oauth-url` | Base URL of GitHub's OAuth endpoints. Unset, it is `GITHUB_URL` followed by `/login/oauth`: `https://github.com/login/oauth`, or the same path on the other host. It must be `https`. | string | _(none)_ |
 | `THRILLHOUSEBOT_DASHBOARD_GITHUB_REDIRECT_URI`<br>`thrillhousebot.dashboard.github.redirect-uri` | OAuth callback URL registered on the GitHub App; follows `DASHBOARD_URL`. | string | `${DASHBOARD_URL}/api/auth/callback` |
 | `DASHBOARD_REASONING_STREAM_ENABLED`<br>`thrillhousebot.dashboard.reasoning-stream-enabled` | Streams the review call's reasoning to the dashboard's live activity page (#66), apart from its output. Only a provider that returns its reasoning as `reasoning_content` on the OpenAI-compatible stream sends any. Off by default: the reasoning can quote the reviewed code, and it is shown to every dashboard user who may read the repository. | boolean | `false` |
-| `DASHBOARD_URL`<br>`thrillhousebot.dashboard.url` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub. | string | `http://localhost:8080` |
+| `DASHBOARD_SESSION_KEY`<br>`thrillhousebot.dashboard.session-key` | Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled (`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set); generate one with `openssl rand -base64 32`. Rotating it signs every user out at their next request; rotate it on every replica together, in one step, so no replica is left reading sessions with an old key. | string | _(none)_ |
+| `DASHBOARD_URL`<br>`thrillhousebot.dashboard.url` | Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and in notifications. While it is unset or names a loopback or unspecified host, no session link is posted. | string | `http://localhost:8080` |
 
 ## `thrillhousebot.findings`
 
@@ -124,14 +125,14 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `GITHUB_ALLOWED_ACCOUNTS`<br>`thrillhousebot.github.allowed-accounts` | Comma-separated logins of the accounts whose installations the bot serves. An event from an installation on any other account is ignored before any work, and the dashboard lists no other installation. Set it when the GitHub App is public, which dashboard sign-in for anyone but the App's owner requires, since anyone can install a public App. Unset serves every installation. | list | _(none)_ |
 | `GITHUB_API_URL`<br>`thrillhousebot.github.api-url` | Base URL of the GitHub REST API. Unset or blank, it is derived from `GITHUB_URL`: `https://api.github.com` for `github.com`, `https://api.<subdomain>.ghe.com` for a `ghe.com` subdomain, and `<GITHUB_URL>/api/v3` for any other host (GitHub Enterprise Server). It must be `https`. | string | `https://api.github.com` |
 | `GITHUB_APP_ID`<br>`thrillhousebot.github.app-id` | GitHub App ID, from the App's settings page. Required. | string | _(none)_ |
-| `GITHUB_BOT_LOGINS`<br>`thrillhousebot.github.bot-logins` | Comma-separated bot logins the bot ignores so it never answers itself. Override when the App slug differs (`<app-slug>[bot]`). | list | `thrillhousebot[bot]`, `thrillhouse-bot[bot]` |
+| `GITHUB_BOT_LOGINS`<br>`thrillhousebot.github.bot-logins` | Comma-separated bot logins the bot ignores so it never answers itself. Override when the App slug differs (`<app-slug>[bot]`). Each entry is a GitHub login: ASCII letters, digits, hyphens and underscores, optionally followed by `[bot]`. The bot does not start with any other entry. The first login also names the bot in its comments: its slug with the first letter upper-cased, or `ThrillhouseBot` for the default logins. | list | `thrillhousebot[bot]`, `thrillhouse-bot[bot]` |
 | `GITHUB_GRAPHQL_URL`<br>`thrillhousebot.github.graphql-url` | The GitHub GraphQL endpoint. Unset or blank, it is derived from `GITHUB_URL`: `https://api.github.com/graphql` for `github.com`, `https://api.<subdomain>.ghe.com/graphql` for a `ghe.com` subdomain, and `<GITHUB_URL>/api/graphql` for any other host (GitHub Enterprise Server). It must be `https`. | string | `https://api.github.com/graphql` |
 | `GITHUB_PRIVATE_KEY`<br>`thrillhousebot.github.private-key` | GitHub App private key (PEM), on one line with each newline written as `\n`, unquoted. Required. | string | _(none)_ |
 | `GITHUB_URL`<br>`thrillhousebot.github.web-url` | Base URL of the GitHub web UI: `https://github.com`, `https://<subdomain>.ghe.com`, or a GitHub Enterprise Server host such as `https://github.example.com`. It must be `https`. The REST, GraphQL and OAuth addresses, pull request links, issue URLs read from a pull request description and the App install page follow it. | string | `https://github.com` |
 | `GITHUB_WEBHOOK_SECRET`<br>`thrillhousebot.github.webhook-secret` | The GitHub App's webhook secret, used to check each delivery's HMAC signature. Required. Use a long random value; one shorter than 16 characters logs a warning at start. | string | _(none)_ |
 | `GITHUB_WRITE_MAX_WAIT`<br>`thrillhousebot.github.write-max-wait` | Longest one caller waits for its write slot before it goes out unpaced and the backoff handles any refusal. | duration | `90s` |
 | `GITHUB_WRITE_MIN_INTERVAL`<br>`thrillhousebot.github.write-min-interval` | Minimum spacing between two content-creating GitHub calls (comments, review comments, replies, reviews), shared by the whole process. GitHub's guidance is at most one per second; it answers faster writes with `403`, `429` or a `422` "was submitted too quickly". When GitHub throttles a write anyway, every queued write waits with it. `0` disables pacing. | duration | `1s` |
-| `GITHUB_WRITE_RETRY_BUDGET`<br>`thrillhousebot.github.write-retry-budget` | Longest one review may spend waiting on GitHub's rate limit across all its writes. Once spent, later throttled writes are not retried, and the review body names the findings they carried and asks for a re-run. `0` disables the limit. | duration | `5m` |
+| `GITHUB_WRITE_RETRY_BUDGET`<br>`thrillhousebot.github.write-retry-budget` | Longest one review may spend waiting on GitHub's rate limit across its reads and writes, and on GitHub server errors across its reads and comment edits. Once spent, later calls that hit the rate limit or a server error are not retried, and the review body names the findings the lost writes carried and asks for a re-run. `0` disables the limit. | duration | `5m` |
 
 ## `thrillhousebot.listener`
 
@@ -173,6 +174,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `AUTO_REVIEW_MIN_INTERVAL`<br>`thrillhousebot.review.auto-review-min-interval` | Minimum time between automatic reviews of one PR. A push inside the window is kept, the latest head only, and reviewed when the window closes, unless the bot restarts first or cannot keep it; a reopen or a repeated ready-for-review of the head already reviewed is skipped (in memory, per replica). `/review` always runs. `0` reviews every event. | duration | `1m` |
 | `REVIEW_BATCHED_INLINE_REVIEW_ENABLED`<br>`thrillhousebot.review.batched-inline-review-enabled` | Open one pending pull request review per round, attach each inline comment to it, then submit it once (#1434). Off, each inline comment is posted on its own, as before. | boolean | `true` |
 | `REVIEW_BLOCKING_STRICTNESS`<br>`thrillhousebot.review.blocking-strictness` | Which findings request changes: `balanced`, `strict` or `lenient`. See [Blocking strictness](https://github.com/devops-thiago/ThrillhouseBot#blocking-strictness). | string | `balanced` |
+| `REVIEW_CHECK_FAIL_ON`<br>`thrillhousebot.review.check-fail-on` | Which open findings fail the `ThrillhouseBot Review` check run: `blocking`, `medium` or `any`. See [Check-run failure threshold](https://github.com/devops-thiago/ThrillhouseBot#check-run-failure-threshold). | string | `blocking` |
 | `REVIEW_CI_GATING`<br>`thrillhousebot.review.ci-gating` | How CI affects approval: `strict` holds approval while required CI is pending, failing or unreadable; `warn` approves and notes the CI state; `off` ignores CI. See [CI gating](https://github.com/devops-thiago/ThrillhouseBot#ci-gating). | string | `strict` |
 | `REVIEW_CONVERSATIONAL_REPLIES_ENABLED`<br>`thrillhousebot.review.conversational-replies-enabled` | Answer `@thrillhousebot` mentions in PR threads and replies to findings. | boolean | `true` |
 | `REVIEW_DECLINE_RECHECK_ENABLED`<br>`thrillhousebot.review.decline-recheck-enabled` | Check a maintainer's decline against the reviewed code before recording the finding justified. See [Re-checking declines](https://github.com/devops-thiago/ThrillhouseBot#re-checking-declines). `false` makes any reply final. | boolean | `true` |
@@ -181,7 +183,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `THRILLHOUSEBOT_REVIEW_IGNORED_FILES`<br>`thrillhousebot.review.ignored-files` | Comma-separated gitignore-style globs never reviewed. A pattern without `/` matches at any depth (`*.lock`, `vendor`); one with `/` is anchored at the root (`docs/generated/**`); a trailing `/` means the directory's tree; `*` does not cross `/`. Write a `{a,b}` alternation as separate patterns. Setting it replaces the default list, which covers lockfiles, generated and minified code, sourcemaps, and build and vendor trees. Build manifests such as `pom.xml`, `package.json` and `Cargo.toml` are reviewed; every file the list excludes is named in the summary's scope note. | list | `**/package-lock.json`, `**/pnpm-lock.yaml`, `**/go.sum`, `**/*.lock`, `**/*.generated.*`, `**/*.pb.go`, `**/*_pb2.py`, `**/*.min.js`, `**/*.min.css`, `**/*.map`, `**/target/**`, `**/node_modules/**`, `**/dist/**`, `**/build/**`, `**/out/**`, `**/.next/**`, `**/vendor/**`, `**/__pycache__/**`, `**/.venv/**`, `**/bin/**`, `**/obj/**` |
 | `REVIEW_IMPROVE_ENABLED`<br>`thrillhousebot.review.improve-enabled` | Allow `/improve`, which posts a whole-PR improvement pass as committable suggestions. | boolean | `true` |
 | `THRILLHOUSEBOT_REVIEW_INSTRUCTIONS_FILE`<br>`thrillhousebot.review.instructions-file` | Repository path of the review instructions file. | string | `.github/thrillhousebot.md` |
-| `THRILLHOUSEBOT_REVIEW_MANUAL_TRIGGER_ALLOWED_LOGINS`<br>`thrillhousebot.review.manual-trigger-allowed-logins` | Comma-separated logins allowed to run slash commands without write access. Does not apply to the `resolved` and `declined` directives. Unset means only users with write access. | list | _(none)_ |
+| `THRILLHOUSEBOT_REVIEW_MANUAL_TRIGGER_ALLOWED_LOGINS`<br>`thrillhousebot.review.manual-trigger-allowed-logins` | Comma-separated logins allowed to run slash commands without write access. Does not apply to `/fix` or to the `resolved` and `declined` directives. Unset means only users with write access. | list | _(none)_ |
 | `MANUAL_TRIGGER_AUTH_TIMEOUT`<br>`thrillhousebot.review.manual-trigger-auth-timeout` | Time limit on the write-access check for a command. Slower answers from GitHub deny the command. | duration | `5s` |
 | `REVIEW_MAX_AI_CALLS`<br>`thrillhousebot.review.max-ai-calls` | Most AI calls per review (batch calls plus the summary call) and per command run (batch calls plus, for `/describe` and `/changelog`, the merge call). At `1`, a review that makes its review call has none left for the summary and posts a counts-only summary that says so. Verifier calls are not counted. | integer | `6` |
 | `THRILLHOUSEBOT_REVIEW_MAX_AI_RETRIES`<br>`thrillhousebot.review.max-ai-retries` | Attempts per failed AI call. At most two may end in a timeout. A rejected API key is never retried. | integer | `3` |
@@ -189,10 +191,11 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_MAX_INPUT_TOKENS`<br>`thrillhousebot.review.max-input-tokens` | Input-token budget per call for reviews and the batched commands; larger PRs are split into batches. Capped by the model's `max-input-tokens` (see the per-model settings). `0` disables budgeting. | integer | `48000` |
 | `THRILLHOUSEBOT_REVIEW_MAX_REVIEW_COMMENTS`<br>`thrillhousebot.review.max-review-comments` | Most inline comments per review; the rest are listed in the summary. | integer | `50` |
 | `REVIEW_MAX_TOKENS_PER_REVIEW`<br>`thrillhousebot.review.max-tokens-per-review` | Most tokens one review may use across all its calls, as the provider reports them, retries and the summary call included. Once reached, no further call is made: the remaining batches are named as not reviewed, the summary degrades to counts only, and the findings already paid for are kept. An on-request command or a maintainer reply that reached it only skips the repeat of a call that spent its whole cap reasoning. `0` disables it. | integer | `1000000` |
-| `REVIEW_OUTPUT_BUFFER_TOKENS`<br>`thrillhousebot.review.output-buffer-tokens` | Tokens reserved from the input budget for the response. A model with `separate-output-budget` set reserves nothing. | integer | `8192` |
+| `REVIEW_OUTPUT_BUFFER_TOKENS`<br>`thrillhousebot.review.output-buffer-tokens` | Tokens reserved from the input budget for the response. A model with `separate-output-budget` set reserves nothing. The bot warns at startup when what is left is too small for the review prompt. | integer | `8192` |
 | `THRILLHOUSEBOT_REVIEW_REPO_CONFIG_ENABLED`<br>`thrillhousebot.review.repo-config-enabled` | Read `.github/thrillhousebot.yml` from each repository (extra ignore globs, path-scoped rules, coverage artifact). See [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration). | boolean | `true` |
 | `REVIEW_RESPONSE_REPAIR_ENABLED`<br>`thrillhousebot.review.response-repair-enabled` | When a review or summary answer is not valid review JSON, send only that answer and the parser's error in one small call and ask for the same content in the required shape, before resending the whole prompt. Also asks again for the walkthrough's file summaries when the summary answer wrote them as a string. See [AI call budget](https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget). | boolean | `true` |
-| `REVIEW_SHOW_EVIDENCE`<br>`thrillhousebot.review.show-evidence` | Print a "Basis" block on each finding posted as a review comment, inline or file-level: the scoped rules covering the file, the failing check the finding cites, the second pass's verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as the finding's source or the linked issue whose criterion it quotes (#1586). Default on. | boolean | `true` |
+| `REVIEW_SHOW_EVIDENCE`<br>`thrillhousebot.review.show-evidence` | Print a "Basis" block on each finding posted as a review comment, inline or file-level: the scoped rules covering the file, the failing check the finding cites, the second pass's verdict and the learning that demoted it (#1435), and a line naming the linked issue whose criterion it quotes (#1586). Default on. | boolean | `true` |
+| `REVIEW_SHUTDOWN_DRAIN_TIMEOUT`<br>`thrillhousebot.review.shutdown-drain-timeout` | Time the reviews still running at shutdown (SIGTERM) get to finish before they are interrupted. Must be positive: zero or a negative value is rejected at boot. | duration | `30s` |
 | `REVIEW_SUMMARY_VERIFICATION_ENABLED`<br>`thrillhousebot.review.summary-verification-enabled` | Check the summary's sentences, walkthrough rows and diagram against the diff and the findings, and remove what they contradict. One more call per review. See [AI call budget](https://github.com/devops-thiago/ThrillhouseBot#ai-call-budget). | boolean | `false` |
 | `REVIEW_TOKEN_SAFETY_MARGIN`<br>`thrillhousebot.review.token-safety-margin` | Fraction of the input budget actually used, to absorb token-estimate error. | number | `0.9` |
 | `REVIEW_TRIAGE_ENABLED`<br>`thrillhousebot.review.triage-enabled` | Pack a large pull request's files into batches by review priority (#666): build manifests, then files matching `AI_ROUTING_HIGH_RISK_PATHS`, then the rest, then files matching `AI_ROUTING_LOW_RISK_PATHS`, the larger change first within each. When the call cap leaves files out, the low-risk ones go first. Off, the order is build manifests then size. | boolean | `false` |
@@ -223,7 +226,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `true` |
+| `REVIEW_DIAGRAM_ENABLED`<br>`thrillhousebot.review.diagram.enabled` | Add a Mermaid control-flow diagram to the summary. | boolean | `false` |
 
 ## `thrillhousebot.review.fix`
 
@@ -271,11 +274,24 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_LEARNINGS_PROMPT_MAX_CHARS`<br>`thrillhousebot.review.learnings.prompt-max-chars` | Character cap on the learnings section (500–20000). | integer | `3000` |
 | `REVIEW_LEARNINGS_PROMPT_MAX_ITEMS`<br>`thrillhousebot.review.learnings.prompt-max-items` | Most learnings in one review prompt (1–50). | integer | `10` |
 
+## `thrillhousebot.review.merge-risk`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_MERGE_RISK_ENABLED`<br>`thrillhousebot.review.merge-risk.enabled` | Render the collapsed Merge Risk and blast-radius section in the PR summary comment. Set `false` to leave it out. | boolean | `true` |
+| `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES`<br>`thrillhousebot.review.merge-risk.min-files` | Minimum non-rename changed files required to render the section. Values of `0` or `1` render even on 1-file non-docs pull requests. | integer | `2` |
+
 ## `thrillhousebot.review.patch-coverage`
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
 | `REVIEW_PATCH_COVERAGE_ENABLED`<br>`thrillhousebot.review.patch-coverage.enabled` | Tell the review which added lines the repository's own coverage report never ran. Needs `coverage-artifact` in `.github/thrillhousebot.yml` (see [Repository configuration](https://github.com/devops-thiago/ThrillhouseBot#repository-configuration)). | boolean | `false` |
+
+## `thrillhousebot.review.rerun-interrupted`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_RERUN_INTERRUPTED_ENABLED`<br>`thrillhousebot.review.rerun-interrupted.enabled` | After a start, run again, once each, the reviews that a shutdown or a crash interrupted in the last 24 hours, 20 at most. A pull request that was closed, paused, filtered out or reviewed since is left alone. `false` leaves them all to the next push or `/review`. | boolean | `true` |
 
 ## `thrillhousebot.review.review-confidence`
 
@@ -299,12 +315,6 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_STATIC_ANALYSIS_ENABLED`<br>`thrillhousebot.review.static-analysis.enabled` | Include the annotations that completed checks attached to the changed files. See [Static-analysis context](https://github.com/devops-thiago/ThrillhouseBot#static-analysis-context). | boolean | `false` |
 | `REVIEW_STATIC_ANALYSIS_MAX_CHARS`<br>`thrillhousebot.review.static-analysis.max-chars` | Character cap on the static-analysis section (500–20000). | integer | `3000` |
 
-## `thrillhousebot.review.summary`
-
-| Variable | Description | Type | Default |
-|---|---|---|---|
-| `REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED`<br>`thrillhousebot.review.summary.context-sources-enabled` | Add a collapsed "Context sources" footer to the PR summary comment listing deterministic review settings, linked issues, learnings count, CI gating outcome, truncation notices and dashboard session link. Enabled by default; set to false to omit. No extra model call. | boolean | `true` |
-
 ## `thrillhousebot.review.summary-closed-list`
 
 | Variable | Description | Type | Default |
@@ -317,7 +327,7 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 |---|---|---|---|
 | `REVIEW_SUMMARY_COLLAPSE_ENABLED`<br>`thrillhousebot.review.summary-collapse.enabled` | Fold the change totals, the changed-files table and the previous-findings counts, and the risk table when there is no critical or high finding. | boolean | `true` |
 | `REVIEW_SUMMARY_OPEN_SECTIONS`<br>`thrillhousebot.review.summary-collapse.open-sections` | Comma-separated section keys that start expanded (`<details open>`) even when `summary-collapse.enabled=true`. Supported keys: `changes-overview`, `changed-files`, `risk-assessment`, `previous-findings`, `double-check`, and `what-checked`. Parsed case-insensitively with whitespace trimmed; unknown or blank entries are ignored. | list | _(none)_ |
-| `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`<br>`thrillhousebot.review.summary-collapse.walkthrough-max-files` | Maximum number of changed files for which the Changed Files walkthrough table is rendered. When greater than `0` and the changed-file count exceeds this limit, the table is omitted and replaced with a one-line note. `0` (the default) disables the cap. | integer | `0` |
+| `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES`<br>`thrillhousebot.review.summary-collapse.walkthrough-max-files` | Maximum number of changed files for which the Changed Files walkthrough table is rendered. When greater than `0` and the pull request's changed-file count (the total in Changes Overview, including files that were not reviewed) exceeds this limit, the table is omitted and replaced with a one-line note that gives that count. `0` (the default) disables the cap. | integer | `0` |
 
 ## `thrillhousebot.review.summary-ribbon`
 
@@ -326,6 +336,18 @@ Prices used for cost tracking, keyed by model name (the `AI_MODEL` value) like t
 | `REVIEW_SUMMARY_RIBBON_ENABLED`<br>`thrillhousebot.review.summary-ribbon.enabled` | Show the verdict, the severity counts, the change facts and a one-sentence purpose. | boolean | `true` |
 | `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`<br>`thrillhousebot.review.summary-ribbon.impact-line` | Add a line naming the highest severity still open. | boolean | `true` |
 | `REVIEW_SUMMARY_REVIEW_TIME_ENABLED`<br>`thrillhousebot.review.summary-ribbon.review-time-enabled` | Show a chip estimating human review time (`<15 min`, `15-30 min`, or `30+ min`) from PR size, open findings, and review round. | boolean | `true` |
+
+## `thrillhousebot.review.summary.context-sources`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED`<br>`thrillhousebot.review.summary.context-sources.enabled` | Add a collapsed "Context sources" footer to the PR summary comment listing the review mode, the model and batch count, linked issues, learnings count, CI gating mode and truncation notices. On by default; set to `false` to leave it out. No extra model call. | boolean | `true` |
+
+## `thrillhousebot.review.summary.deep-links`
+
+| Variable | Description | Type | Default |
+|---|---|---|---|
+| `REVIEW_SUMMARY_DEEP_LINKS_ENABLED`<br>`thrillhousebot.review.summary.deep-links.enabled` | Include a dashboard session link and the reviewed commit SHA in the PR summary footer. On by default; dashboard links may require operator login when authentication is configured (operator-only vs. public access), so set to `false` if dashboard access does not match the repository audience. | boolean | `true` |
 
 ## `thrillhousebot.review.ticket-context`
 

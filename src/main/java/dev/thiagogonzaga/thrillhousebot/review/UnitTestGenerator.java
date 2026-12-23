@@ -88,18 +88,23 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
           + " point and adjust imports and fixtures to match your suite. Re-run with"
           + " `/generate-tests`.*";
 
-  static final String NOTHING_TO_TEST =
-      "🧪 ThrillhouseBot found nothing in this PR's changes that warrants a new unit test.";
+  /** The reply when nothing in the pull request warrants a test, under {@code botName}. */
+  static String nothingToTest(String botName) {
+    return "🧪 " + botName + " found nothing in this PR's changes that warrants a new unit test.";
+  }
 
   /**
    * Posted when the plan covered nothing: every file overflowed even a single-file batch. Saying
-   * {@link #NOTHING_TO_TEST} here would be a verdict on code the model never read — the one answer
+   * {@link #nothingToTest} here would be a verdict on code the model never read — the one answer
    * this command must never give wrongly — so it names the budget as the cause instead.
    */
-  static final String NOT_COVERED =
-      "🤖 ThrillhouseBot could not fit any part of this PR into the per-call input-token budget,"
-          + " so it has nothing to propose tests from. Raise the input-token budget and re-run"
-          + " `/generate-tests`.";
+  static String notCovered(String botName) {
+    return "🤖 "
+        + botName
+        + " could not fit any part of this PR into the per-call input-token budget, so it has"
+        + " nothing to propose tests from. Raise the input-token budget and re-run"
+        + " `/generate-tests`.";
+  }
 
   /** The union reduce is assembled locally, so the whole allowance goes to batch calls. */
   private static final int REDUCE_CALLS = 0;
@@ -108,7 +113,7 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
    * Prior findings rendered into the prompt before the rest are rolled up by count. The section
    * rides on <em>every</em> batch call, so an unbounded one would eat the diff budget it shares — a
    * review that raised thirty findings would leave no room for the code they are about, and the
-   * command would answer {@link #NOT_COVERED} for a PR it could otherwise have tested.
+   * command would answer {@link #notCovered} for a PR it could otherwise have tested.
    */
   static final int MAX_PRIOR_FINDINGS = 10;
 
@@ -231,9 +236,9 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
     if (plan.batches().isEmpty()) {
       Log.debugf("No file of %s/%s #%d fit a %s batch", owner, repo, prNumber, COMMAND);
       // A plan that covered nothing but omitted files means the budget is too small to read any
-      // of them: say so and name them, because NOTHING_TO_TEST here would be a verdict on code
+      // of them: say so and name them, because nothingToTest here would be a verdict on code
       // the model never saw. Nothing covered and nothing omitted means no file was in scope.
-      return plan.truncated() ? NOT_COVERED + disclosure(plan) : null;
+      return plan.truncated() ? notCovered(botDisplayName()) + disclosure(plan) : null;
     }
     var generated = generateEachBatch(inputs, extras, plan);
     if (generated == null) {
@@ -434,7 +439,7 @@ public class UnitTestGenerator extends AbstractPrSuggestionGenerator {
       String notes,
       int droppedDuplicatePaths) {
     if (tests.isEmpty()) {
-      return NOTHING_TO_TEST + notesLine(notes);
+      return nothingToTest(botDisplayName()) + notesLine(notes);
     }
     var sb = new StringBuilder(header());
     int rendered = Math.min(tests.size(), MAX_TEST_FILES);

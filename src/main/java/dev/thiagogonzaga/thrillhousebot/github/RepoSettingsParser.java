@@ -15,16 +15,15 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -38,6 +37,9 @@ import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.SequenceNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Parses the YAML in a repository's {@code .github/thrillhousebot.yml} into {@link RepoSettings}.
@@ -118,7 +120,7 @@ final class RepoSettingsParser {
   static final int MAX_ARTIFACT_NAME_LENGTH = 256;
 
   /** Converts the loaded object graph to a tree; no YAML of its own is parsed through it. */
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = JsonMappers.create();
 
   private RepoSettingsParser() {}
 
@@ -155,12 +157,15 @@ final class RepoSettingsParser {
       var pathInstructions = readPathInstructions(review.path("path-instructions"), source);
       var coverageArtifact = readCoverageArtifact(review.path("coverage-artifact"), source);
       var language = readLanguage(review.path("language"), source);
+      var checkFailOn = readCheckFailOn(review.path("check-fail-on"), source);
       return ignoredFiles.isEmpty()
               && pathInstructions.isEmpty()
               && coverageArtifact.isEmpty()
               && language.isEmpty()
+              && checkFailOn == null
           ? RepoSettings.EMPTY
-          : new RepoSettings(ignoredFiles, pathInstructions, coverageArtifact, source, language);
+          : new RepoSettings(
+              ignoredFiles, pathInstructions, coverageArtifact, checkFailOn, source, language);
     } catch (RuntimeException e) {
       log.warn(
           "Could not parse repository config {}; continuing with the global settings only",
@@ -326,7 +331,7 @@ final class RepoSettingsParser {
       case MISSING, NULL -> List.of();
       case ARRAY -> sanitize(scalarEntries(node), source);
       // A lone scalar is split on commas, matching how the global key is written as an env var.
-      case STRING -> sanitize(splitPatternList(node.asText()), source);
+      case STRING -> sanitize(splitPatternList(node.asString()), source);
       default -> {
         log.warn("Repository config {}: review.ignored-files is not a list; ignoring it", source);
         yield List.of();
@@ -349,7 +354,7 @@ final class RepoSettingsParser {
       log.warn("Repository config {}: review.coverage-artifact is not a name; ignoring it", source);
       return "";
     }
-    var name = node.asText().trim();
+    var name = node.asString().trim();
     if (name.length() > MAX_ARTIFACT_NAME_LENGTH) {
       log.warn("Repository config {}: dropping an over-long coverage-artifact name", source);
       return "";
@@ -371,7 +376,7 @@ final class RepoSettingsParser {
           "Repository config {}: review.language is not a language tag; using English", source);
       return "";
     }
-    var raw = node.asText();
+    var raw = node.asString();
     var normalized = ReviewLanguage.normalize(raw);
     if (normalized.isEmpty()) {
       var safeRaw = LogSafe.oneLine(raw);
@@ -380,6 +385,24 @@ final class RepoSettingsParser {
       return "";
     }
     return normalized.get();
+  }
+
+  /**
+   * Reads {@code review.check-fail-on}, the repository's check-run failure threshold ({@code
+   * blocking}, {@code medium}, or {@code any}). Missing or explicit YAML null returns {@code null}
+   * without warning; a non-scalar logs a warning and returns {@code null}. Scalar values are
+   * stripped and lowercased here; the review boundary validates them and warns before falling back
+   * to the deployment setting for an unrecognized value.
+   */
+  private static String readCheckFailOn(JsonNode node, String source) {
+    if (node.isMissingNode() || node.isNull()) {
+      return null;
+    }
+    if (!node.isValueNode()) {
+      log.warn("Repository config {}: review.check-fail-on is not a scalar; ignoring it", source);
+      return null;
+    }
+    return node.asString().strip().toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -430,8 +453,8 @@ final class RepoSettingsParser {
     var instructionsNode = element.path("instructions");
     // Two shapes of "no value" have to be told apart. A key written out with nothing after it
     // (`path:`) reaches us as an empty string and is caught by the blank check below; an explicit
-    // `path: null` (or `path: ~`) is a NullNode, whose asText() is the literal "null" — a glob
-    // nobody wrote — so isScalar() rejects it before it can be trimmed into a usable pattern.
+    // `path: null` (or `path: ~`) is a NullNode, which is no glob anybody wrote, so isScalar()
+    // rejects it before it can be read as a pattern.
     if (!isScalar(pathNode) || !isScalar(instructionsNode)) {
       log.warn(
           "Repository config {}: skipping a path-instructions entry without a scalar"
@@ -439,8 +462,8 @@ final class RepoSettingsParser {
           source);
       return null;
     }
-    var path = pathNode.asText().trim();
-    var instructions = instructionsNode.asText().strip();
+    var path = pathNode.asString().trim();
+    var instructions = instructionsNode.asString().strip();
     if (path.isEmpty() || instructions.isEmpty()) {
       log.warn(
           "Repository config {}: skipping a path-instructions entry with a blank field", source);

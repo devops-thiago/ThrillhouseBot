@@ -15,10 +15,9 @@
  */
 package dev.thiagogonzaga.thrillhousebot.notification;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
+import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
 import dev.thiagogonzaga.thrillhousebot.review.OpenFindings;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewResult;
@@ -28,6 +27,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Renders a {@link ReviewOutcome} into the body of an outgoing webhook (#73).
@@ -67,25 +71,30 @@ public final class NotificationPayloads {
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   /** Reads the manifest's array into the tree, so no raw value needs reflection to serialize. */
-  private static final ObjectMapper MANIFEST_READER = new ObjectMapper();
+  private static final ObjectMapper MANIFEST_READER = JsonMappers.create();
 
   private static final String FIELD_EVENT = "event";
   private static final String FIELD_TITLE = "title";
 
   private NotificationPayloads() {}
 
-  /** The request body for {@code outcome} in the configured format, as UTF-8 JSON. */
+  /**
+   * The request body for {@code outcome} in the configured format, as UTF-8 JSON. A chat message
+   * names the bot by {@code botIdentity}'s display name; the structured payload's {@code bot.name}
+   * stays the product's, the same on every installation.
+   */
   public static byte[] render(
       ReviewOutcome outcome,
       NotificationFormat format,
       boolean includeContent,
       Instant timestamp,
-      String botVersion) {
+      String botVersion,
+      BotIdentity botIdentity) {
     var node =
         switch (format) {
           case JSON -> json(outcome, includeContent, timestamp, botVersion);
-          case SLACK -> slack(outcome, includeContent);
-          case DISCORD -> discord(outcome, includeContent);
+          case SLACK -> slack(outcome, includeContent, botIdentity);
+          case DISCORD -> discord(outcome, includeContent, botIdentity);
         };
     // JsonNode#toString renders valid JSON for a tree of plain nodes, with no checked exception.
     return node.toString().getBytes(StandardCharsets.UTF_8);
@@ -97,6 +106,7 @@ public final class NotificationPayloads {
     var root = NODES.objectNode();
     root.put("schema_version", SCHEMA_VERSION);
     root.put(FIELD_EVENT, outcome.event().wireName());
+    root.put("outcome", outcome.terminalOutcome().wireName());
     root.put("timestamp", timestamp.toString());
     var bot = root.putObject("bot");
     bot.put("name", "thrillhousebot");
@@ -109,7 +119,9 @@ public final class NotificationPayloads {
     if (includeContent && outcome.prTitle() != null) {
       pr.put(FIELD_TITLE, outcome.prTitle());
     }
-    root.put("session_url", outcome.sessionUrl());
+    if (outcome.sessionUrl() != null) {
+      root.put("session_url", outcome.sessionUrl());
+    }
     if (outcome.result() != null) {
       var review = review(outcome.result(), includeContent);
       if (outcome.openFindings() != null) {
@@ -126,10 +138,15 @@ public final class NotificationPayloads {
   private static ObjectNode review(ReviewResult result, boolean includeContent) {
     var review = NODES.objectNode();
     review.put("verdict", result.reviewState().name());
-    review.put("check_conclusion", result.reviewState().checkRunConclusion());
+    review.put("check_conclusion", result.checkRunConclusion());
     review.put("highest_risk", Objects.toString(result.highestRisk(), null));
     review.put("held_on_ci", result.heldOnCiOnly());
     review.put("partial_coverage", result.truncated());
+    review.put("degraded", result.isDegraded());
+    var degradedReasons = review.putArray("degraded_reasons");
+    for (var reason : result.degradedReasons()) {
+      degradedReasons.add(reason.wireName());
+    }
     review.put("first_review", result.isFirstReview());
     var counts = review.putObject("findings");
     counts.put("total", result.totalFindings());
@@ -162,34 +179,39 @@ public final class NotificationPayloads {
     }
     try {
       node.set("entries", MANIFEST_READER.readTree(open.entries()));
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new IllegalStateException("The findings manifest entries are not JSON", e);
     }
   }
 
   /** A Slack incoming-webhook message. Visible for tests. */
-  static ObjectNode slack(ReviewOutcome outcome, boolean includeContent) {
+  static ObjectNode slack(ReviewOutcome outcome, boolean includeContent, BotIdentity botIdentity) {
     var text = new StringBuilder();
     var link = "<" + outcome.pullRequestUrl() + "|" + slackEscape(prLabel(outcome)) + ">";
-    text.append(headline(outcome, link, "*"));
+    text.append(headline(outcome, slackEscape(botIdentity.displayName()), link, "*"));
     for (var line : contentLines(outcome, includeContent)) {
       text.append("\n").append(slackEscape(line));
     }
-    text.append("\n<").append(outcome.sessionUrl()).append("|Open the review session>");
+    if (outcome.sessionUrl() != null) {
+      text.append("\n<").append(outcome.sessionUrl()).append("|Open the review session>");
+    }
     var root = NODES.objectNode();
     root.put("text", text.toString());
     return root;
   }
 
   /** A Discord webhook message, with every mention disabled. Visible for tests. */
-  static ObjectNode discord(ReviewOutcome outcome, boolean includeContent) {
+  static ObjectNode discord(
+      ReviewOutcome outcome, boolean includeContent, BotIdentity botIdentity) {
     var text = new StringBuilder();
     var link = "[" + prLabel(outcome) + "](<" + outcome.pullRequestUrl() + ">)";
-    text.append(headline(outcome, link, "**"));
+    text.append(headline(outcome, discordEscape(botIdentity.displayName()), link, "**"));
     for (var line : contentLines(outcome, includeContent)) {
       text.append("\n").append(discordEscape(line));
     }
-    text.append("\n[Open the review session](<").append(outcome.sessionUrl()).append(">)");
+    if (outcome.sessionUrl() != null) {
+      text.append("\n[Open the review session](<").append(outcome.sessionUrl()).append(">)");
+    }
     var root = NODES.objectNode();
     // Discord refuses content over 2000 characters. The clipped title and finding lines keep a
     // normal message well under it; escaping can double them, so the whole is clipped as well.
@@ -219,10 +241,15 @@ public final class NotificationPayloads {
     return lines;
   }
 
-  /** The one-line summary both chat formats open with; {@code bold} is the format's marker. */
-  private static String headline(ReviewOutcome outcome, String prLink, String bold) {
+  /**
+   * The one-line summary both chat formats open with, under {@code botName} as the format escapes
+   * it; {@code bold} is the format's marker.
+   */
+  private static String headline(
+      ReviewOutcome outcome, String botName, String prLink, String bold) {
     if (outcome.failure() != null) {
-      return "ThrillhouseBot review of "
+      return botName
+          + " review of "
           + prLink
           + " "
           + bold
@@ -234,7 +261,16 @@ public final class NotificationPayloads {
           + shortSha(outcome.headSha());
     }
     var result = outcome.result();
-    return "ThrillhouseBot review of "
+    var degradedSuffix =
+        result.isDegraded()
+            ? " (degraded: "
+                + result.degradedReasons().stream()
+                    .map(DegradationReason::wireName)
+                    .collect(Collectors.joining(", "))
+                + ")"
+            : "";
+    return botName
+        + " review of "
         + prLink
         + ": "
         + bold
@@ -242,6 +278,7 @@ public final class NotificationPayloads {
         + bold
         + " — "
         + countsLabel(result)
+        + degradedSuffix
         + " at "
         + shortSha(outcome.headSha());
   }

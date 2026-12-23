@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -39,17 +39,27 @@ import dev.thiagogonzaga.thrillhousebot.review.ReviewContextLoader;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDispatcher;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewOrchestrator;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewSkipReason;
+import dev.thiagogonzaga.thrillhousebot.review.SuggestionFormatter;
 import dev.thiagogonzaga.thrillhousebot.review.UnitTestGenerator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 class CommentCommandServiceTest {
+
+  /** The default logins' name, as the replies write it. */
+  private static final String BOT_NAME =
+      BrandChrome.proseName(BotIdentity.of("thrillhousebot[bot]"));
 
   @Mock private ExecutorService executor;
   @Mock private GitHubAuthClient authClient;
@@ -88,26 +98,29 @@ class CommentCommandServiceTest {
             })
         .when(executor)
         .execute(any(Runnable.class));
-    service =
-        new CommentCommandService(
-            executor,
-            authClient,
-            commentClient,
-            reviewClient,
-            reviewThreadService,
-            reviewDispatcher,
-            contextLoader,
-            prPauseService,
-            authorizer,
-            new TriggerDetector(),
-            descriptionGenerator,
-            changelogGenerator,
-            docGenerationService,
-            improvementService,
-            testGenerator,
-            config,
-            learningCommands,
-            BotIdentity.of("thrillhousebot[bot]"));
+    service = serviceFor(BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private CommentCommandService serviceFor(BotIdentity identity) {
+    return new CommentCommandService(
+        executor,
+        authClient,
+        commentClient,
+        reviewClient,
+        reviewThreadService,
+        reviewDispatcher,
+        contextLoader,
+        prPauseService,
+        authorizer,
+        new TriggerDetector(),
+        descriptionGenerator,
+        changelogGenerator,
+        docGenerationService,
+        improvementService,
+        testGenerator,
+        config,
+        learningCommands,
+        identity);
   }
 
   private CommentCommandService.CommandContext ctx(CommentCommand command) {
@@ -117,6 +130,15 @@ class CommentCommandServiceTest {
 
   private void authorize(boolean allowed) {
     when(authorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER")).thenReturn(allowed);
+  }
+
+  private List<String> postedBodies() {
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient, atLeastOnce())
+        .createComment(any(), any(), eq("owner"), eq("repo"), eq(7), body.capture());
+    return body.getAllValues().stream()
+        .map(GitHubCommentClient.CreateCommentRequest::body)
+        .toList();
   }
 
   private String postedBody() {
@@ -152,26 +174,7 @@ class CommentCommandServiceTest {
     when(reviewConfig.branding()).thenReturn(branding);
     when(branding.iconEnabled()).thenReturn(false);
     when(branding.siteLinksEnabled()).thenReturn(false);
-    var customService =
-        new CommentCommandService(
-            executor,
-            authClient,
-            commentClient,
-            reviewClient,
-            reviewThreadService,
-            reviewDispatcher,
-            contextLoader,
-            prPauseService,
-            authorizer,
-            new TriggerDetector(),
-            descriptionGenerator,
-            changelogGenerator,
-            docGenerationService,
-            improvementService,
-            testGenerator,
-            config,
-            learningCommands,
-            BotIdentity.of("acme-bot[bot]"));
+    var customService = serviceFor(BotIdentity.of("acme-bot[bot]"));
 
     customService.handle(ctx(CommentCommand.HELP));
 
@@ -207,20 +210,15 @@ class CommentCommandServiceTest {
     // bot review already exists, where the first-review gate alone would suppress it.
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                7,
-                "",
-                "(manual summary)",
-                "",
-                "",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                true,
-                "",
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 7)
+                .prTitle("(manual summary)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .forceSummary(true)
+                .build());
     verify(commentClient, never()).createComment(any(), any(), any(), any(), anyInt(), any());
   }
 
@@ -247,7 +245,7 @@ class CommentCommandServiceTest {
 
     service.handle(ctx(CommentCommand.SUMMARY));
 
-    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
     verify(reviewDispatcher, never()).dispatch(any());
     verify(contextLoader, never()).botSummaryCommentExists(any(), any(), any(), anyInt());
   }
@@ -295,7 +293,7 @@ class CommentCommandServiceTest {
 
     service.handle(ctx(CommentCommand.DESCRIBE));
 
-    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
     verifyNoInteractions(descriptionGenerator);
   }
 
@@ -352,7 +350,7 @@ class CommentCommandServiceTest {
 
     service.handle(ctx(CommentCommand.CHANGELOG));
 
-    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
     verifyNoInteractions(changelogGenerator);
   }
 
@@ -374,7 +372,7 @@ class CommentCommandServiceTest {
 
     service.handle(ctx(CommentCommand.ADD_DOCS));
 
-    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
     verifyNoInteractions(docGenerationService);
   }
 
@@ -433,7 +431,7 @@ class CommentCommandServiceTest {
 
     service.handle(ctx(CommentCommand.IMPROVE));
 
-    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
     verifyNoInteractions(improvementService);
   }
 
@@ -500,7 +498,7 @@ class CommentCommandServiceTest {
 
     service.handle(ctx(CommentCommand.GENERATE_TESTS));
 
-    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
     verifyNoInteractions(testGenerator);
   }
 
@@ -543,7 +541,7 @@ class CommentCommandServiceTest {
 
     service.handle(ctx(CommentCommand.FIX));
 
-    assertEquals(CommentCommandService.FIX_USAGE, postedBody());
+    assertEquals(CommentCommandService.fixUsage(BOT_NAME), postedBody());
   }
 
   @Test
@@ -556,6 +554,63 @@ class CommentCommandServiceTest {
 
     assertTrue(postedBody().contains("`/fix` is disabled"), postedBody());
     assertTrue(postedBody().contains("thrillhousebot.review.fix.enabled=true"), postedBody());
+  }
+
+  /** A custom App names itself in the /fix pointer and in the notice of a switched-off command. */
+  @Test
+  void aCustomLoginNamesItselfInTheFixPointerAndTheDisabledNotice() {
+    authorize(true);
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(true);
+    when(reviewConfig.addDocsEnabled()).thenReturn(false);
+    var acme = serviceFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    acme.handle(ctx(CommentCommand.FIX));
+    acme.handle(ctx(CommentCommand.ADD_DOCS));
+
+    assertEquals(
+        List.of(
+            "🔧 `/fix` works on a specific finding: reply `/fix` directly on an Acme-reviewer"
+                + " finding thread (an inline review comment) and Acme-reviewer will draft the"
+                + " change on a bot branch and open a PR targeting this PR's branch.",
+            "🚫 `/add-docs` is disabled on this Acme-reviewer deployment. An administrator can"
+                + " turn it back on with `thrillhousebot.review.add-docs-enabled=true`."),
+        postedBodies());
+  }
+
+  /** /help names the bot in a table cell of prose, so the name's underscores are escaped there. */
+  @Test
+  void helpEscapesTheUnderscoresOfTheName() {
+    var help = CommentCommandService.helpText(BrandChrome.PLAIN, BotIdentity.of("_acme_[bot]"));
+
+    assertTrue(help.contains("| Resolve \\_acme\\_'s open finding threads on this PR |"), help);
+  }
+
+  // A paused pull request gets the paused notice for /fix, as for the other commands, whether
+  // /fix is on or off.
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void fixPostsPausedNoticeWhenPaused(boolean enabled) {
+    authorize(true);
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(enabled);
+    when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(7))).thenReturn(true);
+
+    service.handle(ctx(CommentCommand.FIX));
+
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
+  }
+
+  // Authorization comes first: a commenter who may not run /fix gets no paused notice either.
+  @Test
+  void fixIgnoredWhenUnauthorizedOnAPausedPr() {
+    authorize(false);
+    when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(7))).thenReturn(true);
+
+    service.handle(ctx(CommentCommand.FIX));
+
+    verify(commentClient, never()).createComment(any(), any(), any(), any(), anyInt(), any());
+    verifyNoInteractions(fixConfig);
   }
 
   @Test
@@ -582,7 +637,8 @@ class CommentCommandServiceTest {
     var botRoot2 = comment(102L, null, "thrillhousebot[bot]");
     var botReply = comment(101L, 100L, "thrillhousebot[bot]");
     var humanRoot = comment(200L, null, "octocat");
-    var authorless = new PullRequestComment(300L, null, "src/Foo.java", "body", null);
+    var authorless =
+        PullRequestComment.builder(300L).path("src/Foo.java").body("body").user(null).build();
     when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(botRoot, botRoot2, botReply, humanRoot, authorless));
     when(reviewThreadService.threadsByRootComment(any(), eq("owner"), eq("repo"), eq(7)))
@@ -605,6 +661,88 @@ class CommentCommandServiceTest {
         "✅ Resolved 1 ThrillhouseBot finding thread(s). ⚠️ 1 more could not be resolved and"
             + " stay(s) open; the bot's log has GitHub's reason.",
         postedBody());
+  }
+
+  /** #1437: the command closes no finding; its log names each finding whose thread it resolved. */
+  @Test
+  void resolveLogsTheKeyOfEachFindingWhoseThreadItResolved() {
+    authorize(true);
+    var marked =
+        PullRequestComment.builder(100L)
+            .path("src/Foo.java")
+            .body("secret title " + SuggestionFormatter.findingMarker(1, "src/Foo.java", 3, "NPE"))
+            .user(new ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
+    when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(List.of(marked, comment(102L, null, "thrillhousebot[bot]")));
+    when(reviewThreadService.threadsByRootComment(any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(
+            Map.of(
+                100L, new ReviewThreadService.ThreadRef("T100", false),
+                102L, new ReviewThreadService.ThreadRef("T102", false)));
+    when(reviewThreadService.resolve(any(), any())).thenReturn(true);
+
+    try (var log = CapturedLog.of(CommentCommandService.class)) {
+      service.handle(ctx(CommentCommand.RESOLVE));
+
+      var lines = log.at(Level.INFO).toString();
+      assertTrue(lines.contains(SuggestionFormatter.findingKey("src/Foo.java", 3, "NPE")), lines);
+      assertTrue(lines.contains("not marked"), lines);
+      assertFalse(lines.contains("secret title"), lines);
+    }
+    var logger = Logger.getLogger(CommentCommandService.class.getName());
+    try (var log = CapturedLog.of(CommentCommandService.class)) {
+      logger.setLevel(Level.WARNING);
+      service.handle(ctx(CommentCommand.RESOLVE));
+
+      assertEquals(List.of(), log.at(Level.INFO), "nothing is worked out for a line that is off");
+    }
+    verify(reviewThreadService, times(4)).resolve(any(), any());
+  }
+
+  /** A custom App names itself in each notice the hider finds by its opening. */
+  @Test
+  void aCustomLoginNamesItselfInTheNoticesTheHiderMatches() {
+    authorize(true);
+    when(prPauseService.resume(any(), eq("owner"), eq("repo"), eq(7))).thenReturn(false, true);
+    when(reviewClient.listPullRequestComments(any(), any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(
+            List.of(comment(100L, null, "thrillhousebot[bot]")),
+            List.of(comment(100L, null, "thrillhousebot[bot]")),
+            List.of());
+    when(reviewThreadService.threadsByRootComment(any(), eq("owner"), eq("repo"), eq(7)))
+        .thenReturn(Map.of(100L, new ReviewThreadService.ThreadRef("T100", false)));
+    when(reviewThreadService.resolve(any(), eq("T100"))).thenReturn(true, false);
+    when(contextLoader.botSummaryCommentExists("token", "owner", "repo", 7)).thenReturn(true);
+    var acme = serviceFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    acme.handle(ctx(CommentCommand.PAUSE));
+    acme.handle(ctx(CommentCommand.RESUME));
+    acme.handle(ctx(CommentCommand.RESUME));
+    acme.handle(ctx(CommentCommand.RESOLVE));
+    acme.handle(ctx(CommentCommand.RESOLVE));
+    acme.handle(ctx(CommentCommand.RESOLVE));
+    acme.handle(ctx(CommentCommand.SUMMARY));
+    acme.handle(ctx(CommentCommand.DESCRIBE));
+    acme.notifyPaused(ctx(CommentCommand.REVIEW));
+
+    assertEquals(
+        List.of(
+            "⏸️ Acme-reviewer is now paused on this PR — automatic and manual reviews are"
+                + " silenced. Comment `/resume` to re-enable.",
+            "Acme-reviewer was not paused on this PR.",
+            "▶️ Acme-reviewer resumed on this PR. Comment `/review` to run a review now.",
+            "✅ Resolved 1 Acme-reviewer finding thread(s).",
+            "⚠️ 1 Acme-reviewer finding thread(s) could not be resolved and stay(s) open; the"
+                + " bot's log has GitHub's reason.",
+            "No open Acme-reviewer finding threads to resolve.",
+            "📋 An Acme-reviewer summary is already on this PR, so `/summary` did nothing. Delete"
+                + " that summary comment and comment `/summary` again to regenerate it.",
+            "🤖 Acme-reviewer has no `/describe` output to post for this PR — it found nothing to"
+                + " suggest, or the generation did not complete. Re-run `/describe` to try"
+                + " again.",
+            "⏸️ Acme-reviewer is paused on this PR. Comment `/resume` to re-enable reviews."),
+        postedBodies());
   }
 
   @Test
@@ -719,7 +857,7 @@ class CommentCommandServiceTest {
   void notifyPausedPostsTheNotice() {
     service.notifyPaused(ctx(CommentCommand.REVIEW));
 
-    assertEquals(CommentCommandService.PAUSED_NOTICE, postedBody());
+    assertEquals(CommentCommandService.pausedNotice(BOT_NAME), postedBody());
   }
 
   @Test
@@ -1023,7 +1161,11 @@ class CommentCommandServiceTest {
   }
 
   private static PullRequestComment comment(long id, Long inReplyToId, String login) {
-    return new PullRequestComment(
-        id, inReplyToId, "src/Foo.java", "body", new ReviewResponse.User(login));
+    return PullRequestComment.builder(id)
+        .inReplyToId(inReplyToId)
+        .path("src/Foo.java")
+        .body("body")
+        .user(new ReviewResponse.User(login))
+        .build();
   }
 }

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.RemovedRange;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Side;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -91,7 +91,7 @@ class DiffLineResolverBothSidesTest {
         ]}
         """;
 
-    private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+    private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
     private String patch() throws IOException {
       return Files.readString(
@@ -138,7 +138,7 @@ class DiffLineResolverBothSidesTest {
     @Test
     void anUnresolvedFindingIsNotSupersededWhileItsFileIsUnchanged() throws IOException {
       var json =
-          ROUND_3_FINDING_JSON.formatted(PATH, new ObjectMapper().writeValueAsString(ANCHOR));
+          ROUND_3_FINDING_JSON.formatted(PATH, TestMappers.strict().writeValueAsString(ANCHOR));
       var statuses = List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", ""));
 
       var held = analyzer.supersedeVanished(json, statuses, resolver(true));
@@ -246,7 +246,15 @@ class DiffLineResolverBothSidesTest {
     void aQuoteOfADeletedFileStandsAtItsFirstLine() {
       var resolver = new DiffLineResolver(Map.of(FILE, "@@ -1,3 +0,0 @@\n-a();\n-b();\n-c();"));
       var cited =
-          new ReviewResponse.Finding("high", "high", FILE, 0, "T", "D", "b();\nc();", "x();");
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("high")
+              .file(FILE)
+              .title("T")
+              .description("D")
+              .suggestionOld("b();\nc();")
+              .suggestionNew("x();")
+              .build();
 
       assertEquals(
           Optional.of(new RemovedRange(2, 3, 1, 1)),

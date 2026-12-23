@@ -18,6 +18,9 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -111,5 +114,55 @@ class DashboardResourceSummaryTest {
 
     assertEquals(2, detail.get("failedModelCalls"));
     assertNull(detail.get("errorMessage"));
+  }
+
+  @Test
+  void toSessionDetailTellsARerunFromAFirstReview() {
+    var session = new ReviewSession();
+    session.id = 10L;
+    session.setStartedBy(ReviewStart.RESTART);
+
+    assertEquals("restart", DashboardResource.toSessionDetail(session).get("startedBy"));
+  }
+
+  @Test
+  void toSessionDetailShouldExposeFailureCategoryAndDegradedReasons() {
+    var session = new ReviewSession();
+    session.id = 10L;
+    session.setStatus(ReviewSession.STATUS_COMPLETED_DEGRADED);
+    session.setFailureCategory(FailureCategory.PROVIDER_UNAVAILABLE);
+    session.setDegradedReasons(
+        List.of(DegradationReason.VERIFIER_FAILED_OPEN, DegradationReason.SUMMARY_DEGRADED));
+
+    var detail = DashboardResource.toSessionDetail(session);
+
+    assertEquals("provider_unavailable", detail.get("failureCategory"));
+    assertEquals(
+        List.of("verifier_failed_open", "summary_degraded"), detail.get("degradedReasons"));
+  }
+
+  @Test
+  void extractStatusCountsAggregatesRowsAndHandlesNullStatus() {
+    var nullStatusRow = new java.util.HashMap<String, Object>();
+    nullStatusRow.put("status", null);
+    nullStatusRow.put("cnt", 2L);
+    var nullCountRow = new java.util.HashMap<String, Object>();
+    nullCountRow.put("status", ReviewSession.STATUS_SKIPPED);
+    nullCountRow.put("cnt", null);
+
+    var counts =
+        DashboardResource.extractStatusCounts(
+            List.of(
+                Map.of("status", ReviewSession.STATUS_COMPLETED, "cnt", 3L),
+                Map.of("status", ReviewSession.STATUS_COMPLETED_DEGRADED, "cnt", 1L),
+                Map.of("status", ReviewSession.STATUS_FAILED, "cnt", 4L),
+                nullStatusRow,
+                nullCountRow));
+
+    assertEquals(10L, counts.total());
+    assertEquals(3L, counts.count(ReviewSession.STATUS_COMPLETED));
+    assertEquals(1L, counts.count(ReviewSession.STATUS_COMPLETED_DEGRADED));
+    assertEquals(4L, counts.count(ReviewSession.STATUS_FAILED));
+    assertEquals(0L, counts.count(ReviewSession.STATUS_SUPERSEDED));
   }
 }

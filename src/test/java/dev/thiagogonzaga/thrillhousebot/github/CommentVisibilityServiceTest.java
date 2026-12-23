@@ -24,14 +24,14 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 class CommentVisibilityServiceTest {
 
@@ -92,6 +92,20 @@ class CommentVisibilityServiceTest {
     service.minimize("auth", "C1");
 
     verify(graphQLClient).executeOnce(anyString(), any());
+  }
+
+  /** #1799: minimizing sets a state, so a gateway failure is waited out and the call repeated. */
+  @Test
+  void aMinimizeAGatewayFailedIsRepeated() {
+    when(graphQLClient.executeOnce(anyString(), any()))
+        .thenThrow(new WebApplicationException(503))
+        .thenReturn(
+            json("{\"data\":{\"minimizeComment\":{\"minimizedComment\":{\"isMinimized\":true}}}}"));
+
+    service.minimize("auth", "C1");
+
+    verify(graphQLClient, times(2)).executeOnce(anyString(), any());
+    assertEquals(List.of(Duration.ofSeconds(5)), waits);
   }
 
   @Test
@@ -183,10 +197,6 @@ class CommentVisibilityServiceTest {
   }
 
   private static JsonNode json(String text) {
-    try {
-      return new ObjectMapper().readTree(text);
-    } catch (java.io.IOException e) {
-      throw new java.io.UncheckedIOException(e);
-    }
+    return TestMappers.strict().readTree(text);
   }
 }

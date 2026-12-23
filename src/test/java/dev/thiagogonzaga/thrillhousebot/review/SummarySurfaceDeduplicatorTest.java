@@ -247,6 +247,134 @@ class SummarySurfaceDeduplicatorTest {
         surfaces.fileSummaries().get("src/A.java"));
   }
 
+  /**
+   * ThrillhouseBot-test#299's two gaps (#1770): one says "unnotified", the other "not notified".
+   */
+  private static final String UNNOTIFIED =
+      "Linked issue #288: \"organisers export a track's accepted talks and notify speakers\" —"
+          + " decide() notifies only the first accepted proposal's speaker, leaving other speakers"
+          + " of an accepted track unnotified.";
+
+  private static final String NOT_NOTIFIED =
+      "Linked issue #288: \"organisers ... notify speakers\" — decide() notifies only the first"
+          + " accepted proposal's speaker, so other speakers of an accepted track are not"
+          + " notified.";
+
+  /**
+   * The two #299 gaps state one claim, one with "unnotified" and one with "not notified" (#1773).
+   * The first never writes "notified" and the second never writes "unnotified", so the "not" is on
+   * the word the "un" stands for and the pair is listed once, whichever comes first.
+   */
+  @Test
+  void aWordWithANegatingPrefixAndItsNegatedFormAreListedOnce() {
+    assertEquals(
+        List.of(UNNOTIFIED),
+        SummarySurfaceDeduplicator.collapse(List.of(UNNOTIFIED, NOT_NOTIFIED), Map.of(), List.of())
+            .descriptionGaps());
+    assertEquals(
+        List.of(NOT_NOTIFIED),
+        SummarySurfaceDeduplicator.collapse(List.of(NOT_NOTIFIED, UNNOTIFIED), Map.of(), List.of())
+            .descriptionGaps());
+  }
+
+  // A word with an "un" prefix is no negation: a "not" on one side and the "un" word on the other
+  // never make two opposite claims one, whichever surface weighs them (#1770).
+  @ParameterizedTest
+  @MethodSource("oppositeClaimsHoldingBothForms")
+  void aPrefixedWordNeverMakesOppositeClaimsOne(String said, String negated) {
+    assertEquals(
+        List.of(said, negated),
+        SummarySurfaceDeduplicator.collapse(List.of(said, negated), Map.of(), List.of())
+            .descriptionGaps());
+    assertEquals(
+        List.of(negated, said),
+        SummarySurfaceDeduplicator.collapse(List.of(negated, said), Map.of(), List.of())
+            .descriptionGaps());
+    assertFalse(SummarySurfaceDeduplicator.titlesRestate(said, negated));
+    assertFalse(SummarySurfaceDeduplicator.titlesRestate(negated, said));
+    assertFalse(SummarySurfaceDeduplicator.titlesStateOneClaim(said, negated));
+    assertFalse(SummarySurfaceDeduplicator.titlesStateOneClaim(negated, said));
+  }
+
+  static Stream<Arguments> oppositeClaimsHoldingBothForms() {
+    return Stream.of(
+        arguments(
+            "The listener is unregistered when the view is registered twice",
+            "The listener is not unregistered when the view is registered twice"),
+        arguments(
+            "The session lock is unlocked after the lock timeout expires on logout",
+            "The session lock is not unlocked after the lock timeout expires on logout"),
+        arguments(
+            "Users are unsubscribed from the digest they subscribed to on deletion",
+            "Users are not unsubscribed from the digest they subscribed to on deletion"),
+        arguments(
+            "Linked issue #288: the first speaker of a track is notified, other speakers stay"
+                + " unnotified.",
+            "Linked issue #288: the first speaker of a track is not notified, other speakers stay"
+                + " unnotified."),
+        // The "not" negates another place than the one the "un" word stands at.
+        arguments(
+            "The duplicate view is registered twice and the old listener is unregistered on close",
+            "The duplicate view is not registered twice on close"),
+        arguments(
+            "Staff accounts are locked after five failures and guest accounts are unlocked on"
+                + " logout",
+            "Staff accounts are not locked after five failures on logout"),
+        arguments(
+            "Units are registered over HTTP and duplicates are unregistered nightly",
+            "Units are not registered over HTTP nightly"),
+        arguments(
+            "Staff accounts are locked after logout and guest accounts are unlocked after logout",
+            "Staff accounts are not locked after logout"),
+        arguments(
+            "Guest accounts are unlocked after logout",
+            "Staff accounts are not locked and guest accounts are unlocked after logout"),
+        arguments(
+            "Admin sessions are locked on timeout while user sessions are unlocked on timeout",
+            "Admin sessions are not locked on timeout"),
+        arguments(
+            "Staff accounts are locked after logout and guest accounts are unlocked after logout",
+            "Staff accounts are not locked after logout and guest accounts are locked after"
+                + " logout"),
+        arguments(
+            "The primary cache is loaded at startup and the secondary cache is unloaded at startup",
+            "The primary cache is not loaded at startup"),
+        arguments(
+            "The view is registered twice and the view is unregistered twice on close",
+            "The view is not registered twice on close"),
+        arguments(
+            "Expired holds are released by the nightly sweep job", "Expired holds released? No"),
+        arguments(
+            "The UN report is published by the press office monthly",
+            "The UN report is not published by the press office monthly"),
+        arguments(
+            UNNOTIFIED,
+            "Linked issue #288: decide() never notifies the first accepted proposal's speaker of"
+                + " an accepted track."),
+        // The plain side writes another inflection of the word the "un" word is built on.
+        arguments(
+            "The cleanup job locks staff accounts, leaving guest accounts unlocked",
+            "Staff accounts are not locked by the cleanup job"),
+        // The negated side writes the "un" word in another inflection than the plain side does.
+        arguments(
+            "Guest accounts are unlocked after logout",
+            "Logout does not unlock guest accounts; guest accounts are locked after logout"),
+        // The verb both sides write is the claim itself, and the "not" negates another object.
+        arguments(
+            "The job locks staff accounts and leaves guest accounts unlocked",
+            "The job locks guest accounts but not staff accounts"),
+        // Every other word lines up, but the "un" word and the "not" word are said of other nouns.
+        arguments(
+            "Cleanup locks accounts and leaves guest accounts unlocked",
+            "Cleanup locks accounts; accounts are not locked"),
+        // The "not" sits on another word than the plain word the "un" word stands for.
+        arguments(
+            "The gate stays unlocked while the lobby locks key",
+            "The gate stays locked while the lobby locks without key"),
+        // "units" starts with "un" and is no prefixed word, and "its" is no word the not negates.
+        arguments("Units are registered over HTTP", "Its unit is not registered over HTTP"));
+  }
+
   @Test
   void oppositePolarityStillCollapsesWhenTheTwoAlsoDifferInSubstance() {
     // A description gap normally quotes the PR's affirmative promise while the finding reports the

@@ -5,9 +5,10 @@ on:
   # release branches does not publish until a version is cut.
   #
   # This fires only for a release published by hand in the UI. A release created
-  # by the Release workflow uses the default GITHUB_TOKEN, and GitHub does not
-  # start workflow runs for events that token raises, so release.yml dispatches
-  # this workflow explicitly (its publish-docs job) instead of relying on it.
+  # by the Release workflow uses the default GITHUB_TOKEN, and GitHub starts no
+  # `release` workflow run for a release that token creates, so release.yml
+  # dispatches this workflow explicitly (its publish-docs job) instead of relying
+  # on it.
   release:
     types: [published]
   pull_request:
@@ -44,7 +45,7 @@ jobs:
         # was started on, or the pull request's merge commit.
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm

@@ -255,32 +255,38 @@ class PromptLabelScrubberTest {
   @Test
   void aModelResponseIsScrubbedInEveryProseFieldAndNowhereElse() {
     var response =
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    "high",
-                    "medium",
-                    "c/linkc.c",
-                    12,
-                    "Overflow (dimension 1)",
-                    "Dimension 1 correctness gap: no bounds check.",
-                    "strcpy(buf, (dimension 1));",
-                    "")),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(
-                    1, "unresolved", "Still open (dimension 4).")),
-            new ReviewResponse.Summary(
-                1,
-                0,
-                1,
-                0,
-                0,
-                "Blocks on one defect (dimension 1).",
-                "Adds a URL shortener. Dimension 9 trace holds.",
-                List.of("The description overstates retries (dimension 9)."),
-                List.of("bug"),
-                List.of(new ReviewResponse.FileSummary("c/linkc.c", "Core (dimension 1) logic.")),
-                "flowchart TD\n  A[\"dimension 1\"]"));
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("medium")
+                        .file("c/linkc.c")
+                        .line(12)
+                        .title("Overflow (dimension 1)")
+                        .description("Dimension 1 correctness gap: no bounds check.")
+                        .suggestionOld("strcpy(buf, (dimension 1));")
+                        .suggestionNew("")
+                        .build()))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1, "unresolved", "Still open (dimension 4).")))
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .high(1)
+                    .overallAssessment("Blocks on one defect (dimension 1).")
+                    .prPurpose("Adds a URL shortener. Dimension 9 trace holds.")
+                    .descriptionGaps(List.of("The description overstates retries (dimension 9)."))
+                    .suggestedLabels(List.of("bug"))
+                    .fileSummaries(
+                        List.of(
+                            new ReviewResponse.FileSummary(
+                                "c/linkc.c", "Core (dimension 1) logic.")))
+                    .walkthroughDiagram("flowchart TD\n  A[\"dimension 1\"]")
+                    .build())
+            .build();
 
     var scrubbed = PromptLabelScrubber.scrub(response);
 
@@ -297,13 +303,16 @@ class PromptLabelScrubberTest {
     assertEquals(List.of("bug"), summary.suggestedLabels());
     assertEquals("flowchart TD\n  A[\"dimension 1\"]", summary.walkthroughDiagram());
 
-    var noSummary = new ReviewResponse(List.of(), List.of(), null);
+    var noSummary = ReviewResponse.builder().build();
     assertNull(PromptLabelScrubber.scrub(noSummary).summary());
     var clean =
-        new ReviewResponse(
-            List.of(),
-            List.of(),
-            new ReviewResponse.Summary(0, 0, 0, 0, 0, "Fine.", "Adds a flag.", List.of()));
+        ReviewResponse.builder()
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("Fine.")
+                    .prPurpose("Adds a flag.")
+                    .build())
+            .build();
     assertSame(clean, PromptLabelScrubber.scrub(clean));
   }
 
@@ -313,19 +322,13 @@ class PromptLabelScrubberTest {
         new Finding(
             RiskLevel.MEDIUM, "go/calendar.go", 32, "No retry", "(dimension 9) Gap.", "", "");
     var result =
-        new ReviewResult(
-            List.of(leaked),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "## Summary\nA trace mismatch (dimension 9).\n<!-- marker dimension 9 -->",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(leaked), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .summaryMarkdown(
+                "## Summary\nA trace mismatch (dimension 9).\n<!-- marker dimension 9 -->")
+            .build();
 
     var scrubbed = PromptLabelScrubber.scrub(result);
 
@@ -339,25 +342,15 @@ class PromptLabelScrubberTest {
     var carried =
         new Finding(RiskLevel.HIGH, "go/store.go", 9, "Open race", "(dimension 10) Race.", "", "");
     var withOpen =
-        new ReviewResult(
-            List.of(leaked),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "## Summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            null,
-            0,
-            List.of(carried),
-            false);
+        ReviewResult.builder(
+                List.of(leaked),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("## Summary")
+            .openPreviousFindings(List.of(carried))
+            .build();
     var scrubbedOpen = PromptLabelScrubber.scrub(withOpen).openPreviousFindings();
     assertEquals(1, scrubbedOpen.size());
     assertEquals("Race.", scrubbedOpen.getFirst().description());
@@ -366,25 +359,15 @@ class PromptLabelScrubberTest {
     var cleanRound =
         new Finding(RiskLevel.MEDIUM, "go/calendar.go", 32, "No retry", "Gap.", "", "");
     var onlyCarriedLeaks =
-        new ReviewResult(
-            List.of(cleanRound),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "## Summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            null,
-            0,
-            List.of(carried),
-            false);
+        ReviewResult.builder(
+                List.of(cleanRound),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("## Summary")
+            .openPreviousFindings(List.of(carried))
+            .build();
     assertEquals(
         "Race.",
         PromptLabelScrubber.scrub(onlyCarriedLeaks)
@@ -393,57 +376,35 @@ class PromptLabelScrubberTest {
             .description());
 
     var clean =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .build();
     assertSame(clean, PromptLabelScrubber.scrub(clean));
 
     // Clean findings under a summary that leaked: the summary alone is rewritten.
     var summaryOnly =
-        new ReviewResult(
-            List.of(new Finding(RiskLevel.LOW, null, 0, "Plain", "Plain.", "", "")),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "Dimension 4 stale comment.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(new Finding(RiskLevel.LOW, null, 0, "Plain", "Plain.", "", "")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown("Dimension 4 stale comment.")
+            .build();
     var rewritten = PromptLabelScrubber.scrub(summaryOnly);
     assertEquals("Stale comment.", rewritten.summaryMarkdown());
     assertSame(summaryOnly.findings().getFirst(), rewritten.findings().getFirst());
 
     // A leaked status note alone: a reopened decline's note is posted in the review body.
     var noteOnly =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(
-                new ReviewResult.PreviousFindingStatus(
-                    3, "unresolved", "Still wrong (dimension 4).")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .previousStatuses(
+                List.of(
+                    new ReviewResult.PreviousFindingStatus(
+                        3, "unresolved", "Still wrong (dimension 4).")))
+            .build();
     assertEquals(
         "Still wrong.", PromptLabelScrubber.scrub(noteOnly).previousStatuses().getFirst().note());
   }
@@ -557,30 +518,34 @@ class PromptLabelScrubberTest {
   @Test
   void bothRound12PhrasesAreRewrittenOnEveryPostedSurface() {
     var response =
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    "medium",
-                    "medium",
-                    ".github/workflows/ci.yml",
-                    9,
-                    "Unpinned actions despite [L51]",
-                    LEARNING_ID_LEAK,
-                    "- uses: actions/checkout@v4 # [L51]",
-                    "")),
-            List.of(new ReviewResponse.PreviousFindingStatus(2, "unresolved", SECTION_NAME_LEAK)),
-            new ReviewResponse.Summary(
-                1,
-                0,
-                0,
-                1,
-                0,
-                SECTION_NAME_LEAK,
-                LEARNING_ID_LEAK,
-                List.of(SECTION_NAME_LEAK),
-                List.of(),
-                List.of(new ReviewResponse.FileSummary("Config.java", LEARNING_ID_LEAK)),
-                ""));
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("medium")
+                        .file(".github/workflows/ci.yml")
+                        .line(9)
+                        .title("Unpinned actions despite [L51]")
+                        .description(LEARNING_ID_LEAK)
+                        .suggestionOld("- uses: actions/checkout@v4 # [L51]")
+                        .suggestionNew("")
+                        .build()))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(2, "unresolved", SECTION_NAME_LEAK)))
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .medium(1)
+                    .overallAssessment(SECTION_NAME_LEAK)
+                    .prPurpose(LEARNING_ID_LEAK)
+                    .descriptionGaps(List.of(SECTION_NAME_LEAK))
+                    .fileSummaries(
+                        List.of(new ReviewResponse.FileSummary("Config.java", LEARNING_ID_LEAK)))
+                    .walkthroughDiagram("")
+                    .build())
+            .build();
 
     var scrubbed = PromptLabelScrubber.scrub(response);
 
@@ -597,20 +562,18 @@ class PromptLabelScrubberTest {
 
     // The publisher's guard: a stored round's findings, review body and status notes.
     var result =
-        new ReviewResult(
-            List.of(
-                new Finding(RiskLevel.MEDIUM, "Config.java", 16, "Key", SECTION_NAME_LEAK, "", "")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "## Summary\n" + LEARNING_ID_LEAK + "\n<!-- thrillhousebot:finding=3 [L51] -->",
-            List.of(new ReviewResult.PreviousFindingStatus(3, "unresolved", LEARNING_ID_LEAK)),
-            List.of(),
-            0);
+        ReviewResult.builder(
+                List.of(
+                    new Finding(
+                        RiskLevel.MEDIUM, "Config.java", 16, "Key", SECTION_NAME_LEAK, "", "")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown(
+                "## Summary\n" + LEARNING_ID_LEAK + "\n<!-- thrillhousebot:finding=3 [L51] -->")
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(3, "unresolved", LEARNING_ID_LEAK)))
+            .build();
     var published = PromptLabelScrubber.scrub(result);
     assertEquals(SECTION_NAME_CLEAN, published.findings().getFirst().description());
     assertEquals(
@@ -908,30 +871,36 @@ class PromptLabelScrubberTest {
   @Test
   void round15PhrasesAreScrubbedOnEveryPostedSurface() {
     var response =
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    "high",
-                    "medium",
-                    "rust/src/lib.rs",
-                    12,
-                    "Off-by-one",
-                    CONFIDENCE_RULE_LEAK,
-                    "let start = x + 1;",
-                    "let start = x;")),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", IGNORE_LIST_LEAK)),
-            new ReviewResponse.Summary(
-                1,
-                0,
-                1,
-                0,
-                0,
-                PROVIDED_WITH_REVIEW_LEAK,
-                SUPPLIED_FROM_LEAK,
-                List.of(IGNORE_LIST_LEAK),
-                List.of(),
-                List.of(new ReviewResponse.FileSummary("rust/src/lib.rs", CONFIDENCE_RULE_LEAK)),
-                ""));
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("medium")
+                        .file("rust/src/lib.rs")
+                        .line(12)
+                        .title("Off-by-one")
+                        .description(CONFIDENCE_RULE_LEAK)
+                        .suggestionOld("let start = x + 1;")
+                        .suggestionNew("let start = x;")
+                        .build()))
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(1, "unresolved", IGNORE_LIST_LEAK)))
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .high(1)
+                    .overallAssessment(PROVIDED_WITH_REVIEW_LEAK)
+                    .prPurpose(SUPPLIED_FROM_LEAK)
+                    .descriptionGaps(List.of(IGNORE_LIST_LEAK))
+                    .fileSummaries(
+                        List.of(
+                            new ReviewResponse.FileSummary(
+                                "rust/src/lib.rs", CONFIDENCE_RULE_LEAK)))
+                    .walkthroughDiagram("")
+                    .build())
+            .build();
 
     var scrubbed = PromptLabelScrubber.scrub(response);
 
@@ -1175,36 +1144,36 @@ class PromptLabelScrubberTest {
   @Test
   void scratchTextIsScrubbedOnEveryPostedSurface() {
     var response =
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    "critical",
-                    "low",
-                    "angular/src/app/shifts.component.ts",
-                    24,
-                    "XSS",
-                    WAIT_LEAK,
-                    null,
-                    null)),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", RESTART_LEAK)),
-            new ReviewResponse.Summary(
-                1,
-                1,
-                0,
-                0,
-                0,
-                RESTART_LEAK,
-                "",
-                List.of(),
-                List.of(),
+        ReviewResponse.builder()
+            .findings(
                 List.of(
-                    new ReviewResponse.FileSummary(
-                        "react/src/main.tsx",
-                        "Mounts the app and hosts the two confirmed findings"),
-                    new ReviewResponse.FileSummary(
-                        "kotlin/src/main/kotlin/pod/Scheduler.kt",
-                        "Uploads due episodes; no findings in this batch")),
-                ""));
+                    ReviewResponse.Finding.builder()
+                        .risk("critical")
+                        .confidence("low")
+                        .file("angular/src/app/shifts.component.ts")
+                        .line(24)
+                        .title("XSS")
+                        .description(WAIT_LEAK)
+                        .build()))
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", RESTART_LEAK)))
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .totalFindings(1)
+                    .critical(1)
+                    .overallAssessment(RESTART_LEAK)
+                    .prPurpose("")
+                    .fileSummaries(
+                        List.of(
+                            new ReviewResponse.FileSummary(
+                                "react/src/main.tsx",
+                                "Mounts the app and hosts the two confirmed findings"),
+                            new ReviewResponse.FileSummary(
+                                "kotlin/src/main/kotlin/pod/Scheduler.kt",
+                                "Uploads due episodes; no findings in this batch")))
+                    .walkthroughDiagram("")
+                    .build())
+            .build();
 
     var scrubbed = PromptLabelScrubber.scrub(response);
 
@@ -1646,6 +1615,88 @@ class PromptLabelScrubberTest {
       var once = PromptLabelScrubber.scrub(text);
       assertEquals(once, PromptLabelScrubber.scrub(once));
     }
+  }
+
+  // #1707, round 21: ThrillhouseBot-test#292 discussion_r4833006773.
+  @Test
+  void theRuleDomainClauseAfterTheInputLabelReadsInPlainWords() {
+    var posted =
+        "sanitizeLane turns any value that fails the lane pattern into an empty string, and the"
+            + " consumer then treats empty as 'no filter': go/handler.go:57 reads `lane :="
+            + " sanitizeLane(r.URL.Query().Get(\"lane\"))` and sanitizeLane (go/handler.go:14-20)"
+            + " returns \"\" whenever `!laneIDPattern.MatchString(id)`; the scan loop in"
+            + " go/handler.go:57 then branches on `if lane == \"\" || l == lane {`. Inputs not in"
+            + " the diff that belong to this rule's domain, since lane is a client-authored query"
+            + " parameter: `?lane=a1` (lowercase fails ^[A-Z][0-9]{1,2}$), `?lane=A111` (too many"
+            + " digits), and `?lane=%3Bdelete` (all characters stripped, then fails the regex). In"
+            + " every one of these cases the caller asked to filter to a specific lane and instead"
+            + " receives the plate's bookings across EVERY lane and sailing.";
+
+    var scrubbed = PromptLabelScrubber.scrub(posted);
+
+    assertEquals(
+        posted.replace("that belong to this rule's domain", "that this code can receive"),
+        scrubbed);
+    assertFalse(scrubbed.contains("belong to this rule's domain"), "the prompt's rule is gone");
+    assertTrue(
+        scrubbed.contains(
+            "Inputs not in the diff that this code can receive, since lane is a client-authored"
+                + " query parameter: `?lane=a1`"),
+        "the label and the reason stay");
+    assertTrue(scrubbed.contains("`?lane=A111`"), "the second input");
+    assertTrue(scrubbed.contains("`?lane=%3Bdelete`"), "the third input");
+    assertEquals(scrubbed, PromptLabelScrubber.scrub(scrubbed), "a second scrub changes nothing");
+  }
+
+  /** #1707: the clause in the other forms the section's wording gives it. */
+  @Test
+  void theRuleDomainClauseIsRewrittenInItsOtherForms() {
+    assertEquals(
+        "Input not in the diff that this code can receive: `a1`.",
+        PromptLabelScrubber.scrub(
+            "Input not in the diff that belongs to the rule's expected domain: `a1`."));
+    assertEquals(
+        "An input not in the diff that this code can receive is `a1`.",
+        PromptLabelScrubber.scrub(
+            "An input not in the diff which belongs to this rule\u2019s domain is `a1`."));
+    assertEquals(
+        "These are inputs not in the diff that this code can receive.",
+        PromptLabelScrubber.scrub(
+            "These are inputs not in the diff, which belong to the rule's domain."));
+  }
+
+  /** #1707: a description wrapped inside the clause, or spaced twice, loses it all the same. */
+  @Test
+  void theRuleDomainClauseIsRewrittenAcrossALineBreakOrSeveralBlanks() {
+    assertEquals(
+        "Inputs not in the diff that this code can receive: `a1`.",
+        PromptLabelScrubber.scrub(
+            "Inputs not in the diff\nthat belong to this rule's domain: `a1`."));
+    assertEquals(
+        "Inputs not in the diff that this code can receive: `a1`.",
+        PromptLabelScrubber.scrub(
+            "Inputs not in the diff  that belong to this rule's domain: `a1`."));
+    assertEquals(
+        "Inputs not in\nthe diff that this code can receive.",
+        PromptLabelScrubber.scrub(
+            "Inputs not in\nthe diff, which belong\r\n  to the rule's\texpected domain."));
+    var paragraphs = "Inputs not in the diff\n\nthat belong to this rule's domain stay apart.";
+    assertEquals(paragraphs, PromptLabelScrubber.scrub(paragraphs), "a blank line ends the phrase");
+  }
+
+  /** #1707: the label on its own, and "domain" in its ordinary senses, stay as written. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        // ThrillhouseBot-test#292, an earlier item on the same code.
+        "Inputs not in the diff that reach this: `lane=a1` fails the pattern.",
+        "the session cookie is scoped to the parent domain",
+        "The inputs belong to the domain model, not to the handler.",
+        "A value that belongs to this rule's domain is still rejected.",
+        "Input not in the diff: `a1`. The cookie's domain is unchanged."
+      })
+  void theInputLabelAndOrdinaryDomainsStay(String text) {
+    assertEquals(text, PromptLabelScrubber.scrub(text));
   }
 
   /**

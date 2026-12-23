@@ -17,10 +17,10 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -29,6 +29,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -36,13 +37,15 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
+import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -95,7 +98,15 @@ class VerdictBuilderTest {
               return statuses == null ? List.of() : statuses;
             });
     lenient()
-        .when(followUpAnalyzer.recheckDeclines(any(), any(), any(), any(), any(), any(), any()))
+        .when(
+            followUpAnalyzer.recheckDeclines(
+                any(FollowUpAnalyzer.PreviousRound.class),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any()))
         .thenAnswer(
             inv -> {
               List<?> statuses = inv.getArgument(1);
@@ -109,47 +120,42 @@ class VerdictBuilderTest {
               return statuses == null ? List.of() : statuses;
             });
     lenient()
-        .when(summaryGenerator.generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), any()))
+        .when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
         .thenReturn("");
   }
 
   /** A context whose legacy diff render dropped {@code lineCapOmitted} files. */
   private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(int lineCapOmitted) {
     return contextWithLineCapOmissions(
-        lineCapOmitted, List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")));
+        lineCapOmitted,
+        List.of(
+            FileDiff.builder("a.java")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("")
+                .build()));
   }
 
   /** Same context with a caller-supplied reviewable-file list. */
   private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(
       int lineCapOmitted, List<FileDiff> reviewableFiles) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "diff",
-            "",
-            lineCapOmitted,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            reviewableFiles,
-            () -> new DiffLineResolver(Map.of()),
-            null)
+    return contextWithLineCapOmissions(lineCapOmitted, List.of(), reviewableFiles);
+  }
+
+  /** Same context with caller-supplied pull-request and reviewable-file lists. */
+  private static ReviewContextLoader.ReviewContext contextWithLineCapOmissions(
+      int lineCapOmitted, List<FileDiff> files, List<FileDiff> reviewableFiles) {
+    return ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .omittedFiles(lineCapOmitted)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(reviewableFiles)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
-  private static final ReviewResponse CLEAN_RESPONSE =
-      new ReviewResponse(List.of(), List.of(), null);
+  private static final ReviewResponse CLEAN_RESPONSE = ReviewResponse.builder().build();
 
   /**
    * A response posting {@code posted} low-risk model findings of which {@code verified} carry a
@@ -159,15 +165,53 @@ class VerdictBuilderTest {
     var findings = new ArrayList<ReviewResponse.Finding>();
     for (var i = 0; i < posted; i++) {
       var finding =
-          new ReviewResponse.Finding(
-              "low", "medium", "a.java", i + 1, "Finding " + i, "d", null, null);
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("medium")
+              .file("a.java")
+              .line(i + 1)
+              .title("Finding " + i)
+              .description("d")
+              .build();
       findings.add(i < verified ? finding : FindingVerificationService.markUnscreened(finding));
     }
-    return new ReviewResponse(findings, List.of(), null);
+    return ReviewResponse.builder().findings(findings).build();
   }
 
   private static final CiStatusEvaluator.CiEvaluation CI_CLEAR =
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
+
+  @Test
+  void summaryPurposeInputsKeepPathsForFilesOmittedFromTheWalkthrough() {
+    var visible =
+        FileDiff.builder("src/main/Fee.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("")
+            .build();
+    var omitted = FileDiff.builder("src/test/FeeTest.java").status("modified").patch("").build();
+    var ctx = contextWithLineCapOmissions(0, List.of(visible, omitted), List.of(visible, omitted));
+    var plan =
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("src/test/FeeTest.java"))
+            .build();
+
+    builder.build(
+        ctx,
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        plan,
+        "claims",
+        CiFailureCitations.NONE,
+        new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE, List.of(), ""));
+
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
+    verify(summaryGenerator)
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(
+        List.of("src/main/Fee.java", "src/test/FeeTest.java"), sources.getValue().purposePaths());
+  }
 
   @Test
   void theSummaryGetsTheCriteriaTheStoredRoundsAndThisOneLeaveUnmet() {
@@ -183,9 +227,7 @@ class VerdictBuilderTest {
     var earlier = new ReviewResponse.CriterionVerdict(large, "unmet", "no cap at all", "#12", "h");
     var thisRound = new ReviewResponse.CriterionVerdict(small, "unmet", "no row check", "#12", "h");
     var ctx = contextAfterAnOverviewOnTheSameHead(true, List.of(earlier));
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     // The response carries this round's verdicts as the orchestrator stores them, and the
     // context names the head under review, which is the head both were given on.
@@ -198,10 +240,10 @@ class VerdictBuilderTest {
         CiFailureCitations.NONE,
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "H"));
 
-    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(List.of(thisRound, earlier), sources.getValue().records());
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(List.of(thisRound, earlier), sources.getValue().descriptionSources().records());
 
     // On another head the stored round does not speak; this round's verdict is its own.
     builder.build(
@@ -213,8 +255,8 @@ class VerdictBuilderTest {
         CiFailureCitations.NONE,
         new VerdictBuilder.LinkedIssueContext(section, BaseCodeCitations.NONE, List.of(), "other"));
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(List.of(thisRound), sources.getValue().records());
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(List.of(thisRound), sources.getValue().descriptionSources().records());
   }
 
   @Test
@@ -222,26 +264,25 @@ class VerdictBuilderTest {
     // #1093: the section's criteria are read from the linked-issue text alone, never from the
     // claim text, which the PR body is part of.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var linked = "Issues this pull request is linked to: #7\n";
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan, "claims", CiFailureCitations.NONE, linked);
 
-    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    assertEquals(linked, sources.getValue().linkedIssues());
-    assertEquals("claims", sources.getValue().claimText());
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    assertEquals(linked, sources.getValue().descriptionSources().linkedIssues());
+    assertEquals("claims", sources.getValue().descriptionSources().claimText());
   }
 
   @Test
   void budgetedReviewDisclosesOnlyThePlanOmissions() {
     var ctx = contextWithLineCapOmissions(3);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -252,9 +293,7 @@ class VerdictBuilderTest {
   @Test
   void budgetedReviewWithFullCoverageIsNotTruncated() {
     var ctx = contextWithLineCapOmissions(3);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -270,17 +309,9 @@ class VerdictBuilderTest {
     // the review ran out of room points them at raising a budget that would change nothing.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -306,17 +337,10 @@ class VerdictBuilderTest {
     // the patchless file gets its own clause, and neither claims the other's file.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(),
-            List.of("big.java"),
-            List.of(),
-            List.of("assets/logo.png"),
-            true,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -334,9 +358,7 @@ class VerdictBuilderTest {
   @Test
   void aLongListOfFailedFilesNamesTheCauseAndListsEveryFileUnderTheBanner() {
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var failed = IntStream.rangeClosed(1, 12).mapToObj(i -> "failed" + i + ".java").toList();
     plan.recordUncoveredFiles(failed, CallFailureCause.TIMED_OUT);
 
@@ -359,9 +381,7 @@ class VerdictBuilderTest {
     // omission — but the disclosure must say the review call did not complete, not blame the diff
     // budget, so the banner agrees with the summary overview's per-file note.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordUncoveredFiles(List.of("failed.java"));
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -391,8 +411,9 @@ class VerdictBuilderTest {
     // also as partially analyzed.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of("f.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .clippedFiles(List.of("f.java"))
+            .build();
     plan.recordUncoveredFiles(List.of("f.java"));
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -412,8 +433,9 @@ class VerdictBuilderTest {
     // the failed call gets its own clause, and neither file is listed twice.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordUncoveredFiles(List.of("failed.java"));
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -435,9 +457,7 @@ class VerdictBuilderTest {
     // Ceiling skips flow through recordUncoveredFiles too, but their cause is a deliberate stop —
     // the call-failed clause must not claim them.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSpendCeilingSkippedFiles(List.of("skipped.java"));
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -454,8 +474,9 @@ class VerdictBuilderTest {
     // spend limit with its own knob), not the diff budget, as the reason.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordSpendCeilingSkippedFiles(List.of("skipped.java"));
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -485,9 +506,7 @@ class VerdictBuilderTest {
     // files were reviewed up to the cut and the findings kept, so the disclosure must say the
     // response was cut (naming the cap), hold approval, and NOT list the files as "not reviewed".
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordResponseCutFiles(List.of("cut.java"));
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -516,8 +535,9 @@ class VerdictBuilderTest {
     // stronger (output-side) statement wins, and the file is never counted twice.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of("c.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .clippedFiles(List.of("c.java"))
+            .build();
     plan.recordResponseCutFiles(List.of("c.java"));
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -534,9 +554,7 @@ class VerdictBuilderTest {
     // are complete, so approval must not be held, but the posted review must say the summary was
     // shortened (naming both knobs) instead of leaving the cut log-only.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSummaryDegradation(SummaryDegradation.RESPONSE_CUT);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -566,9 +584,7 @@ class VerdictBuilderTest {
     // complete: approval must not be held, but the posted review must name the ceiling instead of
     // leaving the degradation log-only.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -595,9 +611,7 @@ class VerdictBuilderTest {
     // #851: every batch succeeded and the summary call failed its retries. The findings are
     // complete, so approval is not held, but the counts-only summary must say why it is one.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSummaryDegradation(SummaryDegradation.SUMMARY_FAILED);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -621,6 +635,33 @@ class VerdictBuilderTest {
         checkSummary);
   }
 
+  @Test
+  void aFailedSummaryIsDisclosedOnTheNonBudgetedLaneToo() {
+    // #1372: the legacy line-cap (non-budgeted) lane runs the summary call too, so its failure
+    // must surface in truncation, degraded reasons, markdown summary, and check-run brief.
+    var ctx = contextWithLineCapOmissions(0);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+    plan.recordSummaryDegradation(SummaryDegradation.SUMMARY_FAILED);
+
+    var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
+
+    assertEquals(SummaryDegradation.SUMMARY_FAILED, result.truncation().summaryDegradation());
+    assertEquals(List.of(DegradationReason.SUMMARY_DEGRADED), result.degradedReasons());
+    assertTrue(
+        result
+            .summaryMarkdown()
+            .contains(
+                "> ⚠️ **Summary unavailable.** The summary call failed after its retries, so"
+                    + " only the finding counts are shown — the findings themselves are"
+                    + " complete."),
+        result.summaryMarkdown());
+    var checkSummary = CheckSummaries.of(result);
+    assertTrue(
+        checkSummary.contains(
+            "The summary was not generated (summary call failed after its retries)."),
+        checkSummary);
+  }
+
   /** #965: the previous round, on the head this one reviews, whose overview is carried. */
   private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
       boolean headUnchanged) {
@@ -630,54 +671,28 @@ class VerdictBuilderTest {
   /** The same, the previous round stored with {@code verdicts} on the linked issue's criteria. */
   private static ReviewContextLoader.ReviewContext contextAfterAnOverviewOnTheSameHead(
       boolean headUnchanged, List<ReviewResponse.CriterionVerdict> verdicts) {
-    var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("a.java").status("modified").additions(1).changes(1).patch("").build();
     var prior =
-        new ReviewResponse(
-                List.of(),
-                List.of(),
-                new ReviewResponse.Summary(
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    null,
-                    "Adds a cache layer.",
-                    List.of(),
-                    List.of(),
-                    List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")),
-                    null,
-                    List.of()))
+        ReviewResponse.builder()
+            .summary(
+                ReviewResponse.Summary.builder()
+                    .prPurpose("Adds a cache layer.")
+                    .fileSummaries(
+                        List.of(new ReviewResponse.FileSummary("a.java", "adds the cache")))
+                    .build())
+            .build()
             .withLinkedIssueCriteria(verdicts);
-    return new ReviewContextLoader.ReviewContext(
-        List.of(file),
-        "diff",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(prior),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(file),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        headUnchanged,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(file), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .priorAiResponses(List.of(prior))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(headUnchanged)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   /**
@@ -686,7 +701,8 @@ class VerdictBuilderTest {
    */
   private static ReviewContextLoader.ReviewContext contextAfterNaming(
       String bullet, boolean headUnchanged) {
-    var file = new FileDiff("a.java", "modified", 1, 0, 1, "");
+    var file =
+        FileDiff.builder("a.java").status("modified").additions(1).changes(1).patch("").build();
     var summary =
         IssueComments.of(
             PrSummaryGenerator.SUMMARY_MARKER
@@ -699,53 +715,32 @@ class VerdictBuilderTest {
                 + "\n\n### Changes Overview\n",
             new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
                 "thrillhousebot[bot]"));
-    return new ReviewContextLoader.ReviewContext(
-        List.of(file),
-        "diff",
-        "",
-        0,
-        List.of(),
-        List.of(),
-        List.of(),
-        false,
-        true,
-        null,
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(file),
-        () -> new DiffLineResolver(Map.of()),
-        null,
-        List.of(summary),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        headUnchanged,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(file), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .conversationComments(List.of(summary))
+        .previousRoundHeadUnchanged(headUnchanged)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   @Test
   void theFindingsThePreviousRoundNamedAreHandedOnOnlyOnTheSameHead() {
     var reference = "Board never refreshes (`a.java:3`)";
     var bullet = PrSummaryGenerator.GAP_FINDING_PREFIX + reference;
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
-    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
+    var sources = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
 
     builder.build(contextAfterNaming(bullet, true), CLEAN_RESPONSE, CI_CLEAR, plan, "PR text");
     builder.build(contextAfterNaming(bullet, false), CLEAN_RESPONSE, CI_CLEAR, plan, "PR text");
 
     verify(summaryGenerator, times(2))
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), sources.capture());
-    var unchanged = sources.getAllValues().get(0);
-    var moved = sources.getAllValues().get(1);
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), sources.capture());
+    var unchanged = sources.getAllValues().get(0).descriptionSources();
+    var moved = sources.getAllValues().get(1).descriptionSources();
     assertEquals("PR text", unchanged.claimText());
     assertEquals(java.util.Set.of(reference), unchanged.previouslyNamed());
     assertEquals(java.util.Set.of(), moved.previouslyNamed());
@@ -753,7 +748,7 @@ class VerdictBuilderTest {
 
   /** The degraded round's response: the previous round's overview, carried whole. */
   private static ReviewResponse carriedOverviewResponse(ReviewContextLoader.ReviewContext ctx) {
-    return new ReviewResponse(List.of(), List.of(), PriorOverviewCarryover.fill(null, ctx));
+    return ReviewResponse.builder().summary(PriorOverviewCarryover.fill(null, ctx)).build();
   }
 
   @Test
@@ -761,9 +756,7 @@ class VerdictBuilderTest {
     // #965: the summary call failed on the head the previous round reviewed, and that round's
     // overview is shown; the banner must not say only the counts are shown.
     var ctx = contextAfterAnOverviewOnTheSameHead(true);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSummaryDegradation(SummaryDegradation.SUMMARY_FAILED);
 
     var result = builder.build(ctx, carriedOverviewResponse(ctx), CI_CLEAR, plan);
@@ -786,9 +779,7 @@ class VerdictBuilderTest {
     // The call answered with no overview and the previous one was filled in (#944): nothing was
     // degraded, so nothing is disclosed.
     var ctx = contextAfterAnOverviewOnTheSameHead(true);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     var result = builder.build(ctx, carriedOverviewResponse(ctx), CI_CLEAR, plan);
 
@@ -799,9 +790,7 @@ class VerdictBuilderTest {
   @Test
   void aMovedHeadKeepsTheCountsOnlyBanner() {
     var ctx = contextAfterAnOverviewOnTheSameHead(false);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -814,8 +803,9 @@ class VerdictBuilderTest {
   void aCarriedOverviewUnderFileGapsAddsTheCarriedLineToTheCoverageBanner() {
     var ctx = contextAfterAnOverviewOnTheSameHead(true);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING);
 
     var result = builder.build(ctx, carriedOverviewResponse(ctx), CI_CLEAR, plan);
@@ -839,8 +829,9 @@ class VerdictBuilderTest {
   void aFailedSummaryAlongsideFileGapsFoldsIntoTheCoverageClause() {
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordSummaryDegradation(SummaryDegradation.SUMMARY_FAILED);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -868,9 +859,7 @@ class VerdictBuilderTest {
     // it is one and name the knob — without claiming the findings complete, since this lane's one
     // review call may itself have been cut.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CALL_CAP);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -894,8 +883,9 @@ class VerdictBuilderTest {
   void aSummarySkippedAtTheCallCapAlongsideFileGapsFoldsIntoTheCoverageClause() {
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CALL_CAP);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -929,9 +919,7 @@ class VerdictBuilderTest {
     // — correct — but nothing on any surface said no second stage had screened them. The posted
     // review and the check run must both state it, and the verdict must not move: fail-open stays.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordVerificationCoverage(new VerificationCoverage(3, 0));
 
     var result = builder.build(ctx, postedFindings(3, 0), CI_CLEAR, plan);
@@ -957,9 +945,7 @@ class VerdictBuilderTest {
     // #554/#617 salvage partial verdicts: some findings were verified, others not, and the
     // disclosure must represent that state rather than collapsing it either way.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordVerificationCoverage(new VerificationCoverage(4, 3));
 
     var result = builder.build(ctx, postedFindings(4, 3), CI_CLEAR, plan);
@@ -979,9 +965,7 @@ class VerdictBuilderTest {
   @Test
   void fullVerificationCoverageRendersNoDisclosure() {
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordVerificationCoverage(new VerificationCoverage(2, 2));
     plan.recordVerificationCoverage(new VerificationCoverage(3, 3));
 
@@ -1001,8 +985,9 @@ class VerdictBuilderTest {
     // becomes one more clause there — the dedicated banner must not stack on top.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordVerificationCoverage(new VerificationCoverage(2, 0));
 
     var result = builder.build(ctx, postedFindings(2, 0), CI_CLEAR, plan);
@@ -1026,9 +1011,7 @@ class VerdictBuilderTest {
     // The legacy uncapped single call (max-input-tokens=0) verifies its findings too; the
     // disclosure must not silently depend on the plan being budgeted.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
     plan.recordVerificationCoverage(new VerificationCoverage(1, 0));
 
     var result = builder.build(ctx, postedFindings(1, 0), CI_CLEAR, plan);
@@ -1044,8 +1027,9 @@ class VerdictBuilderTest {
     // one more clause there — the dedicated summary-only banner must not stack on top.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -1070,8 +1054,9 @@ class VerdictBuilderTest {
     // becomes one more clause there — the dedicated summary-only banner must not stack on top.
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
     plan.recordSummaryDegradation(SummaryDegradation.RESPONSE_CUT);
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
@@ -1095,23 +1080,17 @@ class VerdictBuilderTest {
     // The findings-present branch shares the same suffix as the no-issues branches: a review with
     // findings whose summary response was cut must still carry the marker in the check run.
     var result =
-        new ReviewResult(
-            List.of(new Finding(RiskLevel.LOW, "f.java", 1, "T", "d", null, null)),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            new ReviewResult.TruncationDetail(
-                List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT));
+        ReviewResult.builder(
+                List.of(new Finding(RiskLevel.LOW, "f.java", 1, "T", "d", null, null)),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .truncation(
+                ReviewResult.TruncationDetail.builder()
+                    .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+                    .build())
+            .build();
 
     var checkSummary = CheckSummaries.of(result);
 
@@ -1135,33 +1114,17 @@ class VerdictBuilderTest {
             new ReviewResult.PreviousFindingStatus(2, "UNRESOLVED", "still there"),
             new ReviewResult.PreviousFindingStatus(3, "resolved", "fixed"));
     var followUp =
-        new ReviewResult(
-            List.of(newFinding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "",
-            statuses,
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(newFinding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .previousStatuses(statuses)
+            .build();
     var firstRound =
-        new ReviewResult(
-            List.of(newFinding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(newFinding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .build();
 
     assertEquals(
         "3 open findings: 1 new (0 critical, 0 high, 1 medium, 0 low), 2 still open from earlier"
@@ -1174,8 +1137,9 @@ class VerdictBuilderTest {
   void clippedOnlyReviewIsDisclosedAsPartialAndHoldsApproval() {
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of("huge.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .clippedFiles(List.of("huge.java"))
+            .build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -1187,8 +1151,10 @@ class VerdictBuilderTest {
   void uncoveredFilesAreNamedOnTheDisclosureSurfaces() {
     var ctx = contextWithLineCapOmissions(0);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of("huge.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .clippedFiles(List.of("huge.java"))
+            .build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -1207,15 +1173,17 @@ class VerdictBuilderTest {
   void budgetOmittedFilesAreDroppedFromTheWalkthroughRows() {
     var ctx = contextWithLineCapOmissions(0); // reviewable: a.java
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java"), List.of(), true, null, null, null, null);
-    var rowsCaptor = ArgumentCaptor.forClass(List.class);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java"))
+            .build();
+    var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
-    verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
-    assertTrue(rowsCaptor.getValue().isEmpty(), rowsCaptor.getValue().toString());
+    verify(summaryGenerator).generate(rowsCaptor.capture(), any());
+    assertTrue(
+        rowsCaptor.getValue().changedFiles().isEmpty(),
+        rowsCaptor.getValue().changedFiles().toString());
   }
 
   @Test
@@ -1228,21 +1196,28 @@ class VerdictBuilderTest {
         contextWithLineCapOmissions(
             0,
             List.of(
-                new FileDiff("reviewed.java", "modified", 1, 0, 1, ""),
-                new FileDiff("skipped.java", "modified", 1, 0, 1, "")));
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+                FileDiff.builder("reviewed.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build(),
+                FileDiff.builder("skipped.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()));
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordSpendCeilingSkippedFiles(List.of("skipped.java"));
-    var rowsCaptor = ArgumentCaptor.forClass(List.class);
+    var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
-    verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+    verify(summaryGenerator).generate(rowsCaptor.capture(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile("reviewed.java", "modified")),
-        rowsCaptor.getValue(),
+        rowsCaptor.getValue().changedFiles(),
         "a ceiling-skipped (never reviewed) file must not keep its walkthrough row");
   }
 
@@ -1258,20 +1233,25 @@ class VerdictBuilderTest {
         contextWithLineCapOmissions(
             0,
             List.of(
-                new FileDiff(null, "modified", 1, 0, 1, ""),
-                new FileDiff("a.java", "modified", 1, 0, 1, "")));
+                FileDiff.builder(null).status("modified").additions(1).changes(1).patch("").build(),
+                FileDiff.builder("a.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()));
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("a.java"), List.of(), true, null, null, null, null);
-    var rowsCaptor = ArgumentCaptor.forClass(List.class);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("a.java"))
+            .build();
+    var rowsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryRequest.class);
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
-    verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), rowsCaptor.capture(), any(), any(), any());
+    verify(summaryGenerator).generate(rowsCaptor.capture(), any());
     assertEquals(
         List.of(new PrSummaryGenerator.ChangedFile(null, "modified")),
-        rowsCaptor.getValue(),
+        rowsCaptor.getValue().changedFiles(),
         "only the named omitted file is dropped; the unnamed one keeps its row");
   }
 
@@ -1279,6 +1259,98 @@ class VerdictBuilderTest {
   void diffStatsNormalizesANullTruncationDetail() {
     var stats = new VerdictBuilder.DiffStats(1, 2, 3, 4, null);
     assertEquals(ReviewResult.TruncationDetail.EMPTY, stats.truncation());
+  }
+
+  @Test
+  void roundSourcesRouteTheContextSourcesToTheSummary() {
+    when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
+        .thenReturn("summary");
+    var sources =
+        new ContextSourcesFooter.ContextSources(
+            true, false, 10, 10, "gpt-4o", 1, List.of("#42"), 1, builder.ciGatingMode());
+
+    builder.build(
+        contextWithLineCapOmissions(0),
+        CLEAN_RESPONSE,
+        CI_CLEAR,
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build(),
+        new VerdictBuilder.RoundSources(
+            "claim",
+            CiFailureCitations.NONE,
+            new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+            VerdictBuilder.CheckedInputs.EMPTY,
+            null,
+            null,
+            "",
+            sources));
+
+    var inputs = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
+    verify(summaryGenerator)
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), inputs.capture());
+    assertEquals(sources, inputs.getValue().contextSources());
+  }
+
+  @Test
+  void roundSourcesRouteSessionUrlAndCommitShaToTheSummary() {
+    var ctx = contextWithLineCapOmissions(0);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
+    when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
+        .thenReturn("summary with deep links");
+
+    var result =
+        builder.build(
+            ctx,
+            CLEAN_RESPONSE,
+            CI_CLEAR,
+            plan,
+            new VerdictBuilder.RoundSources(
+                "claim",
+                CiFailureCitations.NONE,
+                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                "https://bot.example/session/abc",
+                "1234567890"));
+
+    assertEquals("summary with deep links", result.summaryMarkdown());
+    var inputsCaptor = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
+    verify(summaryGenerator)
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), inputsCaptor.capture());
+    assertEquals("https://bot.example/session/abc", inputsCaptor.getValue().sessionUrl());
+    assertEquals("1234567890", inputsCaptor.getValue().commitSha());
+
+    // With neither a session URL nor a commit SHA the same call is made, with both absent: the
+    // generator leaves the footer without deep links.
+    var withoutLinks =
+        builder.build(
+            ctx,
+            CLEAN_RESPONSE,
+            CI_CLEAR,
+            plan,
+            new VerdictBuilder.RoundSources(
+                "claim",
+                CiFailureCitations.NONE,
+                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                null,
+                null));
+    assertEquals("summary with deep links", withoutLinks.summaryMarkdown());
+    verify(summaryGenerator, times(2))
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), inputsCaptor.capture());
+    assertNull(inputsCaptor.getValue().sessionUrl());
+    assertNull(inputsCaptor.getValue().commitSha());
+
+    // When only commitSha is present (sessionUrl is null), it still reaches the summary.
+    var commitOnly =
+        builder.build(
+            ctx,
+            CLEAN_RESPONSE,
+            CI_CLEAR,
+            plan,
+            new VerdictBuilder.RoundSources(
+                "claim",
+                CiFailureCitations.NONE,
+                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
+                null,
+                "abcdef1234"));
+    assertEquals("summary with deep links", commitOnly.summaryMarkdown());
   }
 
   /** The previous round's persisted response: one finding anchored in src/Gone.java. */
@@ -1289,58 +1361,63 @@ class VerdictBuilderTest {
       """;
 
   private static final ReviewResponse PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(
-              new ReviewResponse.Finding(
-                  "high", "src/Gone.java", 10, "Unsafe regex", "d", "quote(label)", null)),
-          List.of(),
-          null);
+      ReviewResponse.builder()
+          .findings(
+              List.of(
+                  ReviewResponse.Finding.builder()
+                      .risk("high")
+                      .file("src/Gone.java")
+                      .line(10)
+                      .title("Unsafe regex")
+                      .description("d")
+                      .suggestionOld("quote(label)")
+                      .build()))
+          .build();
 
   /** A follow-up context whose current diff contains only {@code file}. */
   private static ReviewContextLoader.ReviewContext followUpContext(String file) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of(PRIOR_JSON),
-            List.of(PRIOR_RESPONSE),
-            false,
-            true,
-            PRIOR_JSON,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff(file, "modified", 1, 0, 1, "")),
-            () -> new DiffLineResolver(Map.of(file, "@@ -10,1 +10,1 @@\n-old\n+new")),
-            null)
+    return followUpContext(file, PRIOR_JSON, PRIOR_RESPONSE);
+  }
+
+  /** The same context with a caller-supplied prior round. */
+  private static ReviewContextLoader.ReviewContext followUpContext(
+      String file, String priorJson, ReviewResponse priorResponse) {
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of(file, "@@ -10,1 +10,1 @@\n-old\n+new")))
+        .diff("diff")
+        .priorAiResponseJsons(List.of(priorJson))
+        .priorAiResponses(List.of(priorResponse))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(priorJson)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(file)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
   private static final ReviewResponse UNRESOLVED_PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(),
-          List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-          null);
+      ReviewResponse.builder()
+          .previousFindingsStatus(
+              List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+          .build();
 
   @Test
   void unresolvedPriorFindingWhoseCodeLeftTheDiffIsSupersededAndDoesNotHoldApprove() {
     var realBuilder =
         new VerdictBuilder(
             summaryGenerator,
-            new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             BlockingStrictness.BALANCED);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     var result =
         realBuilder.build(
@@ -1356,44 +1433,136 @@ class VerdictBuilderTest {
     var realBuilder =
         new VerdictBuilder(
             summaryGenerator,
-            new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
+            new FollowUpAnalyzer(TestMappers.strict()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             BlockingStrictness.BALANCED);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var ctx =
-        new ReviewContextLoader.ReviewContext(
+        ReviewContextLoader.ReviewContext.builder(
                 List.of(),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(PRIOR_JSON),
-                List.of(PRIOR_RESPONSE),
-                false,
-                true,
-                PRIOR_JSON,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(new FileDiff("src/Gone.java", "modified", 1, 0, 1, "")),
                 () ->
                     new DiffLineResolver(
-                        Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")),
-                null)
+                        Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")))
+            .diff("diff")
+            .priorAiResponseJsons(List.of(PRIOR_JSON))
+            .priorAiResponses(List.of(PRIOR_RESPONSE))
+            .firstVisibleReview(false)
+            .hasContext(true)
+            .previousAiResponseJson(PRIOR_JSON)
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(
+                List.of(
+                    FileDiff.builder("src/Gone.java")
+                        .status("modified")
+                        .additions(1)
+                        .changes(1)
+                        .patch("")
+                        .build()))
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
 
     var result = realBuilder.build(ctx, UNRESOLVED_PRIOR_RESPONSE, CI_CLEAR, plan);
 
     assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
     assertFalse(result.hasSupersededPrevious());
+  }
+
+  /** The model reported the prior round's one finding unresolved twice. */
+  private static final ReviewResponse UNRESOLVED_TWICE_RESPONSE =
+      ReviewResponse.builder()
+          .previousFindingsStatus(
+              List.of(
+                  new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there"),
+                  new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+          .build();
+
+  private static final dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+          .User
+      MAINTAINER =
+          new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User(
+              "maintainer");
+
+  /**
+   * The prior round's finding, still in the diff, with {@code inlineComments} on the pull request
+   * and {@code conversation} on its conversation.
+   */
+  private static ReviewContextLoader.ReviewContext unsafeRegexStillPresent(
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
+          inlineComments,
+      List<dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment> conversation) {
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(),
+            () ->
+                new DiffLineResolver(
+                    Map.of("src/Gone.java", "@@ -10,1 +10,1 @@\n-old\n+quote(label)")))
+        .diff("diff")
+        .priorAiResponseJsons(List.of(PRIOR_JSON))
+        .priorAiResponses(List.of(PRIOR_RESPONSE))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(PRIOR_JSON)
+        .inlineComments(inlineComments)
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder("src/Gone.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
+        .conversationComments(conversation)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
+  }
+
+  /** The verdict over a round that reported the cleared finding unresolved twice. */
+  private ReviewResult buildOverUnresolvedTwice(ReviewContextLoader.ReviewContext ctx) {
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
+    return builderWithRealAnalyzer(summaryGenerator)
+        .build(ctx, UNRESOLVED_TWICE_RESPONSE, CI_CLEAR, plan);
+  }
+
+  @Test
+  void aFindingClearedFromTheConversationIsCountedResolvedOnceWhenTheModelReportedItTwice() {
+    var clear =
+        IssueComments.of(
+            900L,
+            "@thrillhousebot resolved `src/Gone.java:10` — Unsafe regex",
+            MAINTAINER,
+            "MEMBER");
+
+    var result = buildOverUnresolvedTwice(unsafeRegexStillPresent(List.of(), List.of(clear)));
+
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(0, result.unresolvedPreviousCount());
+  }
+
+  @Test
+  void aFindingClearedOnItsOwnThreadIsCountedResolvedOnceWhenTheModelReportedItTwice() {
+    var threads =
+        List.of(
+            dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                    300L)
+                .path("src/Gone.java")
+                .body("**🟠 HIGH — Unsafe regex**\n\nd\n\n" + SuggestionFormatter.findingMarker(1))
+                .user(
+                    new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+                        .User("thrillhousebot[bot]"))
+                .authorAssociation("NONE")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                    400L)
+                .inReplyToId(300L)
+                .path("src/Gone.java")
+                .body("@thrillhousebot resolved")
+                .user(MAINTAINER)
+                .authorAssociation("MEMBER")
+                .build());
+
+    var result = buildOverUnresolvedTwice(unsafeRegexStillPresent(threads, List.of()));
+
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(0, result.unresolvedPreviousCount());
   }
 
   /** Prior round from the dogfood PR: the pause() race the maintainer went on to decline. */
@@ -1403,20 +1572,21 @@ class VerdictBuilderTest {
       "Race condition in pause() can cause a UniqueConstraint violation under concurrent webhooks";
 
   private static final ReviewResponse RACE_PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(
-              new ReviewResponse.Finding(
-                  "medium",
-                  "low",
-                  RACE_FILE,
-                  60,
-                  RACE_TITLE,
-                  "pause() checks for an existing PausedPr and then inserts one; two deliveries"
-                      + " can both pass the check before either inserts.",
-                  "if (repository.find(pr) == null) {",
-                  null)),
-          List.of(),
-          null);
+      ReviewResponse.builder()
+          .findings(
+              List.of(
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .confidence("low")
+                      .file(RACE_FILE)
+                      .line(60)
+                      .title(RACE_TITLE)
+                      .description(
+                          "pause() checks for an existing PausedPr and then inserts one; two deliveries"
+                              + " can both pass the check before either inserts.")
+                      .suggestionOld("if (repository.find(pr) == null) {")
+                      .build()))
+          .build();
 
   /** The dogfood PR's command path: each command is handed to the shared review executor. */
   private static final String DISPATCHING_DIFF =
@@ -1433,36 +1603,40 @@ class VerdictBuilderTest {
           dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment>
       DECLINE_THREAD =
           List.of(
-              new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
-                  700L,
-                  null,
-                  RACE_FILE,
-                  "**MEDIUM — " + RACE_TITLE + "**",
-                  new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-                      .User("thrillhousebot[bot]")),
-              new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment(
-                  701L,
-                  700L,
-                  RACE_FILE,
-                  "Not changed — pause() is only ever called from the /pause command path, which"
-                      + " runs asynchronously on the review executor after the webhook has"
-                      + " returned 200.",
-                  new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
-                      .User("maintainer"),
-                  "MEMBER"));
+              dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                      700L)
+                  .path(RACE_FILE)
+                  .body("**MEDIUM — " + RACE_TITLE + "**")
+                  .user(
+                      new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+                          .User("thrillhousebot[bot]"))
+                  .build(),
+              dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment.builder(
+                      701L)
+                  .inReplyToId(700L)
+                  .path(RACE_FILE)
+                  .body(
+                      "Not changed — pause() is only ever called from the /pause command path, which"
+                          + " runs asynchronously on the review executor after the webhook has"
+                          + " returned 200.")
+                  .user(
+                      new dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse
+                          .User("maintainer"))
+                  .authorAssociation("MEMBER")
+                  .build());
 
   private static final ReviewResponse DECLINED_PRIOR_RESPONSE =
-      new ReviewResponse(
-          List.of(),
-          List.of(
-              new ReviewResponse.PreviousFindingStatus(
-                  1, "justified", "maintainer says the path cannot run concurrently")),
-          null);
+      ReviewResponse.builder()
+          .previousFindingsStatus(
+              List.of(
+                  new ReviewResponse.PreviousFindingStatus(
+                      1, "justified", "maintainer says the path cannot run concurrently")))
+          .build();
 
   private static VerdictBuilder builderWithRealAnalyzer(PrSummaryGenerator summaryGenerator) {
     return new VerdictBuilder(
         summaryGenerator,
-        new FollowUpAnalyzer(new com.fasterxml.jackson.databind.ObjectMapper()),
+        new FollowUpAnalyzer(TestMappers.strict()),
         BotIdentity.from(List.of("thrillhousebot[bot]")),
         BlockingStrictness.BALANCED);
   }
@@ -1471,47 +1645,38 @@ class VerdictBuilderTest {
    * A follow-up context carrying the declined race finding, with {@code diff} as the legacy diff.
    */
   private static ReviewContextLoader.ReviewContext declinedRaceContext(String diff) {
-    return new ReviewContextLoader.ReviewContext(
+    return ReviewContextLoader.ReviewContext.builder(
             List.of(),
-            diff,
-            "",
-            0,
-            List.of(),
-            List.of("{}"),
-            List.of(RACE_PRIOR_RESPONSE),
-            false,
-            true,
-            "{}",
-            DECLINE_THREAD,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff(RACE_FILE, "modified", 1, 0, 1, "")),
             () ->
                 new DiffLineResolver(
                     Map.of(
-                        RACE_FILE, "@@ -60,1 +60,1 @@\n-old\n+if (repository.find(pr) == null) {")),
-            null)
+                        RACE_FILE, "@@ -60,1 +60,1 @@\n-old\n+if (repository.find(pr) == null) {")))
+        .diff(diff)
+        .priorAiResponseJsons(List.of("{}"))
+        .priorAiResponses(List.of(RACE_PRIOR_RESPONSE))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson("{}")
+        .inlineComments(DECLINE_THREAD)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(RACE_FILE)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
   @Test
   void declinedPriorFindingTheReviewedCodeContradictsStaysOpenAndHoldsApprove() {
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(new DiffBudgetPlanner.DiffBatch(DISPATCHING_DIFF, List.of(), 10)),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(new DiffBudgetPlanner.DiffBatch(DISPATCHING_DIFF, List.of(), 10)), true)
+            .build();
 
     var result =
         builderWithRealAnalyzer(summaryGenerator)
@@ -1529,9 +1694,7 @@ class VerdictBuilderTest {
   void declineRecheckReadsTheLegacyDiffWhenBudgetingIsDisabled() {
     // budgeted=false: the planner holds no batches, so the legacy uncapped ctx.diff() is the only
     // record of what the model saw and must still be the material the decline is checked against.
-    var legacyPlan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var legacyPlan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
 
     var result =
         builderWithRealAnalyzer(summaryGenerator)
@@ -1551,8 +1714,9 @@ class VerdictBuilderTest {
     // budgeted=true but every file overflowed the budget, so batches is empty and the concatenation
     // would yield nothing; ctx.diff() is the fallback the re-check must use.
     var emptyBudgetedPlan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of("big.java"), List.of(), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .omittedFiles(List.of("big.java"))
+            .build();
 
     var result =
         builderWithRealAnalyzer(summaryGenerator)
@@ -1568,9 +1732,7 @@ class VerdictBuilderTest {
   @Test
   void disabledBudgetingDisclosesTheLegacyLineCapCount() {
     var ctx = contextWithLineCapOmissions(2);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -1585,17 +1747,9 @@ class VerdictBuilderTest {
     // folded into the budget sentence: two causes, two clauses, one held verdict.
     var ctx = contextWithLineCapOmissions(2);
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of("assets/logo.png"),
-            false,
-            null,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), false)
+            .patchlessFiles(List.of("assets/logo.png"))
+            .build();
 
     var result = builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -1634,9 +1788,23 @@ class VerdictBuilderTest {
     // verdict lane read no file class from the plan at all, so a binary the model never saw was
     // neither named nor holding APPROVE — the bot could approve a PR it had not fully read. Planned
     // through the real planner so the whole chain is covered, not only this lane in isolation.
-    var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
-    var real = new FileDiff("a.java", "modified", 1, 0, 1, "@@ -1,0 +1 @@\n+x");
-    var inputs = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var patchless =
+        FileDiff.builder("assets/logo.png").status("modified").additions(40).changes(40).build();
+    var real =
+        FileDiff.builder("a.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1,0 +1 @@\n+x")
+            .build();
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var plan = unbudgetedPlanner().plan(List.of(patchless, real), inputs);
     var ctx = contextWithLineCapOmissions(0, List.of(patchless, real));
 
@@ -1669,22 +1837,11 @@ class VerdictBuilderTest {
     for (int i = 0; i < pending; i++) {
       checks.add(new ReviewResult.CiCheck("pending-" + i, "check-run", "pending", null));
     }
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        state,
-        true,
-        "",
-        List.of(),
-        checks,
-        0,
-        false,
-        requiredKnown,
-        null);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(state))
+        .firstReview(true)
+        .offendingCiChecks(checks)
+        .requiredContextsKnown(requiredKnown)
+        .build();
   }
 
   /**
@@ -1730,25 +1887,19 @@ class VerdictBuilderTest {
       List<ReviewResult.CiCheck> checks,
       boolean ciUnreadable,
       int omittedFiles) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        ReviewState.REQUEST_CHANGES,
-        stillOpen == 0,
-        "",
-        unresolved(stillOpen),
-        checks,
-        omittedFiles,
-        ciUnreadable,
-        true,
-        null,
-        0,
-        openPrevious,
-        false);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                ReviewState.REQUEST_CHANGES, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .firstReview(stillOpen == 0)
+        .previousStatuses(unresolved(stillOpen))
+        .offendingCiChecks(checks)
+        .omittedFiles(omittedFiles)
+        .ciUnreadable(ciUnreadable)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   private static final Finding RIDER_LIMIT_BYPASS =
@@ -1837,25 +1988,17 @@ class VerdictBuilderTest {
               }
               var summary =
                   CheckSummaries.of(
-                      new ReviewResult(
-                          findings,
-                          0,
-                          0,
-                          findings.size(),
-                          0,
-                          null,
-                          state,
-                          false,
-                          "",
-                          unresolved(stillOpen),
-                          TEST_FAILED,
-                          omitted,
-                          true,
-                          true,
-                          null,
-                          withheld,
-                          List.of(),
-                          unreadableRounds));
+                      ReviewResult.builder(
+                              findings,
+                              new ReviewResult.Verdict(
+                                  state, unreadableRounds, ReviewResult.CheckRunSettings.DEFAULT))
+                          .mediumCount(findings.size())
+                          .previousStatuses(unresolved(stillOpen))
+                          .offendingCiChecks(TEST_FAILED)
+                          .omittedFiles(omitted)
+                          .ciUnreadable(true)
+                          .blockingWithheldByConfidence(withheld)
+                          .build());
               assertTrue(summary.contains("1 required CI check(s) failed"), summary);
               assertTrue(summary.contains("CI status for some checks could not be read"), summary);
             }
@@ -1873,8 +2016,7 @@ class VerdictBuilderTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), true);
 
   private static final DiffBudgetPlanner.BudgetPlan FULL_COVERAGE =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private VerdictBuilder builderWith(CiGatingMode mode) {
     return new VerdictBuilder(
@@ -1902,22 +2044,12 @@ class VerdictBuilderTest {
       int omitted,
       boolean ciUnreadable,
       boolean contextsKnown) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        0,
-        0,
-        null,
-        state,
-        false,
-        "",
-        List.of(),
-        checks,
-        omitted,
-        ciUnreadable,
-        contextsKnown,
-        ReviewResult.TruncationDetail.EMPTY);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(state))
+        .offendingCiChecks(checks)
+        .omittedFiles(omitted)
+        .ciUnreadable(ciUnreadable)
+        .requiredContextsKnown(contextsKnown)
+        .build();
   }
 
   private static String title(ReviewResult result) {
@@ -1962,22 +2094,9 @@ class VerdictBuilderTest {
   void checkTitleTakesTheStatusCountWhenTheListHoldsFewer() {
     var unlisted = new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there");
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(unlisted),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(List.of(unlisted))
+            .build();
 
     assertEquals("1 finding, none blocking", title(round));
   }
@@ -1992,25 +2111,26 @@ class VerdictBuilderTest {
   }
 
   private static ReviewResult withOpenPrevious(ReviewResult round, List<Finding> open) {
-    return new ReviewResult(
-        round.findings(),
-        round.criticalCount(),
-        round.highCount(),
-        round.mediumCount(),
-        round.lowCount(),
-        round.highestRisk(),
-        round.reviewState(),
-        round.isFirstReview(),
-        round.summaryMarkdown(),
-        round.previousStatuses(),
-        round.offendingCiChecks(),
-        round.omittedFiles(),
-        round.ciUnreadable(),
-        round.requiredContextsKnown(),
-        round.truncation(),
-        round.blockingWithheldByConfidence(),
-        open,
-        round.priorRoundsUnreadable());
+    return ReviewResult.builder(
+            round.findings(),
+            new ReviewResult.Verdict(
+                round.reviewState(), round.priorRoundsUnreadable(), round.checkRunSettings()))
+        .criticalCount(round.criticalCount())
+        .highCount(round.highCount())
+        .mediumCount(round.mediumCount())
+        .lowCount(round.lowCount())
+        .highestRisk(round.highestRisk())
+        .firstReview(round.isFirstReview())
+        .summaryMarkdown(round.summaryMarkdown())
+        .previousStatuses(round.previousStatuses())
+        .offendingCiChecks(round.offendingCiChecks())
+        .omittedFiles(round.omittedFiles())
+        .ciUnreadable(round.ciUnreadable())
+        .requiredContextsKnown(round.requiredContextsKnown())
+        .truncation(round.truncation())
+        .blockingWithheldByConfidence(round.blockingWithheldByConfidence())
+        .openPreviousFindings(open)
+        .build();
   }
 
   @Test
@@ -2036,25 +2156,25 @@ class VerdictBuilderTest {
     assertEquals(
         "Held: earlier rounds could not be read",
         title(
-            new ReviewResult(
-                held.findings(),
-                held.criticalCount(),
-                held.highCount(),
-                held.mediumCount(),
-                held.lowCount(),
-                held.highestRisk(),
-                held.reviewState(),
-                held.isFirstReview(),
-                held.summaryMarkdown(),
-                held.previousStatuses(),
-                held.offendingCiChecks(),
-                held.omittedFiles(),
-                held.ciUnreadable(),
-                held.requiredContextsKnown(),
-                held.truncation(),
-                held.blockingWithheldByConfidence(),
-                held.openPreviousFindings(),
-                true)));
+            ReviewResult.builder(
+                    held.findings(),
+                    new ReviewResult.Verdict(held.reviewState(), true, held.checkRunSettings()))
+                .criticalCount(held.criticalCount())
+                .highCount(held.highCount())
+                .mediumCount(held.mediumCount())
+                .lowCount(held.lowCount())
+                .highestRisk(held.highestRisk())
+                .firstReview(held.isFirstReview())
+                .summaryMarkdown(held.summaryMarkdown())
+                .previousStatuses(held.previousStatuses())
+                .offendingCiChecks(held.offendingCiChecks())
+                .omittedFiles(held.omittedFiles())
+                .ciUnreadable(held.ciUnreadable())
+                .requiredContextsKnown(held.requiredContextsKnown())
+                .truncation(held.truncation())
+                .blockingWithheldByConfidence(held.blockingWithheldByConfidence())
+                .openPreviousFindings(held.openPreviousFindings())
+                .build()));
   }
 
   @Test
@@ -2071,7 +2191,7 @@ class VerdictBuilderTest {
     assertTrue(summary.contains("1 required CI check(s) failed"), summary);
     assertTrue(
         VerdictBuilder.checkTitleForResult(result, BlockingStrictness.BALANCED).contains("✅"));
-    assertEquals("success", VerdictBuilder.conclusionForResult(result));
+    assertEquals("success", result.checkRunConclusion());
   }
 
   @Test
@@ -2185,36 +2305,25 @@ class VerdictBuilderTest {
   void noContextPathDoesNotTouchLineResolverSupplier() {
     var touched = new boolean[] {false};
     var ctx =
-        new ReviewContextLoader.ReviewContext(
+        ReviewContextLoader.ReviewContext.builder(
                 List.of(),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(new FileDiff("a.java", "modified", 1, 0, 1, "")),
                 () -> {
                   touched[0] = true;
                   return new DiffLineResolver(Map.of());
-                },
-                null)
+                })
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(
+                List.of(
+                    FileDiff.builder("a.java")
+                        .status("modified")
+                        .additions(1)
+                        .changes(1)
+                        .patch("")
+                        .build()))
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), false, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
 
     builder.build(ctx, CLEAN_RESPONSE, CI_CLEAR, plan);
 
@@ -2236,16 +2345,22 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             config);
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
-    var response = new ReviewResponse(List.of(hedged), List.of(), null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
+    var response = ReviewResponse.builder().findings(List.of(hedged)).build();
 
     var result =
         strictBuilder.build(
             contextWithLineCapOmissions(0),
             response,
             CI_CLEAR,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null));
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build());
 
     assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
   }
@@ -2265,16 +2380,22 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             config);
     var hedged =
-        new ReviewResponse.Finding("critical", "medium", "a.java", 1, "title", "desc", null, null);
-    var response = new ReviewResponse(List.of(hedged), List.of(), null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("medium")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
+    var response = ReviewResponse.builder().findings(List.of(hedged)).build();
 
     var result =
         fallbackBuilder.build(
             contextWithLineCapOmissions(0),
             response,
             CI_CLEAR,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null));
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build());
 
     assertEquals(ReviewState.COMMENT, result.reviewState());
   }
@@ -2290,11 +2411,18 @@ class VerdictBuilderTest {
     assertEquals(ReviewState.COMMENT, held.reviewState());
 
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
     var nonBlocking =
         defaults.build(
             contextWithLineCapOmissions(0),
-            new ReviewResponse(List.of(hedged), List.of(), null),
+            ReviewResponse.builder().findings(List.of(hedged)).build(),
             CI_CLEAR,
             FULL_COVERAGE);
     assertEquals(ReviewState.COMMENT, nonBlocking.reviewState());
@@ -2306,18 +2434,31 @@ class VerdictBuilderTest {
         VerdictBuilder.renameTargets(
             java.util.Arrays.asList(
                 null,
-                new FileDiff("src/Modified.java", "modified", 1, 0, 1, "+change", "old.java"),
-                new FileDiff("src/NoPrevious.java", "renamed", 0, 0, 0, null, null),
-                new FileDiff("src/BlankPrevious.java", "renamed", 0, 0, 0, "", "  "),
-                new FileDiff("new/Pure.java", "RENAMED", 0, 0, 0, "  ", "old/Pure.java"),
-                new FileDiff(
-                    "new/Edited.java",
-                    "renamed",
-                    1,
-                    0,
-                    1,
-                    "@@ -1 +1 @@\n-old\n+new",
-                    "old/Edited.java")));
+                FileDiff.builder("src/Modified.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("+change")
+                    .previousFilename("old.java")
+                    .build(),
+                FileDiff.builder("src/NoPrevious.java").status("renamed").build(),
+                FileDiff.builder("src/BlankPrevious.java")
+                    .status("renamed")
+                    .patch("")
+                    .previousFilename("  ")
+                    .build(),
+                FileDiff.builder("new/Pure.java")
+                    .status("RENAMED")
+                    .patch("  ")
+                    .previousFilename("old/Pure.java")
+                    .build(),
+                FileDiff.builder("new/Edited.java")
+                    .status("renamed")
+                    .additions(1)
+                    .changes(1)
+                    .patch("@@ -1 +1 @@\n-old\n+new")
+                    .previousFilename("old/Edited.java")
+                    .build()));
 
     assertEquals(Map.of("old/Pure.java", "", "old/Edited.java", "new/Edited.java"), targets);
   }
@@ -2326,32 +2467,29 @@ class VerdictBuilderTest {
   void everyFileTheIgnoreListWithheldIsNamedInTheScopeNote() {
     // #935: java #124's scope note said only "1 pure rename omitted" while pom.xml, the file the
     // finding needed, was withheld and showed only as "…and 1 more file(s)".
-    var lock = new FileDiff("go/go.sum", "modified", 30, 2, 32, "@@ x");
-    var source = new FileDiff("go/main.go", "modified", 3, 1, 4, "@@ -1 +1 @@\n-a\n+b");
+    var lock =
+        FileDiff.builder("go/go.sum")
+            .status("modified")
+            .additions(30)
+            .deletions(2)
+            .changes(32)
+            .patch("@@ x")
+            .build();
+    var source =
+        FileDiff.builder("go/main.go")
+            .status("modified")
+            .additions(3)
+            .deletions(1)
+            .changes(4)
+            .patch("@@ -1 +1 @@\n-a\n+b")
+            .build();
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                List.of(lock, source),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(source),
-                () -> new DiffLineResolver(Map.of()),
-                null)
+        ReviewContextLoader.ReviewContext.builder(
+                List.of(lock, source), () -> new DiffLineResolver(Map.of()))
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(List.of(source))
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2373,31 +2511,18 @@ class VerdictBuilderTest {
 
   @Test
   void pureRenameRollupIsInsertedIntoPositiveSummaryAsAiReviewScope() {
-    var pureRename = new FileDiff("new/Pure.java", "renamed", 0, 0, 0, null, "old/Pure.java");
+    var pureRename =
+        FileDiff.builder("new/Pure.java")
+            .status("renamed")
+            .previousFilename("old/Pure.java")
+            .build();
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                List.of(pureRename),
-                "diff",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("", ""),
-                PathScopedInstructions.NONE,
-                List.of(),
-                "",
-                "",
-                "",
-                "",
-                List.of(),
-                () -> new DiffLineResolver(Map.of()),
-                null)
+        ReviewContextLoader.ReviewContext.builder(
+                List.of(pureRename), () -> new DiffLineResolver(Map.of()))
+            .diff("diff")
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .reviewableFiles(List.of())
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2455,7 +2580,14 @@ class VerdictBuilderTest {
     var patch = "@@ -0,0 +1,2 @@\n+A=1\n+KEY=" + key + " # thrillhousebot:allow-secret\n";
     var ctx =
         contextWithLineCapOmissions(
-            0, List.of(new FileDiff("deploy/prod.env", "added", 2, 0, 2, patch)));
+            0,
+            List.of(
+                FileDiff.builder("deploy/prod.env")
+                    .status("added")
+                    .additions(2)
+                    .changes(2)
+                    .patch(patch)
+                    .build()));
     var scanning =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
@@ -2489,8 +2621,22 @@ class VerdictBuilderTest {
     var carried =
         new SupersededFindingsCarryover.Carried(
             Stream.of(
-                    new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null),
-                    new ReviewResponse.Finding("low", "low", "b.java", 2, "u", "d", null, null))
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("t")
+                        .description("d")
+                        .build(),
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .confidence("low")
+                        .file("b.java")
+                        .line(2)
+                        .title("u")
+                        .description("d")
+                        .build())
                 .map(VerdictBuilderTest::verifiedEarlier)
                 .toList());
     // What the round did with them: a call got the first and its verifier turned it down; the
@@ -2556,9 +2702,7 @@ class VerdictBuilderTest {
    */
   @Test
   void aReasoningStepDownIsDisclosedInTheReviewScopeNote() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordReasoningStepDown(new ReasoningStepDown(true, false));
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2595,9 +2739,7 @@ class VerdictBuilderTest {
             followUpAnalyzer,
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             BlockingStrictness.BALANCED);
-    var stoppedOnly =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var stoppedOnly = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     stoppedOnly.recordReasoningStepDown(new ReasoningStepDown(false, true));
 
     var result =
@@ -2628,13 +2770,19 @@ class VerdictBuilderTest {
   void everyScopeNoteSharesOneBlockquoteInAFixedOrder() {
     var carried =
         new SupersededFindingsCarryover.Carried(
-            Stream.of(new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "d", null, null))
+            Stream.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("t")
+                        .description("d")
+                        .build())
                 .map(VerdictBuilderTest::verifiedEarlier)
                 .toList());
     var ctx = scopedContext(List.of("payments/"), carried, "it could not be read as a zip archive");
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordReasoningStepDown(new ReasoningStepDown(true, false));
     var realSummaryBuilder =
         new VerdictBuilder(
@@ -2712,34 +2860,21 @@ class VerdictBuilderTest {
       List<String> unmatched,
       SupersededFindingsCarryover.Carried carried,
       String coverageArtifactRefusal) {
-    var changed = new FileDiff("src/Main.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x");
-    return new ReviewContextLoader.ReviewContext(
-            List.of(changed),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(changed),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            unmatched,
-            carried,
-            coverageArtifactRefusal)
+    var changed =
+        FileDiff.builder("src/Main.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -1 +1 @@\n+x")
+            .build();
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(changed), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .unmatchedIgnoreGlobs(unmatched)
+        .carried(carried)
+        .coverageArtifactRefusal(coverageArtifactRefusal)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -2764,16 +2899,22 @@ class VerdictBuilderTest {
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             (BlockingStrictness) null);
     var hedged =
-        new ReviewResponse.Finding("critical", "low", "a.java", 1, "title", "desc", null, null);
-    var response = new ReviewResponse(List.of(hedged), List.of(), null);
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file("a.java")
+            .line(1)
+            .title("title")
+            .description("desc")
+            .build();
+    var response = ReviewResponse.builder().findings(List.of(hedged)).build();
 
     var result =
         nullModeBuilder.build(
             contextWithLineCapOmissions(0),
             response,
             CI_CLEAR,
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null));
+            DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build());
 
     assertEquals(ReviewState.COMMENT, result.reviewState());
   }
@@ -2793,12 +2934,18 @@ class VerdictBuilderTest {
 
   /** Round 1: the one MEDIUM finding this PR ever raised. */
   private static final ReviewResponse CARRIED_ROUND =
-      new ReviewResponse(
-          List.of(
-              new ReviewResponse.Finding(
-                  "medium", CARRIED_FILE, 166, "Undecodable content", "d", CARRIED_ANCHOR, null)),
-          List.of(),
-          null);
+      ReviewResponse.builder()
+          .findings(
+              List.of(
+                  ReviewResponse.Finding.builder()
+                      .risk("medium")
+                      .file(CARRIED_FILE)
+                      .line(166)
+                      .title("Undecodable content")
+                      .description("d")
+                      .suggestionOld(CARRIED_ANCHOR)
+                      .build()))
+          .build();
 
   /**
    * Round 3 of the PR #449 sequence, with round 2 having found nothing and reported round 1's
@@ -2807,35 +2954,31 @@ class VerdictBuilderTest {
    */
   private static ReviewContextLoader.ReviewContext afterZeroFindingRound(String carriedStatus) {
     var zeroFindingRound =
-        new ReviewResponse(
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, carriedStatus, "n")))
+            .build();
+    return ReviewContextLoader.ReviewContext.builder(
             List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, carriedStatus, "n")),
-            null);
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of("{\"findings\":[]}", CARRIED_ROUND_JSON),
-            List.of(zeroFindingRound, CARRIED_ROUND),
-            false,
-            true,
-            CARRIED_ROUND_JSON,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(new FileDiff(CARRIED_FILE, "modified", 1, 0, 1, "")),
             () ->
                 new DiffLineResolver(
-                    Map.of(CARRIED_FILE, "@@ -166,1 +166,1 @@\n-old\n+" + CARRIED_ANCHOR)),
-            null)
+                    Map.of(CARRIED_FILE, "@@ -166,1 +166,1 @@\n-old\n+" + CARRIED_ANCHOR)))
+        .diff("diff")
+        .priorAiResponseJsons(List.of("{\"findings\":[]}", CARRIED_ROUND_JSON))
+        .priorAiResponses(List.of(zeroFindingRound, CARRIED_ROUND))
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(CARRIED_ROUND_JSON)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder(CARRIED_FILE)
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -2846,14 +2989,12 @@ class VerdictBuilderTest {
    */
   @Test
   void unresolvedCountAcrossAZeroFindingRoundStaysAtTheOneRealFinding() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var stillUnresolved =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
 
     var result =
         builderWithRealAnalyzer(summaryGenerator)
@@ -2872,14 +3013,12 @@ class VerdictBuilderTest {
    */
   @Test
   void resolvedPriorFindingNoLongerPhantomHoldsApproveAfterAZeroFindingRound() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     var resolvedNow =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
 
     var result =
         builderWithRealAnalyzer(summaryGenerator)
@@ -2906,12 +3045,18 @@ class VerdictBuilderTest {
   private static final VerdictBuilder.DiffStats ONE_FILE = new VerdictBuilder.DiffStats(1, 1, 0);
 
   private static ReviewResponse.Finding aiFinding(String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "a.java", 1, "sink", "reaches a sink", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("a.java")
+        .line(1)
+        .title("sink")
+        .description("reaches a sink")
+        .build();
   }
 
   private static ReviewResponse responseWithFindings(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(List.of(findings), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(findings)).build();
   }
 
   private ReviewResult verdictFor(VerdictBuilder verdictBuilder, ReviewResponse response) {
@@ -3030,8 +3175,7 @@ class VerdictBuilderTest {
             1,
             0,
             1,
-            new ReviewResult.TruncationDetail(
-                List.of("f.java"), List.of(), List.of(), List.of(), SummaryDegradation.NONE));
+            ReviewResult.TruncationDetail.builder().omittedFileNames(List.of("f.java")).build());
 
     var result =
         builder.buildResult(
@@ -3111,9 +3255,7 @@ class VerdictBuilderTest {
     // angular #191, react #201: "covered 15 of the 16 finding(s)" over 15 posted findings; the
     // verifier had counted a candidate it rejected.
     var ctx = contextWithLineCapOmissions(0);
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordVerificationCoverage(new VerificationCoverage(16, 15));
 
     var result = builder.build(ctx, postedFindings(15, 14), CI_CLEAR, plan);
@@ -3127,19 +3269,23 @@ class VerdictBuilderTest {
   @Test
   void aDisclosureWhoseUnverifiedFindingsAllLeftDisclosesNothing() {
     var secret =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "Config.java",
-            3,
-            SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (ghp_…, 40 chars)",
-            "d\n\n" + SecurityScan.PROVENANCE,
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Config.java")
+            .line(3)
+            .title(SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (ghp_…, 40 chars)")
+            .description("d\n\n" + SecurityScan.PROVENANCE)
+            .build();
     var posted = new ArrayList<>(postedFindings(1, 1).findings());
     posted.add(
-        new ReviewResponse.Finding(
-            "low", "medium", "a.java", 9, "No description", null, null, null));
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("medium")
+            .file("a.java")
+            .line(9)
+            .title("No description")
+            .build());
     posted.add(secret);
 
     var coverage =
@@ -3156,7 +3302,14 @@ class VerdictBuilderTest {
   void aFindingTheVerifierLeftUnscreenedCountsAsUncoveredThoughItHadNoDescription() {
     // The fail-open path gives a finding with no description the note itself, so a null
     // description on a posted finding never hides an unverified one.
-    var bare = new ReviewResponse.Finding("low", "high", "a.java", 4, "Bare", null, null, null);
+    var bare =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("a.java")
+            .line(4)
+            .title("Bare")
+            .build();
 
     var coverage =
         VerdictBuilder.postedCoverage(
@@ -3172,15 +3325,14 @@ class VerdictBuilderTest {
     // one is still a model finding the verifier screened.
     var lookalike =
         FindingVerificationService.markUnscreened(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "Config.java",
-                3,
-                SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (from the model)",
-                "The model's own words.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("Config.java")
+                .line(3)
+                .title(SecurityRule.GITHUB_TOKEN.secretTitleHead() + " (from the model)")
+                .description("The model's own words.")
+                .build());
 
     assertEquals(
         new VerificationCoverage(1, 0),
@@ -3221,25 +3373,17 @@ class VerdictBuilderTest {
         hold == Hold.CI_FAILING
             ? List.of(new ReviewResult.CiCheck("build", "check-run", "failing", "failure"))
             : List.<ReviewResult.CiCheck>of();
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        false,
-        "",
-        statuses,
-        checks,
-        hold == Hold.TRUNCATED ? 2 : 0,
-        hold == Hold.CI_UNREADABLE,
-        true,
-        ReviewResult.TruncationDetail.EMPTY,
-        hold == Hold.CONFIDENCE ? 1 : 0,
-        open,
-        false);
+    return ReviewResult.builder(
+            List.of(),
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .previousStatuses(statuses)
+        .offendingCiChecks(checks)
+        .omittedFiles(hold == Hold.TRUNCATED ? 2 : 0)
+        .ciUnreadable(hold == Hold.CI_UNREADABLE)
+        .blockingWithheldByConfidence(hold == Hold.CONFIDENCE ? 1 : 0)
+        .openPreviousFindings(open)
+        .build();
   }
 
   private static long instructionsIn(String summary) {
@@ -3248,13 +3392,11 @@ class VerdictBuilderTest {
 
   /** The thread the bot opened for {@code finding}, as the pull request carries it. */
   private static GitHubReviewClient.PullRequestComment threadOf(long id, Finding finding) {
-    return new GitHubReviewClient.PullRequestComment(
-        id,
-        null,
-        finding.file(),
-        "**" + finding.risk() + " — " + finding.title() + "**\n\n" + finding.description(),
-        new GitHubReviewClient.ReviewResponse.User("acme-reviewer[bot]"),
-        null);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .path(finding.file())
+        .body("**" + finding.risk() + " — " + finding.title() + "**\n\n" + finding.description())
+        .user(new GitHubReviewClient.ReviewResponse.User("acme-reviewer[bot]"))
+        .build();
   }
 
   /** The check-run summary of {@code result} on a pull request that carries {@code threads}. */
@@ -3339,30 +3481,19 @@ class VerdictBuilderTest {
             ACME,
             BlockingStrictness.BALANCED);
     var clean =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
     var doubleCheck =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/A.java", 9, "Maybe", "d", null, null);
     var withNew =
-        new ReviewResult(
-            List.of(doubleCheck),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")),
-            List.of(),
-            0,
-            false,
-            true,
-            ReviewResult.TruncationDetail.EMPTY,
-            0,
-            List.of(doubleCheck),
-            false);
+        ReviewResult.builder(
+                List.of(doubleCheck),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+            .lowCount(1)
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")))
+            .openPreviousFindings(List.of(doubleCheck))
+            .build();
 
     assertEquals(0, instructionsIn(acmeBuilder.checkSummary(clean, InlineComments.NONE)));
     assertEquals(
@@ -3373,7 +3504,7 @@ class VerdictBuilderTest {
 
   @Test
   void buildPopulatesCheckedScopeFromDeterministicPipelineStateOnly() {
-    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     var strictBuilder =
         new VerdictBuilder(
             summaryGenerator,
@@ -3384,49 +3515,43 @@ class VerdictBuilderTest {
             new SecurityScan(true, true, 3.5, List.of()));
     var files =
         List.of(
-            new FileDiff("src/Main.java", "modified", 2, 0, 2, "@@ -1 +1 @@\n+int x = 1;"),
-            new FileDiff("src/Moved.java", "renamed", 0, 0, 0, "", "src/Old.java"),
-            new FileDiff("package-lock.json", "modified", 10, 0, 10, ""));
+            FileDiff.builder("src/Main.java")
+                .status("modified")
+                .additions(2)
+                .changes(2)
+                .patch("@@ -1 +1 @@\n+int x = 1;")
+                .build(),
+            FileDiff.builder("src/Moved.java")
+                .status("renamed")
+                .patch("")
+                .previousFilename("src/Old.java")
+                .build(),
+            FileDiff.builder("package-lock.json")
+                .status("modified")
+                .additions(10)
+                .changes(10)
+                .patch("")
+                .build());
     var reviewable = List.of(files.getFirst());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                files,
-                "",
-                "",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                true,
-                false,
-                null,
-                List.of(),
-                "",
-                new InstructionsResolver.ResolvedInstructions("Follow style.", ".github/bot.md"),
+        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+            .instructions(
+                new InstructionsResolver.ResolvedInstructions("Follow style.", ".github/bot.md"))
+            .pathInstructions(
                 new PathScopedInstructions(
                     List.of(
                         new PathScopedInstructions.AppliedScope(
                             "src/**", "Check nulls.", List.of("src/Main.java"))),
-                    ".github/thrillhousebot.yml"),
-                List.of(),
-                "",
-                "",
-                "Key docs",
-                "Line 1 uncovered",
-                reviewable,
-                () -> new DiffLineResolver(Map.of()),
-                null)
-            .withVerifiedWriters(KnownWriters.ALL);
+                    ".github/thrillhousebot.yml"))
+            .configKeyContext("Key docs")
+            .patchCoverage("Line 1 uncovered")
+            .reviewableFiles(reviewable)
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(new DiffBudgetPlanner.DiffBatch("diff", reviewable, 10)),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(
+                List.of(new DiffBudgetPlanner.DiffBatch("diff", reviewable, 10)), true)
+            .build();
     plan.recordVerificationCoverage(new VerificationCoverage(2, 2));
 
     strictBuilder.build(
@@ -3440,11 +3565,13 @@ class VerdictBuilderTest {
             new VerdictBuilder.LinkedIssueContext(
                 "Issues this pull request is linked to: #42\n\n### Issue #42: Limit",
                 BaseCodeCitations.NONE),
-            new VerdictBuilder.CheckedInputs(true, true, 3, true, true)));
+            new VerdictBuilder.CheckedInputs(true, true, 3, true, true),
+            null,
+            null));
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
-    var checked = summaryCapture.getValue().checked();
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), summaryCapture.capture());
+    var checked = summaryCapture.getValue().descriptionSources().checked();
     assertEquals(1, checked.filesReviewed());
     assertEquals(1, checked.pureRenames());
     assertEquals(1, checked.ignoredFiles());
@@ -3475,7 +3602,7 @@ class VerdictBuilderTest {
 
   @Test
   void buildNeverClaimsDisabledOrFailOpenChecksInCheckedScope() {
-    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.DescriptionSources.class);
+    var summaryCapture = ArgumentCaptor.forClass(PrSummaryGenerator.SummaryInputs.class);
     var offBuilder =
         new VerdictBuilder(
             summaryGenerator,
@@ -3485,9 +3612,7 @@ class VerdictBuilderTest {
             BlockingStrictness.BALANCED,
             SecurityScan.disabled());
     var ctx = contextWithLineCapOmissions(0, List.of());
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     plan.recordVerificationCoverage(new VerificationCoverage(1, 0));
 
     offBuilder.build(
@@ -3499,11 +3624,13 @@ class VerdictBuilderTest {
             "",
             CiFailureCitations.NONE,
             new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
-            new VerdictBuilder.CheckedInputs(true, false, 0, false, false)));
+            new VerdictBuilder.CheckedInputs(true, false, 0, false, false),
+            null,
+            null));
 
     verify(summaryGenerator)
-        .generate(anyInt(), anyInt(), anyInt(), any(), any(), any(), summaryCapture.capture());
-    var checked = summaryCapture.getValue().checked();
+        .generate(any(PrSummaryGenerator.SummaryRequest.class), summaryCapture.capture());
+    var checked = summaryCapture.getValue().descriptionSources().checked();
     assertEquals(0, checked.filesReviewed());
     assertTrue(checked.dimensions().isEmpty());
     assertFalse(checked.verifierRan());
@@ -3518,56 +3645,371 @@ class VerdictBuilderTest {
   }
 
   @Test
-  void passesContextSourcesToSixArgSummaryGeneratorOnlyWhenEnabled() {
-    var enabledSummary = mock(PrSummaryGenerator.class);
-    when(enabledSummary.contextSourcesEnabled()).thenReturn(true);
-    when(enabledSummary.generate(
-            any(PrSummaryGenerator.SummaryStats.class), any(), any(), any(), any(), any(), any()))
-        .thenReturn("summary-with-footer");
-    var enabledBuilder =
+  void checkFailOnModesControlConclusionWithoutChangingReviewState() {
+    var medium =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("desc")
+            .build();
+    var low =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("high")
+            .file("a.java")
+            .line(2)
+            .title("Low")
+            .description("desc")
+            .build();
+    var highLowConf =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("a.java")
+            .line(3)
+            .title("Hedged")
+            .description("desc")
+            .build();
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+
+    var mediumResult =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .build(
+                contextWithLineCapOmissions(0),
+                ReviewResponse.builder().findings(List.of(medium)).build(),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, mediumResult.reviewState());
+    assertEquals("failure", mediumResult.checkRunConclusion());
+
+    var lowUnderMedium =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .build(
+                contextWithLineCapOmissions(0),
+                ReviewResponse.builder().findings(List.of(low)).build(),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, lowUnderMedium.reviewState());
+    assertEquals("neutral", lowUnderMedium.checkRunConclusion());
+
+    var hedgedHighUnderMedium =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .build(
+                contextWithLineCapOmissions(0),
+                ReviewResponse.builder().findings(List.of(highLowConf)).build(),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, hedgedHighUnderMedium.reviewState());
+    assertEquals("failure", hedgedHighUnderMedium.checkRunConclusion());
+
+    var lowUnderAny =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(
+                contextWithLineCapOmissions(0),
+                ReviewResponse.builder().findings(List.of(low)).build(),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, lowUnderAny.reviewState());
+    assertEquals("failure", lowUnderAny.checkRunConclusion());
+
+    var ciHeldUnderAny =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(contextWithLineCapOmissions(0), CLEAN_RESPONSE, CI_OFFENDING, plan);
+    assertTrue(ciHeldUnderAny.heldOnCiOnly());
+    assertEquals(ReviewState.COMMENT, ciHeldUnderAny.reviewState());
+    assertEquals("neutral", ciHeldUnderAny.checkRunConclusion());
+
+    assertEquals(CheckFailOn.ANY, lowUnderAny.checkFailOn());
+  }
+
+  @Test
+  void checkFailOnCountsCarriedOpenFindingsFromEarlierRoundsAndHonorsRepoOverride() {
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+    var earlierMedium = new Finding(RiskLevel.MEDIUM, "a.java", 1, "Old med", "desc", null, null);
+    var roundResult =
+        builderForFailOn(CheckFailOn.BLOCKING)
+            .build(contextWithRepoCheckFailOn(CheckFailOn.MEDIUM), CLEAN_RESPONSE, CI_CLEAR, plan);
+    // Direct buildResult test with openPreviousFindings under deployment CheckFailOn.MEDIUM:
+    var carriedResult =
+        builderForFailOn(CheckFailOn.MEDIUM)
+            .buildResult(
+                CLEAN_RESPONSE,
+                false,
+                new VerdictBuilder.DiffStats(1, 1, 0),
+                List.of(),
+                List.of(earlierMedium),
+                CI_CLEAR,
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still open")));
+    assertEquals(ReviewState.COMMENT, carriedResult.reviewState());
+    assertEquals("failure", carriedResult.checkRunConclusion());
+    assertEquals(ReviewState.APPROVE, roundResult.reviewState());
+    assertEquals("success", roundResult.checkRunConclusion());
+
+    var repoOverrideOnLow =
+        builderForFailOn(CheckFailOn.BLOCKING)
+            .build(
+                contextWithRepoCheckFailOn(CheckFailOn.ANY),
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("low")
+                                .confidence("high")
+                                .file("a.java")
+                                .line(2)
+                                .title("Low")
+                                .description("d")
+                                .build()))
+                    .build(),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, repoOverrideOnLow.reviewState());
+    assertEquals("failure", repoOverrideOnLow.checkRunConclusion());
+
+    var repoLoosensOnDefaultBranch =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(
+                contextWithRepoCheckFailOn(CheckFailOn.BLOCKING),
+                ReviewResponse.builder()
+                    .findings(
+                        List.of(
+                            ReviewResponse.Finding.builder()
+                                .risk("low")
+                                .confidence("high")
+                                .file("a.java")
+                                .line(2)
+                                .title("Low")
+                                .description("d")
+                                .build()))
+                    .build(),
+                CI_CLEAR,
+                plan);
+    assertEquals(ReviewState.COMMENT, repoLoosensOnDefaultBranch.reviewState());
+    assertEquals("neutral", repoLoosensOnDefaultBranch.checkRunConclusion());
+  }
+
+  @Test
+  void configConstructorParsesCheckFailOnAndFallsBackOnUnknown() {
+    var config = mock(ThrillhouseConfig.class);
+    var review = mock(ThrillhouseConfig.ReviewConfig.class);
+    when(config.review()).thenReturn(review);
+    when(review.ciGating()).thenReturn("strict");
+    when(review.blockingStrictness()).thenReturn("balanced");
+    when(review.checkFailOn()).thenReturn("medium");
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+    var med =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("d")
+            .build();
+
+    var mediumBuilder =
         new VerdictBuilder(
-            enabledSummary,
+            summaryGenerator,
             followUpAnalyzer,
             BotIdentity.from(List.of("thrillhousebot[bot]")),
-            CiGatingMode.WARN,
-            BlockingStrictness.BALANCED);
-    assertEquals(CiGatingMode.WARN, enabledBuilder.ciGatingMode());
-
-    var sources =
-        new ContextSourcesFooter.ContextSources(
-            true,
-            false,
-            10,
-            10,
-            "gpt-4o",
-            1,
-            List.of("#42"),
-            1,
-            CiGatingMode.WARN,
-            "https://bot.example/session/s1");
-    var result =
-        enabledBuilder.build(
+            config);
+    var res =
+        mediumBuilder.build(
             contextWithLineCapOmissions(0),
-            new ReviewResponse(List.of(), List.of(), null),
-            new CiStatusEvaluator.CiEvaluation(List.of(), false),
-            new DiffBudgetPlanner.BudgetPlan(
-                List.of(), List.of(), List.of(), false, null, null, null, null),
-            new VerdictBuilder.RoundSources(
-                "",
-                CiFailureCitations.NONE,
-                new VerdictBuilder.LinkedIssueContext("", BaseCodeCitations.NONE),
-                VerdictBuilder.CheckedInputs.EMPTY,
-                sources));
+            ReviewResponse.builder().findings(List.of(med)).build(),
+            CI_CLEAR,
+            plan);
+    assertEquals(ReviewState.COMMENT, res.reviewState());
+    assertEquals("failure", res.checkRunConclusion());
 
-    assertEquals("summary-with-footer", result.summaryMarkdown());
-    verify(enabledSummary)
-        .generate(
-            any(PrSummaryGenerator.SummaryStats.class),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            org.mockito.ArgumentMatchers.eq(sources));
+    when(review.checkFailOn()).thenReturn("bogus");
+    var fallbackBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            config);
+    var fallbackRes =
+        fallbackBuilder.build(
+            contextWithLineCapOmissions(0),
+            ReviewResponse.builder().findings(List.of(med)).build(),
+            CI_CLEAR,
+            plan);
+    assertEquals("neutral", fallbackRes.checkRunConclusion());
+  }
+
+  @Test
+  void nullCheckFailOnDefaultsToBlockingInTheResult() {
+    var nullBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            (CheckFailOn) null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+    var med =
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("a.java")
+            .line(1)
+            .title("Med")
+            .description("d")
+            .build();
+    var res =
+        nullBuilder.build(
+            contextWithRepoCheckFailOn(null),
+            ReviewResponse.builder().findings(List.of(med)).build(),
+            CI_CLEAR,
+            plan);
+    assertEquals("neutral", res.checkRunConclusion());
+    assertEquals(CheckFailOn.BLOCKING, res.checkFailOn());
+  }
+
+  @Test
+  void nullCheckRunSettingsDefaultToBlockingAndBalanced() {
+    var nullSettingsBuilder =
+        new VerdictBuilder(
+            summaryGenerator,
+            followUpAnalyzer,
+            BotIdentity.from(List.of("thrillhousebot[bot]")),
+            CiGatingMode.STRICT,
+            (ReviewResult.CheckRunSettings) null,
+            SecurityScan.disabled());
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+
+    var result =
+        nullSettingsBuilder.build(contextWithLineCapOmissions(0), CLEAN_RESPONSE, CI_CLEAR, plan);
+
+    assertEquals(CheckFailOn.BLOCKING, result.checkFailOn());
+    assertEquals(BlockingStrictness.BALANCED, result.checkRunSettings().blockingStrictness());
+  }
+
+  @Test
+  void aCheckFailOnConstructorWithoutAnExplicitCapLeavesEveryInlineFindingThreaded() {
+    var priorJson =
+        """
+        {"findings": [{"risk": "medium", "confidence": "low", "file": "src/Gone.java", "line": 10,
+          "title": "Unsafe regex", "description": "d"}]}
+        """;
+    var prior =
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("medium")
+                        .confidence("low")
+                        .file("src/Gone.java")
+                        .line(10)
+                        .title("Unsafe regex")
+                        .description("d")
+                        .build()))
+            .build();
+    var current =
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("high")
+                        .confidence("high")
+                        .file("src/Gone.java")
+                        .line(10)
+                        .title("Unsafe regex")
+                        .description("d")
+                        .build()))
+            .build();
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+
+    var result =
+        builderForFailOn(CheckFailOn.ANY)
+            .build(followUpContext("src/Gone.java", priorJson, prior), current, CI_CLEAR, plan);
+
+    assertEquals(1, result.findings().size());
+    assertEquals(ReviewState.REQUEST_CHANGES, result.reviewState());
+  }
+
+  private VerdictBuilder builderForFailOn(CheckFailOn checkFailOn) {
+    return new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        BotIdentity.from(List.of("thrillhousebot[bot]")),
+        checkFailOn);
+  }
+
+  private static ReviewContextLoader.ReviewContext contextWithRepoCheckFailOn(
+      CheckFailOn repoCheckFailOn) {
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .reviewableFiles(
+            List.of(
+                FileDiff.builder("a.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .build()))
+        .verifiedWriters(KnownWriters.ALL)
+        .repoSettings(
+            new RepoSettings(
+                List.of(),
+                List.of(),
+                "",
+                repoCheckFailOn == null ? null : repoCheckFailOn.name().toLowerCase(Locale.ROOT),
+                ".github/thrillhousebot.yml",
+                ""))
+        .build();
+  }
+
+  @Test
+  void delegatingConstructorsDefaultCheckFailOnToBlocking() {
+    var bot = BotIdentity.from(List.of("thrillhousebot[bot]"));
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), false).build();
+    var low =
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk("low")
+                        .confidence("high")
+                        .file("a.java")
+                        .line(1)
+                        .title("Low")
+                        .description("d")
+                        .build()))
+            .build();
+
+    var warnStrict =
+        new VerdictBuilder(
+            summaryGenerator, followUpAnalyzer, bot, CiGatingMode.WARN, BlockingStrictness.STRICT);
+    new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        bot,
+        CiGatingMode.WARN,
+        BlockingStrictness.STRICT,
+        SecurityScan.disabled());
+    new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        bot,
+        CiGatingMode.WARN,
+        BlockingStrictness.STRICT,
+        SecurityScan.disabled(),
+        () -> 3);
+    new VerdictBuilder(
+        summaryGenerator,
+        followUpAnalyzer,
+        bot,
+        CiGatingMode.WARN,
+        new ReviewResult.CheckRunSettings(CheckFailOn.ANY, BlockingStrictness.STRICT),
+        SecurityScan.disabled());
+
+    var res = warnStrict.build(contextWithLineCapOmissions(0), low, CI_CLEAR, plan);
+    assertEquals("neutral", res.checkRunConclusion());
   }
 }

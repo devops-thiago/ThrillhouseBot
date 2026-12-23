@@ -172,33 +172,19 @@ class PostedFencesTest {
             + "\n"
             + PrSummaryGenerator.SUMMARY_HEADING;
     var aiSummary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds retries.",
-            List.of("The description says retries are capped, but the loop has no limit."),
-            List.of(),
-            List.of(),
-            diagram);
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds retries.")
+            .descriptionGaps(
+                List.of("The description says retries are capped, but the loop has no limit."))
+            .walkthroughDiagram(diagram)
+            .build();
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-            0,
-            false);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+            .build();
 
     var summary = new PrSummaryGenerator(true).generate(1, 5, 0, List.of(), aiSummary, held);
 

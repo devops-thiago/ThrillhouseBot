@@ -446,6 +446,18 @@ public final class GitHubApiError {
   }
 
   /**
+   * Whether GitHub named the wait itself, with a {@code Retry-After} or with an {@code
+   * x-ratelimit-reset} instant of a window that is spent ({@code x-ratelimit-remaining: 0}). A
+   * secondary-limit refusal carries the primary window's headers too, with calls to spare, so its
+   * reset says nothing about when the refusal lifts. Without a named wait the caller has to choose
+   * its own backoff, and {@link GitHubTokenRefresh} does (#25).
+   */
+  public boolean namesWhenToRetry() {
+    return retryAfterSeconds().isPresent()
+        || ("0".equals(rateLimitRemaining) && rateLimitResetInstant().isPresent());
+  }
+
+  /**
    * Whether GitHub refused the call for want of permission: a 403 that {@link #isThrottled()} does
    * not read as a primary or secondary rate limit. The same refusal would meet a second call of the
    * same kind, which is not true of a throttle or of a 404 or 422 about one resource.
@@ -748,5 +760,20 @@ public final class GitHubApiError {
       return text;
     }
     return text.substring(0, Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit);
+  }
+
+  /**
+   * Whether GitHub, or the proxy in front of it, failed the call in a way the same call may get
+   * past a moment later (#1799): a 502, 503 or 504, which is a gateway saying no upstream answered,
+   * or a 500 that carries no body at all. A 500 with a body is GitHub's own answer about this
+   * request, and the same request is likely to draw it again, so it is left alone. None of these
+   * says the call did not run, so only a call that is safe to run twice may be repeated on one; see
+   * {@link GitHubIdempotentRetry}.
+   */
+  public boolean isTransientServerError() {
+    return status == 502
+        || status == 503
+        || status == 504
+        || (status == 500 && body.logged().isEmpty());
   }
 }

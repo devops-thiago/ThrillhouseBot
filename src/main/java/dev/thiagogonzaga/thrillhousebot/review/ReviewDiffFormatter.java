@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
@@ -316,21 +317,57 @@ public class ReviewDiffFormatter {
   }
 
   /**
-   * Filters {@code candidates} — globs that matched nothing in the pull request — against the full
-   * repository tree (#1580). Returns an empty list when the repository tree is absent or truncated,
-   * so working globs are never falsely reported as dead when the repository could not be inspected
-   * in full. An uncompilable glob still matches nothing and stays reported when a complete listing
-   * is available.
+   * {@link #unmatchedInRepository(List, Supplier)} over a listing already read, or {@link
+   * Optional#empty()} when it could not be.
    */
   static List<String> unmatchedInRepository(
       List<String> candidates, Optional<CitedLocationResolver.RepositoryPaths> repository) {
-    if (candidates == null
-        || candidates.isEmpty()
-        || repository.isEmpty()
-        || repository.get().truncated()) {
+    return unmatchedInRepository(candidates, () -> repository);
+  }
+
+  /**
+   * The globs of {@code candidates} (globs that matched nothing in the pull request) that match no
+   * file in the repository, in declaration order (#1580). A glob that does not compile matches
+   * nothing in any tree, so it is always kept and needs no listing (#1660). The others are checked
+   * against the repository tree, which is read from {@code repository} only when one of them is
+   * left; when the tree is absent or truncated they are all left out, so a working glob is never
+   * reported as dead because the repository could not be inspected in full.
+   */
+  static List<String> unmatchedInRepository(
+      List<String> candidates,
+      Supplier<Optional<CitedLocationResolver.RepositoryPaths>> repository) {
+    if (candidates == null || candidates.isEmpty()) {
       return List.of();
     }
-    return filterUnmatched(candidates, repository.get().paths());
+    var leftovers =
+        candidates.stream()
+            .filter(raw -> raw != null && !raw.isBlank())
+            .map(raw -> new Leftover(raw.trim(), IgnoreGlobs.compile(List.of(raw))))
+            .toList();
+    var tree =
+        leftovers.stream().allMatch(Leftover::uncompilable)
+            ? Optional.<Set<String>>empty()
+            : repository
+                .get()
+                .filter(listing -> !listing.truncated())
+                .map(CitedLocationResolver.RepositoryPaths::paths);
+    return leftovers.stream()
+        .filter(
+            leftover -> leftover.uncompilable() || tree.filter(leftover::matchesNone).isPresent())
+        .map(Leftover::glob)
+        .toList();
+  }
+
+  /** One leftover declared glob, compiled on its own so a hit can be attributed to it. */
+  private record Leftover(String glob, IgnoreGlobs compiled) {
+    /** Whether the glob compiled to nothing, so that it matches no path of any tree. */
+    boolean uncompilable() {
+      return compiled.matchers().isEmpty();
+    }
+
+    boolean matchesNone(Set<String> paths) {
+      return paths.stream().noneMatch(compiled::matches);
+    }
   }
 
   private static List<String> filterUnmatched(List<String> declared, Collection<String> filenames) {

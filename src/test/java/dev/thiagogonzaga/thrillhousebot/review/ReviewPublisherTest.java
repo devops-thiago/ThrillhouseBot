@@ -17,6 +17,8 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -39,10 +41,13 @@ import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.webhook.TriggerDetector;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
@@ -52,6 +57,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -91,7 +97,9 @@ class ReviewPublisherTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   @BeforeEach
   void stubReviewConfig() {
@@ -113,8 +121,10 @@ class ReviewPublisherTest {
   }
 
   private static ReviewResult followUpResult(List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, "summary", statuses, List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .build();
   }
 
   private static final ReviewResult RESOLVED_FOLLOW_UP =
@@ -164,19 +174,9 @@ class ReviewPublisherTest {
     var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
     var summary = PrSummaryGenerator.SUMMARY_HEADING + "\n\n- `" + LONG_RUN_PATH + ":3`\n";
     var round =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(summary)
+            .build();
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, round, true));
     var created = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
@@ -315,21 +315,14 @@ class ReviewPublisherTest {
             mock(PrLabeler.class),
             configWithGithubOnly(),
             BotIdentity.of("thrillhousebot"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING)
+            .build();
 
     assertTrue(
         partial
@@ -350,25 +343,180 @@ class ReviewPublisherTest {
     return config;
   }
 
+  /** The failure notice the publisher posts on pull request {@code o/r#1}, as GitHub gets it. */
+  private String postedFailureNotice(ReviewPublisher failing) {
+    return postedFailureNotice(failing, 0);
+  }
+
+  private String postedFailureNotice(ReviewPublisher failing, int threadsLeft) {
+    failing.postFailureNotice("auth", "o", "r", 1, threadsLeft);
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    return body.getValue().body();
+  }
+
+  private ReviewPublisher publisherFor(BotIdentity identity) {
+    return new ReviewPublisher(
+        reviewClient,
+        commentClient,
+        reviewThreadService,
+        mock(SuggestionFormatter.class),
+        mock(FollowUpAnalyzer.class),
+        mock(PrLabeler.class),
+        config,
+        identity,
+        new PendingReviewGuard(),
+        new StrandedThreads(reviewClient, identity, new WithdrawalTiming()));
+  }
+
+  @Test
+  void theFailureNoticeAsksForTheReviewWithTheDefaultMention() {
+    assertEquals(
+        OutdatedOutputHider.reviewFailedOpening(BrandChrome.proseName(BotIdentity.from(null)))
+            + "\n\nThe review service encountered an error. Please reply with `/review` or"
+            + " `@thrillhousebot review` to retry.",
+        postedFailureNotice(publisherFor(BotIdentity.from(null))));
+  }
+
+  /** #1767: a failed round's lone inline comments are named, since no later round tracks them. */
+  @Test
+  void theFailureNoticeSaysAnInlineCommentTheRoundPostedMayRemain() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.from(null)), 1);
+
+    assertTrue(
+        body.endsWith(
+            """
+
+
+            An inline comment this attempt posted may still be on the pull request. Later \
+            reviews do not track it, so resolve it by hand once it is dealt with."""),
+        body);
+  }
+
+  @Test
+  void theFailureNoticeCountsTheInlineCommentsTheRoundPostedThatMayRemain() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.from(null)), 3);
+
+    assertTrue(
+        body.endsWith(
+            """
+
+
+            3 inline comments this attempt posted may still be on the pull request. Later \
+            reviews do not track them, so resolve them by hand once they are dealt with."""),
+        body);
+  }
+
+  /**
+   * The notice spelt the mention out as {@code @Thrillhousebot}, which only the default logins
+   * answer: on an App with its own slug the retry it advised did nothing.
+   */
+  @Test
+  void theFailureNoticeAsksForTheReviewWithTheMentionTheBotAnswersTo() {
+    when(githubConfig.botLogins()).thenReturn(List.of("acme-reviewer[bot]"));
+    var body = postedFailureNotice(publisherFor(BotIdentity.from(githubConfig.botLogins())));
+
+    var advised = Pattern.compile("`(@[^`]+)`").matcher(body);
+    assertTrue(advised.find(), body);
+    assertEquals("@acme-reviewer review", advised.group(1));
+    assertTrue(new TriggerDetector(config).isReviewTrigger(advised.group(1)));
+    assertFalse(body.toLowerCase(Locale.ROOT).contains("@thrillhouse"), body);
+  }
+
+  /**
+   * The operator sets the logins and nothing checks them for a backtick, which would close the
+   * notice's code span early. The mention is written as /help writes it, its backticks taken out.
+   */
+  @Test
+  void theFailureNoticeKeepsTheMentionInOneCodeSpan() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.of("acme`x|y[bot]")));
+
+    assertTrue(body.endsWith(" Please reply with `/review` or `@acmex|y review` to retry."), body);
+    assertEquals(4, body.chars().filter(c -> c == '`').count(), body);
+  }
+
+  /** A custom App names itself in the opening of its failure notice. */
+  @Test
+  void theFailureNoticeOpensWithTheConfiguredName() {
+    var body = postedFailureNotice(publisherFor(BotIdentity.of("acme-reviewer[bot]")));
+
+    assertTrue(body.startsWith("⚠️ **Acme-reviewer review could not be completed.**\n\n"), body);
+  }
+
+  /**
+   * A custom App states a CI hold under its own name, as markdown writes it, behind the marker by
+   * which a later round knows the body for its own.
+   */
+  @ParameterizedTest
+  @CsvSource({"acme-reviewer[bot], Acme-reviewer", "acme_[bot], Acme\\_"})
+  void aCustomLoginHoldsItsApprovalOnCiUnderItsOwnName(String login, String name) {
+    publisherFor(BotIdentity.of(login))
+        .postReview(
+            ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+                .auth("auth")
+                .commitSha("sha2")
+                .result(heldOnCi())
+                .lineResolver(new DiffLineResolver(Map.of()))
+                .build());
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    var body = posted.getValue().body();
+    assertTrue(
+        body.contains(
+            ReadBackMarkers.STATUS
+                + "\n"
+                + name
+                + " found no issues in this PR, but some checks are still pending or failed:\n"),
+        body);
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  /** A custom App names itself in the note above a review body GitHub refused. */
+  @Test
+  void aCustomLoginNamesItselfAboveARefusedReview() {
+    when(reviewClient.createReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
+        .thenThrow(new WebApplicationException(422));
+
+    publisherFor(BotIdentity.of("acme-reviewer[bot]"))
+        .postReview(
+            ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+                .auth("auth")
+                .commitSha("sha2")
+                .result(withFinding(ReviewState.COMMENT))
+                .lineResolver(new DiffLineResolver(Map.of()))
+                .build());
+
+    var posted = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    assertTrue(
+        posted
+            .getValue()
+            .body()
+            .startsWith(
+                """
+                <!-- thrillhousebot:refused-review v=1 -->
+                ⚠️ GitHub refused the review post, so Acme-reviewer is posting the review as a \
+                regular comment instead.
+
+                """),
+        posted.getValue().body());
+  }
+
   @Test
   void agentNextStepsAddsHeadMarkerSectionAndProseWhenEnabled() {
     when(agentNextStepsConfig.enabled()).thenReturn(true);
     var head = "abcdef1234567890abcdef1234567890abcdef12";
     var summary = PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.";
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -398,34 +546,17 @@ class ReviewPublisherTest {
 
   private String publishedSummaryOf(Finding finding, DiffLineResolver lineResolver) {
     var counts =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .build();
     var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
             "auth",
@@ -469,19 +600,10 @@ class ReviewPublisherTest {
     when(reviewConfig.maxReviewComments()).thenReturn(0);
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var counts =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .build();
     var generator =
         new PrSummaryGenerator(
             false,
@@ -490,19 +612,11 @@ class ReviewPublisherTest {
             new BrandChrome(branded, branded));
     var summary = generator.generate(1, 5, 0, List.of(), null, counts);
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -536,19 +650,11 @@ class ReviewPublisherTest {
     when(reviewConfig.maxReviewComments()).thenReturn(0);
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.")
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -578,35 +684,18 @@ class ReviewPublisherTest {
     when(reviewConfig.maxReviewComments()).thenReturn(0);
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var counts =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .build();
     var trimmed =
         new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts).stripTrailing();
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            trimmed,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(trimmed)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -643,19 +732,11 @@ class ReviewPublisherTest {
     var capped = new Finding(RiskLevel.HIGH, "src/B.java", 9, "Unchecked cast", "d", null, null);
     var fenced = "```text\n" + ReadBackMarkers.FOOTER + "\n```\n";
     var round =
-        new ReviewResult(
-            List.of(capped),
-            0,
-            1,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nThe diagram:\n\n" + fenced,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(capped), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nThe diagram:\n\n" + fenced)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -701,34 +782,17 @@ class ReviewPublisherTest {
     var doubtful =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var counts =
-        new ReviewResult(
-            List.of(doubtful),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubtful), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .build();
     var summary = new PrSummaryGenerator(false).generate(1, 5, 0, List.of(), null, counts);
     var round =
-        new ReviewResult(
-            List.of(doubtful),
-            0,
-            0,
-            0,
-            1,
-            null,
-            ReviewState.COMMENT,
-            true,
-            summary,
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubtful), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .firstReview(true)
+            .summaryMarkdown(summary)
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -761,34 +825,24 @@ class ReviewPublisherTest {
   void agentNextStepsOnTheReviewRequestPathNamesTheHeadAndKeepsCommandHintsVerbatim() {
     when(agentNextStepsConfig.enabled()).thenReturn(true);
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "o",
-            "r",
-            1,
-            "abcdef1234567890abcdef1234567890abcdef12",
-            "t",
-            "",
-            "base",
-            "main",
-            9L,
-            TestScopes.REPOSITORY_ID,
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("abcdef1234567890abcdef1234567890abcdef12")
+            .prTitle("t")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(9L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
     var doubleCheck =
         new Finding(RiskLevel.LOW, Confidence.LOW, "src/B.java", 9, "Check me", "d", null, null);
     var result =
-        new ReviewResult(
-            List.of(doubleCheck),
-            0,
-            0,
-            0,
-            1,
-            RiskLevel.LOW,
-            ReviewState.COMMENT,
-            true,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(doubleCheck), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .lowCount(1)
+            .highestRisk(RiskLevel.LOW)
+            .firstReview(true)
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nOverview sentence.")
+            .build();
 
     publisher.publishSummary("auth", req, result, null, List.of(), InlineComments.NONE);
 
@@ -826,19 +880,9 @@ class ReviewPublisherTest {
         .thenReturn(comments);
 
     var followUp =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.")
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -881,19 +925,9 @@ class ReviewPublisherTest {
         .thenReturn(List.of(IssueComments.of(99L, priorSummary, BOT)));
 
     var followUp =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(PrSummaryGenerator.SUMMARY_HEADING + "\n\nAfter.")
+            .build();
 
     publisher.publishSummary(
         new ReviewPublisher.SummaryRequest(
@@ -922,19 +956,12 @@ class ReviewPublisherTest {
     var open =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 12, "NPE", "d", null, null);
     var result =
-        new ReviewResult(
-            List.of(open),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(open), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
 
     assertTrue(
         publisher
@@ -965,19 +992,10 @@ class ReviewPublisherTest {
   @Test
   void firstRoundPostsTheSummaryWithTheMarkerOnItsFirstLine() {
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
 
     assertTrue(
         publisher
@@ -1073,6 +1091,148 @@ class ReviewPublisherTest {
     assertEquals(posted("summary"), body.getValue().body());
   }
 
+  /**
+   * #1799: a 5xx or a timeout does not say the edit failed to land, and a throttle or a refused
+   * payload refused the edit, not the comment, which is still on the pull request and still the
+   * bot's to edit. Posting the summary again would leave two summaries.
+   */
+  @ParameterizedTest
+  @MethodSource("editFailuresThatLeaveTheComment")
+  void anEditThatFailsWhileTheCommentStaysEditablePostsNoSecondSummary(RuntimeException failure) {
+    existingComments(IssueComments.of(5L, posted("round one"), BOT));
+    when(commentClient.updateComment(
+            anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
+        .thenThrow(failure);
+
+    var summary = SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false);
+
+    var thrown = assertThrows(RuntimeException.class, () -> publisher.publishSummary(summary));
+
+    assertSame(failure, thrown);
+    verify(commentClient, never())
+        .createComment(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
+  }
+
+  static Stream<RuntimeException> editFailuresThatLeaveTheComment() {
+    return Stream.of(
+        // A throttle the retry gave up on, or one a spent budget did not repeat: the comment is
+        // still there, so a new one would be a second summary.
+        new WebApplicationException(
+            Response.status(429).entity("{\"message\":\"API rate limit exceeded\"}").build()),
+        new WebApplicationException(
+            Response.status(403)
+                .header("Retry-After", "60")
+                .entity("{\"message\":\"You have exceeded a secondary rate limit.\"}")
+                .build()),
+        new WebApplicationException(422),
+        new WebApplicationException(Response.status(500).build()),
+        new WebApplicationException(
+            Response.status(500).entity("{\"message\":\"Server Error\"}").build()),
+        new WebApplicationException(502),
+        new WebApplicationException(503),
+        new WebApplicationException(504),
+        new ProcessingException("timed out"));
+  }
+
+  /**
+   * A comment the bot can no longer edit gets the summary posted fresh: one that is gone (404,
+   * 410), or one GitHub refuses the bot for want of permission, such as a summary another of its
+   * configured logins posted (a 403 that is not a rate limit). Otherwise every later round would
+   * find the same comment and fail on it.
+   */
+  @ParameterizedTest
+  @MethodSource("editFailuresThatLeaveNoEditableComment")
+  void anEditOfACommentTheBotCannotEditFallsBackToANewSummary(RuntimeException failure) {
+    existingComments(IssueComments.of(5L, posted("round one"), BOT));
+    when(commentClient.updateComment(
+            anyString(), anyString(), anyString(), anyString(), anyLong(), any()))
+        .thenThrow(failure);
+
+    publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, RESOLVED_FOLLOW_UP, false));
+
+    verify(commentClient).createComment(anyString(), anyString(), eq("o"), eq("r"), eq(1), any());
+  }
+
+  static Stream<RuntimeException> editFailuresThatLeaveNoEditableComment() {
+    return Stream.of(
+        new WebApplicationException(404),
+        new WebApplicationException(410),
+        new WebApplicationException(
+            Response.status(403)
+                .entity("{\"message\":\"Resource not accessible by integration\"}")
+                .build()));
+  }
+
+  /**
+   * #1799: the round whose summary write failed says so in its review, whichever body it posts,
+   * since the summary comment on the pull request still describes another head.
+   */
+  @Test
+  void aReviewWhoseSummaryWasNotUpdatedSaysSo() {
+    var approve =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE)).build();
+    var comment =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
+
+    for (var round : List.of(approve, comment)) {
+      publisher.postReview(
+          ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+              .auth("auth")
+              .commitSha("sha")
+              .result(round)
+              .lineResolver(new DiffLineResolver(Map.of(), Set.of()))
+              .summaryNotUpdated(true)
+              .build());
+    }
+
+    var bodies = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient, times(2))
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), bodies.capture());
+    for (var review : bodies.getAllValues()) {
+      // A failed read, a failed write and a failure inside the bot all leave the summary as it was,
+      // so the sentence claims none of them.
+      assertTrue(
+          review
+              .body()
+              .contains(
+                  "> ⚠️ **The summary comment could not be updated for this head.** Its counts and"
+                      + " lists may be missing or out of date."),
+          review.body());
+    }
+  }
+
+  /** The notice is one line, and ends a paragraph like the other notices it is joined with. */
+  @Test
+  void theSummaryNoticeIsOneLineEndingItsParagraph() {
+    String notice = ReviewPublisher.SUMMARY_NOT_UPDATED_NOTICE;
+    String line = notice.substring(0, notice.length() - 2);
+    assertTrue(notice.endsWith("\n\n"), notice);
+    assertFalse(line.contains("\n"), notice);
+    assertTrue(line.startsWith("> ⚠️ **"), notice);
+    assertTrue(line.endsWith("may be missing or out of date."), notice);
+  }
+
+  @Test
+  void aReviewWhoseSummaryWasWrittenSaysNothingAboutIt() {
+    publisher.postReview(
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(
+                ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                    .build())
+            .lineResolver(new DiffLineResolver(Map.of(), Set.of()))
+            .build());
+
+    var body = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), body.capture());
+    assertFalse(body.getValue().body().contains("summary comment could not be updated"));
+  }
+
   @Test
   void followUpThatRendersTheSameSummarySpendsNoWrite() {
     existingComments(IssueComments.of(5L, posted("summary"), BOT));
@@ -1094,19 +1254,12 @@ class ReviewPublisherTest {
     var finding =
         new Finding(RiskLevel.HIGH, Confidence.HIGH, "src/A.java", 12, "NPE", "d", null, null);
     var firstReview =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            1,
-            0,
-            0,
-            RiskLevel.HIGH,
-            ReviewState.REQUEST_CHANGES,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .highCount(1)
+            .highestRisk(RiskLevel.HIGH)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .build();
 
     publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, firstReview, false));
     var open =
@@ -1133,8 +1286,9 @@ class ReviewPublisherTest {
   @Test
   void followUpWithNoSummaryToPostTouchesNothing() {
     var blank =
-        new ReviewResult(
-            List.of(), 0, 0, 0, 0, null, ReviewState.APPROVE, false, " ", List.of(), List.of(), 0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown(" ")
+            .build();
 
     assertFalse(
         publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, blank, false)).standsIn());
@@ -1199,19 +1353,12 @@ class ReviewPublisherTest {
   void firstReviewDoesNotGainAFollowUpDeltaEvenWhenSummaryFailed() {
     followUpSummaryEnabled(true);
     var firstReview =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            true,
-            "summary",
-            List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .previousStatuses(
+                List.of(new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed")))
+            .build();
     assertEquals(
         "",
         publisher.followUpDeltaSection(
@@ -1232,8 +1379,13 @@ class ReviewPublisherTest {
    * its own, and closed this round by an {@code @thrillhousebot resolved} directive.
    */
   private static final ReviewResponse.Finding THREADLESS_PREVIOUS =
-      new ReviewResponse.Finding(
-          "high", "src/main/java/A.java", 42, "Unbounded retry", "d", null, null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .file("src/main/java/A.java")
+          .line(42)
+          .title("Unbounded retry")
+          .description("d")
+          .build();
 
   @Test
   void clearedThreadlessFindingIsNamedOnTheReviewBodyADefaultInstallPosts() {
@@ -1245,18 +1397,24 @@ class ReviewPublisherTest {
     // behind no flag and posts on this round regardless, so it carries the names.
     followUpSummaryEnabled(false);
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "o", "r", 1, "sha", "t", "", "base", "main", 9L, TestScopes.REPOSITORY_ID, false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("sha")
+            .prTitle("t")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(9L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
     // A thread exists on the PR, just not for this finding — so the reply surface is skipped for
     // being unmatched, not for the PR having no inline comments at all.
     var otherThread =
         List.of(
-            new GitHubReviewClient.PullRequestComment(
-                5L,
-                null,
-                "src/main/java/B.java",
-                "unrelated",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot")));
+            GitHubReviewClient.PullRequestComment.builder(5L)
+                .path("src/main/java/B.java")
+                .body("unrelated")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+                .build());
 
     var delta =
         publisher.followUpDeltaSection(
@@ -1267,20 +1425,19 @@ class ReviewPublisherTest {
     publisher.resolveAddressedThreads(
         "auth",
         req,
-        List.of(THREADLESS_PREVIOUS),
-        otherThread,
-        RESOLVED_FOLLOW_UP.previousStatuses());
+        new AddressedThreads.Closes(
+            List.of(THREADLESS_PREVIOUS),
+            new InlineComments(otherThread, true),
+            RESOLVED_FOLLOW_UP.previousStatuses(),
+            List.of()));
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            RESOLVED_FOLLOW_UP,
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(THREADLESS_PREVIOUS)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(RESOLVED_FOLLOW_UP)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .previousFindings(List.of(THREADLESS_PREVIOUS))
+            .build());
 
     // Neither of #714's surfaces reaches this maintainer: no delta comment, no thread reply.
     assertTrue(delta.isEmpty());
@@ -1303,23 +1460,31 @@ class ReviewPublisherTest {
     when(config.github()).thenReturn(githubConfig);
     when(githubConfig.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
     var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
-    var prior = new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha1", bot);
+    var prior =
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body("")
+            .state("APPROVED")
+            .commitId("sha1")
+            .user(bot)
+            .build();
     when(reviewClient.createReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
-        .thenReturn(new GitHubReviewClient.ReviewResponse(2L, "", "APPROVE", "sha1", bot));
+        .thenReturn(
+            GitHubReviewClient.ReviewResponse.builder(2L)
+                .body("")
+                .state("APPROVE")
+                .commitId("sha1")
+                .user(bot)
+                .build());
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha1",
-            SUPERSEDED_RESULT,
-            new DiffLineResolver(Map.of()),
-            true,
-            List.of(),
-            "",
-            List.of(prior)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha1")
+            .result(SUPERSEDED_RESULT)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .summaryPosted(true)
+            .priorReviews(List.of(prior))
+            .build());
 
     verify(reviewClient)
         .createReview(anyString(), anyString(), anyString(), anyString(), eq(1), any());
@@ -1331,34 +1496,26 @@ class ReviewPublisherTest {
     when(config.github()).thenReturn(githubConfig);
     when(githubConfig.writeRetryBudget()).thenReturn(Duration.ofMinutes(5));
     var bot = new GitHubReviewClient.ReviewResponse.User("thrillhousebot");
-    var prior = new GitHubReviewClient.ReviewResponse(1L, "", "APPROVED", "sha1", bot);
+    var prior =
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body("")
+            .state("APPROVED")
+            .commitId("sha1")
+            .user(bot)
+            .build();
     var clean =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown("summary")
+            .build();
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha1",
-            clean,
-            new DiffLineResolver(Map.of()),
-            true,
-            List.of(),
-            "",
-            List.of(prior)));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha1")
+            .result(clean)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .summaryPosted(true)
+            .priorReviews(List.of(prior))
+            .build());
 
     verify(reviewClient, never())
         .createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any());
@@ -1370,64 +1527,42 @@ class ReviewPublisherTest {
 
   private static GitHubReviewClient.ReviewResponse review(
       long id, String state, String commitSha, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id,
-        "",
-        state,
-        commitSha,
-        login == null ? null : new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state(state)
+        .commitId(commitSha)
+        .user(login == null ? null : new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** A follow-up with no new findings whose approval pending CI holds back. */
   private static ReviewResult heldOnCi() {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        List.of(),
-        List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-        0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .summaryMarkdown("summary")
+        .offendingCiChecks(List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+        .build();
   }
 
   private static ReviewResult withFinding(ReviewState state) {
     var finding =
         new Finding(RiskLevel.HIGH, "src/A.java", 3, "Missing null check", "desc", null, null);
-    return new ReviewResult(
-        List.of(finding),
-        0,
-        1,
-        0,
-        0,
-        RiskLevel.HIGH,
-        state,
-        false,
-        "summary",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(state))
+        .highCount(1)
+        .highestRisk(RiskLevel.HIGH)
+        .summaryMarkdown("summary")
+        .build();
   }
 
   private void post(
       String headSha, ReviewResult result, List<GitHubReviewClient.ReviewResponse> priorReviews) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            headSha,
-            result,
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            "",
-            priorReviews));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha(headSha)
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .priorReviews(priorReviews)
+            .build());
   }
 
   private void verifyDismissed(long reviewId, String headSha) {
@@ -1439,7 +1574,7 @@ class ReviewPublisherTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), headSha));
   }
 
   private void verifyNothingDismissed() {
@@ -1469,7 +1604,7 @@ class ReviewPublisherTest {
             "r",
             1,
             1L,
-            ApprovalWithdrawals.approvalWithdrawnMessage("sha2"));
+            ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
     order
         .verify(reviewClient)
         .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), any());
@@ -1529,19 +1664,9 @@ class ReviewPublisherTest {
   @Test
   void roundThatApprovesAgainKeepsTheEarlierApproval() {
     var approving =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .summaryMarkdown("summary")
+            .build();
 
     post("sha2", approving, List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN)));
 
@@ -1624,33 +1749,22 @@ class ReviewPublisherTest {
   void firstRoundHeldOnCiThatPostsNoReviewStillDismissesTheEarlierApproval() {
     // The summary comment stands in for this round's review, so nothing else would withdraw it.
     var firstRoundHeldOnCi =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+            .build();
 
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha2",
-            firstRoundHeldOnCi,
-            new DiffLineResolver(Map.of()),
-            true,
-            List.of(),
-            "",
-            List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN))));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha2")
+            .result(firstRoundHeldOnCi)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .summaryPosted(true)
+            .priorReviews(List.of(review(1L, "APPROVED", "sha1", BOT_LOGIN)))
+            .build());
 
     verifyDismissed(1L, "sha2");
     verify(reviewClient, never())
@@ -1767,7 +1881,42 @@ class ReviewPublisherTest {
     assertEquals(
         "ThrillhouseBot withdrew this approval: its review round for sha2 did not approve the"
             + " pull request.",
-        ApprovalWithdrawals.approvalWithdrawnMessage("sha2"));
+        ApprovalWithdrawals.approvalWithdrawnMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
+  }
+
+  /** A custom App withdraws its approvals under its own name, on a round and on a push. */
+  @Test
+  void aCustomLoginWithdrawsItsApprovalsUnderItsOwnName() {
+    var acme = publisherFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    acme.postReview(
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha2")
+            .result(heldOnCi())
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .priorReviews(List.of(review(1L, "APPROVED", "sha1", "acme-reviewer[bot]")))
+            .build());
+    acme.withdrawApprovalsAfterPush(
+        "auth", "o", "r", 1, "sha3", List.of(review(2L, "APPROVED", "sha2", "acme-reviewer[bot]")));
+
+    var messages = ArgumentCaptor.forClass(String.class);
+    verify(reviewClient, times(2))
+        .dismissReview(
+            anyString(),
+            anyString(),
+            anyString(),
+            anyString(),
+            anyInt(),
+            anyLong(),
+            messages.capture());
+    assertEquals(
+        List.of(
+            "Acme-reviewer withdrew this approval: its review round for sha2 did not approve the"
+                + " pull request.",
+            "Acme-reviewer withdrew this approval: commits were pushed after it, and sha3 has not"
+                + " been reviewed yet."),
+        messages.getAllValues());
   }
 
   @Test
@@ -1775,7 +1924,7 @@ class ReviewPublisherTest {
     assertEquals(
         "ThrillhouseBot withdrew this approval: commits were pushed after it, and sha2 has not"
             + " been reviewed yet.",
-        ApprovalWithdrawals.approvalWithdrawnOnPushMessage("sha2"));
+        ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT_LOGIN), "sha2"));
   }
 
   private void verifyDismissedOnPush(long reviewId, String headSha) {
@@ -1787,7 +1936,7 @@ class ReviewPublisherTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT_LOGIN), headSha));
   }
 
   @Test
@@ -1908,53 +2057,33 @@ class ReviewPublisherTest {
     // last bot review body for its previous-findings context must not hand them to the model as
     // issues "flagged in the previous review" and re-open every one of them (#455).
     var body =
-        ClosedFindingNames.reviewBodySection(RESOLVED_FOLLOW_UP, List.of(THREADLESS_PREVIOUS));
+        ClosedFindingNames.reviewBodySection(
+            RESOLVED_FOLLOW_UP, List.of(THREADLESS_PREVIOUS), BotIdentity.of(BOT_LOGIN));
 
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
   }
 
   /** A follow-up that raised nothing and is held because no stored earlier round could be read. */
   private static ReviewResult heldOnUnreadableRounds() {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        List.of(),
-        List.of(),
-        0,
-        false,
-        true,
-        null,
-        0,
-        List.of(),
-        true);
+    return ReviewResult.builder(
+            List.of(),
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+        .summaryMarkdown("summary")
+        .build();
   }
 
   /** A failed check is said to have failed, and a pending one to be pending. */
   @Test
   void theReviewBodySaysACheckFailedOrIsPending() {
     var held =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            true,
-            "",
-            List.of(),
-            List.of(
-                new ReviewResult.CiCheck("test", "check-run", "failing", "failure"),
-                new ReviewResult.CiCheck("lint", "check-run", "pending", null)),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(
+                    new ReviewResult.CiCheck("test", "check-run", "failing", "failure"),
+                    new ReviewResult.CiCheck("lint", "check-run", "pending", null)))
+            .build();
 
     post("sha2", held, List.of());
 
@@ -1981,5 +2110,35 @@ class ReviewPublisherTest {
         ReadBackMarkers.markedAsStatus(ReviewResult.PRIOR_ROUNDS_UNREADABLE_NOTICE.strip()), body);
     // The bot's own sentence about its verdict is never offered back to the model as a finding.
     assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  /** A hold that only a push ends says so, and sends no one to a thread that is not there. */
+  @Test
+  void aRoundHeldUntilAPushSaysSoInTheReviewBody() {
+    var held =
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(null, true, ReviewResult.CheckRunSettings.DEFAULT, true))
+            .summaryMarkdown("summary")
+            .build();
+
+    post("sha2", held.toBuilder().verdict(commented(held)).build(), List.of());
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(anyString(), anyString(), eq("o"), eq("r"), eq(1), posted.capture());
+    var body = posted.getValue().body();
+    assertTrue(body.contains("until a new commit is pushed"), body);
+    assertFalse(body.contains("for this round"), body);
+    assertFalse(body.contains("thread"), body);
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
+  /** {@code round}'s verdict as a comment; the one worked out from its risk keeps the hold. */
+  private static ReviewResult.Verdict commented(ReviewResult round) {
+    var verdict = round.verdict();
+    assertTrue(verdict.heldUntilPush());
+    return new ReviewResult.Verdict(
+        ReviewState.COMMENT, true, verdict.checkRunSettings(), verdict.heldUntilPush());
   }
 }

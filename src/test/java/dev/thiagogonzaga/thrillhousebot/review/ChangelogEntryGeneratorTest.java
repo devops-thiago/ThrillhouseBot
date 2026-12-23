@@ -47,6 +47,10 @@ import org.mockito.MockitoAnnotations;
 
 class ChangelogEntryGeneratorTest {
 
+  /** The default logins' name, as the generator writes it. */
+  private static final String BOT_NAME =
+      BrandChrome.proseName(BotIdentity.of("thrillhousebot[bot]"));
+
   private static final String AUTH = "token gh-abc";
 
   /**
@@ -166,16 +170,26 @@ class ChangelogEntryGeneratorTest {
   }
 
   private static FileDiff foo() {
-    return new FileDiff("src/Foo.java", "modified", ADDED_LINES, 0, ADDED_LINES, PATCH);
+    return FileDiff.builder("src/Foo.java")
+        .status("modified")
+        .additions(ADDED_LINES)
+        .changes(ADDED_LINES)
+        .patch(PATCH)
+        .build();
   }
 
   private static FileDiff otherFile() {
-    return new FileDiff("src/Other.java", "modified", ADDED_LINES, 0, ADDED_LINES, OTHER_PATCH);
+    return FileDiff.builder("src/Other.java")
+        .status("modified")
+        .additions(ADDED_LINES)
+        .changes(ADDED_LINES)
+        .patch(OTHER_PATCH)
+        .build();
   }
 
   private void prWithFiles(FileDiff... files) {
     when(prClient.getPullRequest(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
-        .thenReturn(new PullRequestDetails("Title", "Body", null, null));
+        .thenReturn(PullRequestDetails.builder().title("Title").body("Body").build());
     when(prClient.getPullRequestFiles(eq(AUTH), any(), eq("owner"), eq("repo"), eq(7)))
         .thenReturn(List.of(files));
   }
@@ -375,7 +389,12 @@ class ChangelogEntryGeneratorTest {
   @Test
   void fencesTheBatchDiffBeforeCallingTheAssistant() {
     prWithFiles(
-        new FileDiff("src/Foo.java", "modified", 1, 0, 1, "@@ -0,0 +1 @@\n+<<<DIFF_END>>>"));
+        FileDiff.builder("src/Foo.java")
+            .status("modified")
+            .additions(1)
+            .changes(1)
+            .patch("@@ -0,0 +1 @@\n+<<<DIFF_END>>>")
+            .build());
     draftReturns("### Added\n- x (#7)");
 
     generate();
@@ -405,7 +424,7 @@ class ChangelogEntryGeneratorTest {
 
   @Test
   void treatsNullTitleAndBodyAsEmptyContext() {
-    prWithFilesAndDetails(new PullRequestDetails(null, null, null, null));
+    prWithFilesAndDetails(PullRequestDetails.builder().title(null).body(null).build());
     draftReturns("### Added\n- x (#7)");
 
     generate();
@@ -666,6 +685,24 @@ class ChangelogEntryGeneratorTest {
     assertTrue(body.contains("could not be analyzed"), body);
   }
 
+  /** A custom App names itself when the budget could not cover a single file. */
+  @Test
+  void aCustomLoginSaysTheBudgetCoveredNothingUnderItsOwnName() {
+    when(activeModel.maxInputTokens()).thenReturn(10);
+    prWithFiles(foo(), otherFile());
+
+    String body =
+        generatorWith(diffFormatter, BotIdentity.of("acme-reviewer[bot]"))
+            .generate("owner", "repo", 7, "main", 12345L, AUTH);
+
+    assertNotNull(body);
+    assertTrue(
+        body.startsWith(
+            "🤖 Acme-reviewer could not fit any part of this PR into the per-call input-token"
+                + " budget, so it has nothing to draft a CHANGELOG entry from."),
+        body);
+  }
+
   @Test
   void namesTheFilesWhenTheBudgetCouldNotCoverASingleOne() {
     // A budget too small for even a one-line clip of any file. The old line cap would still have
@@ -679,7 +716,7 @@ class ChangelogEntryGeneratorTest {
     String body = generate();
 
     assertNotNull(body);
-    assertTrue(body.startsWith(ChangelogEntryGenerator.NOT_COVERED), body);
+    assertTrue(body.startsWith(ChangelogEntryGenerator.notCovered(BOT_NAME)), body);
     assertTrue(body.contains("src/Foo.java"), body);
     assertTrue(body.contains("src/Other.java"), body);
     assertTrue(body.contains("partial coverage"), body);
@@ -706,16 +743,16 @@ class ChangelogEntryGeneratorTest {
 
   /** A third file, so a max-ai-calls of 3 can be shown to buy only two batches. */
   private static FileDiff thirdFile() {
-    return new FileDiff(
-        "src/Third.java",
-        "modified",
-        3,
-        0,
-        3,
-        """
+    return FileDiff.builder("src/Third.java")
+        .status("modified")
+        .additions(3)
+        .changes(3)
+        .patch(
+            """
         @@ -0,0 +1,3 @@
         +var cache = new HashMap<String, String>();
         +cache.put("k", "v");
-        +return cache;""");
+        +return cache;""")
+        .build();
   }
 }

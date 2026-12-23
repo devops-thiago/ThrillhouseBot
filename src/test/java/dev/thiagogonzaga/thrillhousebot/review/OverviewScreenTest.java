@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -24,10 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
+import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
+import java.util.function.UnaryOperator;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -41,23 +45,41 @@ class OverviewScreenTest {
 
   private static final List<FileDiff> FILES =
       List.of(
-          new FileDiff(
-              "src/main/java/dev/acme/SecretScanner.java", "added", 9, 0, 9, "+class S {}"),
-          new FileDiff("react/src/Dashboard.tsx", "added", 5, 0, 5, "+export function D() {}"),
-          new FileDiff(
-              "docs/CONFIG-REACT.md",
-              "added",
-              4,
-              0,
-              4,
-              "+| VITE_API_URL | url |\n+| VITE_PAGE_SIZE | 50 |"),
-          new FileDiff("react/src/main.tsx", "added", 3, 0, 3, "+render()"),
-          new FileDiff("img/logo.png", "added", 0, 0, 0, null));
+          FileDiff.builder("src/main/java/dev/acme/SecretScanner.java")
+              .status("added")
+              .additions(9)
+              .changes(9)
+              .patch("+class S {}")
+              .build(),
+          FileDiff.builder("react/src/Dashboard.tsx")
+              .status("added")
+              .additions(5)
+              .changes(5)
+              .patch("+export function D() {}")
+              .build(),
+          FileDiff.builder("docs/CONFIG-REACT.md")
+              .status("added")
+              .additions(4)
+              .changes(4)
+              .patch("+| VITE_API_URL | url |\n+| VITE_PAGE_SIZE | 50 |")
+              .build(),
+          FileDiff.builder("react/src/main.tsx")
+              .status("added")
+              .additions(3)
+              .changes(3)
+              .patch("+render()")
+              .build(),
+          FileDiff.builder("img/logo.png").status("added").build());
 
   private static ReviewResponse.Summary summary(
       String purpose, List<ReviewResponse.FileSummary> files) {
-    return new ReviewResponse.Summary(
-        1, 0, 1, 0, 0, "ok", purpose, List.of(), List.of(), files, null, List.of());
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment("ok")
+        .prPurpose(purpose)
+        .fileSummaries(files)
+        .build();
   }
 
   private static ReviewResponse.FileSummary row(String path, String text) {
@@ -78,7 +100,8 @@ class OverviewScreenTest {
                     row("react/src/main.tsx", "placeholder"))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(
         List.of(
@@ -98,7 +121,8 @@ class OverviewScreenTest {
                     row("  react/src/Dashboard.tsx ", "the exact one"))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(
         List.of(row("react/src/Dashboard.tsx", "the exact one")), screened.fileSummaries());
@@ -115,7 +139,8 @@ class OverviewScreenTest {
                     row("react/src/Dashboard.tsx", "the exact one"))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(
         List.of(row("react/src/Dashboard.tsx", "the exact one")), screened.fileSummaries());
@@ -227,7 +252,8 @@ class OverviewScreenTest {
                 List.of(row("react/src/main.tsx", "Renders it; hosts the two confirmed findings"))),
             FILES,
             null,
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(List.of(row("react/src/main.tsx", "Renders it")), screened.fileSummaries());
   }
@@ -237,7 +263,7 @@ class OverviewScreenTest {
     var clean =
         summary("Adds it (THRILLHOUSEBOT-9). Done.", List.of(row("react/src/main.tsx", "renders")));
 
-    var screened = OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Done.", screened.prPurpose());
     assertEquals(clean.fileSummaries(), screened.fileSummaries());
@@ -250,7 +276,7 @@ class OverviewScreenTest {
             "Adds a retry to the uploader. One medium finding remains.",
             List.of(row("react/src/main.tsx", "renders")));
 
-    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Adds a retry to the uploader.", screened.prPurpose());
     assertEquals("ok", screened.overallAssessment());
@@ -259,21 +285,15 @@ class OverviewScreenTest {
   @Test
   void onlyTheAssessmentChangingStillYieldsANewSummary() {
     var answer =
-        new ReviewResponse.Summary(
-            1,
-            0,
-            1,
-            0,
-            0,
-            "Solid. It is +555 lines across 6 directories.",
-            "Adds a retry.",
-            List.of(),
-            List.of(),
-            List.of(row("react/src/main.tsx", "renders")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .high(1)
+            .overallAssessment("Solid. It is +555 lines across 6 directories.")
+            .prPurpose("Adds a retry.")
+            .fileSummaries(List.of(row("react/src/main.tsx", "renders")))
+            .build();
 
-    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals("Solid.", screened.overallAssessment());
     assertEquals("Adds a retry.", screened.prPurpose());
@@ -537,20 +557,15 @@ class OverviewScreenTest {
   @Test
   void eachPurposeCutIsLoggedWithoutItsText() {
     var answer =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Fine. One medium finding remains.",
-            "Closes ABCD-77. Adds a dashboard. It touches 6 files.",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Fine. One medium finding remains.")
+            .prPurpose("Closes ABCD-77. Adds a dashboard. It touches 6 files.")
+            .build();
 
     try (var log = CapturedLog.of(OverviewScreen.class)) {
       assertEquals(
           "Adds a dashboard.",
-          OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged()).prPurpose());
+          OverviewScreen.screen(answer, FILES, "", PurposeCuts.logged(), ENGLISH).prPurpose());
 
       var lines = log.at(Level.INFO);
       assertEquals(2, lines.size(), lines::toString);
@@ -564,7 +579,7 @@ class OverviewScreenTest {
     // The carried purpose is screened only to be judged: a lead cut there is recorded, not logged.
     var quiet = PurposeCuts.quiet();
     try (var log = CapturedLog.of(OverviewScreen.class)) {
-      OverviewScreen.screen(answer, FILES, "", quiet);
+      OverviewScreen.screen(answer, FILES, "", quiet, ENGLISH);
 
       assertTrue(quiet.leadCut());
       assertTrue(log.at(Level.INFO).isEmpty(), () -> log.at(Level.INFO).toString());
@@ -575,15 +590,15 @@ class OverviewScreenTest {
   void aSummaryThatPassesIsReturnedAsItIs() {
     var clean = summary("Adds a dashboard.", List.of(row("react/src/main.tsx", "renders it")));
 
-    assertSame(clean, OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged()));
-    assertNull(OverviewScreen.screen(null, FILES, "", PurposeCuts.logged()));
+    assertSame(clean, OverviewScreen.screen(clean, FILES, "", PurposeCuts.logged(), ENGLISH));
+    assertNull(OverviewScreen.screen(null, FILES, "", PurposeCuts.logged(), ENGLISH));
   }
 
   @Test
   void aSummaryWhoseRowsNameNoChangedFileIsKeptForTheRendererToReport() {
     var stray = summary("p", List.of(row("elsewhere/Unknown.kt", "something")));
 
-    var screened = OverviewScreen.screen(stray, FILES, "", PurposeCuts.logged());
+    var screened = OverviewScreen.screen(stray, FILES, "", PurposeCuts.logged(), ENGLISH);
 
     assertEquals(stray.fileSummaries(), screened.fileSummaries());
   }
@@ -596,7 +611,8 @@ class OverviewScreenTest {
                 "p (THRILLHOUSEBOT-1).", List.of(row(null, "x"), row("react/src/main.tsx", null))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
 
     assertEquals(List.of(), screened.fileSummaries());
     assertEquals("", screened.prPurpose());
@@ -879,7 +895,7 @@ class OverviewScreenTest {
         };
     logger.addHandler(handler);
     try {
-      OverviewScreen.screen(summary, FILES, "", PurposeCuts.logged());
+      OverviewScreen.screen(summary, FILES, "", PurposeCuts.logged(), ENGLISH);
     } finally {
       logger.removeHandler(handler);
     }
@@ -923,7 +939,8 @@ class OverviewScreenTest {
             summary("Purpose", List.of(row("react/src/main.tsx", clause))),
             FILES,
             "",
-            PurposeCuts.logged());
+            PurposeCuts.logged(),
+            ENGLISH);
     assertEquals(List.of(), screened.fileSummaries());
   }
 
@@ -975,5 +992,108 @@ class OverviewScreenTest {
     assertEquals(
         "Adds a parser   and a test,  but   no docs.",
         OverviewScreen.screenedText("Adds a parser   and a test,  but   no docs.", "+x", ""));
+  }
+
+  /** #1667: a sentence end inside a code span does not end the sentence. */
+  @Test
+  void aSentenceEndInsideACodeSpanEndsNoSentence() {
+    assertEquals(
+        List.of("Adds `a. B` c.", "Then `d! E` f.", "Done."),
+        OverviewScreen.sentences("Adds `a. B` c. Then `d! E` f. Done."));
+    // A backtick no run closes opens no span, so its sentence ends as before.
+    assertEquals(List.of("Adds `a.", "B c."), OverviewScreen.sentences("Adds `a. B c."));
+  }
+
+  /** #1667: a sentence cut for an invented ticket goes with the whole span it holds. */
+  @Test
+  void anInventedTicketCutKeepsTheSpansOfTheRestWhole() {
+    var kept =
+        OverviewScreen.withoutInventedTickets(
+            "Adds `x. Tracks ABCD-12 in` y. Uses `Client` now.", "", PurposeCuts.Sink.NONE);
+
+    assertEquals("Uses `Client` now.", kept);
+    assertEquals("Uses `Client` now.", MarkdownSafe.proseLine(kept));
+  }
+
+  /**
+   * #1667: a file summary's semicolon, comma or conjunction inside a code span separates nothing,
+   * so a cut part never takes half a span with it.
+   */
+  @Test
+  void aFileSummaryIsCutOnlyOutsideItsCodeSpans() {
+    assertEquals("Renders `a; TBD`.", OverviewScreen.screenedText("Renders `a; TBD`.", "+x", ""));
+    assertEquals(
+        "Parses `x, TBD` and `y`.",
+        OverviewScreen.screenedText("Parses `x, TBD` and `y`, TBD.", "+x", ""));
+    assertEquals(
+        "Renders `a; b` and `c, d. E` rows.",
+        OverviewScreen.screenedText(
+            "Renders `a; b` and `c, d. E` rows; hosts the two findings.", "+x", ""));
+  }
+
+  /**
+   * #1667: whatever a sentence cutter takes out, the code spans of what it keeps are spans of the
+   * text it was given, whole and in their order: no cut leaves a backtick to pair with a later one.
+   */
+  @Test
+  void noCutterLeavesHalfACodeSpan() {
+    var parts =
+        List.of(
+            "Adds `retry(3 files changed. Then` backoff. ",
+            "Shows 3 findings. ",
+            "Tracks ABCD-12. ",
+            "Uses `Client`. ",
+            "Reads `a; b, TBD` rows; TBD. ",
+            "``x. ` Y`` z. ",
+            "A ` tick. ",
+            "It retries. ");
+    List<UnaryOperator<String>> cutters =
+        List.of(
+            text -> CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE),
+            text -> OverviewScreen.withoutInventedTickets(text, "", PurposeCuts.Sink.NONE),
+            text -> OverviewScreen.screenedText(text, "+x", ""));
+    var random = new Random(1667);
+    for (var sample = 0; sample < 500; sample++) {
+      var text = new StringBuilder();
+      for (var n = 1 + random.nextInt(6); n > 0; n--) {
+        text.append(parts.get(random.nextInt(parts.size())));
+      }
+      var given = text.toString().strip();
+      for (var cutter : cutters) {
+        var kept = cutter.apply(given);
+        assertTrue(inOrder(spanTexts(kept), spanTexts(given)), given + "\n=> " + kept);
+      }
+    }
+  }
+
+  /** #1667: a long text of backtick runs is cut into sentences in time. */
+  @Test
+  void aLongTextOfBacktickRunsIsCutInTime() {
+    var text = "`a. b` c. ``d. Shows 3 findings. ".repeat(20_000);
+
+    var kept =
+        assertTimeoutPreemptively(
+            Duration.ofSeconds(5),
+            () -> CountStatements.withoutCounts(text, ENGLISH, PurposeCuts.Sink.NONE));
+
+    assertTrue(inOrder(spanTexts(kept), spanTexts(text)));
+  }
+
+  private static List<String> spanTexts(String text) {
+    return CodeSpans.spans(text).stream().map(s -> text.substring(s.start(), s.end())).toList();
+  }
+
+  /** Whether {@code kept} is {@code given} with some of its entries left out, in order. */
+  private static boolean inOrder(List<String> kept, List<String> given) {
+    var at = 0;
+    for (var span : kept) {
+      while (at < given.size() && !given.get(at).equals(span)) {
+        at++;
+      }
+      if (at++ >= given.size()) {
+        return false;
+      }
+    }
+    return true;
   }
 }

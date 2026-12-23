@@ -83,7 +83,8 @@ public record ReviewEvidence(
       String ciFailures) {
     var budget = new EvidenceBudget();
     return new ReviewEvidence(
-        resolver.forReview(auth, owner, repo, ref, ctx.reviewableFiles(), budget),
+        resolver.forReview(
+            auth, owner, repo, ref, ctx.reviewableFiles(), budget, ctx.repositoryListing()),
         ContextEvidenceResolver.forReview(
             ctx.patchCoverage(),
             ctx.pathInstructions(),

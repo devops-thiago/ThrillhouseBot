@@ -15,16 +15,22 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 
 /**
- * What a {@code resolved} or {@code declined} comment names among the open findings on record
- * (#1463), so its acknowledgement says which ones matched instead of leaving a mistyped title to be
- * found out from a review that changes nothing. It reads the stored rows and applies the review's
- * own naming rule; the review still decides.
+ * What {@code resolved} or {@code declined} directives in a comment name among the findings on
+ * record (#1463, #1760), so its acknowledgement says which open ones matched under each verb, which
+ * open ones were named by locator alone, and which named findings are no longer open on record,
+ * instead of leaving a mistyped title or a closed finding to be found out from a review that
+ * changes nothing. It reads the stored rows and applies the review's own per-directive naming rule;
+ * the review still decides.
  */
 final class DirectiveFeedback {
 
@@ -34,51 +40,174 @@ final class DirectiveFeedback {
   private DirectiveFeedback() {}
 
   /**
-   * The acknowledgement for {@code body}, or empty when no open finding is on record, so nothing
-   * can be said about what the comment names.
-   *
-   * @param clear {@code true} for {@code resolved}, {@code false} for {@code declined}
+   * The acknowledgement for {@code body}, or empty when no open finding is on record and the
+   * comment names no stored non-open finding either, so nothing can be said about what it names.
    */
-  static Optional<String> ack(String body, boolean clear, Collection<FindingLedger.Row> rows) {
-    var open =
+  static Optional<String> ack(
+      String body, BotIdentity botIdentity, Collection<FindingLedger.Row> rows) {
+    List<FindingLedger.Subject> open =
         rows.stream()
             .filter(row -> FindingLedger.OPEN.equals(row.status().value()))
             .map(FindingLedger.Row::subject)
-            .filter(s -> s.file() != null && s.title() != null && !s.title().isBlank())
+            .filter(DirectiveFeedback::isNameable)
             .toList();
-    if (open.isEmpty()) {
+    List<FindingLedger.Row> closed =
+        rows.stream().filter(DirectiveFeedback::isNameableClosed).toList();
+    if (open.isEmpty() && closed.isEmpty()) {
       return Optional.empty();
     }
-    var naming = FollowUpAnalyzer.CommentNaming.of(body);
-    var matched = open.stream().filter(s -> naming.names(s.file(), s.line(), s.title())).toList();
-    var matchedLocators = new HashSet<String>();
-    matched.forEach(s -> matchedLocators.add(locator(s)));
+    // Two findings on record posted as one name, open or not, are named by neither, as the review
+    // reads it over every stored round.
+    var shared =
+        FollowUpAnalyzer.sharedPostedLocators(
+            rows.stream()
+                .map(FindingLedger.Row::subject)
+                .filter(s -> s.file() != null)
+                .map(DirectiveFeedback::locatorOf));
+    var directives = FollowUpAnalyzer.ConversationDirectives.of(body, botIdentity);
+    var eligibleOpen = open.stream().filter(s -> !shared.contains(locatorOf(s).posted())).toList();
+    var cleared =
+        eligibleOpen.stream()
+            .filter(s -> directives.clears(s.file(), s.line(), s.title()))
+            .toList();
+    var declined =
+        eligibleOpen.stream()
+            .filter(s -> directives.declines(s.file(), s.line(), s.title()))
+            .toList();
+    var clearedTitles = matchedTitlesByLocator(cleared);
+    var declinedTitles = matchedTitlesByLocator(declined);
+    var eligibleClosed =
+        closed.stream().filter(row -> !shared.contains(locatorOf(row.subject()).posted())).toList();
+    var notOpenCleared =
+        eligibleClosed.stream()
+            .filter(
+                row ->
+                    directives.clears(
+                        row.subject().file(), row.subject().line(), row.subject().title()))
+            .filter(row -> !shadowedByOpenMatch(row.subject(), clearedTitles))
+            .toList();
+    var notOpenDeclined =
+        eligibleClosed.stream()
+            .filter(
+                row ->
+                    directives.declines(
+                        row.subject().file(), row.subject().line(), row.subject().title()))
+            .filter(row -> !shadowedByOpenMatch(row.subject(), declinedTitles))
+            .toList();
+    boolean hasNotOpen = !notOpenCleared.isEmpty() || !notOpenDeclined.isEmpty();
+    if (open.isEmpty()) {
+      if (!hasNotOpen) {
+        return Optional.empty();
+      }
+      var ack = new StringBuilder();
+      appendNotOpen(ack, notOpenCleared, notOpenDeclined);
+      return Optional.of(ack.toString());
+    }
+    var matchedLocators = new HashSet<>(clearedTitles.keySet());
+    matchedLocators.addAll(declinedTitles.keySet());
     var locatorOnly =
-        open.stream()
+        eligibleOpen.stream()
             .filter(s -> !matchedLocators.contains(locator(s)))
-            .filter(s -> naming.namesPathAndLine(s.file(), s.line(), s.title()))
+            .filter(s -> directives.namesPathAndLine(s.file(), s.line(), s.title()))
             .toList();
     var ack = new StringBuilder();
-    if (matched.isEmpty()) {
+    appendOpenOutcome(ack, cleared, declined, locatorOnly, hasNotOpen);
+    appendNotOpen(ack, notOpenCleared, notOpenDeclined);
+    return Optional.of(ack.append("\n\nAnything not matched stays open.").toString());
+  }
+
+  private static void appendOpenOutcome(
+      StringBuilder ack,
+      List<FindingLedger.Subject> cleared,
+      List<FindingLedger.Subject> declined,
+      List<FindingLedger.Subject> locatorOnly,
+      boolean hasNotOpen) {
+    if (cleared.isEmpty() && declined.isEmpty()) {
       ack.append(
           OutdatedOutputHider.NO_OPEN_FINDING_OPENING + " by both its `path:line` and title.");
     } else {
-      ack.append(
-          clear
-              ? OutdatedOutputHider.NEXT_REVIEW_OPENING
-                  + "close these, named by `path:line` and title:"
-              : OutdatedOutputHider.NEXT_REVIEW_OPENING
-                  + "record these as declined, checking each reason against the"
-                  + " reviewed code:");
-      list(ack, matched);
+      if (!cleared.isEmpty()) {
+        appendSection(
+            ack,
+            OutdatedOutputHider.NEXT_REVIEW_OPENING
+                + "close these, named by `path:line` and title:");
+        list(ack, cleared);
+      }
+      if (!declined.isEmpty()) {
+        appendSection(
+            ack,
+            OutdatedOutputHider.NEXT_REVIEW_OPENING
+                + "record these as declined, checking each reason against the reviewed code:");
+        list(ack, declined);
+      }
     }
     if (!locatorOnly.isEmpty()) {
-      ack.append("\n\nNamed by `path:line` but not by title, so not matched. The title on record:");
+      appendSection(
+          ack, "Named by `path:line` but not by title, so not matched. The title on record:");
       list(ack, locatorOnly);
-    } else if (matched.isEmpty()) {
+    } else if (cleared.isEmpty() && declined.isEmpty() && !hasNotOpen) {
       ack.append(" Copy both from the summary comment.");
     }
-    return Optional.of(ack.append("\n\nAnything not matched stays open.").toString());
+  }
+
+  private static void appendNotOpen(
+      StringBuilder ack, List<FindingLedger.Row> cleared, List<FindingLedger.Row> declined) {
+    if (!cleared.isEmpty()) {
+      appendSection(ack, OutdatedOutputHider.NOT_OPEN_RESOLVED_OPENING);
+      listNotOpen(ack, cleared);
+    }
+    if (!declined.isEmpty()) {
+      appendSection(ack, OutdatedOutputHider.NOT_OPEN_DECLINED_OPENING);
+      listNotOpen(ack, declined);
+    }
+  }
+
+  private static void appendSection(StringBuilder ack, String heading) {
+    if (!ack.isEmpty()) {
+      ack.append("\n\n");
+    }
+    ack.append(heading);
+  }
+
+  private static boolean isNameable(FindingLedger.Subject subject) {
+    return subject.file() != null && subject.title() != null && !subject.title().isBlank();
+  }
+
+  private static boolean isNameableClosed(FindingLedger.Row row) {
+    var status = row.status().value();
+    return status != null
+        && !status.isBlank()
+        && !FindingLedger.OPEN.equals(status)
+        && isNameable(row.subject());
+  }
+
+  private record MatchedTitle(String raw, String inline) {}
+
+  private static Map<String, List<MatchedTitle>> matchedTitlesByLocator(
+      List<FindingLedger.Subject> matchedOpen) {
+    return matchedOpen.stream()
+        .collect(
+            Collectors.groupingBy(
+                DirectiveFeedback::locator,
+                Collectors.mapping(
+                    s -> new MatchedTitle(s.title(), MarkdownSafe.inline(s.title())),
+                    Collectors.toList())));
+  }
+
+  private static boolean shadowedByOpenMatch(
+      FindingLedger.Subject closed, Map<String, List<MatchedTitle>> matchedOpenByLocator) {
+    var titles = matchedOpenByLocator.get(locator(closed));
+    if (titles == null) {
+      return false;
+    }
+    var closedInline = MarkdownSafe.inline(closed.title());
+    return titles.stream()
+        .anyMatch(
+            open -> open.raw().contains(closed.title()) || open.inline().contains(closedInline));
+  }
+
+  private static FollowUpAnalyzer.Locator locatorOf(FindingLedger.Subject subject) {
+    return FollowUpAnalyzer.Locator.of(subject.file(), subject.line());
   }
 
   private static String locator(FindingLedger.Subject subject) {
@@ -86,19 +215,32 @@ final class DirectiveFeedback {
   }
 
   private static void list(StringBuilder ack, List<FindingLedger.Subject> subjects) {
+    listItems(ack, subjects, DirectiveFeedback::appendSubject);
+  }
+
+  private static void listNotOpen(StringBuilder ack, List<FindingLedger.Row> rows) {
+    listItems(
+        ack,
+        rows,
+        (sb, row) -> {
+          appendSubject(sb, row.subject());
+          sb.append(" (").append(MarkdownSafe.codeSpan(row.status().value())).append(')');
+        });
+  }
+
+  private static <T> void listItems(
+      StringBuilder ack, List<T> items, BiConsumer<StringBuilder, T> appendItem) {
     ack.append('\n');
-    subjects.stream()
-        .limit(MAX_LISTED)
-        .forEach(
-            s ->
-                ack.append("\n- `")
-                    .append(MarkdownSafe.inlineCode(s.file()))
-                    .append(':')
-                    .append(s.line())
-                    .append("` — ")
-                    .append(MarkdownSafe.inline(s.title())));
-    if (subjects.size() > MAX_LISTED) {
-      ack.append("\n- and ").append(subjects.size() - MAX_LISTED).append(" more");
+    items.stream().limit(MAX_LISTED).forEach(item -> appendItem.accept(ack, item));
+    if (items.size() > MAX_LISTED) {
+      ack.append("\n- and ").append(items.size() - MAX_LISTED).append(" more");
     }
+  }
+
+  private static void appendSubject(StringBuilder ack, FindingLedger.Subject subject) {
+    ack.append("\n- ")
+        .append(MarkdownSafe.codeSpan(locator(subject)))
+        .append(" — ")
+        .append(MarkdownSafe.inline(subject.title()));
   }
 }

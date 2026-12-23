@@ -27,7 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -95,7 +95,9 @@ class NotPostedInlineListTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   @BeforeEach
   void stubConfig() {
@@ -115,25 +117,14 @@ class NotPostedInlineListTest {
 
   private static ReviewResult result(
       List<Finding> findings, boolean firstReview, List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        0,
-        0,
-        null,
-        ReviewState.COMMENT,
-        firstReview,
-        "summary",
-        List.of(),
-        List.of(),
-        0,
-        false,
-        true,
-        null,
-        0,
-        openPrevious,
-        false);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .firstReview(firstReview)
+        .summaryMarkdown("summary")
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   /**
@@ -142,20 +133,15 @@ class NotPostedInlineListTest {
    */
   private String postedBody(boolean summaryLists, String delta, Finding... findings) {
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result(List.of(findings), false, List.of()),
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            delta,
-            List.of(),
-            f -> "",
-            summaryLists));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result(List.of(findings), false, List.of()))
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .followUpDeltaSection(delta)
+            .basis(f -> "")
+            .summaryListsDoubleCheck(summaryLists)
+            .build());
     var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient)
         .createReview(
@@ -216,20 +202,14 @@ class NotPostedInlineListTest {
                 null));
     var result = result(List.of(noted), false, earlier);
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result,
-            new DiffLineResolver(Map.of()),
-            false,
-            List.of(),
-            "",
-            List.of(),
-            f -> "",
-            true));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result)
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .basis(f -> "")
+            .summaryListsDoubleCheck(true)
+            .build());
     var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
     verify(reviewClient)
         .createReview(
@@ -392,7 +372,7 @@ class NotPostedInlineListTest {
   void theBulletRendersAsTheSameParagraphWhateverDescriptionFollows() throws IOException {
     List<RenderedBullet> cases;
     try (var in = getClass().getResourceAsStream("UnthreadedBulletRendered.json")) {
-      cases = new ObjectMapper().readerForListOf(RenderedBullet.class).readValue(in);
+      cases = TestMappers.strict().readerForListOf(RenderedBullet.class).readValue(in);
     }
     assertTrue(cases.size() > 20, "cases: " + cases.size());
     for (var c : cases) {
@@ -467,6 +447,48 @@ class NotPostedInlineListTest {
     assertTrue(body.contains("comment cap was reached"), body);
   }
 
+  /** A custom App names itself in the headers of the lists of findings with no thread. */
+  @Test
+  void theHeadersNameACustomLoginAsItsApp() {
+    var acme =
+        new ReviewPublisher(
+            reviewClient,
+            commentClient,
+            mock(ReviewThreadService.class),
+            mock(SuggestionFormatter.class),
+            mock(FollowUpAnalyzer.class),
+            mock(PrLabeler.class),
+            config,
+            BotIdentity.of("acme-reviewer[bot]"),
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                reviewClient, BotIdentity.of("acme-reviewer[bot]"), new WithdrawalTiming()));
+
+    acme.postReview(
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(
+                result(
+                    List.of(finding(RiskLevel.HIGH, Confidence.HIGH, null), doubleCheck("d")),
+                    false,
+                    List.of()))
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .basis(f -> "")
+            .build());
+
+    var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+    verify(reviewClient)
+        .createReview(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
+    var body = review.getValue().body();
+    assertTrue(
+        body.contains(
+            "Acme-reviewer found 1 issue(s) not posted inline because the per-run comment cap"),
+        body);
+    assertTrue(body.contains("Acme-reviewer noted 1 lower-confidence item(s), listed here"), body);
+  }
+
   @Test
   void theHeaderNamesTheSummaryWhenItListsTheItems() {
     var body = postedBody(true, "", doubleCheck("d"));
@@ -478,15 +500,15 @@ class NotPostedInlineListTest {
   void theListSurvivesBeingReadBackAsPreviousFindings() {
     var body = postedBody(false, DELTA, doubleCheck("Quoted:\n\n  call();"));
     var prior =
-        new GitHubReviewClient.ReviewResponse(
-            1L,
-            body,
-            "COMMENTED",
-            "sha",
-            new GitHubReviewClient.ReviewResponse.User("thrillhousebot"));
+        GitHubReviewClient.ReviewResponse.builder(1L)
+            .body(body)
+            .state("COMMENTED")
+            .commitId("sha")
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot"))
+            .build();
 
     var context =
-        new FollowUpAnalyzer(new ObjectMapper())
+        new FollowUpAnalyzer(TestMappers.strict())
             .buildPreviousFindingsContext(List.of(prior), BotIdentity.of("thrillhousebot"));
 
     assertEquals(

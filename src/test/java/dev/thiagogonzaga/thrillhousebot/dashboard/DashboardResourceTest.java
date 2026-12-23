@@ -23,6 +23,8 @@ import static org.mockito.Mockito.*;
 
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
 import dev.thiagogonzaga.thrillhousebot.review.FindingFeedback;
 import dev.thiagogonzaga.thrillhousebot.review.FindingFeedbackService;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewLearning;
@@ -787,6 +789,79 @@ class DashboardResourceTest extends ReviewSessionTestSupport {
   }
 
   @Test
+  void summaryAndSessionsSeparateDegradedSupersededSkippedAndExposeFailureCategory()
+      throws Exception {
+    createPersistedCompletedSession("deepseek-chat", 100, 200, 0.05);
+
+    tx.begin();
+    var degraded =
+        ReviewSession.create(
+            TestScopes.scope("test/repo"), "test/repo", 100, "Degraded PR", "deg1");
+    degraded.setModel("deepseek-chat");
+    degraded.setInputTokens(200);
+    degraded.setOutputTokens(100);
+    degraded.setCost(0.03);
+    degraded.setStatus(ReviewSession.STATUS_COMPLETED_DEGRADED);
+    degraded.setDegradedReasons(
+        List.of(DegradationReason.VERIFIER_FAILED_OPEN, DegradationReason.SUMMARY_DEGRADED));
+    degraded.persist();
+
+    var failed =
+        ReviewSession.create(
+            TestScopes.scope("test/repo"), "test/repo", 101, "Bad Key PR", "fail1");
+    failed.setModel("gpt-4");
+    failed.setStatus(ReviewSession.STATUS_FAILED);
+    failed.setFailureCategory(FailureCategory.PROVIDER_KEY_REJECTED);
+    failed.setErrorMessage("The AI provider rejected the API key");
+    failed.persist();
+
+    var superseded =
+        ReviewSession.create(TestScopes.scope("test/repo"), "test/repo", 102, "Moved PR", "sup1");
+    superseded.setStatus(ReviewSession.STATUS_SUPERSEDED);
+    superseded.setFailureCategory(FailureCategory.SUPERSEDED);
+    superseded.persist();
+
+    var skipped =
+        ReviewSession.create(
+            TestScopes.scope("test/repo"), "test/repo", 103, "Skipped PR", "skip1");
+    skipped.setStatus(ReviewSession.STATUS_SKIPPED);
+    skipped.persist();
+    tx.commit();
+
+    given()
+        .cookie(COOKIE_NAME, VALID_TOKEN)
+        .when()
+        .get("/summary")
+        .then()
+        .statusCode(200)
+        .body("totalReviews", equalTo(5))
+        .body("completedReviews", equalTo(2))
+        .body("degradedReviews", equalTo(1))
+        .body("failedReviews", equalTo(1))
+        .body("supersededReviews", equalTo(1))
+        .body("skippedReviews", equalTo(1))
+        .body("totalCost", is(0.08f));
+
+    given()
+        .cookie(COOKIE_NAME, VALID_TOKEN)
+        .when()
+        .get("/sessions/" + degraded.id)
+        .then()
+        .statusCode(200)
+        .body("status", equalTo("completed_degraded"))
+        .body("degradedReasons", contains("verifier_failed_open", "summary_degraded"));
+
+    given()
+        .cookie(COOKIE_NAME, VALID_TOKEN)
+        .when()
+        .get("/sessions/" + failed.id)
+        .then()
+        .statusCode(200)
+        .body("status", equalTo("failed"))
+        .body("failureCategory", equalTo("provider_key_rejected"));
+  }
+
+  @Test
   void shouldReturnTopModelFromSummary() throws Exception {
     createPersistedCompletedSession("deepseek-chat", 50, 100, 0.01);
     createPersistedCompletedSession("gpt-4", 100, 200, 0.02);
@@ -799,6 +874,33 @@ class DashboardResourceTest extends ReviewSessionTestSupport {
         .then()
         .statusCode(200)
         .body("topModel", anyOf(equalTo("deepseek-chat"), equalTo("gpt-4")));
+  }
+
+  @Test
+  void topModelIgnoresSessionsWithoutAModel() throws Exception {
+    tx.begin();
+    for (int i = 1; i <= 2; i++) {
+      var superseded =
+          ReviewSession.create(
+              TestScopes.scope("test/repo"), "test/repo", 200 + i, "Moved PR " + i, "m" + i);
+      superseded.setStatus(ReviewSession.STATUS_SUPERSEDED);
+      superseded.persist();
+    }
+    var skipped =
+        ReviewSession.create(TestScopes.scope("test/repo"), "test/repo", 203, "Skipped PR", "m3");
+    skipped.setStatus(ReviewSession.STATUS_SKIPPED);
+    skipped.persist();
+    tx.commit();
+
+    createPersistedCompletedSession("deepseek-chat", 50, 100, 0.01);
+
+    given()
+        .cookie(COOKIE_NAME, VALID_TOKEN)
+        .when()
+        .get("/summary")
+        .then()
+        .statusCode(200)
+        .body("topModel", equalTo("deepseek-chat"));
   }
 
   @Test

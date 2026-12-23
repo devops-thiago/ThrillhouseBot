@@ -58,12 +58,13 @@ class PostedThreadCommentTest {
           + "\"message\":\"could not be resolved\"}]}";
 
   private GitHubReviewClient reviewClient;
+  private ThrillhouseConfig config;
   private ReviewPublisher publisher;
 
   @BeforeEach
   void setUp() {
     reviewClient = mock(GitHubReviewClient.class);
-    var config = mock(ThrillhouseConfig.class);
+    config = mock(ThrillhouseConfig.class);
     var reviewConfig = mock(ThrillhouseConfig.ReviewConfig.class);
     when(config.review()).thenReturn(reviewConfig);
     when(reviewConfig.maxReviewComments()).thenReturn(10);
@@ -71,33 +72,30 @@ class PostedThreadCommentTest {
     var githubConfig = mock(ThrillhouseConfig.GitHubConfig.class);
     when(config.github()).thenReturn(githubConfig);
     when(githubConfig.writeRetryBudget()).thenReturn(Duration.ofHours(1));
-    publisher =
-        new ReviewPublisher(
-            reviewClient,
-            mock(GitHubCommentClient.class),
-            mock(ReviewThreadService.class),
-            new SuggestionFormatter(),
-            mock(FollowUpAnalyzer.class),
-            mock(PrLabeler.class),
-            config,
-            BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+    publisher = publisherFor(BotIdentity.of("thrillhousebot[bot]"));
+  }
+
+  private ReviewPublisher publisherFor(BotIdentity identity) {
+    return new ReviewPublisher(
+        reviewClient,
+        mock(GitHubCommentClient.class),
+        mock(ReviewThreadService.class),
+        new SuggestionFormatter(),
+        mock(FollowUpAnalyzer.class),
+        mock(PrLabeler.class),
+        config,
+        identity,
+        new PendingReviewGuard(),
+        new StrandedThreads(reviewClient, identity, new WithdrawalTiming()));
   }
 
   private static ReviewResult resultOf(Finding finding) {
-    return new ReviewResult(
-        List.of(finding),
-        0,
-        1,
-        0,
-        0,
-        RiskLevel.HIGH,
-        ReviewState.REQUEST_CHANGES,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(
+            List.of(finding), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+        .highCount(1)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(true)
+        .build();
   }
 
   /** The comments posted for {@code finding}, each attempt in order. */
@@ -186,6 +184,38 @@ class PostedThreadCommentTest {
                     + " `x/@victim<img src=x>.txt:1`, so this finding"));
   }
 
+  /** A custom App names itself in the note of a finding filed on the file. */
+  @Test
+  void aFileLevelThreadNamesACustomLoginAsItsApp() {
+    publisher = publisherFor(BotIdentity.of("acme-reviewer[bot]"));
+
+    var body = fileLevelBody("src/A.java");
+
+    assertTrue(
+        body.startsWith(
+            "_Filed on the file: Acme-reviewer could not open a thread on `src/A.java:1`, so this"
+                + " finding"),
+        body);
+  }
+
+  /**
+   * The note is set in emphasis, so an underscore at an end of the name would close it early or
+   * open another: the name comes in with each underscore escaped, and shows as written.
+   */
+  @Test
+  void aFileLevelThreadEscapesTheUnderscoresOfTheName() {
+    publisher = publisherFor(BotIdentity.of("acme_[bot]"));
+    var trailing = fileLevelBody("src/A.java");
+    reviewClient = mock(GitHubReviewClient.class);
+    publisher = publisherFor(BotIdentity.of("_acme[bot]"));
+    var leading = fileLevelBody("src/A.java");
+
+    assertTrue(
+        trailing.startsWith("_Filed on the file: Acme\\_ could not open a thread on"), trailing);
+    assertTrue(
+        leading.startsWith("_Filed on the file: \\_acme could not open a thread on"), leading);
+  }
+
   // A name holding a pipe would split its span in a table row, so it is a code element instead,
   // which reads no mention and no tag and copies as the name.
   @Test
@@ -227,19 +257,14 @@ class PostedThreadCommentTest {
     var scan = new SecurityScan(true, false, 3.5, List.of());
     var files =
         List.of(
-            new FileDiff(
-                "a.env",
-                "added",
-                1,
-                0,
-                1,
-                "@@ -0,0 +1,1 @@\n+API_KEY=" + new FakeCredentials(7).googleApiKey() + "\n"));
+            FileDiff.builder("a.env")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -0,0 +1,1 @@\n+API_KEY=" + new FakeCredentials(7).googleApiKey() + "\n")
+                .build());
     var scanned =
-        scan.merge(
-                new ReviewResponse(List.of(), List.of(), null),
-                scan.scan(files),
-                List.of(),
-                Set.of())
+        scan.merge(ReviewResponse.builder().build(), scan.scan(files), List.of(), Set.of())
             .findings()
             .get(0);
     var marker = scanned.description().substring(scanned.description().lastIndexOf("<!--"));

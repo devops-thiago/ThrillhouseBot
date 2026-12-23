@@ -19,8 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -37,6 +36,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Replays the four review rounds of devops-thiago/ThrillhouseBot#1315 (#1319): every round runs the
@@ -69,7 +70,7 @@ import org.junit.jupiter.api.Test;
 class Pr1315ReplayTest {
 
   private static final Path PR1315 = Path.of("src/test/resources/followup/pr1315");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
@@ -98,8 +99,7 @@ class Pr1315ReplayTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private final VerdictBuilder builder =
       new VerdictBuilder(
@@ -148,17 +148,16 @@ class Pr1315ReplayTest {
         var finding = round.findings().get(i);
         if (Finding.fromAiResponse(finding).postsInline()) {
           comments.add(
-              new GitHubReviewClient.PullRequestComment(
-                  1000L + comments.size(),
-                  null,
-                  finding.file(),
-                  "**"
-                      + finding.title()
-                      + "**\n\n"
-                      + SuggestionFormatter.findingMarker(
-                          i + 1, finding.file(), finding.line(), finding.title()),
-                  BOT_USER,
-                  null));
+              GitHubReviewClient.PullRequestComment.builder(1000L + comments.size())
+                  .path(finding.file())
+                  .body(
+                      "**"
+                          + finding.title()
+                          + "**\n\n"
+                          + SuggestionFormatter.findingMarker(
+                              i + 1, finding.file(), finding.line(), finding.title()))
+                  .user(BOT_USER)
+                  .build());
         }
       }
     }
@@ -216,6 +215,7 @@ class Pr1315ReplayTest {
         FindingLedger.afterRound(
             rows,
             new FindingLedger.Round(
+                null,
                 head,
                 raised,
                 FindingLedger.statuses(statuses, ctx.previousFindingsList()),
@@ -232,35 +232,30 @@ class Pr1315ReplayTest {
       Map<String, String> patches) {
     var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var files = new ArrayList<FileDiff>();
-    patches.forEach((path, patch) -> files.add(new FileDiff(path, "modified", 1, 1, 2, patch)));
+    patches.forEach(
+        (path, patch) ->
+            files.add(
+                FileDiff.builder(path)
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch(patch)
+                    .build()));
     var roundChanges = roundChanges(heads, head, patches);
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            true,
-            jsons.get(0),
-            threads(priorRounds),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
+    return ReviewContextLoader.ReviewContext.builder(
             files,
             () ->
                 new DiffLineResolver(
-                    patches, patches.keySet(), DiffLineResolver.HeadFiles.NONE, roundChanges),
-            null,
-            List.of(),
-            List.of())
+                    patches, patches.keySet(), DiffLineResolver.HeadFiles.NONE, roundChanges))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .inlineComments(threads(priorRounds))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -301,7 +296,11 @@ class Pr1315ReplayTest {
     // The pipeline scopes statuses over the same list the prompt numbered.
     assertEquals(
         listing.findings(), FollowUpAnalyzer.listedPreviousFindings(ctx, lineResolver, BOT));
-    var raw = new ReviewResponse(raised, answer(listing, effectiveStatuses, resolves), null);
+    var raw =
+        ReviewResponse.builder()
+            .findings(raised)
+            .previousFindingsStatus(answer(listing, effectiveStatuses, resolves))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
@@ -391,6 +390,7 @@ class Pr1315ReplayTest {
         FindingLedger.afterRound(
                 rows,
                 new FindingLedger.Round(
+                    null,
                     HEAD_1,
                     read("round1-findings.json").findings().stream()
                         .map(Finding::fromAiResponse)
@@ -461,16 +461,19 @@ class Pr1315ReplayTest {
     var deadBranch = titled(stored3, "Dead 404 classification");
     var raised4 =
         List.of(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                RESOLVER,
-                192,
-                "404 catch is keyed on java.io.FileNotFoundException, not the hub4j 404 type",
-                "fetchAndParse classifies a missing config file with catch"
-                    + " (java.io.FileNotFoundException e).",
-                "",
-                ""));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file(RESOLVER)
+                .line(192)
+                .title(
+                    "404 catch is keyed on java.io.FileNotFoundException, not the hub4j 404 type")
+                .description(
+                    "fetchAndParse classifies a missing config file with catch"
+                        + " (java.io.FileNotFoundException e).")
+                .suggestionOld("")
+                .suggestionNew("")
+                .build());
     var r4 =
         replay(
             List.of(r3.stored(), r2.stored(), round1),

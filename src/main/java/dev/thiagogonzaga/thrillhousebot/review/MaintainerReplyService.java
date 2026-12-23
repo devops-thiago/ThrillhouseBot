@@ -204,7 +204,7 @@ public class MaintainerReplyService {
     }
 
     if (FollowUpAnalyzer.isClearDirective(task.question(), botIdentity)) {
-      clearFromThread(auth, task, rootIsBot ? root : null);
+      clearFromThread(auth, task, rootIsBot ? root : null, comments);
       return;
     }
 
@@ -238,9 +238,13 @@ public class MaintainerReplyService {
    * FollowUpAnalyzer#threadDirectiveNamesItsFinding}).
    *
    * @param botRoot the thread's root comment when it is the bot's, else {@code null}
+   * @param comments the pull request's review comments
    */
   private void clearFromThread(
-      String auth, ReplyTask task, GitHubReviewClient.PullRequestComment botRoot) {
+      String auth,
+      ReplyTask task,
+      GitHubReviewClient.PullRequestComment botRoot,
+      List<GitHubReviewClient.PullRequestComment> comments) {
     String ack;
     if (!holdsWriteAccess(task)) {
       ack = clearDirectiveUnauthorizedAck(botIdentity);
@@ -250,7 +254,7 @@ public class MaintainerReplyService {
         task.question(), botRoot.path(), FollowUpAnalyzer.threadLines(botRoot))) {
       ack = threadClearOtherFindingAck(botIdentity);
     } else {
-      ack = resolveAndAcknowledge(auth, task);
+      ack = resolveAndAcknowledge(auth, task, newestThreadKey(botRoot, comments));
     }
     replyInThread(auth, task, ack);
     Log.infof(
@@ -282,9 +286,10 @@ public class MaintainerReplyService {
   /**
    * Resolves the task's review thread and returns the acknowledgement for the outcome (already
    * resolved counts as resolved). Any failure reads as not resolved, so the acknowledgement never
-   * claims a close GitHub did not confirm; a missing App permission is named (#1471).
+   * claims a close GitHub did not confirm; a missing App permission is named (#1471). The stored
+   * row of the finding under {@code key} is closed with its thread (#1437).
    */
-  private String resolveAndAcknowledge(String auth, ReplyTask task) {
+  private String resolveAndAcknowledge(String auth, ReplyTask task, Optional<String> key) {
     try {
       var thread =
           reviewThreadService
@@ -292,7 +297,11 @@ public class MaintainerReplyService {
               .get(task.rootCommentId());
       var closed =
           thread != null && (thread.resolved() || reviewThreadService.resolve(auth, thread.id()));
-      return closed ? threadClearedAck(botIdentity) : THREAD_CLEAR_PENDING_ACK;
+      if (!closed) {
+        return THREAD_CLEAR_PENDING_ACK;
+      }
+      key.ifPresent(finding -> recordClose(task, finding));
+      return threadClearedAck(botIdentity);
     } catch (RuntimeException e) {
       Log.warnf(
           e,
@@ -304,6 +313,51 @@ public class MaintainerReplyService {
       return e instanceof GitHubGraphQLException refusal && refusal.isNotPermitted()
           ? THREAD_CLEAR_NOT_PERMITTED_ACK
           : THREAD_CLEAR_PENDING_ACK;
+    }
+  }
+
+  /**
+   * The key of {@code root}'s finding when {@code root} is its newest thread, the one the next
+   * review reads a clear on. A finding raised again has another, and a reply on the thread it left
+   * behind does not close it.
+   */
+  private Optional<String> newestThreadKey(
+      GitHubReviewClient.PullRequestComment root,
+      List<GitHubReviewClient.PullRequestComment> comments) {
+    var threads = FindingLedger.markedRoots(comments, botIdentity);
+    return SuggestionFormatter.parseFindingKey(root.body())
+        .filter(
+            key ->
+                threads.getOrDefault(key, List.of()).stream()
+                    .noneMatch(other -> other.id() > root.id()));
+  }
+
+  /**
+   * Closes the stored row of the finding whose thread this reply resolved. The next review applies
+   * the same reply to the finding, so a write that fails here is made up for there and never costs
+   * the acknowledgement.
+   */
+  private void recordClose(ReplyTask task, String key) {
+    try {
+      var recorded =
+          findingStates.closeByReply(
+              new RepoScope(task.installationId(), task.repositoryId()),
+              task.owner() + "/" + task.repo(),
+              task.prNumber(),
+              key);
+      Log.infof(
+          "Resolved the thread of finding key %s on %s/%s #%d for a maintainer's reply; its stored"
+              + " row was %s",
+          key,
+          task.owner(),
+          task.repo(),
+          task.prNumber(),
+          recorded ? "closed" : "not open, or not there yet");
+    } catch (RuntimeException e) {
+      Log.warnf(
+          "Resolved the thread of finding key %s on %s/%s #%d but could not close its stored row;"
+              + " the next review does: %s",
+          key, task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.toString()));
     }
   }
 
@@ -454,10 +508,72 @@ public class MaintainerReplyService {
         + " declined <path>:<line> — <title>` directive.";
   }
 
+  /** Acknowledgement for a comment mixing {@code resolved} and {@code declined} directives. */
+  static final String MIXED_DIRECTIVE_ACK =
+      OutdatedOutputHider.NEXT_REVIEW_OPENING
+          + "close every previous finding named by a `resolved` directive and record every previous"
+          + " finding named by a `declined` directive as declined, checking the reason written"
+          + " below each against the reviewed code; anything not named stays open.";
+
+  /** The mixed-directive counterpart of {@link #clearDirectiveNoLocatorAck}. */
+  static String mixedDirectiveNoLocatorAck(BotIdentity botIdentity) {
+    return "That comment names no finding, so nothing will be cleared or declined. Name each one"
+        + " by its `path:line` and title exactly as the summary prints it — for example `@"
+        + botIdentity.primaryMention()
+        + " resolved src/main/java/com/example/Widget.java:42 — Missing null check` or `@"
+        + botIdentity.primaryMention()
+        + " declined src/main/java/com/example/Widget.java:42 — Missing null check` with the"
+        + " reason on the lines that follow.";
+  }
+
+  /** The mixed-directive counterpart of {@link #CLEAR_DIRECTIVE_AMBIGUOUS_RANGE_ACK}. */
+  static final String MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK =
+      "A line number followed by a spaced separator and another number reads as a line range, and"
+          + " a range names no single finding. The one exception is the summary's own row: when an"
+          + " em dash (—) after the line number is followed by the finding's full title exactly as"
+          + " the summary prints it, the next review will still apply that directive to the"
+          + " finding. Anything else — a real range, a shortened title, or a dotted spelling —"
+          + " changes nothing; name each finding by its `path:line` and full title as printed.";
+
+  /** The mixed-directive counterpart of {@link #clearDirectiveUnauthorizedAck}. */
+  static String mixedDirectiveUnauthorizedAck(BotIdentity botIdentity) {
+    return "Clearing or declining a finding takes write access on this repository, so nothing will"
+        + " be cleared or declined by that comment. Ask someone with write access to post the same"
+        + " `@"
+        + botIdentity.primaryMention()
+        + " resolved` or `@"
+        + botIdentity.primaryMention()
+        + " declined` directive.";
+  }
+
+  private enum DirectiveKind {
+    CLEAR("clear"),
+    DECLINE("decline"),
+    MIXED("mixed");
+
+    private final String label;
+
+    DirectiveKind(String label) {
+      this.label = label;
+    }
+
+    static DirectiveKind of(boolean clear, boolean decline) {
+      if (clear && decline) {
+        return MIXED;
+      }
+      return clear ? CLEAR : DECLINE;
+    }
+
+    String label() {
+      return label;
+    }
+  }
+
   private void handleMention(String auth, ReplyTask task) {
     boolean clear = FollowUpAnalyzer.isClearDirective(task.question(), botIdentity);
-    if (clear || FollowUpAnalyzer.isDeclineDirective(task.question(), botIdentity)) {
-      acknowledgeDirective(auth, task, clear);
+    boolean decline = FollowUpAnalyzer.isDeclineDirective(task.question(), botIdentity);
+    if (clear || decline) {
+      acknowledgeDirective(auth, task, DirectiveKind.of(clear, decline));
       return;
     }
     var diff = fetchDiff(auth, task);
@@ -503,29 +619,23 @@ public class MaintainerReplyService {
   }
 
   /**
-   * Posts the deterministic acknowledgement for a clear or decline directive. The four outcomes are
-   * decided by the same two facts for both verbs — whether the author can be honoured at all
-   * ({@link #holdsWriteAccess}) and what, if anything, the comment names — and only the prose
-   * differs, so one decision serves both (#709).
+   * Posts the deterministic acknowledgement for a clear, decline, or mixed directive. The four
+   * outcomes are decided by the same two facts across all three shapes — whether the author can be
+   * honoured at all ({@link #holdsWriteAccess}) and what, if anything, the comment names — and only
+   * the prose differs, so one decision serves all (#709, #1725).
    */
-  private void acknowledgeDirective(String auth, ReplyTask task, boolean clear) {
+  private void acknowledgeDirective(String auth, ReplyTask task, DirectiveKind kind) {
     boolean mayAct = holdsWriteAccess(task);
     boolean named = FollowUpAnalyzer.namesALocator(task.question());
     String ack;
     if (!mayAct) {
-      ack =
-          clear
-              ? clearDirectiveUnauthorizedAck(botIdentity)
-              : declineDirectiveUnauthorizedAck(botIdentity);
+      ack = unauthorizedAck(kind);
     } else if (named) {
-      ack = recordedAck(task, clear).orElse(clear ? CLEAR_DIRECTIVE_ACK : DECLINE_DIRECTIVE_ACK);
+      ack = recordedAck(task).orElseGet(() -> generalAck(kind));
     } else if (FollowUpAnalyzer.namesOnlyAmbiguousRanges(task.question())) {
-      ack = clear ? CLEAR_DIRECTIVE_AMBIGUOUS_RANGE_ACK : DECLINE_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+      ack = ambiguousRangeAck(kind);
     } else {
-      ack =
-          clear
-              ? clearDirectiveNoLocatorAck(botIdentity)
-              : declineDirectiveNoLocatorAck(botIdentity);
+      ack = noLocatorAck(kind);
     }
     commentClient.createComment(
         auth,
@@ -536,19 +646,51 @@ public class MaintainerReplyService {
         new GitHubCommentClient.CreateCommentRequest(ack));
     Log.infof(
         "Acknowledged a maintainer %s directive on %s/%s #%d (names a locator: %b, may act: %b)",
-        clear ? "clear" : "decline", task.owner(), task.repo(), task.prNumber(), named, mayAct);
+        kind.label(), task.owner(), task.repo(), task.prNumber(), named, mayAct);
+  }
+
+  private String unauthorizedAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> clearDirectiveUnauthorizedAck(botIdentity);
+      case DECLINE -> declineDirectiveUnauthorizedAck(botIdentity);
+      case MIXED -> mixedDirectiveUnauthorizedAck(botIdentity);
+    };
+  }
+
+  private static String generalAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> CLEAR_DIRECTIVE_ACK;
+      case DECLINE -> DECLINE_DIRECTIVE_ACK;
+      case MIXED -> MIXED_DIRECTIVE_ACK;
+    };
+  }
+
+  private static String ambiguousRangeAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> CLEAR_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+      case DECLINE -> DECLINE_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+      case MIXED -> MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK;
+    };
+  }
+
+  private String noLocatorAck(DirectiveKind kind) {
+    return switch (kind) {
+      case CLEAR -> clearDirectiveNoLocatorAck(botIdentity);
+      case DECLINE -> declineDirectiveNoLocatorAck(botIdentity);
+      case MIXED -> mixedDirectiveNoLocatorAck(botIdentity);
+    };
   }
 
   /**
    * The acknowledgement that names what the comment matched among the stored findings (#1463).
    * Empty when none are on record or they cannot be read, which leaves the general acknowledgement.
    */
-  private Optional<String> recordedAck(ReplyTask task, boolean clear) {
+  private Optional<String> recordedAck(ReplyTask task) {
     try {
       var rows =
           findingStates.load(
               new RepoScope(task.installationId(), task.repositoryId()), task.prNumber());
-      return DirectiveFeedback.ack(task.question(), clear, rows.values());
+      return DirectiveFeedback.ack(task.question(), botIdentity, rows.values());
     } catch (RuntimeException e) {
       Log.warnf(
           "Could not read the finding states of %s/%s #%d for a directive acknowledgement: %s",

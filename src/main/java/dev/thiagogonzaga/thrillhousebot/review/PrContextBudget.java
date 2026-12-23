@@ -83,7 +83,7 @@ final class PrContextBudget {
    * one. Bounding the floor again returns it as it is.
    */
   static String bound(String prContext, int perCallInputBudget, TokenCounter tokenCounter) {
-    var cap = Math.max(0, (int) (perCallInputBudget * BUDGET_SHARE));
+    var cap = cap(perCallInputBudget);
     // The block arrives fenced with a fresh draw each review. The trigger and the cut both size it
     // with its fences at the fixed width, so what survives does not depend on the draw (#1627).
     var before = tokenCounter.estimateTokens(PromptTemplateEscaper.forBudgeting(prContext));
@@ -96,6 +96,11 @@ final class PrContextBudget {
             + " budget; sending the first %d tokens of it with the truncation disclosed",
         before, cap, tokenCounter.estimateTokens(bounded));
     return bounded;
+  }
+
+  /** The most tokens the block may take of a call with {@code perCallInputBudget}. */
+  static int cap(int perCallInputBudget) {
+    return Math.max(0, (int) (perCallInputBudget * BUDGET_SHARE));
   }
 
   /**

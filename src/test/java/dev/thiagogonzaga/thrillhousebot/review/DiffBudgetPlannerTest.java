@@ -29,8 +29,8 @@ import static org.mockito.Mockito.when;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReasoningStepDown;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
@@ -82,7 +82,12 @@ class DiffBudgetPlannerTest {
   }
 
   private static FileDiff file(String name, int additions, String patch) {
-    return new FileDiff(name, "modified", additions, 0, additions, patch);
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(additions)
+        .changes(additions)
+        .patch(patch)
+        .build();
   }
 
   /** A patch of {@code lines} added lines — enough text to carry a measurable token cost. */
@@ -488,9 +493,7 @@ class DiffBudgetPlannerTest {
 
   @Test
   void aPlanBuiltWithANullPatchlessListExposesAnEmptyOne() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), null, true, null, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).patchlessFiles(null).build();
 
     assertEquals(List.of(), plan.patchlessFiles());
     assertFalse(plan.truncated());
@@ -502,7 +505,13 @@ class DiffBudgetPlannerTest {
     // still reporting real additions/deletions. Such a file survives isPureRename (non-zero change
     // count) and renders as a bare header with no ```diff``` body — there is nothing to review — so
     // the planner must omit it by name, never pack it as if it were fully reviewed.
-    var patchless = new FileDiff("src/Huge.java", "modified", 4000, 10, 4010, null);
+    var patchless =
+        FileDiff.builder("src/Huge.java")
+            .status("modified")
+            .additions(4000)
+            .deletions(10)
+            .changes(4010)
+            .build();
     var plan = planner.plan(List.of(patchless), 100_000, 3);
 
     assertEquals(List.of("src/Huge.java"), plan.patchlessFiles());
@@ -519,7 +528,13 @@ class DiffBudgetPlannerTest {
   void aBlankPatchChangedFileIsOmittedWhileRealDiffsAreStillPacked() {
     // The patch-less omission does not swallow files that do carry a diff: only the empty one is
     // dropped, the real one is packed and covered.
-    var blank = new FileDiff("src/Blob.bin", "modified", 900, 0, 900, "   ");
+    var blank =
+        FileDiff.builder("src/Blob.bin")
+            .status("modified")
+            .additions(900)
+            .changes(900)
+            .patch("   ")
+            .build();
     var real = file("src/App.java", 5, patch(5));
     var plan = planner.plan(List.of(blank, real), 100_000, 3);
 
@@ -534,7 +549,7 @@ class DiffBudgetPlannerTest {
     // A pure rename carries no patch AND no additions/deletions. It has nothing to review, but it
     // is also nothing the review failed to cover — omitting it would hold APPROVE over a file that
     // never needed reviewing. Only a patch-less file with real changes is a gap.
-    var pureRename = new FileDiff("src/Renamed.java", "renamed", 0, 0, 0, null);
+    var pureRename = FileDiff.builder("src/Renamed.java").status("renamed").build();
     var plan = planner.plan(List.of(pureRename), 100_000, 3);
 
     assertTrue(
@@ -572,9 +587,7 @@ class DiffBudgetPlannerTest {
     // The canonical constructor normalizes a null accumulator rather than storing it: a null here
     // would NPE the moment a failed batch recorded a gap, on the async review thread, taking the
     // whole review down with it.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     assertTrue(plan.runtimeUncoveredFiles().isEmpty(), "a null accumulator normalizes to empty");
 
@@ -589,9 +602,7 @@ class DiffBudgetPlannerTest {
     // (verdict holds, summary discloses) while staying separately attributable so the disclosure
     // can name the spend ceiling rather than the diff budget. Nulls and duplicates are dropped
     // like recordUncoveredFiles does, and the accessor is a defensive copy.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     plan.recordSpendCeilingSkippedFiles(Arrays.asList("a.java", null, "a.java", "b.java"));
 
@@ -607,9 +618,7 @@ class DiffBudgetPlannerTest {
   void aPlanBuiltWithANullSpendCeilingListStillAcceptsSkips() {
     // Same normalization contract as the runtime-gap list: a null accumulator must not NPE the
     // moment a ceiling-blocked batch records a skip on the review thread.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     assertTrue(plan.spendCeilingSkippedFiles().isEmpty());
 
@@ -623,9 +632,7 @@ class DiffBudgetPlannerTest {
     // #500: a salvaged batch's files are partially reviewed — they must trip the truncation gate
     // (approval held, disclosure rendered) without joining the not-reviewed sets, keep dedupe/null
     // hygiene like the other recorders, and stay behind a defensive copy.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     plan.recordResponseCutFiles(Arrays.asList("a.java", null, "a.java", "b.java"));
 
@@ -639,9 +646,7 @@ class DiffBudgetPlannerTest {
 
   @Test
   void aPlanBuiltWithANullResponseCutListStillAcceptsRecords() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
     assertTrue(plan.responseCutFiles().isEmpty());
 
@@ -655,9 +660,7 @@ class DiffBudgetPlannerTest {
     // #500 scope A: the degradation slot rides the shared plan like the runtime-gap lists —
     // written after the plan is built, read by the verdict — and, like them, its record accessor
     // must not leak the mutable backing.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
 
     plan.recordSummaryDegradation(SummaryDegradation.RESPONSE_CUT);
@@ -676,9 +679,7 @@ class DiffBudgetPlannerTest {
   void summarySkippedAtCeilingIsRecordedLiveOverwritingTheSingleSlot() {
     // #518: the ceiling flavor rides the same single slot — one enum makes the meaningless
     // cut-and-skipped-at-once state unrepresentable where the old boolean pair allowed it.
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
 
     plan.recordSummaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING);
@@ -697,9 +698,7 @@ class DiffBudgetPlannerTest {
   /** #839 — the reasoning step-down rides its own slot, recorded live and read by the verdict. */
   @Test
   void reasoningStepDownStartsFalseAndIsRecordedLive() {
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
     assertEquals(
         ReasoningStepDown.NONE,
         plan.reasoningStepDown(),
@@ -717,12 +716,86 @@ class DiffBudgetPlannerTest {
   }
 
   @Test
+  void aBuiltPlanStartsWithNothingLeftOutAndEmptySlots() {
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
+
+    assertTrue(plan.budgeted());
+    assertEquals(List.of(), plan.batches());
+    assertEquals(List.of(), plan.omittedFiles());
+    assertEquals(List.of(), plan.clippedFiles());
+    assertEquals(List.of(), plan.patchlessFiles());
+    assertEquals(List.of(), plan.runtimeUncoveredFiles());
+    assertEquals(List.of(), plan.spendCeilingSkippedFiles());
+    assertEquals(List.of(), plan.responseCutFiles());
+    assertEquals(SummaryDegradation.NONE, plan.summaryDegradation());
+    assertEquals(VerificationCoverage.EMPTY, plan.verificationCoverage());
+    assertEquals(ReasoningStepDown.NONE, plan.reasoningStepDown());
+    assertEquals(java.util.Map.of(), plan.callFailureCauses());
+  }
+
+  @Test
+  void aBuiltPlanCarriesWhatThePlannerDecided() {
+    var batch = new DiffBudgetPlanner.DiffBatch("diff", List.of(), 7);
+
+    var plan =
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch), false)
+            .omittedFiles(List.of("big.java"))
+            .clippedFiles(List.of("long.java"))
+            .patchlessFiles(List.of("logo.png"))
+            .build();
+
+    assertFalse(plan.budgeted());
+    assertEquals(List.of(batch), plan.batches());
+    assertEquals(List.of("big.java"), plan.omittedFiles());
+    assertEquals(List.of("long.java"), plan.clippedFiles());
+    assertEquals(List.of("logo.png"), plan.patchlessFiles());
+  }
+
+  @Test
+  void aBuilderReadsAMissingPatchlessListAsTheRecordDoes() {
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).patchlessFiles(null).build();
+
+    assertEquals(List.of(), plan.patchlessFiles());
+  }
+
+  @Test
+  void aBuilderRejectsTheNullListsTheRecordRejects() {
+    var builder = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true);
+
+    assertThrows(
+        NullPointerException.class, () -> DiffBudgetPlanner.BudgetPlan.builder(null, true));
+    assertThrows(NullPointerException.class, () -> builder.omittedFiles(null));
+    assertThrows(NullPointerException.class, () -> builder.clippedFiles(null));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new DiffBudgetPlanner.BudgetPlan(
+                List.of(), null, List.of(), List.of(), true, null, null, null, null, null, null,
+                null));
+  }
+
+  @Test
+  void eachBuiltPlanHasSlotsOfItsOwn() {
+    var builder = DiffBudgetPlanner.BudgetPlan.builder(List.of(), true);
+    var first = builder.build();
+    var second = builder.build();
+
+    first.recordUncoveredFiles(List.of("a.java"));
+    first.recordSummaryDegradation(SummaryDegradation.RESPONSE_CUT);
+
+    assertEquals(List.of("a.java"), first.runtimeUncoveredFiles());
+    assertEquals(List.of(), second.runtimeUncoveredFiles());
+    assertEquals(SummaryDegradation.NONE, second.summaryDegradation());
+  }
+
+  @Test
   void aPlanBuiltWithItsOwnStepDownSlotKeepsThatInstanceLive() {
     var stepDown = new ReasoningStepDown(false, true);
     var live = new java.util.concurrent.atomic.AtomicReference<>(stepDown);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, null, live);
+            List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, null, live,
+            null);
 
     assertEquals(stepDown, plan.reasoningStepDown());
     assertNotSame(live, plan.reasoningStepDownRef(), "the accessor returns a defensive snapshot");
@@ -739,7 +812,8 @@ class DiffBudgetPlannerTest {
     var live = new java.util.concurrent.atomic.AtomicReference<>(SummaryDegradation.RESPONSE_CUT);
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of(), true, null, null, null, live);
+            List.of(), List.of(), List.of(), List.of(), true, null, null, null, live, null, null,
+            null);
 
     assertEquals(SummaryDegradation.RESPONSE_CUT, plan.summaryDegradation());
     assertNotSame(live, plan.summaryDegradationRef(), "the accessor returns a defensive snapshot");
@@ -756,8 +830,9 @@ class DiffBudgetPlannerTest {
     // No runtime gap: the clipped list passes through, so a partially analyzed file keeps its
     // "clipped" meaning rather than being reported as wholly uncovered.
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(), List.of(), List.of("src/Clipped.java"), true, null, null, null, null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .clippedFiles(List.of("src/Clipped.java"))
+            .build();
 
     assertEquals(List.of("src/Clipped.java"), plan.effectiveClippedFiles());
   }
@@ -767,15 +842,9 @@ class DiffBudgetPlannerTest {
     // A file that was clipped AND then lost to a failed batch must not be counted twice: it drops
     // out of the clipped list and is reported as omitted, so coverage is never overstated.
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(),
-            List.of(),
-            List.of("src/Clipped.java", "src/Other.java"),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+            .clippedFiles(List.of("src/Clipped.java", "src/Other.java"))
+            .build();
 
     plan.recordUncoveredFiles(List.of("src/Clipped.java"));
 
@@ -830,7 +899,14 @@ class DiffBudgetPlannerTest {
   void configDisabledBudgetingYieldsOneUnbudgetedBatch() {
     when(reviewConfig.maxInputTokens()).thenReturn(0);
     var files = List.of(file("dir/f1.java", 5, patch(5)), file("dir/f2.java", 5, patch(5)));
-    var inputs = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var plan = planner.plan(files, inputs);
     assertFalse(plan.budgeted());
     assertEquals(1, plan.batches().size());
@@ -845,9 +921,17 @@ class DiffBudgetPlannerTest {
     // on that path: never disclosed, never holding APPROVE. Whether a file has content to review
     // is a property of the file, not of the budget, so the classification must run on both paths.
     when(reviewConfig.maxInputTokens()).thenReturn(0);
-    var patchless = new FileDiff("assets/logo.png", "modified", 40, 0, 40, null);
+    var patchless =
+        FileDiff.builder("assets/logo.png").status("modified").additions(40).changes(40).build();
     var real = file("dir/f1.java", 5, patch(5));
-    var inputs = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
 
     var plan = planner.plan(List.of(patchless, real), inputs);
 
@@ -868,7 +952,14 @@ class DiffBudgetPlannerTest {
     when(reviewConfig.outputBufferTokens()).thenReturn(0);
     when(reviewConfig.maxAiCalls()).thenReturn(6);
     var files = List.of(file("dir/f1.java", 5, patch(5)), file("dir/f2.java", 5, patch(5)));
-    var inputs = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var plan = planner.plan(files, inputs);
     assertTrue(plan.budgeted());
     assertEquals(1, plan.batches().size());
@@ -893,8 +984,14 @@ class DiffBudgetPlannerTest {
                 + "t");
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + 30);
     var inputs =
-        new AiReviewService.PromptInputs(
-            "d", "ctx", "base", "s", "t", "", "", "labels ".repeat(5_000));
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .summaryInstructions("labels ".repeat(5_000))
+            .build();
 
     var plan = planner.plan(List.of(f1, f2), inputs);
 
@@ -919,11 +1016,26 @@ class DiffBudgetPlannerTest {
                 + "s"
                 + "t");
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + 30);
-    var without = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var without =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var ciSection =
         ReviewPromptAssembler.ciFailuresSection(
             "### unit-tests (conclusion: failure)\n" + "assertion failed ".repeat(200));
-    var with = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", ciSection);
+    var with =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .repoInstructions(ciSection)
+            .build();
 
     var plain = planner.plan(List.of(f1, f2), without);
     var withCi = planner.plan(List.of(f1, f2), with);
@@ -951,12 +1063,27 @@ class DiffBudgetPlannerTest {
                 + "s"
                 + "t");
     budget(overhead + sectionTokens(f1) + sectionTokens(f2) + 30);
-    var without = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var without =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var issueSection =
         ReviewPromptAssembler.linkedIssuesSection(
             TicketContextPrompts.REVIEW_REQUEST,
             "### Issue #7: Add retries\n" + "acceptance criterion ".repeat(200));
-    var with = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", issueSection);
+    var with =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .repoInstructions(issueSection)
+            .build();
 
     var plain = planner.plan(List.of(f1, f2), without);
     var withIssue = planner.plan(List.of(f1, f2), with);
@@ -1015,14 +1142,28 @@ class DiffBudgetPlannerTest {
       var alone =
           planner.plan(
               List.of(f1, f2),
-              new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", section));
+              PromptInputs.builder()
+                  .diff("d")
+                  .prContext("ctx")
+                  .baseComparison("base")
+                  .projectStack("s")
+                  .relatedTests("t")
+                  .repoInstructions(section)
+                  .build());
       assertEquals(1, alone.batches().size(), "one section alone still fits one call");
       assertTrue(alone.omittedFiles().isEmpty());
     }
     var together =
         planner.plan(
             List.of(f1, f2),
-            new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", all));
+            PromptInputs.builder()
+                .diff("d")
+                .prContext("ctx")
+                .baseComparison("base")
+                .projectStack("s")
+                .relatedTests("t")
+                .repoInstructions(all)
+                .build());
     assertFalse(
         together.batches().size() == 1 && together.omittedFiles().isEmpty(),
         "all three sections' tokens came off the diff budget");
@@ -1044,11 +1185,24 @@ class DiffBudgetPlannerTest {
     var plain =
         planner.plan(
             List.of(f1, f2),
-            new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", ""));
+            PromptInputs.builder()
+                .diff("d")
+                .prContext("ctx")
+                .baseComparison("base")
+                .projectStack("s")
+                .relatedTests("t")
+                .build());
     var with =
         planner.plan(
             List.of(f1, f2),
-            new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", section));
+            PromptInputs.builder()
+                .diff("d")
+                .prContext("ctx")
+                .baseComparison("base")
+                .projectStack("s")
+                .relatedTests("t")
+                .repoInstructions(section)
+                .build());
 
     assertEquals(1, plain.batches().size(), "without the section both files fit one call");
     assertFalse(
@@ -1070,15 +1224,16 @@ class DiffBudgetPlannerTest {
   void boundingThePreviousFindingsKeepsTheSummaryCallGuidance() {
     budget(20_000);
     var inputs =
-        new AiReviewService.PromptInputs(
-            "d",
-            "ctx",
-            "base",
-            "s",
-            "t",
-            PromptTemplateEscaper.fence(previousFindingsBlock(40, 6)),
-            "review guidance",
-            "summary guidance");
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .previousFindings(PromptTemplateEscaper.fence(previousFindingsBlock(40, 6)))
+            .repoInstructions("review guidance")
+            .summaryInstructions("summary guidance")
+            .build();
 
     var bounded = planner.boundPreviousFindings(inputs);
 
@@ -1093,16 +1248,17 @@ class DiffBudgetPlannerTest {
     // would silently send the monolith while the plan was sized for the routed one.
     budget(20_000);
     var inputs =
-        new AiReviewService.PromptInputs(
-            "d",
-            "ctx",
-            "base",
-            "s",
-            "t",
-            PromptTemplateEscaper.fence(previousFindingsBlock(40, 6)),
-            "review guidance",
-            "summary guidance",
-            "ROUTED_PROMPT");
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .previousFindings(PromptTemplateEscaper.fence(previousFindingsBlock(40, 6)))
+            .repoInstructions("review guidance")
+            .summaryInstructions("summary guidance")
+            .reviewSystemPrompt("ROUTED_PROMPT")
+            .build();
 
     var bounded = planner.boundPreviousFindings(inputs);
 
@@ -1128,9 +1284,23 @@ class DiffBudgetPlannerTest {
                 + "s"
                 + "t");
     budget(routedOverhead + sectionTokens(f1) + sectionTokens(f2) + 30);
-    var monolith = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var monolith =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var routedInputs =
-        new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "", "", routed);
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .reviewSystemPrompt(routed)
+            .build();
 
     var routedPlan = planner.plan(List.of(f1, f2), routedInputs);
     assertEquals(1, routedPlan.batches().size());
@@ -1152,7 +1322,14 @@ class DiffBudgetPlannerTest {
     // its input.
     var f1 = file("dir/f1.java", 5, patch(5));
     var f2 = file("dir/f2.java", 5, patch(5));
-    var inputs = new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", "", "");
+    var inputs =
+        PromptInputs.builder()
+            .diff("d")
+            .prContext("ctx")
+            .baseComparison("base")
+            .projectStack("s")
+            .relatedTests("t")
+            .build();
     var overhead =
         tokenCounter.estimateTokens(
             PrReviewPrompts.SYSTEM
@@ -1209,8 +1386,14 @@ class DiffBudgetPlannerTest {
     for (var i = 0; i < 200; i++) {
       var fenced = sections.stream().map(PromptTemplateEscaper::fence).toList();
       var inputs =
-          new AiReviewService.PromptInputs(
-              "d", fenced.get(0), fenced.get(1), fenced.get(2), fenced.get(3), fenced.get(4), "");
+          PromptInputs.builder()
+              .diff("d")
+              .prContext(fenced.get(0))
+              .baseComparison(fenced.get(1))
+              .projectStack(fenced.get(2))
+              .relatedTests(fenced.get(3))
+              .previousFindings(fenced.get(4))
+              .build();
       var plan = planner.plan(List.of(f1, f2), inputs);
       shapes.add(plan.batches().size() + " batch(es), covered " + coveredFilenames(plan));
     }
@@ -1290,8 +1473,15 @@ class DiffBudgetPlannerTest {
     return sb.toString();
   }
 
-  private static AiReviewService.PromptInputs inputsWith(String previousFindings) {
-    return new AiReviewService.PromptInputs("d", "ctx", "base", "s", "t", previousFindings, "");
+  private static PromptInputs inputsWith(String previousFindings) {
+    return PromptInputs.builder()
+        .diff("d")
+        .prContext("ctx")
+        .baseComparison("base")
+        .projectStack("s")
+        .relatedTests("t")
+        .previousFindings(previousFindings)
+        .build();
   }
 
   /** Budget knobs with no safety margin and no output buffer, so the per-call budget is exact. */
@@ -1607,7 +1797,8 @@ class DiffBudgetPlannerTest {
   @Test
   void mixedPrPackingPrefersRealDiffsAfterPureRenamesAreFilteredOut() {
     // Mirrors the orchestrator path: reviewableFiles() drops pure renames before plan().
-    var pure = new FileDiff("moved/B.java", "renamed", 0, 0, 0, null, "moved/A.java");
+    var pure =
+        FileDiff.builder("moved/B.java").status("renamed").previousFilename("moved/A.java").build();
     var real = file("src/App.java", 8, patch(8));
     var reviewable = formatter.reviewableFiles(List.of(pure, real));
 
@@ -1627,7 +1818,9 @@ class DiffBudgetPlannerTest {
     // the BudgetPlan constructor throw, failing the whole review at plan time (#550). Dropping it
     // instead would be the worse failure and a silent one: the list size is what holds APPROVE, so
     // the only omission vanishing would let the bot approve a PR it never read (#473).
-    var files = Arrays.asList(new FileDiff(null, "modified", 7, 0, 7, ""));
+    var files =
+        Arrays.asList(
+            FileDiff.builder(null).status("modified").additions(7).changes(7).patch("").build());
 
     var plan = planner.plan(files, 10000, 3);
 
@@ -1644,7 +1837,8 @@ class DiffBudgetPlannerTest {
     // unnamed, are exactly that tie.
     var files =
         Arrays.asList(
-            file("src/App.java", 7, patch(7)), new FileDiff(null, "modified", 7, 0, 7, ""));
+            file("src/App.java", 7, patch(7)),
+            FileDiff.builder(null).status("modified").additions(7).changes(7).patch("").build());
 
     var plan = planner.plan(files, 10_000, 3);
 
@@ -1660,7 +1854,8 @@ class DiffBudgetPlannerTest {
     // keeps a degenerate entry from displacing a well-formed file — findings on a file the model
     // cannot name have no path to anchor an inline comment to.
     var named = file("src/App.java", 7, patch(7));
-    var unnamed = new FileDiff(null, "modified", 7, 0, 7, patch(7));
+    var unnamed =
+        FileDiff.builder(null).status("modified").additions(7).changes(7).patch(patch(7)).build();
     var budget = sectionTokens(named) + 10; // room for exactly one of the two
 
     var plan = planner.plan(Arrays.asList(unnamed, named), budget, 1);
@@ -1676,7 +1871,8 @@ class DiffBudgetPlannerTest {
     // Its count is what VerdictBuilder reads for DiffStats.truncated(), so a nameless omission has
     // to occupy a slot — otherwise the single omission disappears and APPROVE is no longer held.
     var big = file("src/Big.java", 40, patch(8));
-    var unnamed = new FileDiff(null, "modified", 8, 0, 8, patch(8));
+    var unnamed =
+        FileDiff.builder(null).status("modified").additions(8).changes(8).patch(patch(8)).build();
     var budget = sectionTokens(big) + 10; // one file per bin, one bin
 
     var plan = planner.plan(Arrays.asList(big, unnamed), budget, 1);
@@ -1695,7 +1891,8 @@ class DiffBudgetPlannerTest {
     // condensation must not absorb the coverage gap, nor the placeholder leak into the prompt.
     budget(20_000);
     var named = file("src/App.java", 5, patch(5));
-    var unnamed = new FileDiff(null, "modified", 7, 0, 7, "");
+    var unnamed =
+        FileDiff.builder(null).status("modified").additions(7).changes(7).patch("").build();
     var inputs = inputsWith(PromptTemplateEscaper.fence(previousFindingsBlock(300, 6)));
 
     var plan = planner.plan(Arrays.asList(named, unnamed), inputs);

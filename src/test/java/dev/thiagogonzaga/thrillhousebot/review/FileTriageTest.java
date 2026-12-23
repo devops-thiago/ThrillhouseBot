@@ -64,7 +64,12 @@ class FileTriageTest {
   }
 
   private static FileDiff file(String name) {
-    return new FileDiff(name, "modified", 1, 0, 1, "@@ -1 +1 @@\n+x\n");
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -1 +1 @@\n+x\n")
+        .build();
   }
 
   @ParameterizedTest
@@ -100,14 +105,29 @@ class FileTriageTest {
   @Test
   void aFileRenamedOffAHighRiskPathKeepsItsTier() {
     var moved =
-        new FileDiff("lib/TokenFilter.java", "renamed", 3, 1, 4, "@@", "app/auth/TokenFilter.java");
+        FileDiff.builder("lib/TokenFilter.java")
+            .status("renamed")
+            .additions(3)
+            .deletions(1)
+            .changes(4)
+            .patch("@@")
+            .previousFilename("app/auth/TokenFilter.java")
+            .build();
 
     assertEquals(Tier.HIGH_RISK, triage().tier(moved));
   }
 
   @Test
   void aFileRenamedBetweenOrdinaryPathsStaysNormal() {
-    var moved = new FileDiff("lib/Orders.java", "renamed", 3, 1, 4, "@@", "app/Orders.java");
+    var moved =
+        FileDiff.builder("lib/Orders.java")
+            .status("renamed")
+            .additions(3)
+            .deletions(1)
+            .changes(4)
+            .patch("@@")
+            .previousFilename("app/Orders.java")
+            .build();
 
     assertEquals(Tier.NORMAL, triage().tier(moved));
   }

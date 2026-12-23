@@ -15,12 +15,10 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -28,27 +26,14 @@ import java.util.stream.Collectors;
  *
  * <p>Rendered strictly from deterministic pipeline facts (zero extra model calls) and sanitized so
  * no secret, credential-bearing URL, or Markdown/HTML break-out can reach the comment.
+ *
+ * <p>It names the CI gating mode and never the outcome: a CI completion rewrites only the sections
+ * {@link CiSummarySections} marks, so an outcome written here would outlive the hold it describes.
+ * The dashboard session link belongs to the line above it ({@link PrSummaryGenerator}, #1452).
  */
 final class ContextSourcesFooter {
 
   static final String SUMMARY_HEADER = "<summary><strong>Context sources</strong></summary>";
-
-  /**
-   * The userinfo of an authority, up to the last {@code @} before the path, query or fragment: an
-   * unencoded {@code @} inside the password would leave the tail of the credential in the link if
-   * only the first one were stripped.
-   */
-  private static final Pattern USERINFO_IN_URL = Pattern.compile("://[^/?#\\s]*@");
-
-  /**
-   * A query parameter whose name carries a credential keyword anywhere in it, not only immediately
-   * before the {@code =}: {@code private_key}, {@code secretkey} and {@code auth_code} name a
-   * secret as surely as {@code token} does. A name that merely contains a keyword ({@code author},
-   * {@code monkey}) is read as secret-bearing too, because the deep link is the bot's own session
-   * URL: losing it costs the footer one row, while leaking a credential costs the session.
-   */
-  private static final Pattern SECRET_QUERY_PARAM =
-      Pattern.compile("(?i)[?&][^=&]*(?:key|token|secret|password|auth)[^=&]*=");
 
   private ContextSourcesFooter() {}
 
@@ -65,8 +50,7 @@ final class ContextSourcesFooter {
       int batchCount,
       List<String> linkedIssueKeys,
       int learningsReplayed,
-      CiGatingMode ciGatingMode,
-      String dashboardSessionUrl) {
+      CiGatingMode ciGatingMode) {
 
     public ContextSources {
       linkedIssueKeys =
@@ -98,15 +82,11 @@ final class ContextSourcesFooter {
       lines.add("- **Learnings replayed:** " + sources.learningsReplayed());
     }
     if (sources.ciGatingMode() != null) {
-      lines.add("- **CI gating:** " + ciGatingDescription(sources.ciGatingMode(), round));
+      lines.add("- **CI gating:** " + sources.ciGatingMode().name().toLowerCase(Locale.ROOT));
     }
     var truncation = truncationSummary(round);
     if (!truncation.isEmpty()) {
       lines.add("- **Truncation / caps:** " + truncation);
-    }
-    var safeUrl = safeSessionUrl(sources.dashboardSessionUrl());
-    if (!safeUrl.isEmpty()) {
-      lines.add("- **Dashboard:** [View session](" + safeUrl + ")");
     }
     if (lines.isEmpty()) {
       return Optional.empty();
@@ -163,30 +143,6 @@ final class ContextSourcesFooter {
     lines.add("- **Linked issues:** " + keys.size() + " (" + joined + ")");
   }
 
-  private static String ciGatingDescription(CiGatingMode mode, ReviewResult round) {
-    var label = mode.name().toLowerCase(Locale.ROOT);
-    if (mode == CiGatingMode.OFF || round == null) {
-      return label;
-    }
-    if (mode == CiGatingMode.STRICT) {
-      if (round.ciUnreadable() && round.offendingCiChecks().isEmpty()) {
-        return label + " (held — unreadable)";
-      }
-      if (round.ciHoldsApproval()) {
-        return label
-            + (round.ciUnreadable() ? " (held — checks not green, unreadable)" : " (held)");
-      }
-      return label + " (clear)";
-    }
-    if (round.ciUnreadable()) {
-      return label + " (unreadable)";
-    }
-    if (!round.offendingCiChecks().isEmpty()) {
-      return label + " (checks not green)";
-    }
-    return label + " (clear)";
-  }
-
   private static String truncationSummary(ReviewResult round) {
     if (round == null) {
       return "";
@@ -232,40 +188,5 @@ final class ContextSourcesFooter {
       return "[redacted]";
     }
     return MarkdownSafe.inline(clean);
-  }
-
-  /**
-   * Validates and sanitizes the dashboard session deep-link so it stays a clean {@code http(s)} URL
-   * with no embedded credentials or Markdown-link break-out characters.
-   */
-  static String safeSessionUrl(String raw) {
-    if (raw == null || raw.isBlank()) {
-      return "";
-    }
-    var withoutUserInfo = USERINFO_IN_URL.matcher(raw.strip()).replaceFirst("://");
-    if (LearningText.containsCredential(withoutUserInfo)
-        || SECRET_QUERY_PARAM.matcher(withoutUserInfo).find()) {
-      return "";
-    }
-    for (int i = 0; i < withoutUserInfo.length(); i++) {
-      char c = withoutUserInfo.charAt(i);
-      if (Character.isWhitespace(c)
-          || Character.isISOControl(c)
-          || "<>()[]\"'`\\".indexOf(c) >= 0) {
-        return "";
-      }
-    }
-    try {
-      var uri = URI.create(withoutUserInfo);
-      var scheme = uri.getScheme();
-      if (scheme == null
-          || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
-          || uri.getHost() == null) {
-        return "";
-      }
-      return withoutUserInfo;
-    } catch (IllegalArgumentException _) {
-      return "";
-    }
   }
 }

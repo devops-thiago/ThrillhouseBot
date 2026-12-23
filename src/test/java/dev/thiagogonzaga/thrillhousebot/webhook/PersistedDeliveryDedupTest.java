@@ -243,6 +243,23 @@ class PersistedDeliveryDedupTest {
     assertFalse(purge.running());
   }
 
+  /** An {@link Error} out of the executor propagates and does not wedge the next purge. */
+  @Test
+  void anErrorFromTheExecutorPropagatesAndLeavesTheNextOneFree() {
+    var purge =
+        new DeliveryPurge(
+            mock(SeenDeliveries.class),
+            mock(Vertx.class),
+            Instant::now,
+            task -> {
+              throw new OutOfMemoryError("test");
+            });
+
+    assertThrows(OutOfMemoryError.class, purge::schedule);
+
+    assertFalse(purge.running());
+  }
+
   @Test
   void stoppingBeforeStartingCancelsNothingAndShutsTheExecutorDown() {
     var vertx = mock(Vertx.class);

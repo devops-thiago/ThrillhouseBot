@@ -49,19 +49,13 @@ class FollowUpDeltaSummaryTest {
 
   private static ReviewResult followUp(
       List<Finding> findings, List<ReviewResult.PreviousFindingStatus> statuses, int omittedFiles) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        statuses,
-        List.of(),
-        omittedFiles);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .omittedFiles(omittedFiles)
+        .build();
   }
 
   private static Finding finding(String file) {
@@ -74,7 +68,13 @@ class FollowUpDeltaSummaryTest {
   }
 
   private static ReviewResponse.Finding previous(String file, int line, String title) {
-    return new ReviewResponse.Finding("medium", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   /** A follow-up round whose summary also lists the earlier findings still open. */
@@ -82,25 +82,16 @@ class FollowUpDeltaSummaryTest {
       List<Finding> findings,
       List<ReviewResult.PreviousFindingStatus> statuses,
       List<Finding> openPrevious) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        statuses,
-        List.of(),
-        0,
-        false,
-        true,
-        ReviewResult.TruncationDetail.EMPTY,
-        0,
-        openPrevious,
-        false);
+    return ReviewResult.builder(
+            findings,
+            new ReviewResult.Verdict(
+                ReviewState.COMMENT, false, ReviewResult.CheckRunSettings.DEFAULT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   private static ReviewResult.PreviousFindingStatus replaced(int id) {
@@ -108,13 +99,25 @@ class FollowUpDeltaSummaryTest {
   }
 
   private static ReviewResponse.Finding listed(String file, int line, String title) {
-    return new ReviewResponse.Finding(
-        "medium", "low", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("low")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   private static ReviewResponse.Finding inline(String file, int line, String title) {
-    return new ReviewResponse.Finding(
-        "medium", "medium", file, line, title, "description", null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("medium")
+        .file(file)
+        .line(line)
+        .title(title)
+        .description("description")
+        .build();
   }
 
   /** The section's lines as a release before the markers posted them (#1260). */
@@ -145,7 +148,7 @@ class FollowUpDeltaSummaryTest {
             74,
             "Test stub returns a sentinel value the sensor contract forbids, leaving the offline"
                 + " path untested");
-    var prior = List.of(new ReviewResponse(List.of(item), List.of(), null));
+    var prior = List.of(ReviewResponse.builder().findings(List.of(item)).build());
     var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread), RATED);
     var statuses =
         FollowUpAnalyzer.withoutReplaced(
@@ -173,7 +176,11 @@ class FollowUpDeltaSummaryTest {
             mock(PrLabeler.class),
             config,
             BotIdentity.of("thrillhousebot[bot]"),
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(
+                mock(GitHubReviewClient.class),
+                BotIdentity.of("thrillhousebot[bot]"),
+                new WithdrawalTiming()));
     var changed = new DiffLineResolver(Map.of(), List.of(file));
 
     var notInTheDiff = new DiffLineResolver(Map.of(), List.of("another/File.java"));
@@ -203,7 +210,7 @@ class FollowUpDeltaSummaryTest {
             74,
             "Test stub returns a sentinel value the sensor contract forbids, leaving the offline"
                 + " path untested");
-    var prior = List.of(new ReviewResponse(List.of(item), List.of(), null));
+    var prior = List.of(ReviewResponse.builder().findings(List.of(item)).build());
     var replacedNow = FollowUpAnalyzer.replacedThisRound(prior, List.of(thread), RATED);
     var statuses =
         FollowUpAnalyzer.withoutReplaced(
@@ -388,8 +395,14 @@ class FollowUpDeltaSummaryTest {
     var item = listed("src/A.java", 10, "Retry loop never backs off");
     var lower =
         Finding.fromAiResponse(
-            new ReviewResponse.Finding(
-                "low", "low", "src/A.java", 10, "Retry loop never backs off", "d", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("low")
+                .file("src/A.java")
+                .line(10)
+                .title("Retry loop never backs off")
+                .description("d")
+                .build());
     var restated = Finding.fromAiResponse(listed("src/A.java", 10, "Retry loop never backs off"));
     var thread = Finding.fromAiResponse(inline("src/A.java", 10, "Retry loop never backs off"));
     var open = List.of(Finding.fromAiResponse(item));
@@ -402,6 +415,63 @@ class FollowUpDeltaSummaryTest {
         FollowUpDeltaSummary.promotedThreads(outranked, List.of(item), thread::equals));
     assertEquals(
         List.of(), FollowUpDeltaSummary.promotedThreads(matched, List.of(item), thread::equals));
+  }
+
+  @Test
+  void aRoundWhoseOnlyFindingRaisesAnOpenOneAgainStillRendersTheSection() {
+    // #1831: the finding is an earlier open one raised again, so it is not new and closes
+    // nothing. The body lists it, so the section renders, and the open list under it with it.
+    var earlier = inline("src/C.java", 5, "Lock never released");
+    var again = Finding.fromAiResponse(inline("src/C.java", 5, "Lock never released"));
+    var result =
+        withOpen(
+            List.of(again),
+            List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still")),
+            List.of(Finding.fromAiResponse(earlier)));
+    assertEquals(0, FollowUpDeltaSummary.newFindingCount(result));
+
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(earlier), Finding::postsInline).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **New findings this round:** 0
+            - **Previous findings resolved:** 0
+            - **Previous findings still open:** 1
+            """),
+        body);
+    assertFalse(body.contains("Earlier double-check items"), body);
+    assertEquals("- **Previous findings still open:** 1", lastLineOfSection(body));
+  }
+
+  @Test
+  void aReplacementWithNoThreadIsNamedOnItsOwnLineAfterThePromotedOnes() {
+    // #1831: one item carried by a thread, another by a copy that gets no thread. Each is named
+    // under its own line, and the section is read back to the last of them.
+    var first = listed("src/A.java", 10, "Retry loop never backs off");
+    var second = listed("src/B.java", 20, "Cache key ignores the locale");
+    var thread = Finding.fromAiResponse(inline("src/A.java", 10, "Retry loop never backs off"));
+    var copy = Finding.fromAiResponse(listed("src/B.java", 20, "Cache key ignores the locale"));
+    var result =
+        withOpen(
+            List.of(thread, copy),
+            List.of(replaced(1), replaced(2)),
+            List.of(Finding.fromAiResponse(first), Finding.fromAiResponse(second)));
+
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(first, second), thread::equals).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **Earlier double-check items now posted as threads:** 1
+              - `src/A.java:10` — Retry loop never backs off
+            - **Earlier double-check items raised again with no thread:** 1
+              - `src/B.java:20` — Cache key ignores the locale
+            """),
+        body);
+    assertEquals("  - `src/B.java:20` — Cache key ignores the locale", lastLineOfSection(body));
   }
 
   @Test
@@ -419,11 +489,20 @@ class FollowUpDeltaSummaryTest {
   }
 
   @Test
-  void justifiedAloneIsNotADelta() {
-    // A maintainer's decline is not a fix and moves nothing the section counts.
+  void aRoundThatOnlyJustifiedAFindingStillPostsADelta() {
+    var excused = previous("src/Excused.java", 6, "Hardcoded credential in a commented block");
     var result = followUp(List.of(), List.of(status(1, "justified")), 0);
 
-    assertEquals(Optional.empty(), render(result));
+    var body =
+        FollowUpDeltaSummary.render(result, List.of(excused), Finding::postsInline).orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **Previous findings justified:** 1
+              - `src/Excused.java:6` — Hardcoded credential in a commented block
+            """),
+        body);
   }
 
   @Test
@@ -461,12 +540,123 @@ class FollowUpDeltaSummaryTest {
     var end = FollowUpDeltaSummary.endOfSection(lines, 0);
     assertTrue(lines.get(end - 1).startsWith("- **Previous findings still open:** 1"), body);
     assertTrue(
-        ClosedFindingNames.reviewBodySection(result, List.of(gone))
+        ClosedFindingNames.reviewBodySection(
+                result, List.of(gone), BotIdentity.of("thrillhousebot[bot]"))
             .startsWith(
                 ReadBackMarkers.PREVIOUS_START
                     + "\n"
                     + ClosedFindingNames.REVIEW_BODY_LEAD_IN
                     + "2 previous finding(s)"));
+  }
+
+  @Test
+  void justifiedFindingsAreCountedAndNamedOnTheirOwnLine() {
+    // #1410: a finding closed as justified left the open set with no line, so the counts did not
+    // add up to the findings carried in and the close was named nowhere.
+    var fixed = previous("src/Fixed.java", 2, "Fixed handler");
+    var excused = previous("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var result =
+        followUp(
+            List.of(),
+            List.of(status(1, "resolved"), status(2, "justified"), status(3, "unresolved")),
+            0);
+
+    var body =
+        FollowUpDeltaSummary.render(
+                result,
+                List.of(fixed, excused, previous("a.java", 1, "open")),
+                Finding::postsInline)
+            .orElseThrow();
+
+    assertTrue(
+        body.contains(
+            """
+            - **Previous findings resolved:** 1
+              - `src/Fixed.java:2` — Fixed handler
+            - **Previous findings justified:** 1
+              - `src/Excused.java:6` — Hardcoded credential in a commented block
+            - **Previous findings still open:** 1
+            """),
+        body);
+    assertEquals(
+        3,
+        result.resolvedPreviousCount()
+            + result.supersededPreviousCount()
+            + result.justifiedPreviousCount()
+            + result.unresolvedPreviousCount());
+    var lines = englishOnly(body);
+    var end = FollowUpDeltaSummary.endOfSection(lines, 0);
+    assertTrue(lines.get(end - 1).startsWith("- **Previous findings still open:** 1"), body);
+  }
+
+  @Test
+  void aStandingDeclineFromAnEarlierRoundPostsNoDelta() {
+    // #1410: the approval backstop recomputes a decline a maintainer made in an older round on
+    // every
+    // push, so counting it posted a "justified: 1" delta with no name under it each time.
+    var declined = listed("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var result =
+        followUp(
+            List.of(),
+            List.of(
+                new ReviewResult.PreviousFindingStatus(
+                    FollowUpAnalyzer.EARLIER_ROUND_ID,
+                    "justified",
+                    FollowUpAnalyzer.STANDING_DECLINE_NOTE,
+                    new ReviewResult.EarlierRound(declined, null))),
+            0);
+
+    assertEquals(0, result.justifiedPreviousCount());
+    assertEquals(Optional.empty(), render(result));
+  }
+
+  @Test
+  void aJustifiedStatusThatNamesNoFindingOfTheRoundIsNeitherCountedNorNamed() {
+    var older = listed("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var result =
+        followUp(
+            List.of(),
+            List.of(
+                status(0, "justified"),
+                new ReviewResult.PreviousFindingStatus(
+                    1, "justified", "declined", new ReviewResult.EarlierRound(older, null))),
+            0);
+
+    assertEquals(0, result.justifiedPreviousCount());
+    assertEquals(
+        List.of(),
+        ClosedFindingNames.closed(result, List.of(previous("a.java", 1, "x")), "justified"));
+  }
+
+  @Test
+  void aDeclineIsCountedInTheRoundThatClosedItAndNotAgainInTheNext() {
+    var declined = listed("src/Excused.java", 6, "Hardcoded credential in a commented block");
+    var fixed = previous("src/Fixed.java", 2, "Fixed handler");
+    var standing =
+        new ReviewResult.PreviousFindingStatus(
+            FollowUpAnalyzer.EARLIER_ROUND_ID,
+            "justified",
+            FollowUpAnalyzer.STANDING_DECLINE_NOTE,
+            new ReviewResult.EarlierRound(declined, null));
+
+    var closingRound = followUp(List.of(), List.of(status(1, "justified")), 0);
+    var laterRound = followUp(List.of(), List.of(status(1, "resolved"), standing), 0);
+
+    assertEquals(1, closingRound.justifiedPreviousCount());
+    var later =
+        FollowUpDeltaSummary.render(laterRound, List.of(fixed), Finding::postsInline).orElseThrow();
+    assertEquals(0, laterRound.justifiedPreviousCount());
+    assertTrue(later.contains("**Previous findings resolved:** 1"), later);
+    assertFalse(later.contains("Previous findings justified"), later);
+  }
+
+  @Test
+  void aRoundWithNoJustifiedFindingLeavesTheLineOut() {
+    var result = followUp(List.of(), List.of(status(1, "resolved"), status(2, "unresolved")), 0);
+
+    var body = render(result).orElseThrow();
+
+    assertFalse(body.contains("Previous findings justified"), body);
   }
 
   @Test
@@ -611,29 +801,19 @@ class FollowUpDeltaSummaryTest {
     // describe a clipped (partially analyzed) file as omitted; the detail must distinguish them
     // (F8).
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of("omitted.java"),
-            List.of("clipped.java"),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("omitted.java"))
+            .clippedFileNames(List.of("clipped.java"))
+            .build();
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .omittedFiles(2)
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -648,25 +828,17 @@ class FollowUpDeltaSummaryTest {
     // summary-cut clause in it renders the self-contradictory "the findings themselves are
     // complete, so this covers only part of the diff".
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.RESPONSE_CUT);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.RESPONSE_CUT)
+            .build();
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -679,25 +851,20 @@ class FollowUpDeltaSummaryTest {
     // #851: the delta comment carries summary degradations inside its partial-coverage clause, so
     // a failed summary on a review with a file gap is named there like the other two flavors.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of("b.java"), List.of(), List.of(), List.of(), SummaryDegradation.SUMMARY_FAILED);
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("b.java"))
+            .summaryDegradation(SummaryDegradation.SUMMARY_FAILED)
+            .build();
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            true,
-            "summary",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .firstReview(true)
+            .summaryMarkdown("summary")
+            .omittedFiles(1)
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -712,25 +879,17 @@ class FollowUpDeltaSummaryTest {
     // token spend ceiling leaves the findings — and this comment's counts — covering the whole
     // diff, so the per-file partial-coverage framing must not render.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of(), List.of(), List.of(), List.of(), SummaryDegradation.SKIPPED_AT_CEILING);
+        ReviewResult.TruncationDetail.builder()
+            .summaryDegradation(SummaryDegradation.SKIPPED_AT_CEILING)
+            .build();
     var result =
-        new ReviewResult(
-            List.of(finding("a.java")),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java")), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -744,31 +903,18 @@ class FollowUpDeltaSummaryTest {
     // second-pass verification never covered them — same fact the review body and check run state,
     // in the one-sentence form, without the per-file partial-coverage framing.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(2, 0));
+        ReviewResult.TruncationDetail.builder()
+            .verification(new VerificationCoverage(2, 0))
+            .build();
     var result =
-        new ReviewResult(
-            List.of(finding("a.java"), finding("b.java")),
-            0,
-            0,
-            2,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java"), finding("b.java")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(2)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 
@@ -782,31 +928,20 @@ class FollowUpDeltaSummaryTest {
     // With a file gap the partial-coverage disclosure folds the verification clause in, exactly
     // like the posted review's banner; the one-sentence brief must not repeat the same fact.
     var truncation =
-        new ReviewResult.TruncationDetail(
-            List.of("omitted.java"),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            new VerificationCoverage(2, 0));
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(List.of("omitted.java"))
+            .verification(new VerificationCoverage(2, 0))
+            .build();
     var result =
-        new ReviewResult(
-            List.of(finding("a.java"), finding("b.java")),
-            0,
-            0,
-            2,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "summary",
-            List.of(),
-            List.of(),
-            1,
-            false,
-            true,
-            truncation);
+        ReviewResult.builder(
+                List.of(finding("a.java"), finding("b.java")),
+                ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(2)
+            .highestRisk(RiskLevel.MEDIUM)
+            .summaryMarkdown("summary")
+            .omittedFiles(1)
+            .truncation(truncation)
+            .build();
 
     var body = render(result).orElseThrow();
 

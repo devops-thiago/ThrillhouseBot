@@ -91,6 +91,17 @@ class LearningCommandsTest {
         commands.reply(ctx(CommentCommand.LEARNINGS, "/learnings")));
   }
 
+  /** The notice of an empty repository is prose, so the name's underscores are escaped there. */
+  @Test
+  void anEmptyRepositoryEscapesTheUnderscoresOfTheName() {
+    when(learnings.list(SCOPE)).thenReturn(List.of());
+
+    assertEquals(
+        "🧠 \\_acme\\_ has no active learnings for this repository.",
+        new LearningCommands(learnings, BotIdentity.of("_acme_[bot]"), config)
+            .reply(ctx(CommentCommand.LEARNINGS, "/learnings")));
+  }
+
   @Test
   void theListShowsIdKindSubjectTextAndSourceWithEchoedProseNeutralized() {
     when(learnings.maxPerRepo()).thenReturn(100);
@@ -174,6 +185,30 @@ class LearningCommandsTest {
     assertTrue(
         reply.endsWith(
             "\n\n<sub><b>Acme-bot</b> · Retract one with <code>/forget &lt;id&gt;</code></sub>"),
+        reply);
+  }
+
+  @Test
+  void theListNamesForgetOnceInItsFooter() {
+    var reply =
+        LearningCommands.renderList(
+            BrandChrome.PLAIN,
+            BotIdentity.of("thrillhousebot[bot]"),
+            List.of(view(1, ReviewLearning.KIND_CONVENTION, null, null, "rule")),
+            50);
+
+    assertEquals(
+        """
+        ## 🤖 ThrillhouseBot learnings for this repository
+
+        1 of at most 50 active. Reviews of the files they concern are told about them.
+
+        | Id | Kind | About | Learning | Taught by |
+        |----|------|-------|----------|-----------|
+        | 1 | convention | whole repository | `rule` | `maintainer` ([PR \
+        #159](https://github.com/o/r/pull/159#discussion_r1)) |
+
+        <sub><b>ThrillhouseBot</b> · Retract one with <code>/forget &lt;id&gt;</code></sub>""",
         reply);
   }
 

@@ -67,6 +67,38 @@ public final class PrReviewPrompts {
             """;
 
   /**
+   * The one exception to {@link #ENGLISH_PROSE_RULE} (#1255, #1654): with {@code review.language}
+   * set, the review and summary calls' user message ends with this section, which tells the model
+   * to write their prose in {@code language} while keeping JSON keys, enum values, code and
+   * suggestions, and the literal English lead-ins that downstream parsers read, in English. Empty
+   * for the default English, so the prompts stay byte for byte unchanged. Every system prompt,
+   * theirs included, still carries the rule, and no other call is given this section: the verifier,
+   * the summary check, the repair call, the generators and the reply call write English.
+   *
+   * <p>The confidence narration the review prompt forbids is pinned as a whole clause, not as its
+   * last word: {@code PromptLabelScrubber} recognizes the English rating clause ("I am rating this
+   * claim at the required … confidence"), so a narration translated around the token "confidence"
+   * is no longer recognized and would reach the maintainer.
+   */
+  public static String reviewLanguageSection(String language) {
+    if (language == null || language.isBlank()) {
+      return "";
+    }
+    return "## Review Language\n\n"
+        + "Override the default English prose rule: write all review prose (finding titles,\n"
+        + "descriptions, overview, gap explanations, and file summaries) in "
+        + language
+        + ".\n"
+        + "Keep all JSON field names, enum values, code snippets, suggestions, identifiers,\n"
+        + "file paths, and the literal English parser lead-ins (\"The description \",\n"
+        + "\"Linked issue #<N>: \") in English.\n"
+        + "Should you narrate the confidence rule anyway, write that whole clause in English,\n"
+        + "as the review prompt words it (\"I am rating this claim at the required confidence\"):\n"
+        + "only the English clause is recognized and removed before posting, so a translated one\n"
+        + "would reach the maintainer.";
+  }
+
+  /**
    * Opening of the review system prompt, identical in every review call: identity, the JSON-only
    * instruction and the untrusted-data rule (#665).
    */
@@ -1680,7 +1712,9 @@ public final class PrReviewPrompts {
               comments, or API contracts. The rule's mechanics can prove what it does, but mechanics
               alone cannot prove what it should accept or reject. Without that expected-domain
               evidence, report only a confidence "low" verification request naming the input and
-              the missing contract to check; do not call the behavior a confirmed defect.
+              the missing contract to check; do not call the behavior a confirmed defect. In the
+              description, give that evidence in the author's terms, as who or what sends the input
+              ("the value is a query parameter a client sets"), never as the rule's "domain".
             - Before reporting a synthesized input, check that it can reach the rule at all:
               (a) It must be legal in the grammar of the language or format the rule reads. An
               input that grammar rejects never occurs in a file the rule is given, so it is

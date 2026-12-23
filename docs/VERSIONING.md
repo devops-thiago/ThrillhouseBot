@@ -2,9 +2,8 @@
 <!-- docs:versioning:start -->
 
 This policy defines release numbers, compatibility, deprecation and support.
-Upgrade instructions are in
-[Upgrading](https://github.com/devops-thiago/ThrillhouseBot/blob/main/README.md#upgrading)
-in the README.
+Upgrade instructions, version by version, are in
+[Upgrading](https://github.com/devops-thiago/ThrillhouseBot/blob/main/docs/UPGRADING.md).
 
 ## Version numbers
 
@@ -29,7 +28,8 @@ ThrillhouseBot is still at 0.x. Semantic versioning allows any change before
   the start.
 
 From 1.0.0 on, a change that breaks the public contract goes only into a major
-release.
+release. For the database, that means the rules in
+[Database changes in 1.x](#database-changes-in-1x).
 
 Releases before 0.8.0 did not always follow the patch rule: 0.6.8, a patch
 release, needed two new webhook events (**Check suite** and **Status**). Patch
@@ -64,6 +64,26 @@ Three notes on that table:
   migrated is not supported, so back up the database before you upgrade.
 - Quarkus's own `quarkus.*` properties follow Quarkus and can change when the
   Quarkus version does. Only the ones the README documents are covered.
+
+### Database changes in 1.x
+
+From 1.0.0 until 2.0.0, a release changes the schema only by these rules:
+
+- Migrations go forward only. There is none that undoes another, and a released
+  one is never edited.
+- A migration only adds: new tables, new columns that are nullable or have a
+  default, and new indexes.
+- Dropping or renaming a table or column, or narrowing a column's type, waits
+  for 2.0.0. To replace a column earlier, one release adds the new column and a
+  later one stops using the old one, which stays in the table, unused.
+- A patch release adds no migration unless a fix needs one.
+
+A 0.x database upgrades to 1.0.0 by the same migrations. CI creates databases
+with the released images named in `scripts/upgrade/baselines.mjs`, upgrades them
+to the build under test and checks that every row is kept and still read. That
+runs on pull requests, on `main` and before a release is published.
+
+### What is not covered
 
 Not part of the contract, and free to change in any release:
 

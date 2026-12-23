@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -49,8 +49,14 @@ class WriteAccessGatesTest {
   private static final VerifiedWriters UNCONFIRMED = VerifiedWriters.none();
 
   private static final ReviewResponse.Finding INJECTION =
-      new ReviewResponse.Finding(
-          "critical", "high", "src/A.java", 10, "SQL injection", "raw query", null, null);
+      ReviewResponse.Finding.builder()
+          .risk("critical")
+          .confidence("high")
+          .file("src/A.java")
+          .line(10)
+          .title("SQL injection")
+          .description("raw query")
+          .build();
 
   private static final String PREVIOUS_JSON =
       """
@@ -62,28 +68,27 @@ class WriteAccessGatesTest {
 
   private static final String PATCH = "@@ -10,1 +10,1 @@\n-old\n+new";
 
-  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(new ObjectMapper());
+  private final FollowUpAnalyzer analyzer = new FollowUpAnalyzer(TestMappers.strict());
 
   private static GitHubReviewClient.PullRequestComment root() {
-    return new GitHubReviewClient.PullRequestComment(
-        100L,
-        null,
-        "src/A.java",
-        "**CRITICAL — SQL injection**\n\n" + SuggestionFormatter.findingMarker(1),
-        new GitHubReviewClient.ReviewResponse.User(BOT),
-        "NONE");
+    return GitHubReviewClient.PullRequestComment.builder(100L)
+        .path("src/A.java")
+        .body("**CRITICAL — SQL injection**\n\n" + SuggestionFormatter.findingMarker(1))
+        .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+        .authorAssociation("NONE")
+        .build();
   }
 
   private static List<GitHubReviewClient.PullRequestComment> threadWithMemberReply(String body) {
     return List.of(
         root(),
-        new GitHubReviewClient.PullRequestComment(
-            101L,
-            100L,
-            "src/A.java",
-            body,
-            new GitHubReviewClient.ReviewResponse.User(MEMBER),
-            "MEMBER"));
+        GitHubReviewClient.PullRequestComment.builder(101L)
+            .inReplyToId(100L)
+            .path("src/A.java")
+            .body(body)
+            .user(new GitHubReviewClient.ReviewResponse.User(MEMBER))
+            .authorAssociation("MEMBER")
+            .build());
   }
 
   private static List<GitHubCommentClient.IssueComment> memberSays(String body) {
@@ -116,7 +121,7 @@ class WriteAccessGatesTest {
   @Test
   void aReplyDropsAReRaisedFindingOnlyWhenItsAuthorIsConfirmed() {
     var comments = threadWithMemberReply("Declining, guarded upstream.");
-    var reRaised = new ReviewResponse(List.of(INJECTION), List.of(), null);
+    var reRaised = ReviewResponse.builder().findings(List.of(INJECTION)).build();
 
     assertTrue(
         analyzer
@@ -252,27 +257,27 @@ class WriteAccessGatesTest {
     var comments =
         List.of(
             root(),
-            new GitHubReviewClient.PullRequestComment(
-                101L,
-                100L,
-                "src/A.java",
-                "Won't fix, this is by design.",
-                new GitHubReviewClient.ReviewResponse.User("pr-author"),
-                "CONTRIBUTOR"),
-            new GitHubReviewClient.PullRequestComment(
-                102L,
-                100L,
-                "src/A.java",
-                "Agreed.",
-                new GitHubReviewClient.ReviewResponse.User(MEMBER),
-                "MEMBER"),
-            new GitHubReviewClient.PullRequestComment(
-                103L,
-                100L,
-                "src/A.java",
-                "Noted.",
-                new GitHubReviewClient.ReviewResponse.User(BOT),
-                "NONE"));
+            GitHubReviewClient.PullRequestComment.builder(101L)
+                .inReplyToId(100L)
+                .path("src/A.java")
+                .body("Won't fix, this is by design.")
+                .user(new GitHubReviewClient.ReviewResponse.User("pr-author"))
+                .authorAssociation("CONTRIBUTOR")
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(102L)
+                .inReplyToId(100L)
+                .path("src/A.java")
+                .body("Agreed.")
+                .user(new GitHubReviewClient.ReviewResponse.User(MEMBER))
+                .authorAssociation("MEMBER")
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(103L)
+                .inReplyToId(100L)
+                .path("src/A.java")
+                .body("Noted.")
+                .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                .authorAssociation("NONE")
+                .build());
 
     var confirmed =
         analyzer.buildPreviousFindingsContext(

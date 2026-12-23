@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -69,6 +70,12 @@ public enum BlockingStrictness {
   /** The mode {@code value} names, or {@link #BALANCED} when it names none. */
   public static BlockingStrictness orBalanced(String value) {
     return fromString(value).orElse(BALANCED);
+  }
+
+  /** The mode the deployment sets, or {@link #BALANCED} when it sets none. */
+  static BlockingStrictness of(ThrillhouseConfig config) {
+    var review = config.review();
+    return review == null ? BALANCED : orBalanced(review.blockingStrictness());
   }
 
   /**

@@ -816,6 +816,16 @@ final class IacScanner {
     return stripped.startsWith("#") || stripped.startsWith("//");
   }
 
+  /** Whether {@code filename} is a container build file, as the Dockerfile rules read one. */
+  static boolean isDockerfile(String filename) {
+    return kindOf(filename) == FileKind.DOCKERFILE;
+  }
+
+  /** Whether {@code filename} is a YAML file, as the YAML rules read one. */
+  static boolean isYaml(String filename) {
+    return kindOf(filename) == FileKind.YAML;
+  }
+
   private static FileKind kindOf(String filename) {
     var name = filename.substring(filename.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
     if (name.endsWith(".tf")) {
@@ -831,11 +841,35 @@ final class IacScanner {
   }
 
   private static boolean isContainerFile(String name) {
+    if (isQualifiedContainerFile(name)) {
+      return true;
+    }
     var segments = List.of(name.split("\\."));
     if (!segments.contains("dockerfile") && !segments.contains("containerfile")) {
       return false;
     }
     var extension = segments.get(segments.size() - 1);
     return segments.size() == 1 || !DOCUMENTARY_EXTENSIONS.contains(extension);
+  }
+
+  /**
+   * Whether {@code name}, lower-cased and with no extension, names a container build file with a
+   * qualifier joined by a hyphen or an underscore: {@code Dockerfile-prod}, {@code
+   * Dockerfile_prod}, {@code prod_Dockerfile}, {@code api-Containerfile} (#1631). A name with a dot
+   * is read by its parts instead, as {@code prod.Dockerfile} and {@code Dockerfile.prod} are, so
+   * {@code dockerfile_test.go} and {@code Dockerfile-guide.md} are not container files.
+   */
+  private static boolean isQualifiedContainerFile(String name) {
+    if (name.indexOf('.') >= 0) {
+      return false;
+    }
+    for (var base : List.of("dockerfile", "containerfile")) {
+      for (var joint : List.of("-", "_")) {
+        if (name.startsWith(base + joint) || name.endsWith(joint + base)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 }

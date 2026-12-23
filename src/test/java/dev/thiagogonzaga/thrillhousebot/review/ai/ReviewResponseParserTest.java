@@ -17,13 +17,15 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
+import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.StringJoiner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.exc.StreamReadException;
 
 class ReviewResponseParserTest {
 
@@ -31,7 +33,7 @@ class ReviewResponseParserTest {
 
   @BeforeEach
   void setUp() {
-    parser = new ReviewResponseParser(new ObjectMapper());
+    parser = new ReviewResponseParser(TestMappers.strict());
   }
 
   @Test
@@ -550,11 +552,9 @@ class ReviewResponseParserTest {
 
   @Test
   void shouldKeepParseFailureMessageForNonDatabindProcessingErrors() {
-    // Defensive fallback: a JsonProcessingException that is not a databind failure keeps the
+    // Defensive fallback: a JacksonException that is not a databind failure keeps the
     // parse-failure message.
-    var ex =
-        ReviewResponseParser.schemaMismatch(
-            new com.fasterxml.jackson.core.JsonParseException(null, "stream broke"));
+    var ex = ReviewResponseParser.schemaMismatch(new StreamReadException(null, "stream broke"));
 
     assertTrue(ex.getMessage().contains("not valid review JSON"), ex.getMessage());
   }
@@ -574,10 +574,7 @@ class ReviewResponseParserTest {
    * the walkthrough renderer then skips without a word (#536).
    */
   private static ReviewResponseParser lenientParser() {
-    var mapper = new ObjectMapper();
-    mapper.configure(
-        com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-    return new ReviewResponseParser(mapper);
+    return new ReviewResponseParser(JsonMappers.create());
   }
 
   @Test
@@ -809,7 +806,7 @@ class ReviewResponseParserTest {
         """;
 
     var response = parser.parse(raw);
-    var direct = new ObjectMapper().readValue(raw, ReviewResponse.class);
+    var direct = TestMappers.strict().readValue(raw, ReviewResponse.class);
 
     // Normalization must be a no-op on a conforming response — identical to a plain mapping.
     assertEquals(direct, response);
@@ -1094,19 +1091,20 @@ class ReviewResponseParserTest {
 
     assertTrue(response.findings().isEmpty());
     assertEquals(
-        new ReviewResponse.Summary(
-            3,
-            1,
-            1,
-            0,
-            1,
-            "One critical issue in the token check.",
-            "Validate webhook signatures before dispatch",
-            java.util.List.of("adds tests: no test changed"),
-            java.util.List.of("security"),
-            java.util.List.of(
-                new ReviewResponse.FileSummary("src/Webhook.java", "checks the HMAC")),
-            "graph TD; A-->B"),
+        ReviewResponse.Summary.builder()
+            .totalFindings(3)
+            .critical(1)
+            .high(1)
+            .low(1)
+            .overallAssessment("One critical issue in the token check.")
+            .prPurpose("Validate webhook signatures before dispatch")
+            .descriptionGaps(java.util.List.of("adds tests: no test changed"))
+            .suggestedLabels(java.util.List.of("security"))
+            .fileSummaries(
+                java.util.List.of(
+                    new ReviewResponse.FileSummary("src/Webhook.java", "checks the HMAC")))
+            .walkthroughDiagram("graph TD; A-->B")
+            .build(),
         response.summary());
   }
 
@@ -1115,13 +1113,7 @@ class ReviewResponseParserTest {
     // The object is the schema's answer and wins whole; fields beside it are not merged in, so the
     // summary is never assembled from two answers that may disagree. The leftover root fields are
     // ignored the way the application's mapper ignores any unknown property.
-    var lenient =
-        new ReviewResponseParser(
-            new ObjectMapper()
-                .configure(
-                    com.fasterxml.jackson.databind.DeserializationFeature
-                        .FAIL_ON_UNKNOWN_PROPERTIES,
-                    false));
+    var lenient = new ReviewResponseParser(JsonMappers.create());
 
     var response =
         lenient.parseSummary(
@@ -1381,15 +1373,10 @@ class ReviewResponseParserTest {
   @Test
   void shouldNotTreatAFailureWithoutAParseLocationAsACut() {
     var chars = "{\"a\"".toCharArray();
-    assertFalse(ReviewResponseParser.endsAtTheCut(new java.io.IOException("io"), chars, 0));
-    assertEquals(7, ReviewResponseParser.failureOffset(new java.io.IOException("io"), 7));
     assertEquals(
-        7,
-        ReviewResponseParser.failureOffset(
-            new com.fasterxml.jackson.core.JsonParseException(null, "no location"), 7));
+        7, ReviewResponseParser.failureOffset(new StreamReadException(null, "no location"), 7));
     assertFalse(
-        ReviewResponseParser.endsAtTheCut(
-            new com.fasterxml.jackson.core.JsonParseException(null, "no location"), chars, 0));
+        ReviewResponseParser.endsAtTheCut(new StreamReadException(null, "no location"), chars, 0));
   }
 
   /**
@@ -1516,7 +1503,7 @@ class ReviewResponseParserTest {
              "held_for_unreadable_round": true}
             """);
 
-    var stored = new ObjectMapper().writeValueAsString(parsed);
+    var stored = TestMappers.strict().writeValueAsString(parsed);
     assertFalse(stored.contains("held_for_unreadable_round"), stored);
   }
 
@@ -1607,7 +1594,7 @@ class ReviewResponseParserTest {
   void aVerdictOfAnAnswerNeverNamesAnIssue() throws Exception {
     // The issue's key marks a stored record and is filled in by the bot alone.
     var answer =
-        new ObjectMapper()
+        TestMappers.strict()
             .readTree(
                 "[{\"criterion\":\"Rejects big uploads\",\"status\":\"unmet\","
                     + "\"evidence\":\"x\",\"issue\":\"#9\"}]");

@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.config;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
@@ -22,9 +23,10 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 /**
- * Default profile: all merged PR summary and GitHub UX presentation flags default to {@code true}.
- * Asserted through the resolved configuration rather than {@code @WithDefault} annotations alone,
- * so the {@code application.properties} wiring is covered too.
+ * Default profile: the merged PR summary and GitHub UX presentation flags default to {@code true},
+ * except the Mermaid diagram, which stays off until the summary check is on by default. Asserted
+ * through the resolved configuration rather than {@code @WithDefault} annotations alone, so the
+ * {@code application.properties} wiring is covered too.
  */
 @QuarkusTest
 class UxDefaultsTest {
@@ -39,9 +41,13 @@ class UxDefaultsTest {
     assertTrue(review.hideOutdated().enabled());
     assertTrue(review.followUpSummary().enabled());
     assertTrue(review.largePrNudge().enabled());
-    assertTrue(review.diagram().enabled());
     assertTrue(review.showEvidence());
     assertTrue(review.agentPromptEnabled());
     assertTrue(review.batchedInlineReviewEnabled());
+  }
+
+  @Test
+  void theDiagramIsOffByDefault() {
+    assertFalse(config.review().diagram().enabled());
   }
 }

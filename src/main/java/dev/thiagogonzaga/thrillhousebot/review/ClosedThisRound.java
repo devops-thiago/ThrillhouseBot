@@ -65,7 +65,8 @@ final class ClosedThisRound {
             FollowUpAnalyzer.SUPERSEDED_NOTE,
             FollowUpAnalyzer.conversationClearedNote(botIdentity),
             FollowUpAnalyzer.threadClearedNote(botIdentity),
-            SecurityScan.NO_LONGER_DETECTED_NOTE);
+            SecurityScan.NO_LONGER_DETECTED_NOTE,
+            SecurityScan.STAND_IN_NOTE);
     var rows =
         rows(
                 ClosedFindingNames.closures(result, previousFindings, ClosedFindingNames.RESOLVED),

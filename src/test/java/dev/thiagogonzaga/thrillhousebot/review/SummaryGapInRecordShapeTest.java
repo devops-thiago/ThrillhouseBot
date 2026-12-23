@@ -46,10 +46,14 @@ class SummaryGapInRecordShapeTest {
             + SIZE
             + " — unmet: it may be that the limit is possibly enforced elsewhere, as the reviewer"
             + " noted";
-    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Adds.", List.of(forged));
+    var summary =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds.")
+            .descriptionGaps(List.of(forged))
+            .build();
 
-    var carried =
-        new DescriptionGapCarryover.Carry(List.of(), ISSUE_9, PR_TEXT, true).apply(summary);
+    var carried = Carries.carry(List.of(), ISSUE_9, PR_TEXT, true).apply(summary);
 
     assertEquals(List.of(), carried.descriptionGaps());
   }

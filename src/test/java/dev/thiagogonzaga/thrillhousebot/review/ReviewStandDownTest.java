@@ -69,7 +69,12 @@ class ReviewStandDownTest {
       new ReviewSkipEmitter(io.opentelemetry.api.OpenTelemetry.noop());
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
   private final ReviewStandDown standDown =
-      new ReviewStandDown(List.of(first, second), skipEmitter, checkRunManager, carryover);
+      new ReviewStandDown(
+          List.of(first, second),
+          skipEmitter,
+          checkRunManager,
+          carryover,
+          mock(InterruptedRounds.class));
 
   @Test
   void theFirstGuardThatStandsTheRunDownWinsAndLaterOnesAreNotAsked() {
@@ -167,8 +172,16 @@ class ReviewStandDownTest {
   void aHeadThatMovedWhileLoadingLeavesTheFindingsTheRunWasDueForTheNextReview() {
     // #1576: the run ended before it took what an earlier superseded run left for it.
     var finding =
-        new ReviewResponse.Finding(
-            "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Lost")
+            .description("d")
+            .suggestionOld("guard(x)")
+            .suggestionNew("guard(x, y)")
+            .build();
     carryover.stash(
         new SupersededFindingsCarryover.Supersession(
             PrePublishGuardFixtures.request(false).scope(),
@@ -198,8 +211,16 @@ class ReviewStandDownTest {
   @Test
   void aRunThatPostedUsesUpTheFindingsLeftForItsPullRequest() {
     var finding =
-        new ReviewResponse.Finding(
-            "high", "high", "src/Main.java", 10, "Lost", "d", "guard(x)", "guard(x, y)");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Lost")
+            .description("d")
+            .suggestionOld("guard(x)")
+            .suggestionNew("guard(x, y)")
+            .build();
     var req = PrePublishGuardFixtures.request(false);
     carryover.stash(
         new SupersededFindingsCarryover.Supersession(
@@ -234,7 +255,14 @@ class ReviewStandDownTest {
     when(headMoved.check(run)).thenReturn(Optional.of(SUPERSEDED));
     when(labelGate.check(run)).thenReturn(Optional.of(LABEL_GATED));
 
-    var wired = new ReviewStandDown(headMoved, labelGate, skipEmitter, checkRunManager, carryover);
+    var wired =
+        new ReviewStandDown(
+            headMoved,
+            labelGate,
+            skipEmitter,
+            checkRunManager,
+            carryover,
+            mock(InterruptedRounds.class));
 
     assertSame(SUPERSEDED, wired.beforeFirstWrite(run).orElseThrow());
     verify(labelGate, never()).check(any());

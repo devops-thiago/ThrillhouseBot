@@ -24,17 +24,22 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.dashboard.SessionCipher;
 import io.smallrye.config.ConfigMapping;
+import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
+import io.smallrye.config.SmallRyeConfig;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import io.smallrye.config.WithName;
+import java.io.IOException;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,6 +47,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StartupConfigValidatorTest {
+
+  /** What a refused GITHUB_BOT_LOGINS entry's problem says between its position and the entry. */
+  private static final String BOT_LOGIN_RULE =
+      " (counting non-empty entries) must be a GitHub login: ASCII letters, digits, hyphens and"
+          + " underscores, optionally followed by [bot], such as octo-reviewer[bot]"
+          + " (thrillhousebot.github.bot-logins): ";
 
   // Throwaway 2048-bit PKCS#1 RSA key generated for tests only.
   private static final String VALID_PRIVATE_KEY =
@@ -73,6 +84,13 @@ class StartupConfigValidatorTest {
           + "qK75ejcwlPmFYeQJscpQ2c8KNqcewsA53bJWYmroAc/na7JCfpf7\\n"
           + "-----END RSA PRIVATE KEY-----";
 
+  /** A throwaway 32-byte dashboard session key, built at run time, never a source literal. */
+  private static byte[] sessionKeyBytes() {
+    var key = new byte[SessionCipher.KEY_LENGTH];
+    new java.security.SecureRandom().nextBytes(key);
+    return key;
+  }
+
   /** Builder for the config mock so each test tweaks only the value it cares about. */
   private static final class ConfigBuilder {
     private Map<String, String> githubAddresses = Map.of();
@@ -83,9 +101,12 @@ class StartupConfigValidatorTest {
     private String appId = "12345";
     private String privateKey = VALID_PRIVATE_KEY;
     private String webhookSecret = "webhook-secret";
+    private List<String> botLogins = BotIdentity.DEFAULT_LOGINS;
     private String aiApiKey = "ai-key";
     private Optional<String> clientId = Optional.of("client-id");
     private Optional<String> clientSecret = Optional.of("client-secret");
+    private Optional<String> sessionKey =
+        Optional.of(Base64.getEncoder().encodeToString(sessionKeyBytes()));
     private int maxInputTokens = 48000;
     private int outputBufferTokens = 8192;
     private int maxAiCalls = 6;
@@ -93,6 +114,7 @@ class StartupConfigValidatorTest {
     private long maxTokensPerReview = 0;
     private int autoReviewMaxConcurrentPerRepo = 4;
     private int autoReviewMaxQueuedPerRepo = 50;
+    private java.time.Duration shutdownDrainTimeout = java.time.Duration.ofSeconds(30);
     private String ciGating = "strict";
     private boolean ciContextEnabled = false;
     private int ciContextMaxChars = 4000;
@@ -111,6 +133,7 @@ class StartupConfigValidatorTest {
     private Optional<String> conciseReasoningEffort = Optional.empty();
     private Optional<String> repeatReasoningEffort = Optional.empty();
     private String blockingStrictness = "balanced";
+    private String checkFailOn = "blocking";
     private double secretScanEntropyThreshold = 3.5;
     private int fixMaxEditedFiles = 10;
     private String modelName = "deepseek-chat";
@@ -146,6 +169,11 @@ class StartupConfigValidatorTest {
       return this;
     }
 
+    ConfigBuilder botLogins(List<String> v) {
+      this.botLogins = v;
+      return this;
+    }
+
     ConfigBuilder aiApiKey(String v) {
       this.aiApiKey = v;
       return this;
@@ -158,6 +186,11 @@ class StartupConfigValidatorTest {
 
     ConfigBuilder clientSecret(Optional<String> v) {
       this.clientSecret = v;
+      return this;
+    }
+
+    ConfigBuilder sessionKey(Optional<String> v) {
+      this.sessionKey = v;
       return this;
     }
 
@@ -183,6 +216,11 @@ class StartupConfigValidatorTest {
 
     ConfigBuilder maxTokensPerReview(long v) {
       this.maxTokensPerReview = v;
+      return this;
+    }
+
+    ConfigBuilder shutdownDrainTimeout(java.time.Duration v) {
+      this.shutdownDrainTimeout = v;
       return this;
     }
 
@@ -277,6 +315,11 @@ class StartupConfigValidatorTest {
       return this;
     }
 
+    ConfigBuilder checkFailOn(String v) {
+      this.checkFailOn = v;
+      return this;
+    }
+
     ConfigBuilder fixMaxEditedFiles(int v) {
       this.fixMaxEditedFiles = v;
       return this;
@@ -335,8 +378,10 @@ class StartupConfigValidatorTest {
       lenient().when(github.appId()).thenReturn(appId);
       lenient().when(github.privateKey()).thenReturn(privateKey);
       lenient().when(github.webhookSecret()).thenReturn(webhookSecret);
+      lenient().when(github.botLogins()).thenReturn(botLogins);
       lenient().when(dashboard.clientId()).thenReturn(clientId);
       lenient().when(dashboard.clientSecret()).thenReturn(clientSecret);
+      lenient().when(dashboard.sessionKey()).thenReturn(sessionKey);
       lenient().when(review.maxInputTokens()).thenReturn(maxInputTokens);
       lenient().when(review.outputBufferTokens()).thenReturn(outputBufferTokens);
       lenient().when(review.maxAiCalls()).thenReturn(maxAiCalls);
@@ -346,6 +391,7 @@ class StartupConfigValidatorTest {
           .when(review.autoReviewMaxConcurrentPerRepo())
           .thenReturn(autoReviewMaxConcurrentPerRepo);
       lenient().when(review.autoReviewMaxQueuedPerRepo()).thenReturn(autoReviewMaxQueuedPerRepo);
+      lenient().when(review.shutdownDrainTimeout()).thenReturn(shutdownDrainTimeout);
       lenient().when(review.ciGating()).thenReturn(ciGating);
       var ciContext = mock(ThrillhouseConfig.CiContextConfig.class);
       lenient().when(review.ciContext()).thenReturn(ciContext);
@@ -369,6 +415,7 @@ class StartupConfigValidatorTest {
       lenient().when(ticketContext.maxIssues()).thenReturn(ticketContextMaxIssues);
       lenient().when(ticketContext.maxChars()).thenReturn(ticketContextMaxChars);
       lenient().when(review.blockingStrictness()).thenReturn(blockingStrictness);
+      lenient().when(review.checkFailOn()).thenReturn(checkFailOn);
       var securityScan = mock(ThrillhouseConfig.SecurityScanConfig.class);
       lenient().when(review.securityScan()).thenReturn(securityScan);
       lenient().when(securityScan.entropyThreshold()).thenReturn(secretScanEntropyThreshold);
@@ -417,6 +464,39 @@ class StartupConfigValidatorTest {
             "https://ghes.example.com/api/v3");
 
     assertDoesNotThrow(() -> new ConfigBuilder().githubAddresses(addresses).build().validate());
+  }
+
+  @Test
+  void refusesABotLoginWithABacktick() {
+    // The bot writes its mention, the first login with its [bot] suffix removed, into code spans
+    // of what it posts, so a backtick or a pipe in a login breaks that text.
+    var validator =
+        new ConfigBuilder().botLogins(List.of("octo-reviewer[bot]", "acme`x|y[bot]")).build();
+
+    var message = assertFailsValidation(validator).getMessage();
+
+    assertTrue(
+        message.contains("GITHUB_BOT_LOGINS entry 2" + BOT_LOGIN_RULE + "acme`x|y[bot]"), message);
+    assertFalse(message.contains("entry 1"), message);
+  }
+
+  @Test
+  void aBotLoginWithALineBreakIsRefusedOnOneLineOfTheMessage() {
+    var validator = new ConfigBuilder().botLogins(List.of("acme\nreviewer[bot]")).build();
+
+    var message = assertFailsValidation(validator).getMessage();
+
+    assertTrue(
+        message
+            .lines()
+            .anyMatch(
+                line ->
+                    line.equals(
+                        "  - GITHUB_BOT_LOGINS entry 1"
+                            + BOT_LOGIN_RULE
+                            + "acme<U+000A>reviewer[bot]")),
+        message);
+    assertFalse(message.lines().anyMatch(line -> line.startsWith("reviewer")), message);
   }
 
   @Test
@@ -800,6 +880,22 @@ class StartupConfigValidatorTest {
     assertTrue(
         ex.getMessage().contains("thrillhousebot.review.auto-review-max-queued-per-repo"),
         ex.getMessage());
+  }
+
+  @Test
+  void failsFastWhenTheShutdownDrainTimeoutIsNotPositive() {
+    for (var drain : List.of(java.time.Duration.ZERO, java.time.Duration.ofSeconds(-5))) {
+      var ex = assertFailsValidation(new ConfigBuilder().shutdownDrainTimeout(drain).build());
+      assertTrue(ex.getMessage().contains("REVIEW_SHUTDOWN_DRAIN_TIMEOUT"), ex.getMessage());
+      assertTrue(
+          ex.getMessage().contains("thrillhousebot.review.shutdown-drain-timeout"),
+          ex.getMessage());
+    }
+  }
+
+  @Test
+  void bootsWithAPositiveShutdownDrainTimeout() {
+    new ConfigBuilder().shutdownDrainTimeout(java.time.Duration.ofSeconds(1)).build().validate();
   }
 
   @Test
@@ -1616,6 +1712,26 @@ class StartupConfigValidatorTest {
   }
 
   @Test
+  void failsFastWhenCheckFailOnIsInvalid() {
+    var ex = assertFailsValidation(new ConfigBuilder().checkFailOn("high").build());
+    assertTrue(
+        ex.getMessage().contains("REVIEW_CHECK_FAIL_ON must be one of blocking, medium, any"),
+        ex.getMessage());
+
+    var multiline = "invalid\nvalue";
+    var multilineEx = assertFailsValidation(new ConfigBuilder().checkFailOn(multiline).build());
+    assertTrue(
+        multilineEx.getMessage().contains("(thrillhousebot.review.check-fail-on): invalid value"),
+        multilineEx.getMessage());
+    assertFalse(multilineEx.getMessage().contains(multiline), multilineEx.getMessage());
+
+    var missingEx = assertFailsValidation(new ConfigBuilder().checkFailOn(null).build());
+    assertTrue(
+        missingEx.getMessage().contains("(thrillhousebot.review.check-fail-on): null"),
+        missingEx.getMessage());
+  }
+
+  @Test
   void failsFastWhenSecretScanEntropyThresholdIsOutOfRange() {
     for (double threshold : new double[] {0.0, -1.0, 8.5, Double.NaN, Double.POSITIVE_INFINITY}) {
       var ex =
@@ -1645,6 +1761,13 @@ class StartupConfigValidatorTest {
   void acceptsEveryBlockingStrictnessCaseInsensitivelyWithWhitespace() {
     for (var mode : List.of("balanced", " STRICT ", "Lenient")) {
       new ConfigBuilder().blockingStrictness(mode).build().validate();
+    }
+  }
+
+  @Test
+  void acceptsEveryCheckFailOnCaseInsensitivelyWithWhitespace() {
+    for (var mode : List.of("blocking", " MEDIUM ", "Any")) {
+      new ConfigBuilder().checkFailOn(mode).build().validate();
     }
   }
 
@@ -1789,6 +1912,62 @@ class StartupConfigValidatorTest {
         StartupConfigValidator.dashboardOauthStatus(false, true));
   }
 
+  @Test
+  void aSessionKeyIsRequiredWhileDashboardOauthLoginIsEnabled() {
+    var ex = assertFailsValidation(new ConfigBuilder().sessionKey(Optional.empty()).build());
+    assertTrue(ex.getMessage().contains("DASHBOARD_SESSION_KEY"), ex.getMessage());
+  }
+
+  @Test
+  void aSessionKeyThatIsNotBase64IsRefusedWithoutNamingTheValue() {
+    var value = "not-a-base64-key!!";
+    var ex = assertFailsValidation(new ConfigBuilder().sessionKey(Optional.of(value)).build());
+    assertTrue(ex.getMessage().contains("DASHBOARD_SESSION_KEY"), ex.getMessage());
+    assertFalse(ex.getMessage().contains(value), ex.getMessage());
+  }
+
+  @Test
+  void aSessionKeyThatIsNotThirtyTwoBytesIsRefused() {
+    var ex =
+        assertFailsValidation(
+            new ConfigBuilder()
+                .sessionKey(Optional.of(Base64.getEncoder().encodeToString(new byte[16])))
+                .build());
+    assertTrue(ex.getMessage().contains("must be base64 of exactly 32 bytes"), ex.getMessage());
+  }
+
+  @Test
+  void aSessionKeyIsNotRequiredWhenOauthLoginIsDisabledOrHalfConfigured() {
+    assertDoesNotThrow(
+        () ->
+            new ConfigBuilder()
+                .clientId(Optional.empty())
+                .clientSecret(Optional.empty())
+                .sessionKey(Optional.empty())
+                .build()
+                .validate());
+    assertDoesNotThrow(
+        () ->
+            new ConfigBuilder()
+                .clientId(Optional.empty())
+                .clientSecret(Optional.of("secret"))
+                .sessionKey(Optional.empty())
+                .build()
+                .validate());
+  }
+
+  @Test
+  void theSessionKeyCheckIsPureAndBranchesOnItsInput() {
+    assertEquals(
+        Optional.empty(),
+        StartupConfigValidator.dashboardSessionKeyProblem(
+            Base64.getEncoder().encodeToString(sessionKeyBytes())));
+    assertTrue(
+        StartupConfigValidator.dashboardSessionKeyProblem(null).orElseThrow().contains("required"));
+    assertTrue(
+        StartupConfigValidator.dashboardSessionKeyProblem("  ").orElseThrow().contains("required"));
+  }
+
   @Nested
   class ShippedDefaults {
 
@@ -1825,14 +2004,7 @@ class StartupConfigValidatorTest {
       // AI_REASONING_EFFORT_CONCISE env var with an empty default, so with no env var set the lane
       // must see "unset" (and resolve its own default) rather than an empty string the provider
       // would reject as a reasoning tier.
-      var shipped =
-          new SmallRyeConfigBuilder()
-              .addDefaultInterceptors()
-              .withValidateUnknown(false)
-              .withSources(
-                  new PropertiesConfigSource(
-                      Paths.get("src/main/resources/application.properties").toUri().toURL()))
-              .build();
+      var shipped = shippedProperties();
       assertEquals(
           Optional.empty(),
           shipped.getOptionalValue("thrillhousebot.ai.reasoning.concise-effort", String.class));
@@ -1840,6 +2012,62 @@ class StartupConfigValidatorTest {
           Optional.empty(),
           shipped.getOptionalValue("thrillhousebot.ai.reasoning.repeat-effort", String.class),
           "the repeat effort is unset too, so the repeat resolves its own default");
+    }
+
+    @Test
+    void theShippedBotLoginsPass() throws IOException {
+      // With GITHUB_BOT_LOGINS unset, the bot runs on the logins application.properties names.
+      var logins = shippedProperties().getValues("thrillhousebot.github.bot-logins", String.class);
+
+      assertFalse(logins.isEmpty(), "the shipped bot logins must resolve");
+      assertDoesNotThrow(() -> new ConfigBuilder().botLogins(logins).build().validate());
+    }
+
+    /**
+     * The position a refusal gives counts the non-empty entries: SmallRye drops the empty item
+     * between two commas, or before a leading one, and keeps an item of only whitespace. {@code
+     * entries} is the list SmallRye returns, its items joined by {@code /}.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = ';',
+        value = {
+          "'a,,b|c'; a/b|c; 2; b|c",
+          "',a|b'; a|b; 1; a|b",
+          "'a, ,b|c'; 'a/ /b|c'; 3; b|c",
+          "'a,\t,b|c'; 'a/\t/b|c'; 3; b|c"
+        })
+    void aRefusedBotLoginIsNamedByItsPositionAmongTheNonEmptyEntries(
+        String variable, String entries, int position, String entry) throws IOException {
+      var logins =
+          shippedProperties(Map.of("GITHUB_BOT_LOGINS", variable))
+              .getValues("thrillhousebot.github.bot-logins", String.class);
+      assertEquals(List.of(entries.split("/")), logins);
+
+      var message =
+          assertFailsValidation(new ConfigBuilder().botLogins(logins).build()).getMessage();
+
+      assertTrue(
+          message.contains("GITHUB_BOT_LOGINS entry " + position + BOT_LOGIN_RULE + entry),
+          message);
+    }
+
+    /** {@code application.properties} alone, so every {@code ${VAR:default}} takes its default. */
+    private static SmallRyeConfig shippedProperties() throws IOException {
+      return shippedProperties(Map.of());
+    }
+
+    /** {@code application.properties} under {@code environment}, read as the process's. */
+    private static SmallRyeConfig shippedProperties(Map<String, String> environment)
+        throws IOException {
+      return new SmallRyeConfigBuilder()
+          .addDefaultInterceptors()
+          .withValidateUnknown(false)
+          .withSources(
+              new EnvConfigSource(environment, 300),
+              new PropertiesConfigSource(
+                  Paths.get("src/main/resources/application.properties").toUri().toURL()))
+          .build();
     }
 
     @Test
@@ -1893,92 +2121,35 @@ class StartupConfigValidatorTest {
     }
   }
 
-  @Nested
-  class ModelEnvVarMapping {
+  /** The check itself is {@link ModelEnvCheckTest}'s; this holds which models it is told about. */
+  @ParameterizedTest
+  @ValueSource(strings = {"active.model", "low.risk", "fall.back"})
+  void acceptsAVariableForAnUnlistedModelTheBotCalls(String model) {
+    var variable =
+        "THRILLHOUSEBOT_AI_MODELS__"
+            + model.toUpperCase(Locale.ROOT).replace('.', '_')
+            + "__MAX_INPUT_TOKENS";
+    var environment = Map.of(variable, "64000");
+    var settings =
+        new SmallRyeConfigBuilder().withSources(new EnvConfigSource(environment, 300)).build();
+    var known =
+        new ConfigBuilder()
+            .model(model, mock(ThrillhouseConfig.AiPricingConfig.ModelSettings.class));
 
-    /** The properties key is unquoted (hyphens only), so SmallRye reads single underscores. */
-    @Test
-    void shouldUseSingleUnderscoresForAHyphenOnlyModelKey() {
-      assertEquals(
-          "THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_",
-          StartupConfigValidator.modelEnvPrefix("deepseek-v4-pro"));
-    }
-
-    /**
-     * A dotted key needs quoting in the properties file and doubles the surrounding underscores.
-     */
-    @Test
-    void shouldUseDoubledUnderscoresForADottedModelKey() {
-      assertEquals(
-          "THRILLHOUSEBOT_AI_MODELS__GPT_5_5__", StartupConfigValidator.modelEnvPrefix("gpt-5.5"));
-    }
-
-    @Test
-    void shouldWarnWhenTheWrongUnderscoreFormIsUsedForAKnownModel() {
-      // The doubled form belongs to dotted keys; on a hyphen-only key it resolves to nothing and
-      // the model silently keeps its default cap.
-      var warnings =
-          StartupConfigValidator.unmappedModelEnvWarnings(
-              Set.of("deepseek-v4-pro"),
-              Map.of("THRILLHOUSEBOT_AI_MODELS__DEEPSEEK_V4_PRO__MAX_INPUT_TOKENS", "1000000"));
-
-      assertEquals(1, warnings.size(), warnings.toString());
-      assertTrue(warnings.get(0).contains("does not map to any model setting"), warnings.get(0));
-      assertTrue(
-          warnings.get(0).contains("THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS"),
-          "must name the spelling that actually works: " + warnings.get(0));
-    }
-
-    @Test
-    void shouldStaySilentWhenTheFormIsCorrect() {
-      assertTrue(
-          StartupConfigValidator.unmappedModelEnvWarnings(
-                  Set.of("deepseek-v4-pro"),
-                  Map.of("THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS", "1000000"))
-              .isEmpty());
-    }
-
-    @Test
-    void shouldStaySilentForACorrectlySpelledDottedKey() {
-      assertTrue(
-          StartupConfigValidator.unmappedModelEnvWarnings(
-                  Set.of("gpt-5.5"),
-                  Map.of("THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS", "256000"))
-              .isEmpty());
-    }
-
-    @Test
-    void shouldWarnWhenTheModelHasNoConfiguredStubAtAll() {
-      var warnings =
-          StartupConfigValidator.unmappedModelEnvWarnings(
-              Set.of("deepseek-v4-pro"),
-              Map.of("THRILLHOUSEBOT_AI_MODELS_LLAMA_9_MAX_INPUT_TOKENS", "8000"));
-
-      assertEquals(1, warnings.size(), warnings.toString());
-      assertTrue(warnings.get(0).contains("does not map to any configured model"), warnings.get(0));
-      assertTrue(warnings.get(0).contains("empty stub"), warnings.get(0));
-    }
-
-    @Test
-    void shouldFallBackToTheGenericWarningWhenTheSettingNameIsNotRecognised() {
-      // Right model, wrong setting: naming a spelling would be misleading when the suffix itself
-      // is not a real per-model setting, so this takes the generic branch.
-      var warnings =
-          StartupConfigValidator.unmappedModelEnvWarnings(
-              Set.of("deepseek-v4-pro"),
-              Map.of("THRILLHOUSEBOT_AI_MODELS__DEEPSEEK_V4_PRO__CONTEXT_SIZE", "1000000"));
-
-      assertEquals(1, warnings.size(), warnings.toString());
-      assertTrue(warnings.get(0).contains("does not map to any configured model"), warnings.get(0));
-    }
-
-    @Test
-    void shouldIgnoreUnrelatedEnvironmentVariables() {
-      assertTrue(
-          StartupConfigValidator.unmappedModelEnvWarnings(
-                  Set.of("deepseek-v4-pro"),
-                  Map.of("PATH", "/usr/bin", "REVIEW_MAX_INPUT_TOKENS", "900000"))
-              .isEmpty());
-    }
+    assertEquals(
+        List.of(),
+        known
+            .modelName("active.model")
+            .routing(Optional.of("low.risk"), Optional.of("fall.back"), 100)
+            .build()
+            .modelEnvWarnings(settings, environment));
+    assertEquals(
+        1,
+        known
+            .modelName("another")
+            .routing(Optional.empty(), Optional.empty(), 100)
+            .build()
+            .modelEnvWarnings(settings, environment)
+            .size());
   }
 }

@@ -33,9 +33,10 @@ import java.util.regex.Pattern;
  * counts come from the round's reconciled statuses, the same counts the summary's status table and
  * the check run read ({@link ReviewResult#previousCount}), with closed findings named by locator
  * and title through {@link ClosedFindingNames}. Declined and superseded statuses are not fixes; a
- * superseded finding is counted and named on its own line (#1318), so resolved, superseded and
- * still open add up to the findings carried in less the declined ones. An earlier-round close
- * recorded on this round is counted and named once (#1066).
+ * superseded finding is counted and named on its own line (#1318), and so is a justified one
+ * (#1410), so resolved, superseded, justified and still open add up to the findings carried in less
+ * the declined ones. An earlier-round close recorded on this round is counted and named once
+ * (#1066).
  *
  * <p>A thread this round posted for a finding that was only a "Things to double-check" item before
  * is counted under still open, as the item it carries (#969), so the section names it on a line of
@@ -43,9 +44,12 @@ import java.util.regex.Pattern;
  * new count says how many of those have no thread (#1312). Neither changes a count. The new
  * findings are named under their count like the closed ones and those threads, so every count of
  * the section has its list: a round that posted four threads, three of them for earlier items, read
- * "New findings this round: 1" and named the new one nowhere (ThrillhouseBot-test#298).
+ * "New findings this round: 1" and named the new one nowhere (ThrillhouseBot-test#298). A finding
+ * that replaces an earlier item and gets no thread (listed under "Things to double-check" again, or
+ * past the comment cap) is counted the same way, as still open, and named on a line of its own
+ * (#1831).
  *
- * <p>Only a new finding, a closure or such a thread earns a delta. Findings that merely stay open
+ * <p>Only a finding the round raised or a closure earns a delta. Findings that merely stay open
  * never add a section on their own. A superseded finding refreshing the PR summary does not
  * suppress the section (#927); the publisher suppresses it on a successful explicit {@code
  * /summary} command. Coverage and verification disclosures stay with the counts, and the review
@@ -53,7 +57,11 @@ import java.util.regex.Pattern;
  */
 final class FollowUpDeltaSummary {
 
-  /** Title passed to {@link BrandChrome#heading(int, String)} for the delta section. */
+  /**
+   * Title passed to {@link BrandChrome#heading(int, String)} for the delta section. It keeps the
+   * default name under a custom bot identity (#1663): {@link #isDeltaHeading} reads the heading
+   * back by exact match, so it is a fixed form like the summary heading.
+   */
   static final String DELTA_TITLE = "ThrillhouseBot — changes since the last review";
 
   /**
@@ -69,9 +77,12 @@ final class FollowUpDeltaSummary {
   private static final String RESOLVED_COUNT = "- **Previous findings resolved:** ";
   private static final String SUPERSEDED_COUNT =
       "- **Previous findings superseded (targeted code left the diff):** ";
+  private static final String JUSTIFIED_COUNT = "- **Previous findings justified:** ";
   private static final String OPEN_COUNT = "- **Previous findings still open:** ";
   private static final String PROMOTED_COUNT =
       "- **Earlier double-check items now posted as threads:** ";
+  private static final String LISTED_AGAIN_COUNT =
+      "- **Earlier double-check items raised again with no thread:** ";
   private static final String UNTHREADED_SUFFIX = " under Things to double-check)";
 
   /** A count, and on the new-findings line how many of them have no thread (#1312). */
@@ -86,10 +97,13 @@ final class FollowUpDeltaSummary {
    * The delta section body, or {@link Optional#empty()} when this round has no delta to report.
    *
    * <p>"Delta" means the round moved something: it raised at least one finding, or it closed at
-   * least one previous finding. Previous findings that merely stayed open are reported inside a
-   * section that renders for one of those reasons, but never trigger one on their own — a pass that
-   * re-states the same open count is exactly the per-push noise this feature must not add, and it
-   * is also the shape a miscounted carry-over takes, which is better left un-amplified.
+   * least one previous finding. A finding that replaces an earlier double-check item counts as
+   * raised though it is not new (#1831): the review body lists it, and without the section that
+   * body named neither the open count nor the findings still open (ThrillhouseBot-test#297).
+   * Previous findings that merely stayed open are reported inside a section that renders for one of
+   * those reasons, but never trigger one on their own — a pass that re-states the same open count
+   * is exactly the per-push noise this feature must not add, and it is also the shape a miscounted
+   * carry-over takes, which is better left un-amplified.
    */
   static Optional<String> render(
       ReviewResult result,
@@ -107,13 +121,14 @@ final class FollowUpDeltaSummary {
       List<ReviewResponse.Finding> previousFindings,
       Predicate<Finding> setToPost,
       BrandChrome brand) {
-    var newFindings = PrSummaryGenerator.newFindings(result);
     var resolved = result.resolvedPreviousCount();
     var superseded = result.supersededPreviousCount();
-    var promoted = promotedThreads(result, previousFindings, setToPost);
-    if (newFindings.isEmpty() && resolved == 0 && superseded == 0 && promoted.isEmpty()) {
+    var justified = result.justifiedPreviousCount();
+    if (result.findings().isEmpty() && resolved == 0 && superseded == 0 && justified == 0) {
       return Optional.empty();
     }
+    var newFindings = PrSummaryGenerator.newFindings(result);
+    var replacing = replacements(result, previousFindings, setToPost);
     var heading = (brand == null ? BrandChrome.DEFAULT : brand).heading(2, DELTA_TITLE);
     var body =
         ReadBackMarkers.PREVIOUS_START
@@ -137,10 +152,18 @@ final class FollowUpDeltaSummary {
                     + "\n"
                     + ClosedFindingNames.bulletList(
                         result, previousFindings, NAME_INDENT, ClosedFindingNames.SUPERSEDED))
+            + (justified == 0
+                ? ""
+                : JUSTIFIED_COUNT
+                    + justified
+                    + "\n"
+                    + ClosedFindingNames.bulletList(
+                        result, previousFindings, NAME_INDENT, ClosedFindingNames.JUSTIFIED))
             + OPEN_COUNT
             + result.unresolvedPreviousCount()
             + "\n"
-            + promotedLines(promoted)
+            + namedCount(PROMOTED_COUNT, replacing.threads())
+            + namedCount(LISTED_AGAIN_COUNT, replacing.listed())
             + ReadBackMarkers.PREVIOUS_END;
     var coverageDisclosure =
         ReviewResult.truncationDisclosure(result.omittedFiles(), result.truncation());
@@ -179,17 +202,22 @@ final class FollowUpDeltaSummary {
     if (at >= lines.size() || !hasCount(lines.get(at), RESOLVED_COUNT)) {
       return start;
     }
-    at = afterNames(lines, at + 1);
-    if (at < lines.size() && hasCount(lines.get(at), SUPERSEDED_COUNT)) {
-      at = afterNames(lines, at + 1);
-    }
+    at = afterOptionalCount(lines, afterNames(lines, at + 1), SUPERSEDED_COUNT);
+    at = afterOptionalCount(lines, at, JUSTIFIED_COUNT);
     if (at >= lines.size() || !hasCount(lines.get(at), OPEN_COUNT)) {
       return start;
     }
-    at++;
-    return at < lines.size() && hasCount(lines.get(at), PROMOTED_COUNT)
-        ? afterNames(lines, at + 1)
-        : at;
+    return afterOptionalCount(
+        lines, afterOptionalCount(lines, at + 1, PROMOTED_COUNT), LISTED_AGAIN_COUNT);
+  }
+
+  /**
+   * The line after the count under {@code prefix} at {@code at} and the findings named under it, or
+   * {@code at} when that line is not such a count: the section prints a count of this kind only
+   * when it is not zero.
+   */
+  private static int afterOptionalCount(List<String> lines, int at, String prefix) {
+    return at < lines.size() && hasCount(lines.get(at), prefix) ? afterNames(lines, at + 1) : at;
   }
 
   /** The first line from {@code at} that is not a finding named under a count. */
@@ -211,14 +239,14 @@ final class FollowUpDeltaSummary {
     return unthreaded == 0 ? "" : " (" + unthreaded + UNTHREADED_SUFFIX;
   }
 
-  /** The line counting {@code promoted} and the bullets naming them, or "" when there are none. */
-  private static String promotedLines(List<Finding> promoted) {
-    return promoted.isEmpty()
+  /**
+   * The line counting {@code named} under {@code prefix} and the bullets naming them, or "" when
+   * there are none.
+   */
+  private static String namedCount(String prefix, List<Finding> named) {
+    return named.isEmpty()
         ? ""
-        : PROMOTED_COUNT
-            + promoted.size()
-            + "\n"
-            + ClosedFindingNames.bulletList(promoted, NAME_INDENT);
+        : prefix + named.size() + "\n" + ClosedFindingNames.bulletList(named, NAME_INDENT);
   }
 
   /**
@@ -234,9 +262,29 @@ final class FollowUpDeltaSummary {
       ReviewResult result,
       List<ReviewResponse.Finding> previousFindings,
       Predicate<Finding> setToPost) {
+    return replacements(result, previousFindings, setToPost).threads();
+  }
+
+  /**
+   * This round's findings that carry an earlier double-check item, each named once: {@code threads}
+   * are the ones the round is set to post a thread for ({@link #promotedThreads}), {@code listed}
+   * the ones that get no thread (#1831).
+   */
+  record Replacements(List<Finding> threads, List<Finding> listed) {}
+
+  /**
+   * {@link Replacements} of {@code result}: for each previous finding it holds open as replaced
+   * ({@link FollowUpAnalyzer#REPLACED_NOTE}), the first of the round's findings that {@link
+   * FollowUpAnalyzer#replaces replaces} it, split by {@code setToPost}.
+   */
+  static Replacements replacements(
+      ReviewResult result,
+      List<ReviewResponse.Finding> previousFindings,
+      Predicate<Finding> setToPost) {
     var previous = previousFindings == null ? List.<ReviewResponse.Finding>of() : previousFindings;
     Set<Finding> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-    var promoted = new ArrayList<Finding>();
+    var threads = new ArrayList<Finding>();
+    var listed = new ArrayList<Finding>();
     for (var status : result.previousStatuses()) {
       var prior = replacedPrior(status, previous);
       if (prior == null) {
@@ -246,11 +294,10 @@ final class FollowUpDeltaSummary {
       result.findings().stream()
           .filter(finding -> FollowUpAnalyzer.replaces(finding, item, setToPost.test(finding)))
           .findFirst()
-          .filter(setToPost)
           .filter(seen::add)
-          .ifPresent(promoted::add);
+          .ifPresent(finding -> (setToPost.test(finding) ? threads : listed).add(finding));
     }
-    return promoted;
+    return new Replacements(List.copyOf(threads), List.copyOf(listed));
   }
 
   /** The item {@code status} holds open as replaced this round, or {@code null}. */

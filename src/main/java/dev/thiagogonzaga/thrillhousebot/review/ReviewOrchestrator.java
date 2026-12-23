@@ -21,6 +21,7 @@ import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.dashboard.SessionEventBroadcaster;
 import dev.thiagogonzaga.thrillhousebot.github.*;
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
 import dev.thiagogonzaga.thrillhousebot.notification.ReviewNotifier;
 import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
@@ -29,14 +30,16 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import dev.thiagogonzaga.thrillhousebot.review.ai.Throwables;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.WebApplicationException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 @ApplicationScoped
@@ -108,6 +111,8 @@ public class ReviewOrchestrator {
    *     follow-up review — set by {@code /summary} to regenerate a summary that was deleted from
    *     the PR. Off by every other path, which posts the summary only on the first user-visible
    *     review
+   * @param rerunOf public id of the session a restart interrupted that this review runs again
+   *     (#1879); {@code null} for every other review
    */
   public record ReviewRequest(
       String owner,
@@ -122,7 +127,8 @@ public class ReviewOrchestrator {
       long repositoryId,
       boolean isManualTrigger,
       String baseRef,
-      boolean forceSummary) {
+      boolean forceSummary,
+      String rerunOf) {
 
     /**
      * The title and the description are held with their runs of combining marks bounded ({@link
@@ -141,70 +147,149 @@ public class ReviewOrchestrator {
     }
 
     /**
-     * Back-compat convenience for callers that carry the base ref but never force the summary — the
-     * automatic {@code pull_request} path and tests. Defaults {@code forceSummary} to {@code
-     * false}.
+     * Starts a request for one pull request, named as GitHub names it: owner, repository, number.
+     * Three more components have no default: the installation id, the repository id and the default
+     * branch. Each is set by name, so the two ids have no order to get wrong, and {@link
+     * Builder#build} refuses a request that leaves one out. Every stored row of the review is
+     * scoped by the two ids (#1220), and nothing reads the default branch later for a request that
+     * came without it; a caller that does not know it says so with an empty one.
+     *
+     * <p>Every other component starts as "not known yet": an empty head, title and base, which
+     * {@link ReviewContextLoader#resolveMissingPrDetails} fills, a description the request does not
+     * carry ({@code null}), an automatic trigger, no forced summary and no interrupted review it
+     * runs again.
      */
-    public ReviewRequest(
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        String prTitle,
-        String prDescription,
-        String baseSha,
-        String defaultBranch,
-        long installationId,
-        long repositoryId,
-        boolean isManualTrigger,
-        String baseRef) {
-      this(
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          prTitle,
-          prDescription,
-          baseSha,
-          defaultBranch,
-          installationId,
-          repositoryId,
-          isManualTrigger,
-          baseRef,
-          false);
+    public static Builder builder(String owner, String repo, int prNumber) {
+      return new Builder(owner, repo, prNumber);
     }
 
     /**
-     * Back-compat convenience for callers that don't yet carry the base ref — the manual /review
-     * entry points (filled in later by {@link ReviewContextLoader#resolveMissingPrDetails}) and
-     * tests. Defaults {@code baseRef} to empty and {@code forceSummary} to {@code false}, so the CI
-     * resolver gates on all checks until known.
+     * A builder holding every component of this request, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
      */
-    public ReviewRequest(
-        String owner,
-        String repo,
-        int prNumber,
-        String commitSha,
-        String prTitle,
-        String prDescription,
-        String baseSha,
-        String defaultBranch,
-        long installationId,
-        long repositoryId,
-        boolean isManualTrigger) {
-      this(
-          owner,
-          repo,
-          prNumber,
-          commitSha,
-          prTitle,
-          prDescription,
-          baseSha,
-          defaultBranch,
-          installationId,
-          repositoryId,
-          isManualTrigger,
-          "");
+    public Builder toBuilder() {
+      return new Builder(owner, repo, prNumber)
+          .commitSha(commitSha)
+          .prTitle(prTitle)
+          .prDescription(prDescription)
+          .baseSha(baseSha)
+          .defaultBranch(defaultBranch)
+          .installationId(installationId)
+          .repositoryId(repositoryId)
+          .manualTrigger(isManualTrigger)
+          .baseRef(baseRef)
+          .forceSummary(forceSummary)
+          .rerunOf(rerunOf);
+    }
+
+    /** Builds a {@link ReviewRequest} by component name; see {@link ReviewRequest#builder}. */
+    public static final class Builder {
+      private final String owner;
+      private final String repo;
+      private final int prNumber;
+      private String commitSha = "";
+      private String prTitle = "";
+      private String prDescription;
+      private String baseSha = "";
+      private String defaultBranch;
+      private boolean defaultBranchSet;
+      private Long installationId;
+      private Long repositoryId;
+      private boolean manualTrigger;
+      private String baseRef = "";
+      private boolean forceSummary;
+      private String rerunOf;
+
+      private Builder(String owner, String repo, int prNumber) {
+        this.owner = owner;
+        this.repo = repo;
+        this.prNumber = prNumber;
+      }
+
+      public Builder commitSha(String commitSha) {
+        this.commitSha = commitSha;
+        return this;
+      }
+
+      public Builder prTitle(String prTitle) {
+        this.prTitle = prTitle;
+        return this;
+      }
+
+      /** Null, the default, when the request does not carry the description. */
+      public Builder prDescription(String prDescription) {
+        this.prDescription = prDescription;
+        return this;
+      }
+
+      public Builder baseSha(String baseSha) {
+        this.baseSha = baseSha;
+        return this;
+      }
+
+      public Builder defaultBranch(String defaultBranch) {
+        this.defaultBranch = defaultBranch;
+        this.defaultBranchSet = true;
+        return this;
+      }
+
+      public Builder installationId(long installationId) {
+        this.installationId = installationId;
+        return this;
+      }
+
+      public Builder repositoryId(long repositoryId) {
+        this.repositoryId = repositoryId;
+        return this;
+      }
+
+      public Builder manualTrigger(boolean manualTrigger) {
+        this.manualTrigger = manualTrigger;
+        return this;
+      }
+
+      public Builder baseRef(String baseRef) {
+        this.baseRef = baseRef;
+        return this;
+      }
+
+      public Builder forceSummary(boolean forceSummary) {
+        this.forceSummary = forceSummary;
+        return this;
+      }
+
+      /** Null, the default, unless the review runs an interrupted one again. */
+      public Builder rerunOf(String rerunOf) {
+        this.rerunOf = rerunOf;
+        return this;
+      }
+
+      /**
+       * @throws IllegalStateException when the installation id, the repository id or the default
+       *     branch was never set
+       */
+      public ReviewRequest build() {
+        if (installationId == null || repositoryId == null || !defaultBranchSet) {
+          throw new IllegalStateException(
+              "a review request needs its installation id, its repository id and its default"
+                  + " branch");
+        }
+        return new ReviewRequest(
+            owner,
+            repo,
+            prNumber,
+            commitSha,
+            prTitle,
+            prDescription,
+            baseSha,
+            defaultBranch,
+            installationId,
+            repositoryId,
+            manualTrigger,
+            baseRef,
+            forceSummary,
+            rerunOf);
+      }
     }
   }
 
@@ -275,6 +360,11 @@ public class ReviewOrchestrator {
     return moved ? followUpDeltaBestEffort(result, summaryPosted && req.forceSummary(), ctx) : "";
   }
 
+  /** Whether {@code sha} names a commit: a head GitHub or a request left out is null or blank. */
+  private static boolean namesCommit(String sha) {
+    return sha != null && !sha.isBlank();
+  }
+
   /**
    * Main entry point for reviewing a PR. Called from WebhookEvents for pull_request (opened,
    * synchronize) and /review triggers.
@@ -287,10 +377,32 @@ public class ReviewOrchestrator {
    */
   @ActivateRequestContext
   public Optional<String> review(ReviewRequest request) {
-    var startedAt = Instant.now();
+    // #1799: one ledger for the whole round. The reads that repeat a server error, the summary
+    // write and the review's publication all wait on it, so a round GitHub keeps failing gives up
+    // once the budget is spent instead of holding the pull request's slot for every call's backoff.
+    return GitHubWriteBudget.within(
+        request.owner() + "/" + request.repo() + " #" + request.prNumber(),
+        config.github().writeRetryBudget(),
+        () -> reviewRound(request));
+  }
+
+  /**
+   * A request queued without a head, such as a /review, names none until it is read (#1768): the
+   * line says so, as ReviewDispatcher's does, instead of ending in an empty sha.
+   */
+  private static void logStart(ReviewRequest request, boolean namesHead) {
     Log.infof(
         "Starting review for %s/%s #%d (sha: %s)",
-        request.owner(), request.repo(), request.prNumber(), request.commitSha());
+        request.owner(),
+        request.repo(),
+        request.prNumber(),
+        namesHead ? request.commitSha() : "(manual)");
+  }
+
+  private Optional<String> reviewRound(ReviewRequest request) {
+    var startedAt = Instant.now();
+    var namesHead = namesCommit(request.commitSha());
+    logStart(request, namesHead);
     var repository = request.owner() + "/" + request.repo();
     var auth = authClient.getAuthHeader(request.installationId(), request.repo());
 
@@ -301,25 +413,21 @@ public class ReviewOrchestrator {
             request.prNumber(),
             request.prTitle(),
             request.commitSha());
-    sessionPersistence.create(session);
+    if (!standDown.mayStart(session, request)) {
+      return Optional.empty();
+    }
     broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.started(session));
 
     var req = request;
     var checkRunId = -1L;
     var resultSurfaced = false;
+    var interruptedAfterResult = false;
     var tracked = false;
     var heldOnCi = false;
     try {
-      var resolved = contextLoader.resolveMissingPrDetails(auth, request);
-      req = resolved;
-      if (resolved != request) {
-        applySessionState(
-            session,
-            s -> {
-              s.setPrTitle(resolved.prTitle());
-              s.setCommitSha(resolved.commitSha());
-            });
-      }
+      req = contextLoader.resolveMissingPrDetails(auth, request);
+      // Assigned first: a session write that fails below still reports the head and title read.
+      recordResolved(session, request, req, namesHead);
       // Tracked before the CI gate is read (#825): CI that completes during the model call
       // completes after that read, and its event must still find this pull request so a recheck
       // can be queued behind this run.
@@ -329,6 +437,8 @@ public class ReviewOrchestrator {
       checkRunId =
           checkRunManager.createCheckRun(
               auth, req.owner(), req.repo(), req.commitSha(), sessionUrl(session));
+      // #1879: what a review a restart interrupted had posted, before the earlier rounds are read.
+      standDown.settleInterrupted(auth, req);
       final var ciReq = req;
       // With the CI-failure context (#59) or the static-analysis context (#34) on, the early CI
       // reading feeds the prompt, so it starts alongside the context load and is joined before the
@@ -347,7 +457,7 @@ public class ReviewOrchestrator {
       var ciFailures = ciReadings.failuresIn(auth, req, earlyReading);
       var staticFindings = ciReadings.staticFindingsIn(auth, req, earlyReading, ctx);
       // #58: the linked issues' text, read-only and best-effort; "" when the feature is off.
-      var linkedIssues =
+      var linked =
           ticketContext.resolve(
               auth,
               req.owner(),
@@ -355,6 +465,7 @@ public class ReviewOrchestrator {
               req.prNumber(),
               req.prDescription(),
               req.installationId());
+      var linkedIssues = linked.section();
 
       // #38: what maintainers taught the review on earlier pull requests, bounded and relevant to
       // the files this one changes; blank when the feature is off.
@@ -367,7 +478,7 @@ public class ReviewOrchestrator {
                   ctx,
                   req,
                   new ReviewPromptAssembler.TrailingContext(
-                      ciFailures, staticFindings, linkedIssues, learned.section())));
+                      ciFailures, staticFindings, linked, learned.section())));
       var plan = budgetPlanner.plan(ctx.reviewableFiles(), promptInputs);
 
       if (ciFuture == null) {
@@ -406,6 +517,9 @@ public class ReviewOrchestrator {
                       evidence.criterionVerdicts().all(), linkedIssues, req.commitSha()));
 
       var ciCitations = CiFailureCitations.parse(renderedCiFailures, ctx.reviewableFiles());
+      // #1701: the PR text the loader listed the older findings from, which the verdict lists
+      // them from again.
+      var prText = PromptSections.prContext(req.prTitle(), req.prDescription());
       // #1074: the description findings the summary names must quote or paraphrase this text.
       var result =
           verdictBuilder.build(
@@ -414,9 +528,7 @@ public class ReviewOrchestrator {
               ciEvaluation,
               plan,
               new VerdictBuilder.RoundSources(
-                  PromptSections.prContext(req.prTitle(), req.prDescription())
-                      + "\n"
-                      + linkedIssues,
+                  prText + "\n" + linkedIssues,
                   ciCitations,
                   // #1148: the description alone, never the issue text, is read for citations.
                   new VerdictBuilder.LinkedIssueContext(
@@ -432,9 +544,13 @@ public class ReviewOrchestrator {
                       learned.selected().size(),
                       !staticFindings.isBlank(),
                       !ciFailures.isBlank()),
-                  contextSources(req, session, ctx, plan, linkedIssues, learned)));
+                  // #1452: the summary footer's dashboard session link and reviewed commit.
+                  sessionUrl(session),
+                  req.commitSha(),
+                  prText,
+                  contextSources(req, ctx, plan, linkedIssues, learned)));
 
-      String conclusion = VerdictBuilder.conclusionForResult(result);
+      String conclusion = result.checkRunConclusion();
       String checkTitle = verdictBuilder.checkTitle(result);
       String checkSummary = verdictBuilder.checkSummary(result, inlineCommentsRead);
       // #704/#1021: the model call can run for minutes. A push landing in that window supersedes
@@ -452,6 +568,9 @@ public class ReviewOrchestrator {
       }
 
       broadcastPhase(session, SessionEventBroadcaster.SessionEvent.Phase.PUBLISH);
+      // #1879: stored before anything of it is posted, for the next review should this one stop.
+      findingPipeline.persistAiResponse(session, result.recordedResponse(aiResponse));
+      standDown.keepResult(session);
       // #1319: a round that raised nothing new and moved no stored status re-posts neither the
       // summary nor the delta; the summary may still be edited in place, which notifies nobody.
       var findingRound = findingStates.prepare(req, ctx, result);
@@ -469,28 +588,35 @@ public class ReviewOrchestrator {
         var showEvidence = config.review().showEvidence();
         postedThreads =
             reviewPublisher.postReview(
-                new ReviewPublisher.PostReviewRequest(
-                    auth,
-                    req.owner(),
-                    req.repo(),
-                    req.prNumber(),
-                    req.commitSha(),
-                    result,
-                    lineResolver,
-                    summaryPosted,
-                    previousFindings,
-                    followUpDelta,
-                    priorReviews,
-                    showEvidence
-                        ? finding ->
-                            evidence.basis().render(finding, ctx.pathInstructions(), ciCitations)
-                        : finding -> "",
-                    summary.listsDoubleCheck(),
-                    inlineCommentsRead,
+                ReviewPublisher.PostReviewRequest.builder(req.owner(), req.repo(), req.prNumber())
+                    .auth(auth)
+                    .commitSha(req.commitSha())
+                    .result(result)
+                    .lineResolver(lineResolver)
+                    .summaryPosted(summaryPosted)
+                    .previousFindings(previousFindings)
+                    .followUpDeltaSection(followUpDelta)
+                    .priorReviews(priorReviews)
+                    .basis(
+                        showEvidence
+                            ? finding ->
+                                evidence
+                                    .basis()
+                                    .render(finding, ctx.pathInstructions(), ciCitations)
+                            : finding -> "")
+                    .summaryListsDoubleCheck(summary.listsDoubleCheck())
+                    .inlineComments(inlineCommentsRead)
                     // The cue is the Basis block's companion: off with it, and only what it lacks.
-                    showEvidence
-                        ? finding -> evidence.basis().provenance(finding, linkedIssues)
-                        : finding -> ""));
+                    .provenance(
+                        showEvidence
+                            ? finding ->
+                                evidence
+                                    .basis()
+                                    .provenance(finding, linkedIssues, ctx.reviewLanguage())
+                            : finding -> "")
+                    .priorReviewsRead(ctx.priorReviewsRead())
+                    .summaryNotUpdated(summary.writeFailed())
+                    .build());
       } finally {
         // The summary comment the publisher kept for this round is the round's own until the
         // review has posted. However this part ends, an Error included, nothing keeps it after.
@@ -498,6 +624,7 @@ public class ReviewOrchestrator {
       }
 
       resultSurfaced = true;
+      interruptedAfterResult = Thread.interrupted();
       final var doneReq = req;
       standDown.published(doneReq);
       final var concludedCheckRunId = checkRunId;
@@ -517,20 +644,31 @@ public class ReviewOrchestrator {
                       checkTitle,
                       checkSummary,
                       sessionUrl(session))));
-      var refusedThreads = new ArrayList<String>();
+      // A step that fails whole settles nothing about the threads, so nothing is held back.
+      var threads = new AtomicReference<>(AddressedThreads.Outcome.NONE);
       runPostResultStep(
           doneReq,
           "resolve addressed threads",
           () ->
-              refusedThreads.addAll(
+              threads.set(
                   reviewPublisher.resolveAddressedThreads(
-                      auth, doneReq, previousFindings, inlineComments, result.previousStatuses())));
+                      auth,
+                      doneReq,
+                      new AddressedThreads.Closes(
+                          previousFindings,
+                          inlineCommentsRead,
+                          result.previousStatuses(),
+                          findingRound.update().threads()))));
       runPostResultStep(
           doneReq,
           "hide outdated bot output",
           () ->
               outdatedOutput.hide(
-                  auth, doneReq, startedAt, refusedThreads, result.openPreviousFindings()));
+                  auth,
+                  doneReq,
+                  startedAt,
+                  threads.get().refusedRoots(),
+                  result.openPreviousFindings()));
       runPostResultStep(
           doneReq,
           "capture finding feedback",
@@ -566,7 +704,9 @@ public class ReviewOrchestrator {
           "apply labels",
           () -> reviewPublisher.applyLabels(auth, doneReq, result, aiResponse, ctx));
       runPostResultStep(
-          doneReq, "record the findings' states", () -> findingStates.save(findingRound));
+          doneReq,
+          "record the findings' states",
+          () -> findingStates.save(findingRound.afterThreads(threads.get().unresolvedKeys())));
       runPostResultStep(
           doneReq,
           "complete the session",
@@ -609,6 +749,9 @@ public class ReviewOrchestrator {
         endUnpublishedRun(auth, req, session, checkRunId, e);
       }
     } finally {
+      if (interruptedAfterResult) {
+        Thread.currentThread().interrupt();
+      }
       // Every outcome but a CI hold — a verdict with findings, a failure, a superseded run — is
       // final for this head, so a CI completion for it has nothing to revisit. A run that failed
       // before it tracked its head leaves whatever the pull request held alone.
@@ -617,6 +760,28 @@ public class ReviewOrchestrator {
       }
     }
     return headReviewed(resultSurfaced, req);
+  }
+
+  /**
+   * Keeps on the session the title and head a request that named none was given ({@link
+   * ReviewContextLoader#resolveMissingPrDetails}), and logs a head read for a request that named
+   * none.
+   */
+  private void recordResolved(
+      ReviewSession session, ReviewRequest request, ReviewRequest resolved, boolean namesHead) {
+    if (resolved != request) {
+      applySessionState(
+          session,
+          s -> {
+            s.setPrTitle(resolved.prTitle());
+            s.setCommitSha(resolved.commitSha());
+          });
+    }
+    if (!namesHead && namesCommit(resolved.commitSha())) {
+      Log.infof(
+          "Reviewing %s/%s #%d at its head %s",
+          resolved.owner(), resolved.repo(), resolved.prNumber(), resolved.commitSha());
+    }
   }
 
   /**
@@ -670,7 +835,8 @@ public class ReviewOrchestrator {
                 result,
                 PrSummaryGenerator.currentState(
                         result, BlockingStrictness.orBalanced(config.review().blockingStrictness()))
-                    .result())));
+                    .result()),
+            result.checkRunSettings()));
     Log.infof(
         "Holding the approval of %s/%s #%d on CI for %s — re-evaluated when its checks complete",
         req.owner(), req.repo(), req.prNumber(), req.commitSha());
@@ -680,37 +846,81 @@ public class ReviewOrchestrator {
   /**
    * Closes out the session of a run that stood down before its first write ({@link
    * ReviewStandDown}). Nothing is posted for it, and the stand-down already handed a superseded
-   * run's findings to its replacement. Visible for tests.
+   * run's findings to its replacement. Records {@code superseded} or {@code skipped} rather than a
+   * failure (#1372). Visible for tests.
    */
   void closeStoodDownSession(ReviewSession session, PrePublishGuard.StandDown stoodDown) {
+    var superseded = stoodDown.reason() == ReviewSkipReason.HEAD_MOVED;
+    var elapsedMs = session.elapsedMs();
     try {
-      applyReviewFailure(session, stoodDown.sessionError());
+      applySessionState(
+          session,
+          s -> {
+            s.setStatus(
+                superseded ? ReviewSession.STATUS_SUPERSEDED : ReviewSession.STATUS_SKIPPED);
+            s.setFailureCategory(superseded ? FailureCategory.SUPERSEDED : null);
+            s.setDegradedReasons(List.of());
+            s.setErrorMessage(stoodDown.sessionError());
+            s.setDurationMs(elapsedMs);
+            if (session.getAiResponseJson() != null) {
+              s.setAiResponseJson(session.getAiResponseJson());
+            }
+          });
     } catch (RuntimeException persistenceError) {
       Log.warnf(
           persistenceError, "Failed to persist %s review session %d", stoodDown.kind(), session.id);
     }
-    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.failed(session));
-  }
-
-  /**
-   * Ends a run that stopped before its result reached the pull request: a head that moved while the
-   * context loaded supersedes it quietly (#1412), anything else is a failure.
-   */
-  private void endUnpublishedRun(
-      String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
-    if (e instanceof ReviewContextLoader.StaleReviewException stale && stale.headMoved()) {
-      closeSupersededWhileLoading(auth, req, session, checkRunId, stale.currentHead());
+    if (superseded) {
+      outcomeMetrics.recordSuperseded();
+      broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.superseded(session));
     } else {
-      handleReviewFailure(auth, req, session, checkRunId, e);
+      outcomeMetrics.recordSkipped(null);
+      broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.skipped(session));
     }
   }
 
   /**
-   * Closes out a run whose head moved while its context loaded (#1412). A push superseded it and
-   * the dispatcher already queued the review of the new head, so this is not a failure: nothing is
-   * posted, no failure is counted or notified, and the check run is concluded as skipped. The
-   * session row reads like any other superseded run's, with its elapsed time as {@code durationMs}
-   * (#1417). Visible for tests.
+   * Ends a run that stopped before its result reached the pull request: a head that moved while the
+   * context loaded supersedes it quietly (#1412), anything else is a failure. Either way the
+   * interrupt flag is cleared while the end is recorded. A review the shutdown drain interrupts
+   * still has the flag set, and the GitHub calls that record its end would fail on it, leaving the
+   * check run in progress. The flag is set again afterwards so the worker sees it.
+   */
+  private void endUnpublishedRun(
+      String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
+    var interrupted = Thread.interrupted();
+    try {
+      var moved = ReviewContextLoader.headMovedException(e);
+      if (moved.isPresent()) {
+        closeSupersededWhileLoading(auth, req, session, checkRunId, moved.get().currentHead());
+      } else {
+        handleReviewFailure(auth, req, session, checkRunId, interrupted ? stoppedByShutdown(e) : e);
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  /**
+   * The failure of a run the shutdown drain interrupted, saying so (#1879). A call that was cut off
+   * or gave up its next attempt can end the run with its own error, a refused GitHub call for one,
+   * and the session would then not be one the next start runs again. {@code e} stays in the chain,
+   * so a cause {@link FailureCategory#of} ranks higher still names the failure.
+   */
+  private static RuntimeException stoppedByShutdown(RuntimeException e) {
+    var stopped = new InterruptedException("Review interrupted by the bot's shutdown");
+    stopped.initCause(e);
+    return new IllegalStateException(stopped.getMessage(), stopped);
+  }
+
+  /**
+   * Closes out a run whose head moved while its context loaded (#1412, #1372). A push superseded it
+   * and the dispatcher already queued the review of the new head, so this is not a failure: nothing
+   * is posted, the outcome is recorded as {@code superseded}, and the check run is concluded as
+   * skipped. The session row carries its elapsed time as {@code durationMs} (#1417). Visible for
+   * tests.
    */
   void closeSupersededWhileLoading(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, String freshHead) {
@@ -721,7 +931,9 @@ public class ReviewOrchestrator {
       applySessionState(
           session,
           s -> {
-            s.setStatus(ReviewSession.STATUS_FAILED);
+            s.setStatus(ReviewSession.STATUS_SUPERSEDED);
+            s.setFailureCategory(FailureCategory.SUPERSEDED);
+            s.setDegradedReasons(List.of());
             s.setErrorMessage(stoodDown.sessionError());
             s.setDurationMs(elapsedMs);
           });
@@ -729,7 +941,8 @@ public class ReviewOrchestrator {
       Log.warnf(
           persistenceError, "Failed to persist %s review session %d", stoodDown.kind(), session.id);
     }
-    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.failed(session));
+    outcomeMetrics.recordSuperseded();
+    broadcaster.broadcast(SessionEventBroadcaster.SessionEvent.superseded(session));
   }
 
   /**
@@ -738,8 +951,9 @@ public class ReviewOrchestrator {
    * FAILED check for a review that would otherwise post.
    *
    * @return what the write left on the pull request (see {@link ReviewPublisher.SummaryOutcome});
-   *     {@link ReviewPublisher.SummaryOutcome#NONE} on a swallowed failure, so neither the
-   *     summary-only review skip nor the review body relies on a summary that is not on the PR
+   *     {@link ReviewPublisher.SummaryOutcome#FAILED} on a swallowed failure, so neither the
+   *     summary-only review skip nor the review body relies on a summary that is not on the PR, and
+   *     the review says the summary comment could not be updated for this head (#1799)
    */
   private ReviewPublisher.SummaryOutcome publishSummaryBestEffort(
       String auth, ReviewRequest req, ReviewResult result, ReviewContextLoader.ReviewContext ctx) {
@@ -758,7 +972,7 @@ public class ReviewOrchestrator {
           req.owner(),
           req.repo(),
           req.prNumber());
-      return ReviewPublisher.SummaryOutcome.NONE;
+      return ReviewPublisher.SummaryOutcome.FAILED;
     }
   }
 
@@ -806,29 +1020,78 @@ public class ReviewOrchestrator {
    * remaining work — check-run conclusion, thread resolution, labels, session completion,
    * completion broadcast — is best-effort: a failure in one step is logged and the others still
    * run, so a hiccup can't leave the session stuck IN_PROGRESS or swallow the completion broadcast.
-   * The review is already surfaced, so none of these failures should flip it to FAILED.
+   * The review is already surfaced, so none of these failures should flip it to FAILED. The
+   * interrupt flag a shutdown drain may have set is cleared while the step runs, so the GitHub
+   * calls that record the review's end do not fail on it, and set again when the step ends. A drain
+   * that interrupts while a step is in flight fails that step's call; the step then runs once more
+   * with the flag cleared, so the check run is still concluded, and the flag is set again after it.
    */
   private void runPostResultStep(ReviewRequest req, String step, Runnable action) {
+    var interrupted = Thread.interrupted();
+    try {
+      var failure = attempt(action);
+      if (failure != null && interruptedDuring(failure)) {
+        interrupted = true;
+        failure = attempt(action);
+      }
+      if (failure != null) {
+        Log.warnf(
+            failure,
+            "Review for %s/%s #%d was posted, but post-result step '%s' failed",
+            req.owner(),
+            req.repo(),
+            req.prNumber(),
+            step);
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  private static RuntimeException attempt(Runnable action) {
     try {
       action.run();
+      return null;
     } catch (RuntimeException e) {
-      Log.warnf(
-          e,
-          "Review for %s/%s #%d was posted, but post-result step '%s' failed",
-          req.owner(),
-          req.repo(),
-          req.prNumber(),
-          step);
+      return e;
     }
   }
 
   /**
-   * Public dashboard deep-link for a review session, used in check runs and comments. Built from
-   * the session's random public id — never the guessable sequential id. Sessions without one
-   * (pre-migration rows) link to the sessions list instead.
+   * True when the shutdown drain's interrupt reached a step while it ran: the flag is set, or a
+   * blocking call that saw it cleared the flag and threw {@link InterruptedException}, which the
+   * failure carries as its cause. Reading the flag clears it, so the step can run once more.
+   */
+  static boolean interruptedDuring(Throwable failure) {
+    var flagged = Thread.interrupted();
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof InterruptedException) {
+        return true;
+      }
+    }
+    return flagged;
+  }
+
+  /**
+   * Public dashboard deep-link for a review session, used in check runs, the summary footer and the
+   * outcome notifications. Built from the session's random public id — never the guessable
+   * sequential id. Sessions without one (pre-migration rows) link to the sessions list instead.
+   *
+   * <p>{@code null}, so that no link is posted, while {@code DASHBOARD_URL} names no host or a
+   * loopback or unspecified one ({@link DashboardHost}): the built-in default {@code
+   * http://localhost:8080} is reachable by no reader of the pull request (#1666).
    */
   String sessionUrl(ReviewSession session) {
+    if (config.dashboard() == null) {
+      return null;
+    }
     var base = config.dashboard().url();
+    if (base == null || base.isBlank() || !DashboardHost.isReachable(base.strip())) {
+      return null;
+    }
+    base = base.strip();
     if (base.endsWith("/")) {
       base = base.substring(0, base.length() - 1);
     }
@@ -839,25 +1102,9 @@ public class ReviewOrchestrator {
     return base + "/session/" + publicId;
   }
 
-  /**
-   * Dashboard session deep-link for the summary's Context sources footer (#1451), present only when
-   * both the dashboard URL and the session's random public id are available at publish time.
-   */
-  Optional<String> sessionDeepLink(ReviewSession session) {
-    if (session == null || config.dashboard() == null) {
-      return Optional.empty();
-    }
-    var base = config.dashboard().url();
-    var publicId = session.getPublicId();
-    if (base == null || base.isBlank() || publicId == null || publicId.isBlank()) {
-      return Optional.empty();
-    }
-    return Optional.of(sessionUrl(session));
-  }
-
+  /** What the summary's context-sources footer lists of this round (#1451). */
   private ContextSourcesFooter.ContextSources contextSources(
       ReviewRequest req,
-      ReviewSession session,
       ReviewContextLoader.ReviewContext ctx,
       DiffBudgetPlanner.BudgetPlan plan,
       String linkedIssues,
@@ -878,16 +1125,7 @@ public class ReviewOrchestrator {
         plan.batches().size(),
         TicketContextResolver.linkedKeys(linkedIssues),
         learned.selected().size(),
-        resolveCiGatingMode(),
-        sessionDeepLink(session).orElse(null));
-  }
-
-  CiGatingMode resolveCiGatingMode() {
-    var raw = config.review().ciGating();
-    if (raw == null || raw.isBlank()) {
-      return verdictBuilder.ciGatingMode();
-    }
-    return CiGatingMode.parse(raw);
+        verdictBuilder.ciGatingMode());
   }
 
   /**
@@ -901,6 +1139,7 @@ public class ReviewOrchestrator {
   void handleReviewFailure(
       String auth, ReviewRequest req, ReviewSession session, long checkRunId, RuntimeException e) {
     Log.errorf(e, "Review failed for %s/%s #%d", req.owner(), req.repo(), req.prNumber());
+    var category = FailureCategory.of(e);
     var truncation = AiResponseTruncatedException.findIn(e);
     var contextWindow = AiContextWindowExceededException.findIn(e);
 
@@ -912,6 +1151,9 @@ public class ReviewOrchestrator {
     } else if (contextWindow.isPresent()) {
       checkTitle = CheckRunManager.CONTEXT_WINDOW_CHECK_TITLE;
       checkSummary = CheckRunManager.contextWindowCheckSummary();
+    } else if (isGitHubThrottle(e)) {
+      checkTitle = CheckRunManager.GITHUB_RATE_LIMIT_CHECK_TITLE;
+      checkSummary = CheckRunManager.githubRateLimitCheckSummary();
     }
 
     if (checkRunId > 0) {
@@ -934,15 +1176,24 @@ public class ReviewOrchestrator {
 
     if (truncation.isPresent()) {
       reviewPublisher.postTruncationFailureNotice(
-          auth, req.owner(), req.repo(), req.prNumber(), truncation.get().report());
+          auth,
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          truncation.get().report().failureExplanation());
     } else if (contextWindow.isPresent()) {
       reviewPublisher.postContextWindowFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
     } else {
-      reviewPublisher.postFailureNotice(auth, req.owner(), req.repo(), req.prNumber());
+      // #1879: the next review reads what an interrupted one posted, so none of it is left by hand.
+      var threadsLeft =
+          category == FailureCategory.INTERRUPTED_SHUTDOWN
+              ? 0
+              : ReviewPostException.threadsLeftIn(e);
+      reviewPublisher.postFailureNotice(auth, req.owner(), req.repo(), req.prNumber(), threadsLeft);
     }
 
     try {
-      applyReviewFailure(session, failureReason(e));
+      applyReviewFailure(session, category, failureReason(e));
     } catch (RuntimeException persistenceError) {
       Log.warnf(persistenceError, "Failed to persist failed review session %d", session.id);
     }
@@ -960,13 +1211,28 @@ public class ReviewOrchestrator {
     return reason != null ? reason.substring(0, Math.min(reason.length(), 200)) : "Unknown error";
   }
 
+  /**
+   * Whether GitHub's rate limit is what ended the review: a throttled call that its retries could
+   * not get past, anywhere in the failure's cause chain (#25).
+   */
+  static boolean isGitHubThrottle(RuntimeException e) {
+    return Throwables.findCause(e, WebApplicationException.class)
+        .flatMap(GitHubApiError::of)
+        .filter(GitHubApiError::isThrottled)
+        .isPresent();
+  }
+
   /** Applies review completion fields to the in-memory session and persisted entity together. */
   void applyReviewResult(ReviewSession session, ReviewResult result) {
     var elapsedMs = session.elapsedMs();
+    var degradedReasons = result.degradedReasons();
+    var status = result.terminalOutcome().wireName();
     applySessionState(
         session,
         s -> {
-          s.setStatus(ReviewSession.STATUS_COMPLETED);
+          s.setStatus(status);
+          s.setFailureCategory((String) null);
+          s.setDegradedReasons(degradedReasons);
           // #1417: a model call that failed and was retried is counted on the row, not left as its
           // error on a review that completed.
           s.setErrorMessage(null);
@@ -979,7 +1245,11 @@ public class ReviewOrchestrator {
             s.setAiResponseJson(session.getAiResponseJson());
           }
         });
-    outcomeMetrics.recordCompleted();
+    if (degradedReasons.isEmpty()) {
+      outcomeMetrics.recordCompleted();
+    } else {
+      outcomeMetrics.recordCompletedDegraded(degradedReasons);
+    }
   }
 
   /**
@@ -991,22 +1261,25 @@ public class ReviewOrchestrator {
    * where the findings are still worth something was the one that discarded them. Persisting it
    * here leaves the finished work on the session and on its dashboard page instead of only in a log
    * line. It stays out of the follow-up history either way: {@code findPreviousAiResponseJson} and
-   * {@code findAllPriorAiResponseJsons} both select on {@code STATUS_COMPLETED}, so a failed round
+   * {@code findAllPriorAiResponseJsons} both select on completed statuses only, so a failed round
    * cannot make the next one treat findings it never posted as already raised.
    */
-  void applyReviewFailure(ReviewSession session, String errorMessage) {
+  void applyReviewFailure(ReviewSession session, FailureCategory category, String errorMessage) {
+    var resolvedCategory = category == null ? FailureCategory.INTERNAL : category;
     var elapsedMs = session.elapsedMs();
     applySessionState(
         session,
         s -> {
           s.setStatus(ReviewSession.STATUS_FAILED);
+          s.setFailureCategory(resolvedCategory);
+          s.setDegradedReasons(List.of());
           s.setErrorMessage(errorMessage);
           s.setDurationMs(elapsedMs);
           if (session.getAiResponseJson() != null) {
             s.setAiResponseJson(session.getAiResponseJson());
           }
         });
-    outcomeMetrics.recordFailed();
+    outcomeMetrics.recordFailed(resolvedCategory);
   }
 
   private void applySessionState(ReviewSession session, Consumer<ReviewSession> mutator) {

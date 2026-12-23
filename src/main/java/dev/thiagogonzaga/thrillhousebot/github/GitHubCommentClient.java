@@ -97,7 +97,10 @@ public interface GitHubCommentClient {
       @QueryParam("per_page") int perPage,
       @QueryParam("page") int page);
 
-  /** One page of an issue's comments, healing a rejected credential per page (#626). */
+  /**
+   * One page of an issue's comments, healing a rejected credential per page (#626) and repeating a
+   * page a gateway failed (#1799, {@link GitHubIdempotentRetry}).
+   */
   default List<IssueComment> listCommentsPage(
       String auth,
       String accept,
@@ -106,7 +109,7 @@ public interface GitHubCommentClient {
       int issueNumber,
       int perPage,
       int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "comments page " + page + " of " + owner + "/" + repo + "#" + issueNumber,
         auth,
         credential ->
@@ -148,7 +151,7 @@ public interface GitHubCommentClient {
   /** Reads an issue, healing a rejected credential once (#626). */
   default IssueDetails getIssue(
       String auth, String accept, String owner, String repo, int issueNumber) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "issue read " + owner + "/" + repo + "#" + issueNumber,
         auth,
         credential -> getIssueOnce(credential, accept, owner, repo, issueNumber));
@@ -170,7 +173,10 @@ public interface GitHubCommentClient {
   /**
    * Edits a comment, with the same throttle backoff {@link #createComment} gets. Every follow-up
    * round edits the bot's summary comment in place with its own render (#868), so losing the edit
-   * to a throttle would leave the PR showing an earlier round's summary.
+   * to a throttle would leave the PR showing an earlier round's summary. The edit replaces the
+   * whole body, so sending it twice leaves what sending it once leaves: unlike a post, it is also
+   * repeated on a 502, 503, 504 or a 500 with no body (#1799, {@link
+   * GitHubWriteRetry#callIdempotent}).
    */
   default CommentResponse updateComment(
       String auth,
@@ -179,7 +185,7 @@ public interface GitHubCommentClient {
       String repo,
       long commentId,
       CreateCommentRequest request) {
-    return GitHubWriteRetry.DEFAULT.call(
+    return GitHubWriteRetry.DEFAULT.callIdempotent(
         "an edit of comment " + commentId + " on " + owner + "/" + repo,
         auth,
         credential -> updateCommentOnce(credential, accept, owner, repo, commentId, request));

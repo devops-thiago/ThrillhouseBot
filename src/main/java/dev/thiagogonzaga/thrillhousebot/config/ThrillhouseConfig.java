@@ -170,11 +170,16 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated bot logins the bot ignores so it never answers itself. Override when the App
-     * slug differs ({@code <app-slug>[bot]}).
+     * slug differs ({@code <app-slug>[bot]}). Each entry is a GitHub login: ASCII letters, digits,
+     * hyphens and underscores, optionally followed by {@code [bot]}. The bot does not start with
+     * any other entry. The first login also names the bot in its comments: its slug with the first
+     * letter upper-cased, or {@code ThrillhouseBot} for the default logins.
      *
      * <p>Used everywhere the bot must recognize its own activity: skipping its own comments to
      * avoid infinite reply loops, summary-comment dedup, prior-review detection, and follow-up
-     * thread matching (resolved via {@link BotIdentity}).
+     * thread matching (resolved via {@link BotIdentity}). The shape is checked by {@link
+     * BotLoginCheck}, because the first login's mention is written into code spans of posted text
+     * without escaping.
      */
     @WithName("bot-logins")
     @WithDefault("thrillhousebot[bot],thrillhouse-bot[bot]")
@@ -215,14 +220,16 @@ public interface ThrillhouseConfig {
     Duration writeMaxWait();
 
     /**
-     * Longest one review may spend waiting on GitHub's rate limit across all its writes. Once
-     * spent, later throttled writes are not retried, and the review body names the findings they
-     * carried and asks for a re-run. {@code 0} disables the limit.
+     * Longest one review may spend waiting on GitHub's rate limit across its reads and writes, and
+     * on GitHub server errors across its reads and comment edits. Once spent, later calls that hit
+     * the rate limit or a server error are not retried, and the review body names the findings the
+     * lost writes carried and asks for a re-run. {@code 0} disables the limit.
      *
-     * <p>#734: the backoff bounds one call at 90 seconds and a review makes one call per route per
+     * <p>#734: the backoff bounds one write at 90 seconds and a review makes one call per route per
      * finding, so without this a review refused throughout could hold its pull request's dispatcher
-     * slot for hours. Read by {@code ReviewPublisher} when it opens a review's ledger (see {@code
-     * GitHubWriteBudget}).
+     * slot for hours. Read by {@code ReviewOrchestrator} when it opens a review's ledger for the
+     * whole round (#1799), and by {@code ReviewPublisher} and the others that open one of their own
+     * outside a round (see {@code GitHubWriteBudget}).
      */
     @WithName("write-retry-budget")
     @WithDefault("5m")
@@ -360,7 +367,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Tokens reserved from the input budget for the response. A model with {@code
-     * separate-output-budget} set reserves nothing.
+     * separate-output-budget} set reserves nothing. The bot warns at startup when what is left is
+     * too small for the review prompt.
      *
      * <p>On a shared window the response is spent from the same pool the prompt was packed into. A
      * model marked {@link AiPricingConfig.ModelSettings#separateOutputBudget()} draws its response
@@ -452,8 +460,8 @@ public interface ThrillhouseConfig {
     /**
      * Print a "Basis" block on each finding posted as a review comment, inline or file-level: the
      * scoped rules covering the file, the failing check the finding cites, the second pass's
-     * verdict and the learning that demoted it (#1435), and a line naming the deterministic scan as
-     * the finding's source or the linked issue whose criterion it quotes (#1586). Default on.
+     * verdict and the learning that demoted it (#1435), and a line naming the linked issue whose
+     * criterion it quotes (#1586). Default on.
      */
     @WithDefault("true")
     @WithName("show-evidence")
@@ -521,6 +529,24 @@ public interface ThrillhouseConfig {
     @WithDefault("balanced")
     @WithName("blocking-strictness")
     String blockingStrictness();
+
+    /**
+     * Which open findings fail the {@code ThrillhouseBot Review} check run: {@code blocking},
+     * {@code medium} or {@code any}. See <a
+     * href="https://github.com/devops-thiago/ThrillhouseBot#check-run-failure-threshold">Check-run
+     * failure threshold</a>.
+     *
+     * <p>{@code blocking}: only when the review is {@code REQUEST_CHANGES}; {@code medium}: an open
+     * finding whose confidence-weighted grade reaches MEDIUM risk or higher (see {@code
+     * REVIEW_BLOCKING_STRICTNESS}), an unknown-risk finding, or an unresolved earlier status with
+     * no matching finding record; {@code any}: any open finding or an unresolved earlier status
+     * with no matching finding record. Case-insensitive; validated at boot by {@link
+     * StartupConfigValidator}. Overridable per repository via {@code review.check-fail-on} in
+     * {@code .github/thrillhousebot.yml}.
+     */
+    @WithDefault("blocking")
+    @WithName("check-fail-on")
+    String checkFailOn();
 
     /**
      * Answer {@code @thrillhousebot} mentions in PR threads and replies to findings.
@@ -616,8 +642,8 @@ public interface ThrillhouseConfig {
 
     /**
      * Comma-separated logins allowed to run slash commands without write access. Does not apply to
-     * the {@code resolved} and {@code declined} directives. Unset means only users with write
-     * access.
+     * {@code /fix} or to the {@code resolved} and {@code declined} directives. Unset means only
+     * users with write access.
      */
     @WithName("manual-trigger-allowed-logins")
     Optional<List<String>> manualTriggerAllowedLogins();
@@ -645,6 +671,19 @@ public interface ThrillhouseConfig {
     @WithDefault("3s")
     @WithName("ack-reaction-timeout")
     Duration ackReactionTimeout();
+
+    /**
+     * Time the reviews still running at shutdown (SIGTERM) get to finish before they are
+     * interrupted. Must be positive: zero or a negative value is rejected at boot.
+     *
+     * <p>An interrupted review still records its failure: the check run is concluded as failed, the
+     * failure notice with its {@code /review} retry advice is posted and the session is marked
+     * failed. That takes up to 10 seconds more, so the platform's termination grace period needs
+     * this value plus about 10 seconds. Reviews that have not started by then are not run.
+     */
+    @WithDefault("30s")
+    @WithName("shutdown-drain-timeout")
+    Duration shutdownDrainTimeout();
 
     /**
      * Minimum time between automatic reviews of one PR. A push inside the window is kept, the
@@ -746,15 +785,28 @@ public interface ThrillhouseConfig {
     @WithName("hide-outdated")
     HideOutdatedConfig hideOutdated();
 
+    /** The re-run at startup of the reviews a restart interrupted (#1879). */
+    @WithName("rerun-interrupted")
+    RerunInterruptedConfig rerunInterrupted();
+
     /** The summary's folded list of the findings the round closed (#1449). */
     @WithName("summary-closed-list")
     SummaryClosedListConfig summaryClosedList();
 
+    /** Collapsed Merge Risk and blast-radius section in the PR summary comment (#1448). */
+    @WithName("merge-risk")
+    MergeRiskConfig mergeRisk();
+
     /** Visual branding of the bot's GitHub comments (#1582). */
     BrandingConfig branding();
 
-    /** Additions to the PR summary comment (#1451). */
-    SummaryConfig summary();
+    /** Dashboard deep links and reviewed commit footer in the PR summary (#1452). */
+    @WithName("summary.deep-links")
+    SummaryDeepLinksConfig summaryDeepLinks();
+
+    /** Collapsed "Context sources" footer in the PR summary (#1451). */
+    @WithName("summary.context-sources")
+    SummaryContextSourcesConfig summaryContextSources();
 
     @WithName("large-pr-nudge")
     LargePrNudgeConfig largePrNudge();
@@ -1205,8 +1257,10 @@ public interface ThrillhouseConfig {
 
     /**
      * Maximum number of changed files for which the Changed Files walkthrough table is rendered.
-     * When greater than {@code 0} and the changed-file count exceeds this limit, the table is
-     * omitted and replaced with a one-line note. {@code 0} (the default) disables the cap.
+     * When greater than {@code 0} and the pull request's changed-file count (the total in Changes
+     * Overview, including files that were not reviewed) exceeds this limit, the table is omitted
+     * and replaced with a one-line note that gives that count. {@code 0} (the default) disables the
+     * cap.
      */
     @WithDefault("0")
     int walkthroughMaxFiles();
@@ -1218,6 +1272,21 @@ public interface ThrillhouseConfig {
    */
   interface HideOutdatedConfig {
     /** Minimize the bot's superseded comments and reviews after posting a review. */
+    @WithDefault("true")
+    boolean enabled();
+  }
+
+  /**
+   * After a start, the reviews a shutdown or a crash interrupted run again, once each (#1879). On
+   * by default.
+   */
+  interface RerunInterruptedConfig {
+    /**
+     * After a start, run again, once each, the reviews that a shutdown or a crash interrupted in
+     * the last 24 hours, 20 at most. A pull request that was closed, paused, filtered out or
+     * reviewed since is left alone. {@code false} leaves them all to the next push or {@code
+     * /review}.
+     */
     @WithDefault("true")
     boolean enabled();
   }
@@ -1236,16 +1305,25 @@ public interface ThrillhouseConfig {
     boolean enabled();
   }
 
-  /** Additions to the PR summary comment (#1451). */
-  interface SummaryConfig {
+  /**
+   * Collapsed Merge Risk and blast-radius section in the PR summary comment (#1448). On by default;
+   * no model call.
+   */
+  interface MergeRiskConfig {
     /**
-     * Add a collapsed "Context sources" footer to the PR summary comment listing deterministic
-     * review settings, linked issues, learnings count, CI gating outcome, truncation notices and
-     * dashboard session link. Enabled by default; set to false to omit. No extra model call.
+     * Render the collapsed Merge Risk and blast-radius section in the PR summary comment. Set
+     * {@code false} to leave it out.
      */
-    @WithName("context-sources-enabled")
     @WithDefault("true")
-    boolean contextSourcesEnabled();
+    boolean enabled();
+
+    /**
+     * Minimum non-rename changed files required to render the section. Values of {@code 0} or
+     * {@code 1} render even on 1-file non-docs pull requests.
+     */
+    @WithName("min-files")
+    @WithDefault("2")
+    int minFiles();
   }
 
   /**
@@ -1272,14 +1350,44 @@ public interface ThrillhouseConfig {
   }
 
   /**
+   * Dashboard session deep link and reviewed commit SHA in the PR summary footer (#1452). On by
+   * default; dashboard links may require operator login depending on the deployment's auth
+   * configuration, so set to {@code false} when dashboard links should not be surfaced in public PR
+   * summaries.
+   */
+  interface SummaryDeepLinksConfig {
+    /**
+     * Include a dashboard session link and the reviewed commit SHA in the PR summary footer. On by
+     * default; dashboard links may require operator login when authentication is configured
+     * (operator-only vs. public access), so set to {@code false} if dashboard access does not match
+     * the repository audience.
+     */
+    @WithDefault("true")
+    boolean enabled();
+  }
+
+  /** Collapsed "Context sources" footer in the PR summary (#1451). */
+  interface SummaryContextSourcesConfig {
+    /**
+     * Add a collapsed "Context sources" footer to the PR summary comment listing the review mode,
+     * the model and batch count, linked issues, learnings count, CI gating mode and truncation
+     * notices. On by default; set to `false` to leave it out. No extra model call.
+     */
+    @WithDefault("true")
+    boolean enabled();
+  }
+
+  /**
    * Mermaid control-flow diagram in the PR summary. When {@link #enabled()} the model is asked to
    * emit a small Mermaid diagram of the affected control flow for non-trivial changes, which the
    * summary comment renders as a collapsible block (GitHub renders Mermaid natively). It rides the
-   * existing review call, so it costs only a few extra output tokens. On by default.
+   * summary call, so it costs only a few extra output tokens. Off by default: the diagram is
+   * written by the model from PR content, and only its syntax and file paths are checked unless the
+   * summary check is on.
    */
   interface DiagramConfig {
     /** Add a Mermaid control-flow diagram to the summary. */
-    @WithDefault("true")
+    @WithDefault("false")
     boolean enabled();
   }
 
@@ -1328,7 +1436,11 @@ public interface ThrillhouseConfig {
   }
 
   interface DashboardConfig {
-    /** Public dashboard URL, used for the OAuth callback and the session links posted to GitHub. */
+    /**
+     * Public dashboard URL, used for the OAuth callback and the session links posted to GitHub and
+     * in notifications. While it is unset or names a loopback or unspecified host, no session link
+     * is posted.
+     */
     @WithName("url")
     @WithDefault("http://localhost:8080")
     String url();
@@ -1343,6 +1455,17 @@ public interface ThrillhouseConfig {
     /** OAuth client secret for dashboard login, from the GitHub App's settings. */
     @WithName("github.client-secret")
     Optional<String> clientSecret();
+
+    /**
+     * Base64 of a 32-byte key used to encrypt at rest the GitHub token each dashboard login holds
+     * and the session id inside a WebSocket ticket. Required while dashboard OAuth login is enabled
+     * ({@code GITHUB_CLIENT_ID} and {@code GITHUB_CLIENT_SECRET} are set); generate one with {@code
+     * openssl rand -base64 32}. Rotating it signs every user out at their next request; rotate it
+     * on every replica together, in one step, so no replica is left reading sessions with an old
+     * key.
+     */
+    @WithName("session-key")
+    Optional<String> sessionKey();
 
     /** OAuth callback URL registered on the GitHub App; follows {@code DASHBOARD_URL}. */
     @WithName("github.redirect-uri")
@@ -1581,13 +1704,13 @@ public interface ThrillhouseConfig {
     /**
      * Model-specific settings, keyed by the model name (the {@code AI_MODEL} value). Only the
      * active model's entry is read, so you can keep entries for several models and switch {@code
-     * AI_MODEL} freely. Quote a model name that contains {@code .} or {@code /} ({@code
-     * thrillhousebot.ai.models."gpt-5.5".max-input-tokens}). From the environment, hyphen-only
-     * names use underscores ({@code
-     * THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000}) and dotted names the
-     * quoted form ({@code THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000}); either
-     * needs an empty {@code max-input-tokens=} line for that model in {@code
-     * application.properties}, which ships one for the models it knows. See <a
+     * AI_MODEL} freely. Quote a model name that contains {@code .}, {@code /} or {@code :} ({@code
+     * thrillhousebot.ai.models."gpt-5.5".max-input-tokens}). The environment variable follows how
+     * the key is written: a quoted name takes two underscores on each side ({@code
+     * THRILLHOUSEBOT_AI_MODELS__GPT_5_5__MAX_INPUT_TOKENS=256000}) and an unquoted one takes one
+     * ({@code THRILLHOUSEBOT_AI_MODELS_DEEPSEEK_V4_PRO_MAX_INPUT_TOKENS=1000000}). Either needs an
+     * empty {@code max-input-tokens=} line for that model in {@code application.properties}, which
+     * ships one for the models it knows. See <a
      * href="https://github.com/devops-thiago/ThrillhouseBot#per-model-ai-settings">Per-model AI
      * settings</a>.
      *

@@ -118,6 +118,9 @@ class PromptVocabularyTest {
       texts.put(
           routedPrompt + "[" + routed.size() + "]", PrReviewPrompts.reviewSystemPrompt(routed));
     }
+    var languageSection =
+        member(PrReviewPrompts.class.getMethod("reviewLanguageSection", String.class));
+    texts.put(languageSection + "[pt-BR]", PrReviewPrompts.reviewLanguageSection("pt-BR"));
     var dimensionBlock =
         member(PrReviewPrompts.class.getMethod("dimensionBlock", ReviewDimension.class));
     for (var dimension : ReviewDimension.values()) {

@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubApiError;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
@@ -52,17 +53,27 @@ final class InlineFindingThreads {
   private final ReviewThreadService reviewThreadService;
   private final SuggestionFormatter suggestionFormatter;
   private final ThrillhouseConfig config;
+  private final BotIdentity botIdentity;
 
   InlineFindingThreads(
       GitHubReviewClient reviewClient,
       ReviewThreadService reviewThreadService,
       SuggestionFormatter suggestionFormatter,
-      ThrillhouseConfig config) {
+      ThrillhouseConfig config,
+      BotIdentity botIdentity) {
     this.reviewClient = reviewClient;
     this.reviewThreadService = reviewThreadService;
     this.suggestionFormatter = suggestionFormatter;
     this.config = config;
+    this.botIdentity = botIdentity;
   }
+
+  /**
+   * The id a comment posted on its own stands under when its post answered without one: GitHub
+   * accepted it, so it is on the pull request, but no delete can name it (#1767). GitHub's comment
+   * ids start at 1.
+   */
+  static final long UNKNOWN_COMMENT = 0L;
 
   /**
    * The findings that opened a review thread, the ones GitHub took no thread for at all, the ones
@@ -85,6 +96,12 @@ final class InlineFindingThreads {
    *
    * <p>{@code outsidePullRequest} is how many of the {@code unanchored} findings name a file the
    * pull request does not change, so no route was tried for them (#925).
+   *
+   * <p>{@code separateComments} are the ids of the comments posted on their own over REST, outside
+   * a pending review, which GitHub keeps whatever happens to the review post after them (#1767). A
+   * comment whose post answered without an id is there as {@link #UNKNOWN_COMMENT}: it is on the
+   * pull request, but cannot be taken back. Empty when every thread went onto the round's pending
+   * review.
    */
   record InlineCommentResult(
       List<Finding> threaded,
@@ -93,7 +110,8 @@ final class InlineFindingThreads {
       List<Finding> confidenceSkipped,
       int throttled,
       Map<String, Integer> refusals,
-      int outsidePullRequest) {
+      int outsidePullRequest,
+      List<Long> separateComments) {
 
     /** How many findings opened a thread. */
     int posted() {
@@ -119,6 +137,7 @@ final class InlineFindingThreads {
     var throttled = 0;
     var budgetSpent = 0;
     var refusals = new LinkedHashMap<String, Integer>();
+    var separate = new ArrayList<Long>();
     var maxComments = config.review().maxReviewComments();
     for (var i = 0; i < result.findings().size(); i++) {
       // The 1-based index doubles as the finding's id in the persisted response and the hidden
@@ -129,7 +148,7 @@ final class InlineFindingThreads {
       } else if (threaded.size() >= maxComments) {
         capSkipped.add(finding);
       } else {
-        var delivery = postFindingComment(target, finding, i + 1, lineResolver);
+        var delivery = postFindingComment(target, finding, i + 1, lineResolver, separate);
         if (delivery.outcome() == Outcome.THREADED) {
           threaded.add(finding);
           continue;
@@ -158,7 +177,8 @@ final class InlineFindingThreads {
         List.copyOf(confidenceSkipped),
         throttled + budgetSpent,
         Collections.unmodifiableMap(refusals),
-        outside);
+        outside,
+        List.copyOf(separate));
   }
 
   /**
@@ -339,7 +359,11 @@ final class InlineFindingThreads {
    * would only be refused the same way.
    */
   private Delivery postFindingComment(
-      CommentTarget target, Finding finding, int findingId, DiffLineResolver lineResolver) {
+      CommentTarget target,
+      Finding finding,
+      int findingId,
+      DiffLineResolver lineResolver,
+      List<Long> separate) {
     if (!lineResolver.isChangedFile(finding.file())) {
       // #925: no changed file matched the path (FindingPipeline already mapped every one that
       // did), and GitHub opens no thread, on a line or on the file, outside the pull request's own
@@ -354,22 +378,26 @@ final class InlineFindingThreads {
         target.owner(),
         target.repo(),
         target.prNumber(),
-        () -> postFindingCommentRoutes(target, finding, findingId, lineResolver));
+        () -> postFindingCommentRoutes(target, finding, findingId, lineResolver, separate));
   }
 
   /** The routes themselves, in preference order. See {@link #postFindingComment}. */
   private Delivery postFindingCommentRoutes(
-      CommentTarget target, Finding finding, int findingId, DiffLineResolver lineResolver) {
+      CommentTarget target,
+      Finding finding,
+      int findingId,
+      DiffLineResolver lineResolver,
+      List<Long> separate) {
     var removed = removedCodeLocation(lineResolver, finding);
     if (removed.isPresent()) {
-      return postOnRemovedLines(target, finding, findingId, removed.get());
+      return postOnRemovedLines(target, finding, findingId, removed.get(), separate);
     }
     var line = lineResolver.resolveRightSideLine(finding.file(), finding.line());
     if (line.isEmpty()) {
       Log.debugf(
           "Line for %s:%d is outside the PR diff — filing the finding on the file instead",
           LogSafe.oneLine(finding.file()), finding.line());
-      return postFileLevelComment(target, finding, findingId);
+      return postFileLevelComment(target, finding, findingId, separate);
     }
 
     var resolvedLine = line.getAsInt();
@@ -394,7 +422,8 @@ final class InlineFindingThreads {
             finding,
             findingId,
             new InlineAnchor(DiffLineResolver.Side.RIGHT, resolvedLine, range),
-            includeSuggestion);
+            includeSuggestion,
+            separate);
     if (rejection.isEmpty()) {
       return Delivery.THREADED;
     }
@@ -410,7 +439,8 @@ final class InlineFindingThreads {
               finding,
               findingId,
               new InlineAnchor(DiffLineResolver.Side.RIGHT, resolvedLine, Optional.empty()),
-              false);
+              false,
+              separate);
       if (withoutSuggestion.isEmpty()) {
         return Delivery.THREADED;
       }
@@ -433,7 +463,7 @@ final class InlineFindingThreads {
     Log.warnf(
         "GitHub rejected inline comment for %s:%d (%s) — filing it on the file instead",
         LogSafe.oneLine(finding.file()), finding.line(), reason);
-    return postFileLevelComment(target, finding, findingId);
+    return postFileLevelComment(target, finding, findingId, separate);
   }
 
   /**
@@ -459,7 +489,11 @@ final class InlineFindingThreads {
    * files the finding on the file, as on the right side.
    */
   private Delivery postOnRemovedLines(
-      CommentTarget target, Finding finding, int findingId, DiffLineResolver.RemovedRange removed) {
+      CommentTarget target,
+      Finding finding,
+      int findingId,
+      DiffLineResolver.RemovedRange removed,
+      List<Long> separate) {
     var range =
         removed.startLine() == removed.endLine()
             ? Optional.<DiffLineResolver.LineRange>empty()
@@ -470,7 +504,8 @@ final class InlineFindingThreads {
             finding,
             findingId,
             new InlineAnchor(DiffLineResolver.Side.LEFT, removed.endLine(), range),
-            false);
+            false,
+            separate);
     if (rejection.isEmpty()) {
       return Delivery.THREADED;
     }
@@ -484,7 +519,7 @@ final class InlineFindingThreads {
         removed.endLine(),
         LogSafe.oneLine(finding.file()),
         rejection.get().diagnostics());
-    return postFileLevelComment(target, finding, findingId);
+    return postFileLevelComment(target, finding, findingId, separate);
   }
 
   /**
@@ -580,8 +615,10 @@ final class InlineFindingThreads {
    * suggestion} block inside a line-anchored thread, so carrying one here would render an Apply
    * button that cannot work.
    */
-  private static String fileLevelLeadIn(Finding finding) {
-    return "_Filed on the file: ThrillhouseBot could not open a thread on "
+  private String fileLevelLeadIn(Finding finding) {
+    return "_Filed on the file: "
+        + BrandChrome.proseName(botIdentity)
+        + " could not open a thread on "
         + MarkdownSafe.codeSpan(finding.file() + ":" + finding.line())
         + ", so this finding has no line anchor and no applicable suggestion. Replies on this"
         + " thread still count._";
@@ -593,7 +630,8 @@ final class InlineFindingThreads {
    * with, so the decline path, the status notes and the resolved-finding attribution all keep
    * working on a finding that never reached its line.
    */
-  private Delivery postFileLevelComment(CommentTarget target, Finding finding, int findingId) {
+  private Delivery postFileLevelComment(
+      CommentTarget target, Finding finding, int findingId, List<Long> separate) {
     var body =
         fileLevelLeadIn(finding)
             + "\n\n"
@@ -604,7 +642,8 @@ final class InlineFindingThreads {
       createThread(
           target,
           GitHubReviewClient.CreatePullRequestCommentRequest.onFile(
-              target.commitSha(), body, finding.file()));
+              target.commitSha(), body, finding.file()),
+          separate);
       return Delivery.THREADED;
     } catch (RuntimeException e) {
       var rejection = Rejection.of(e);
@@ -686,7 +725,8 @@ final class InlineFindingThreads {
       Finding finding,
       int findingId,
       InlineAnchor anchor,
-      boolean includeSuggestion) {
+      boolean includeSuggestion,
+      List<Long> separate) {
     int endLine = anchor.range().map(DiffLineResolver.LineRange::endLine).orElse(anchor.line());
     Integer startLine = anchor.range().map(DiffLineResolver.LineRange::startLine).orElse(null);
     String side = anchor.side().name();
@@ -707,7 +747,8 @@ final class InlineFindingThreads {
               endLine,
               side,
               startLine,
-              startSide));
+              startSide),
+          separate);
       return Optional.empty();
     } catch (RuntimeException e) {
       var rejection = Rejection.of(e);
@@ -725,10 +766,12 @@ final class InlineFindingThreads {
   /**
    * Opens one thread: on the round's pending review through GraphQL {@code
    * addPullRequestReviewThread} when the round batches (#1434), otherwise as its own REST review
-   * comment.
+   * comment, whose id goes into {@code separate} so the round can take it back (#1767).
    */
   private void createThread(
-      CommentTarget target, GitHubReviewClient.CreatePullRequestCommentRequest request) {
+      CommentTarget target,
+      GitHubReviewClient.CreatePullRequestCommentRequest request,
+      List<Long> separate) {
     if (target.pendingReview().isPresent()) {
       reviewThreadService.addPendingReviewThread(
           target.auth(),
@@ -739,7 +782,9 @@ final class InlineFindingThreads {
           request);
       return;
     }
-    reviewClient.createPullRequestComment(
-        target.auth(), ACCEPT, target.owner(), target.repo(), target.prNumber(), request);
+    var posted =
+        reviewClient.createPullRequestComment(
+            target.auth(), ACCEPT, target.owner(), target.repo(), target.prNumber(), request);
+    separate.add(posted == null ? UNKNOWN_COMMENT : posted.id());
   }
 }

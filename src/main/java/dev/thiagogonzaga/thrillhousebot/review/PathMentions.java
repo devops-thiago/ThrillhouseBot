@@ -505,7 +505,11 @@ final class PathMentions {
       }
     }
     return changedAny
-        ? new ReviewResponse(findings, response.previousFindingsStatus(), response.summary())
+        ? ReviewResponse.builder()
+            .findings(findings)
+            .previousFindingsStatus(response.previousFindingsStatus())
+            .summary(response.summary())
+            .build()
         : response;
   }
 
@@ -552,19 +556,13 @@ final class PathMentions {
         && Objects.equals(diagram, summary.walkthroughDiagram())) {
       return summary;
     }
-    return new ReviewResponse.Summary(
-        summary.totalFindings(),
-        summary.critical(),
-        summary.high(),
-        summary.medium(),
-        summary.low(),
-        assessment,
-        purpose,
-        gaps,
-        summary.suggestedLabels(),
-        fileSummaries,
-        diagram,
-        summary.addressedGaps());
+    return summary.toBuilder()
+        .overallAssessment(assessment)
+        .prPurpose(purpose)
+        .descriptionGaps(gaps)
+        .fileSummaries(fileSummaries)
+        .walkthroughDiagram(diagram)
+        .build();
   }
 
   /**

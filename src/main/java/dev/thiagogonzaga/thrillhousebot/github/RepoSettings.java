@@ -35,6 +35,8 @@ import java.util.List;
  * @param coverageArtifact name of the workflow artifact holding this repository's JaCoCo XML
  *     coverage report, or {@code ""} when it publishes none. The bot never guesses this: without it
  *     no coverage is looked up and the review carries no patch-coverage context
+ * @param checkFailOn normalized per-repository override for {@code review.check-fail-on}, or {@code
+ *     null} when unset; the review layer validates it and uses the deployment default when invalid
  * @param source the repo-relative path the settings were read from, or {@code "none"}
  * @param language canonical BCP 47 tag for non-default review prose (such as {@code "pt-BR"}), or
  *     {@code ""} for default English
@@ -43,22 +45,26 @@ public record RepoSettings(
     List<String> ignoredFiles,
     List<PathInstructions> pathInstructions,
     String coverageArtifact,
+    String checkFailOn,
     String source,
     String language) {
 
-  /** Convenience for the callers and tests that predate the coverage artifact name. */
-  public RepoSettings(
-      List<String> ignoredFiles, List<PathInstructions> pathInstructions, String source) {
-    this(ignoredFiles, pathInstructions, "", source, "");
-  }
-
-  /** Convenience for the callers and tests that predate the review language setting. */
+  /**
+   * Convenience for the callers and tests that predate the check-fail-on override and the review
+   * language setting.
+   */
   public RepoSettings(
       List<String> ignoredFiles,
       List<PathInstructions> pathInstructions,
       String coverageArtifact,
       String source) {
-    this(ignoredFiles, pathInstructions, coverageArtifact, source, "");
+    this(ignoredFiles, pathInstructions, coverageArtifact, null, source, "");
+  }
+
+  /** Convenience for the callers and tests that predate the coverage artifact name. */
+  public RepoSettings(
+      List<String> ignoredFiles, List<PathInstructions> pathInstructions, String source) {
+    this(ignoredFiles, pathInstructions, "", null, source, "");
   }
 
   /**
@@ -75,7 +81,8 @@ public record RepoSettings(
   public record PathInstructions(String path, String instructions) {}
 
   /** No per-repo settings — the deployment defaults apply unchanged. */
-  public static final RepoSettings EMPTY = new RepoSettings(List.of(), List.of(), "", "none", "");
+  public static final RepoSettings EMPTY =
+      new RepoSettings(List.of(), List.of(), "", null, "none", "");
 
   public RepoSettings {
     ignoredFiles = List.copyOf(ignoredFiles);

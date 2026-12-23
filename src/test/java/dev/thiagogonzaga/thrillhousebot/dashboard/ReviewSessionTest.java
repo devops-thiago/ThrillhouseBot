@@ -18,7 +18,10 @@ package dev.thiagogonzaga.thrillhousebot.dashboard;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.review.DegradationReason;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ReviewSessionTest {
@@ -39,5 +42,33 @@ class ReviewSessionTest {
     var skewed = new ReviewSession();
     skewed.setTimestamp(Instant.now().plusSeconds(60));
     assertEquals(0L, skewed.elapsedMs());
+  }
+
+  @Test
+  void failureCategoryAndDegradedReasonsRoundTripAndClearCleanly() {
+    var session = new ReviewSession();
+    assertEquals(List.of(), session.getDegradedReasons());
+
+    session.setFailureCategory(FailureCategory.PROVIDER_UNAVAILABLE);
+    assertEquals("provider_unavailable", session.getFailureCategory());
+    session.setFailureCategory((FailureCategory) null);
+    assertEquals(null, session.getFailureCategory());
+
+    session.setDegradedReasons(
+        List.of(DegradationReason.VERIFIER_FAILED_OPEN, DegradationReason.SUMMARY_DEGRADED));
+    assertEquals("verifier_failed_open,summary_degraded", session.degradedReasonsRaw);
+    assertEquals(List.of("verifier_failed_open", "summary_degraded"), session.getDegradedReasons());
+
+    session.degradedReasonsRaw = " verifier_failed_open , , summary_degraded ";
+    assertEquals(List.of("verifier_failed_open", "summary_degraded"), session.getDegradedReasons());
+
+    session.setDegradedReasons(List.of());
+    assertEquals(null, session.degradedReasonsRaw);
+    assertEquals(List.of(), session.getDegradedReasons());
+
+    session.degradedReasonsRaw = "  ";
+    assertEquals(List.of(), session.getDegradedReasons());
+    session.setDegradedReasons(null);
+    assertEquals(List.of(), session.getDegradedReasons());
   }
 }

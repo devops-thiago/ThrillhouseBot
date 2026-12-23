@@ -127,7 +127,24 @@ function ReviewActivity({ review }: { review: ActivityState }) {
           />
         )}
       </div>
-      {review.reason && <p style={{ color: 'var(--red)', margin: 0 }}>{review.reason}</p>}
+      {review.reason && (
+        <p
+          style={{
+            color:
+              review.status === 'superseded' || review.status === 'skipped'
+                ? 'var(--text-muted)'
+                : 'var(--red)',
+            margin: 0,
+          }}
+        >
+          {review.reason}
+        </p>
+      )}
+      {review.degradedReasons && review.degradedReasons.length > 0 && (
+        <p style={{ color: 'var(--yellow)', margin: 0, fontSize: '0.85rem' }}>
+          Degraded: {review.degradedReasons.join(', ')}
+        </p>
+      )}
 
       <StreamPanel
         title="Reasoning"
@@ -200,8 +217,13 @@ function statusColor(review: ActivityState): string {
   switch (review.status) {
     case 'completed':
       return 'var(--green)';
+    case 'completed_degraded':
+      return 'var(--yellow)';
     case 'failed':
       return 'var(--red)';
+    case 'superseded':
+    case 'skipped':
+      return 'var(--text-muted)';
     case 'retrying':
       return 'var(--yellow)';
     default:

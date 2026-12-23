@@ -27,6 +27,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.CompareResponse;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
@@ -37,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.logging.Level;
 import org.junit.jupiter.api.Test;
 
 /** Which files changed since each prior round's head (#1319), from one comparison per head. */
@@ -63,7 +65,13 @@ class RoundFileChangesTest {
   }
 
   private static FileDiff file(String name) {
-    return new FileDiff(name, "modified", 1, 1, 2, "@@ -1 +1 @@\n-a\n+b");
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(1)
+        .deletions(1)
+        .changes(2)
+        .patch("@@ -1 +1 @@\n-a\n+b")
+        .build();
   }
 
   @Test
@@ -85,8 +93,17 @@ class RoundFileChangesTest {
         new CompareResponse(
             1,
             List.of(
-                new FileDiff("src/New.java", "renamed", 1, 0, 1, "", "src/Old.java"),
-                new FileDiff("src/Moved.java", "renamed", 0, 0, 0, null, "src/Was.java")),
+                FileDiff.builder("src/New.java")
+                    .status("renamed")
+                    .additions(1)
+                    .changes(1)
+                    .patch("")
+                    .previousFilename("src/Old.java")
+                    .build(),
+                FileDiff.builder("src/Moved.java")
+                    .status("renamed")
+                    .previousFilename("src/Was.java")
+                    .build()),
             "identical"));
     var changes = changes(ROUND);
 
@@ -102,11 +119,21 @@ class RoundFileChangesTest {
         new CompareResponse(
             1,
             List.of(
-                new FileDiff(
-                    "src/A.java", "modified", 2, 1, 3, "@@ -4,3 +4,4 @@\n a\n-b\n+c\n+d\n e", null),
-                new FileDiff("src/Big.bin", "modified", 0, 0, 0, null, null),
-                new FileDiff(
-                    "src/New.java", "renamed", 1, 0, 1, "@@ -1 +1,2 @@\n a\n+b", "Old.java")),
+                FileDiff.builder("src/A.java")
+                    .status("modified")
+                    .additions(2)
+                    .deletions(1)
+                    .changes(3)
+                    .patch("@@ -4,3 +4,4 @@\n a\n-b\n+c\n+d\n e")
+                    .build(),
+                FileDiff.builder("src/Big.bin").status("modified").build(),
+                FileDiff.builder("src/New.java")
+                    .status("renamed")
+                    .additions(1)
+                    .changes(1)
+                    .patch("@@ -1 +1,2 @@\n a\n+b")
+                    .previousFilename("Old.java")
+                    .build()),
             "ahead"));
     var changes = changes(ROUND, HEAD, "diverged");
 
@@ -129,8 +156,18 @@ class RoundFileChangesTest {
         new CompareResponse(
             1,
             List.of(
-                new FileDiff("src/A.java", "modified", 1, 0, 1, "@@ -1 +1,2 @@\n a\n+b", null),
-                new FileDiff("app/src/A.java", "modified", 1, 0, 1, "@@ -7 +7,2 @@\n a\n+b", null)),
+                FileDiff.builder("src/A.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("@@ -1 +1,2 @@\n a\n+b")
+                    .build(),
+                FileDiff.builder("app/src/A.java")
+                    .status("modified")
+                    .additions(1)
+                    .changes(1)
+                    .patch("@@ -7 +7,2 @@\n a\n+b")
+                    .build()),
             "ahead"));
     var changes = changes(ROUND);
 
@@ -143,12 +180,12 @@ class RoundFileChangesTest {
   private static final String MODULE_PROPERTIES = "module/" + PROPERTIES;
 
   private static FileDiff patched(String name, String patch) {
-    return new FileDiff(name, "modified", 1, 0, 1, patch, null);
+    return FileDiff.builder(name).status("modified").additions(1).changes(1).patch(patch).build();
   }
 
   /** A file the comparison lists and gives no patch for: binary, or too large to diff. */
   private static FileDiff patchless(String name) {
-    return new FileDiff(name, "modified", 0, 0, 0, null, null);
+    return FileDiff.builder(name).status("modified").build();
   }
 
   /**
@@ -221,8 +258,13 @@ class RoundFileChangesTest {
         new CompareResponse(
             1,
             List.of(
-                new FileDiff(
-                    "lib/Renamed.java", "renamed", 1, 0, 1, "@@ -1 +1,2 @@\n a\n+b", "src/A.java"),
+                FileDiff.builder("lib/Renamed.java")
+                    .status("renamed")
+                    .additions(1)
+                    .changes(1)
+                    .patch("@@ -1 +1,2 @@\n a\n+b")
+                    .previousFilename("src/A.java")
+                    .build(),
                 patched("app/src/A.java", "@@ -7 +7,2 @@\n a\n+b")),
             "ahead"));
     var changes = changes(ROUND);
@@ -289,6 +331,35 @@ class RoundFileChangesTest {
 
     assertEquals(FileChange.UNKNOWN, changes.since(0, "src/B.java"));
     assertEquals(FileChange.UNKNOWN, changes.since(1, "src/B.java"));
+  }
+
+  /**
+   * The line names GitHub's status as a word of its own (#1765): "the head is diverged it" read
+   * only for "behind". A comparison without a status says so instead of leaving the word out.
+   */
+  @Test
+  void theSkippedComparisonsLineReadsForEveryStatus() {
+    compares("wentback", new CompareResponse(1, List.of(file("src/A.java")), "behind"));
+    compares("forked", new CompareResponse(2, List.of(file("src/A.java")), "diverged"));
+    compares("nostatus", new CompareResponse(1, List.of(file("src/A.java"))));
+    compares("blank", new CompareResponse(1, List.of(file("src/A.java")), " "));
+
+    try (var log = CapturedLog.of(RoundFileChanges.class)) {
+      var changes = changes("wentback", "forked", "nostatus", "blank");
+      for (int round = 0; round < 4; round++) {
+        changes.since(round, "src/B.java");
+      }
+
+      assertEquals(
+          List.of(
+              "Not reading file changes since wentback: GitHub compares the head to it as behind,"
+                  + " not ahead",
+              "Not reading file changes since forked: GitHub compares the head to it as diverged,"
+                  + " not ahead",
+              "Not reading file changes since nostatus: GitHub's comparison carries no status",
+              "Not reading file changes since blank: GitHub's comparison carries no status"),
+          log.at(Level.INFO));
+    }
   }
 
   @Test
