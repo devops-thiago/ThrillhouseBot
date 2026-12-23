@@ -1604,8 +1604,11 @@ class DefectIdentityTest {
     assertTwoFindings(
         digestThread(
             SENT_AGAIN,
-            "The row stays unmarked after a restart in\n- the job, which has sent the mail"
-                + "\n- the row of jobs.py:28-34\n- the mail that goes out again"),
+            """
+            The row stays unmarked after a restart in
+            - the job, which has sent the mail
+            - the row of jobs.py:28-34
+            - the mail that goes out again"""),
         item);
     assertTwoFindings(
         digestThread(
