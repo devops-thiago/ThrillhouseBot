@@ -117,18 +117,7 @@ public class FollowUpAnalyzer {
     if (given == null) {
       return given;
     }
-    var declinedNote = conversationDeclinedNote(botIdentity);
-    var statuses =
-        given.stream().noneMatch(s -> declinedNote.equals(s.note()))
-            ? given
-            : given.stream()
-                .map(
-                    s ->
-                        declinedNote.equals(s.note())
-                            ? new ReviewResponse.PreviousFindingStatus(
-                                s.id(), s.status(), null, s.key())
-                            : s)
-                .toList();
+    var statuses = withoutNote(conversationDeclinedNote(botIdentity), given);
     if (statuses.stream().allMatch(s -> isRecognizedStatus(s.status()))) {
       return statuses;
     }
@@ -148,6 +137,21 @@ public class FollowUpAnalyzer {
       }
     }
     return List.copyOf(read);
+  }
+
+  /** {@code statuses} with {@code note} taken off each that carries it; the same list if none. */
+  private static List<ReviewResponse.PreviousFindingStatus> withoutNote(
+      String note, List<ReviewResponse.PreviousFindingStatus> statuses) {
+    if (statuses.stream().noneMatch(s -> note.equals(s.note()))) {
+      return statuses;
+    }
+    return statuses.stream()
+        .map(
+            s ->
+                note.equals(s.note())
+                    ? new ReviewResponse.PreviousFindingStatus(s.id(), s.status(), null, s.key())
+                    : s)
+        .toList();
   }
 
   /** Shared blank response for missing/unparseable persisted rounds (empty, never-null lists). */
@@ -4975,9 +4979,9 @@ public class FollowUpAnalyzer {
     if (repeated.isEmpty()) {
       return false;
     }
+    var stored = storedFindings(chrono);
     var facts = factsIn(chrono, in);
     var posted = new PostedThreads(in.inlineComments(), in.botIdentity());
-    var stored = storedFindings(chrono);
     // As the verdict reads them: a round that was not stored replaced nothing.
     BiPredicate<OpenFinding, OpenFinding> replaces =
         (later, copy) -> replacesCopy(later, copy, posted) && stored.contains(later);
