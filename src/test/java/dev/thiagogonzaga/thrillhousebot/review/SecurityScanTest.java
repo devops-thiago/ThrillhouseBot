@@ -315,7 +315,6 @@ class SecurityScanTest {
             List.of(),
             List.of(),
             List.of("pod.yaml"),
-            List.of(),
             List.of(once, new SecurityScan.Waiver("pod.yaml", 4, marker), once));
 
     assertEquals(List.of(once), result.waivers());
@@ -2552,6 +2551,65 @@ class SecurityScanTest {
             Set.of());
 
     assertEquals(List.of(), merged.previousFindingsStatus());
+  }
+
+  /**
+   * The statuses of a round after {@code deploy/pod.yaml} was raised on and then renamed to {@code
+   * k8s/main.yaml}, listed as {@code listing} sets it, beside a scanned file whose path ends as the
+   * old one does.
+   */
+  private static ReviewResponse afterRename(
+      java.util.function.UnaryOperator<FileDiff.Builder> listing) {
+    var s = scan(false, true);
+    var raised =
+        s.merge(
+            response(),
+            context(List.of(added("deploy/pod.yaml", "  hostNetwork: true")), List.of()),
+            BOT);
+    assertEquals(1, raised.findings().size());
+    var renamed =
+        listing
+            .apply(
+                FileDiff.builder("k8s/main.yaml")
+                    .status("renamed")
+                    .previousFilename("deploy/pod.yaml"))
+            .build();
+    var files = List.of(renamed, added("eu/deploy/pod.yaml", "  hostPID: false"));
+    var ctx =
+        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+            .reviewableFiles(
+                files.stream().filter(f -> !ReviewDiffFormatter.isPureRename(f)).toList())
+            .priorAiResponses(List.of(raised))
+            .hasContext(true)
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .build()
+            .withVerifiedWriters(KnownWriters.ALL);
+    return s.merge(response(), ctx, BOT);
+  }
+
+  @Test
+  void aPriorOnARenamedFileIsClosedOnlyWhenThatFileWasScanned() {
+    assertEquals(
+        List.of(),
+        afterRename(file -> file.additions(9000).changes(9000)).previousFindingsStatus(),
+        "its diff is too large to display");
+    assertEquals(
+        List.of(), afterRename(file -> file).previousFindingsStatus(), "listed without a change");
+
+    var clean =
+        afterRename(
+            file -> file.additions(1).changes(1).patch("@@ -0,0 +1,1 @@\n+  hostNetwork: false"));
+    assertEquals(
+        List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", noLongerDetectedNote())),
+        clean.previousFindingsStatus());
+
+    var still =
+        afterRename(
+            file -> file.additions(1).changes(1).patch("@@ -0,0 +1,1 @@\n+  hostNetwork: true"));
+    assertEquals(
+        List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", stillDetectedNote())),
+        still.previousFindingsStatus());
+    assertEquals(List.of(), still.findings(), "it is not raised a second time");
   }
 
   @Test
