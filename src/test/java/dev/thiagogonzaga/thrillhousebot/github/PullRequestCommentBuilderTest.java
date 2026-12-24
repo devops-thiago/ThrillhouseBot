@@ -30,7 +30,7 @@ class PullRequestCommentBuilderTest {
       """
       {"id":12,"in_reply_to_id":10,"path":"src/A.java","body":"Why?","user":{"login":"octocat"},\
       "author_association":"MEMBER","line":7,"original_line":5,"original_commit_id":"abc123",\
-      "created_at":"2026-12-22T10:00:00Z"}""";
+      "created_at":"2026-12-22T10:00:00Z","pull_request_review_id":9}""";
 
   /** A comment with every component away from the value the builder starts it at. */
   private static PullRequestComment full() {
@@ -44,7 +44,8 @@ class PullRequestCommentBuilderTest {
         7,
         5,
         "abc123",
-        "2026-12-22T10:00:00Z");
+        "2026-12-22T10:00:00Z",
+        9L);
   }
 
   @Test
@@ -52,7 +53,8 @@ class PullRequestCommentBuilderTest {
     var built = PullRequestComment.builder(12L).build();
 
     assertEquals(
-        new PullRequestComment(12L, null, null, null, null, null, null, null, null, null), built);
+        new PullRequestComment(12L, null, null, null, null, null, null, null, null, null, null),
+        built);
   }
 
   @Test
@@ -68,6 +70,7 @@ class PullRequestCommentBuilderTest {
             .originalLine(5)
             .originalCommitId("abc123")
             .createdAt("2026-12-22T10:00:00Z")
+            .pullRequestReviewId(9L)
             .build();
 
     assertEquals(full(), built);

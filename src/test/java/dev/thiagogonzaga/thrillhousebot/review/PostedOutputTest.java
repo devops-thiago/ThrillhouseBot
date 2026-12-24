@@ -25,6 +25,7 @@ import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,29 +52,41 @@ class PostedOutputTest {
   private final List<IssueComment> conversation = new ArrayList<>();
   private List<String> heads = List.of("head");
   private boolean reviewsRead = true;
+  private boolean commentsRead = true;
+  private List<Instant> starts = List.of(START);
 
+  /** A thread opened at {@code time} and posted alone, which GitHub wraps in a review. */
   private void thread(ReviewResponse.Finding finding, String head, String time) {
-    comments.add(
-        PullRequestComment.builder(1)
-            .path(finding.file())
-            .body(
-                SuggestionFormatter.findingMarker(
-                    1, finding.file(), finding.line(), finding.title()))
-            .user(BOT_USER)
-            .originalCommitId(head)
-            .createdAt(time)
-            .build());
+    var own = 100L + comments.size();
+    reviews.add(posted(own, BOT_USER, "COMMENTED", null, head, time));
+    comments.add(comment(finding, head, time, own));
+  }
+
+  private static PullRequestComment comment(
+      ReviewResponse.Finding finding, String head, String time, Long review) {
+    return PullRequestComment.builder(1)
+        .path(finding.file())
+        .body(SuggestionFormatter.findingMarker(1, finding.file(), finding.line(), finding.title()))
+        .user(BOT_USER)
+        .originalCommitId(head)
+        .createdAt(time)
+        .pullRequestReviewId(review)
+        .build();
+  }
+
+  private static dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse posted(
+      long id, User user, String state, String body, String head, String time) {
+    return dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.builder(id)
+        .user(user)
+        .state(state)
+        .body(body)
+        .commitId(head)
+        .submittedAt(time)
+        .build();
   }
 
   private void review(User user, String state, String body, String head, String time) {
-    reviews.add(
-        dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.builder(2)
-            .user(user)
-            .state(state)
-            .body(body)
-            .commitId(head)
-            .submittedAt(time)
-            .build());
+    reviews.add(posted(2, user, state, body, head, time));
   }
 
   private void review(String head, String time) {
@@ -92,7 +105,8 @@ class PostedOutputTest {
         .priorReviewsRead(reviewsRead)
         .conversationComments(conversation)
         .priorRoundHeads(heads)
-        .priorRoundStarts(List.of(START))
+        .priorRoundStarts(starts)
+        .inlineCommentsComplete(commentsRead)
         .build();
   }
 
@@ -159,14 +173,75 @@ class PostedOutputTest {
     assertEquals(at("2026-01-01T12:06:00Z"), appeared());
   }
 
-  /** The round's review may be there and not read, so a comment is held back until it is. */
+  /**
+   * The bot attaches its threads to a review and submits it at the end: nobody sees them before,
+   * whatever time they were attached at. The same goes for what they tell of the round's others.
+   */
   @Test
-  void nothingTellsWhenAFindingAppearedWhileTheReviewsCannotBeRead() {
-    reviewsRead = false;
-    assertEquals(Optional.empty(), appeared());
+  void aThreadIsThereOnceItsReviewIsSubmitted() {
+    comments.add(comment(RACE, "head", "2026-01-01T12:05:00Z", 2L));
+    review("head", "2026-01-01T12:09:00Z");
 
-    thread(RACE, "head", "2026-01-01T12:05:00Z");
-    assertEquals(at("2026-01-01T12:05:00Z"), appeared());
+    assertEquals(at("2026-01-01T12:09:00Z"), appeared());
+
+    comments.clear();
+    comments.add(comment(OTHER, "head", "2026-01-01T12:05:00Z", 2L));
+    assertEquals(at("2026-01-01T12:09:00Z"), appeared());
+  }
+
+  /** A review left pending shows its threads to nobody, whichever round starts next. */
+  @Test
+  void aThreadOfAReviewNeverSubmittedIsNotThere() {
+    comments.add(comment(RACE, "head", "2026-01-01T12:05:00Z", 2L));
+    review(BOT_USER, "PENDING", "", "head", null);
+    starts = List.of(LATER, START);
+
+    assertEquals(Optional.empty(), appeared());
+  }
+
+  private static final Instant LATER = Instant.parse("2026-01-01T18:00:00Z");
+
+  /**
+   * The review the thread belongs to is not in the listing, or has no time: it was submitted before
+   * the next round started, and before there is one nothing tells when.
+   */
+  @Test
+  void aThreadWhoseReviewIsNotListedWasThereWhenTheNextRoundStarted() {
+    for (var review : Arrays.asList(null, 7L, 8L)) {
+      comments.clear();
+      comments.add(comment(RACE, "head", "2026-01-01T12:05:00Z", review));
+      reviews.clear();
+      reviews.add(posted(8, BOT_USER, "DISMISSED", "Old.", "head", null));
+
+      starts = List.of(START);
+      assertEquals(Optional.empty(), appeared());
+      starts = Arrays.asList(null, LATER, START);
+      assertEquals(Optional.of(LATER), appeared());
+    }
+  }
+
+  /** What would tell may be there and not read, so a comment is held back until a later round. */
+  @Test
+  void theStartTellsNothingUnlessEveryReviewAndCommentWasRead() {
+    assertEquals(Optional.of(START), appeared());
+    for (var reads : List.of(List.of(false, true), List.of(true, false), List.of(false, false))) {
+      reviewsRead = reads.getFirst();
+      commentsRead = reads.getLast();
+
+      starts = List.of(START);
+      assertEquals(Optional.empty(), appeared());
+      starts = List.of(LATER, START);
+      assertEquals(Optional.of(LATER), appeared());
+    }
+  }
+
+  /** The comments were cut off at the limit of a read, and the round's review still tells. */
+  @Test
+  void aReadCutOffLeavesTheReviewsTime() {
+    commentsRead = false;
+    review("head", "2026-01-01T12:06:00Z");
+
+    assertEquals(at("2026-01-01T12:06:00Z"), appeared());
   }
 
   /** The directive counts from when the finding could be read, not from when the round started. */

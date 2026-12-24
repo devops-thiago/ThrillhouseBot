@@ -1062,7 +1062,7 @@ public class FollowUpAnalyzer {
    * the earlier finding names ({@link NamedFiles}). The "left by the fix" exception (#1388) has no
    * counterpart here, because no fix has touched a file that is unchanged.
    *
-   * <p>A directive covers only the rounds that started before it was written ({@link
+   * <p>A directive covers only the copies that were on the pull request when it was written ({@link
    * ConversationComments#since}). Once a changed file lets the finding be raised again, an old
    * directive that names the same line and title does not close the new one.
    *
@@ -2045,8 +2045,9 @@ public class FollowUpAnalyzer {
    * persisted {@code file}:{@code line} — the pair the summary printed for that round — so a
    * same-titled finding at another location is not named by it either.
    *
-   * @param conversationComments the comments written since the round that raised {@code finding}
-   *     started ({@link ConversationComments#since}); an older one is about an earlier copy
+   * @param conversationComments the comments written since this copy of {@code finding} appeared on
+   *     the pull request ({@link ConversationComments#since}); an older one is about an earlier
+   *     copy
    */
   private static boolean clearedInConversation(
       ReviewResponse.Finding finding,
@@ -2300,8 +2301,8 @@ public class FollowUpAnalyzer {
     }
 
     /**
-     * The comments that may clear {@code finding}, one of this round's: those written since the
-     * round started, or none when a directive may not name it.
+     * The comments that may clear {@code finding}, one of this round's: those written since that
+     * copy appeared on the pull request, or none when a directive may not name it.
      */
     List<GitHubCommentClient.IssueComment> clearing(
         ReviewResponse.Finding finding, ConversationComments conversation) {
@@ -2715,8 +2716,9 @@ public class FollowUpAnalyzer {
 
   /**
    * Same as above over {@code previous}, whose shared names ({@link PreviousRound#sharedNames})
-   * cover every finding a directive is read against this round. A comment from before that round is
-   * about an earlier copy of the finding, and clears none of its (#1897).
+   * cover every finding a directive is read against this round. A comment from before that round's
+   * copy of a finding appeared on the pull request is about an earlier one, and does not clear it
+   * (#1897).
    */
   List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
       PreviousRound previous,
@@ -2880,11 +2882,11 @@ public class FollowUpAnalyzer {
    * thread ({@link #answeredRootComment(ReviewResponse.Finding, int, List, BotIdentity,
    * VerifiedWriters)}), which a clear replied there is too, or a clear or decline directive naming
    * it on the PR conversation, read only when a directive may name it ({@code
-   * conversationMayName}). A clear written before the round that raised it says nothing of it
-   * ({@link ConversationComments#since}). Any non-bot author whose association could hold write
-   * access counts here, confirmed or not ({@link #possibleWriters}): a lookup that failed, or
-   * confirmed only some authors, must not let the rule close a finding a maintainer answered.
-   * Holding is the safe direction.
+   * conversationMayName}). A clear written before that copy appeared on the pull request says
+   * nothing of it ({@link ConversationComments#since}). Any non-bot author whose association could
+   * hold write access counts here, confirmed or not ({@link #possibleWriters}): a lookup that
+   * failed, or confirmed only some authors, must not let the rule close a finding a maintainer
+   * answered. Holding is the safe direction.
    *
    * @param round the position of the round that raised it among the prior rounds, newest first
    */

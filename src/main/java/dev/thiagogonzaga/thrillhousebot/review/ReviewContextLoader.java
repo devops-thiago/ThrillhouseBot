@@ -1261,8 +1261,10 @@ public class ReviewContextLoader {
    * request with no review yet lists as empty without failing, so a failure here is never the
    * ordinary first review: it is logged at warn with what the round loses, because the publisher
    * takes the approvals it dismisses from this one listing ({@code ApprovalWithdrawals.afterRound})
-   * and an empty one dismisses nothing. {@link ReviewListing} reads them: the newest ones when
-   * there are more than it lists, with the bot's own older approvals in front.
+   * and an empty one dismisses nothing. A review is also what tells when a finding with no thread
+   * appeared ({@link PostedOutput}), so a {@code resolved} comment that names one waits for a round
+   * that can read them (#1897). {@link ReviewListing} reads them: the newest ones when there are
+   * more than it lists, with the bot's own older approvals in front.
    */
   Optional<List<GitHubReviewClient.ReviewResponse>> fetchPriorReviews(
       String auth, String owner, String repo, int prNumber) {
@@ -1274,7 +1276,8 @@ public class ReviewContextLoader {
           e,
           "Could not list the reviews on %s/%s #%d, continuing as if it had none: the bot's earlier"
               + " approvals could not be checked, so a round that does not approve dismisses none"
-              + " of them, and a stranded pending review is not cleared",
+              + " of them, a stranded pending review is not cleared, and a resolved comment on the"
+              + " conversation may not close its finding until a review can list them",
           owner,
           repo,
           prNumber);

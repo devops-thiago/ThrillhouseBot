@@ -592,9 +592,14 @@ class RandomRoundHistoryTest {
       }
       var key = key(defect);
       script.append(", cleared ").append(name(defect)).append(" while it ran");
-      pr.sayWhileItRan(naming("resolved", defect));
+      if (chance(0.5)) {
+        pr.sayWhileItRan(naming("resolved", defect));
+      } else {
+        // The thread is attached to the round's review, which nobody can see yet.
+        pr.sayBeforeItWasSubmitted(naming("resolved", defect));
+      }
       var isNew = raised.contains(key);
-      if (!isNew || (lost.contains(Loss.ROWS) && lost.contains(Loss.RESPONSE))) {
+      if (!isNew || !isTold(defect, lost)) {
         cleared.add(key);
       }
       if (!isNew && told.contains(key)) {
@@ -727,6 +732,15 @@ class RandomRoundHistoryTest {
           .anyMatch(by -> isThread(by) && counted.contains(key(by)));
     }
 
+    /**
+     * Whether anything tells that the round raised {@code finding}: nothing stored knows of a round
+     * that lost its rows and its response, and only a thread is left of what it raised. The copy
+     * before an item it raised again is then the one read.
+     */
+    private static boolean isTold(ReviewResponse.Finding finding, Set<Loss> lost) {
+      return isThread(finding) || !lost.contains(Loss.ROWS) || !lost.contains(Loss.RESPONSE);
+    }
+
     private static boolean isThread(ReviewResponse.Finding finding) {
       return Finding.fromAiResponse(finding).postsInline();
     }
@@ -832,10 +846,9 @@ class RandomRoundHistoryTest {
           knownRaisedOn.put(key, contentOf(key));
         }
       }
-      if (!lost.contains(Loss.ROWS) || !lost.contains(Loss.RESPONSE)) {
-        // Nothing stored knows of a round that lost both, so the copy before it is the one read.
-        cleared.removeAll(raised);
-      }
+      defects.stream()
+          .filter(defect -> raised.contains(key(defect)) && isTold(defect, lost))
+          .forEach(defect -> cleared.remove(key(defect)));
       clearedSinceRaised.removeAll(raised);
       clearedOn.keySet().removeAll(raised);
       answered.removeAll(raised);

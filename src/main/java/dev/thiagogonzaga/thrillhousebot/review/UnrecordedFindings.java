@@ -54,9 +54,9 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
    *
    * @param head the head its findings were raised at; {@code null} when not known
    * @param id the round that last set their rows; {@code null} when not known
-   * @param start when the round that raised them started, which a {@code resolved} directive on the
-   *     conversation has to be written after ({@link ConversationComments#since}); {@code null}
-   *     when not known
+   * @param start when the round that raised them started, from which on it is looked for when that
+   *     copy appeared on the pull request: a {@code resolved} directive on the conversation has to
+   *     be written since then ({@link ConversationComments#since}). {@code null} when not known
    */
   record Round(String head, Long id, Instant start, ReviewResponse response) {
 

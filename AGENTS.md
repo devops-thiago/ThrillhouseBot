@@ -461,13 +461,20 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`entryFacts`), `withoutConversationCleared`, `withoutPreviouslyLitigated` and the stand-in rule
   (`answeredByAMaintainer`). A `declined` directive is read from every comment: it says that the
   finding is wrong, not that the code was fixed, so it covers a copy raised later too.
-  - **When a copy appeared is a time of GitHub's** (`PostedOutput.appeared`): when its newest thread
-    was opened, if after the round started, else the first thing the round posted on its head: a
-    thread, its review, or the comment that stands in for a review GitHub refused. Not the round's
-    start: a round runs for minutes, and a maintainer who writes meanwhile means the copy already
-    there. One comment then closed the old copy in that round and the new one in the next. The start
-    is used only when nothing the round posted is found. When the reviews could not be read and no
-    thread tells, no comment counts in that round, and a later one that reads them counts it.
+  - **When a copy appeared is a time of GitHub's** (`PostedOutput.appeared`): with its newest
+    thread, if opened after the round started, else with the first thing the round posted on its
+    head: a thread, its review, or the comment that stands in for a review GitHub refused. Not the
+    round's start: a round runs for minutes, and a maintainer who writes meanwhile means the copy
+    already there. One comment then closed the old copy in that round and the new one in the next.
+    A thread is there when its review was submitted (`pull_request_review_id`, `submitted_at`), not
+    at its own `created_at`: batched threads are attached to a pending review nobody else can see.
+  - **The start is used only when every review and inline comment was read and nothing the round
+    posted is among them.** Where a read failed or was cut off and nothing tells, no comment counts
+    in that round, and a later one that reads more counts it. A pull request past the limit of a
+    read (1,000 inline comments, or 1,000 reviews) is never read in full: the review's time still
+    tells for a thread that was cut off, and where the review is not listed either, the copy was
+    there when the next round started, since a pull request's rounds run one after the other. So a
+    comment written after a later review always counts.
   - The time of a comment is when it was first written (`created_at`): a directive edited into an
     old comment covers no more than that comment did.
   - No comment covers a round whose start is not known, and a comment with no readable time covers

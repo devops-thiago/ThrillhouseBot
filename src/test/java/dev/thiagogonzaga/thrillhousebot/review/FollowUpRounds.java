@@ -117,6 +117,9 @@ final class FollowUpRounds {
   /** Whether the rounds can list the reviews on the pull request when they load. */
   boolean readsReviews = true;
 
+  /** Whether the rounds read every inline comment, or stop at the limit of a read. */
+  boolean readsAllComments = true;
+
   /** The head of each stored round. */
   private final List<String> heads = new ArrayList<>();
 
@@ -330,6 +333,7 @@ final class FollowUpRounds {
         .priorRoundHeads(priorHeads)
         .priorReviews(readsReviews ? List.copyOf(reviews) : List.of())
         .priorReviewsRead(readsReviews)
+        .inlineCommentsComplete(readsAllComments)
         .raisedAgain(known.raisedAgain(rows, started::get))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
@@ -508,9 +512,10 @@ final class FollowUpRounds {
 
   /** Posts a thread for each finding rated for one, and the review of a round that has any. */
   private void post(List<ReviewResponse.Finding> kept, String reviewed) {
+    var review = nextId++;
     if (!kept.isEmpty()) {
       reviews.add(
-          GitHubReviewClient.ReviewResponse.builder(nextId++)
+          GitHubReviewClient.ReviewResponse.builder(review)
               .body("Findings below.")
               .state("COMMENTED")
               .commitId(reviewed)
@@ -534,7 +539,9 @@ final class FollowUpRounds {
                             i + 1, finding.file(), finding.line(), finding.title()))
                 .user(BOT_USER)
                 .originalCommitId(reviewed)
-                .createdAt(beforeNextRound(2))
+                // Attached to the review before it is submitted, as batched threads are.
+                .createdAt(beforeNextRound(4))
+                .pullRequestReviewId(review)
                 .build());
       }
     }
@@ -611,6 +618,11 @@ final class FollowUpRounds {
     sayAt(beforeNextRound(23), body);
   }
 
+  /** As {@link #say}, with the newest round's threads attached to a review not yet submitted. */
+  void sayBeforeItWasSubmitted(String body) {
+    sayAt(beforeNextRound(3), body);
+  }
+
   /** As {@link #say}, just after the next round starts, which reads the comment. */
   void sayAsTheNextStarts(String body) {
     sayAt(FIRST_ROUND.plus(days, ChronoUnit.DAYS).plusSeconds(5).toString(), body);
@@ -628,6 +640,11 @@ final class FollowUpRounds {
   /** The bot's threads deleted from the pull request, or left out of a read that was cut off. */
   void forgetThreads() {
     comments.clear();
+  }
+
+  /** The reviews so far pushed out of the listing by newer ones. */
+  void forgetReviews() {
+    reviews.clear();
   }
 
   /** The conversation as a round sees it once its comments were deleted. */

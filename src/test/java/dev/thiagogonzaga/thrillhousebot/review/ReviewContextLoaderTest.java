@@ -1939,6 +1939,8 @@ class ReviewContextLoaderTest {
         var warning = warnings.getFirst();
         assertTrue(warning.contains("owner/repo #42"), warning);
         assertTrue(warning.contains("earlier approvals could not be checked"), warning);
+        assertTrue(
+            warning.contains("a resolved comment on the conversation may not close"), warning);
       }
     }
 

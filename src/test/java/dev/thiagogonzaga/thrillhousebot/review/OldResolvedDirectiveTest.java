@@ -337,6 +337,22 @@ class OldResolvedDirectiveTest {
     assertEquals(ReviewState.APPROVE, raises().reviewState());
   }
 
+  /**
+   * A round attaches its threads to a review and submits it at the end. The thread's own time is
+   * when it was attached, and until the review is there nobody can mean it.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aCommentWrittenBeforeTheReviewWasSubmittedDoesNotCoverItsFindings(String confidence) {
+    var finding = race(confidence);
+    clearedAndRaisedAgain(finding);
+    pr.sayBeforeItWasSubmitted(naming("resolved", finding));
+    assertCounts(raises(), finding);
+
+    say("resolved", finding);
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+  }
+
   /** The finding is on the pull request, though the review that raised it has not ended. */
   @ParameterizedTest
   @ValueSource(strings = {"high", "low"})
@@ -350,8 +366,9 @@ class OldResolvedDirectiveTest {
 
   /** With the threads deleted or not read, the review says when the finding appeared. */
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void aFindingWhoseThreadIsNotFoundIsReadAgainstItsReview(boolean whileItRan) {
+  @CsvSource({"true, true", "true, false", "false, true", "false, false"})
+  void aFindingWhoseThreadIsNotFoundIsReadAgainstItsReview(boolean whileItRan, boolean readAll) {
+    pr.readsAllComments = readAll;
     raises(RACE);
     if (whileItRan) {
       pr.sayWhileItRan(naming("resolved", RACE));
@@ -363,6 +380,29 @@ class OldResolvedDirectiveTest {
     var round = raises();
 
     assertEquals(whileItRan, round.reviewState() != ReviewState.APPROVE);
+  }
+
+  /**
+   * On a pull request with more comments and reviews than a read holds, neither the thread nor the
+   * review may ever be read again. The finding was there when the next review started, so a comment
+   * written after that one closes it.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aFindingNothingReadTellsOfIsClosedByACommentAfterALaterReview(boolean threadRead) {
+    raises(RACE);
+    pr.readsAllComments = false;
+    pr.forgetReviews();
+    if (!threadRead) {
+      pr.forgetThreads();
+    }
+    pr.sayWhileItRan(naming("resolved", RACE));
+    assertCounts(raises(), RACE);
+    assertCounts(raises(), RACE);
+
+    say("resolved", RACE);
+
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
   }
 
   /** Nothing tells when it appeared until the reviews can be read: a comment then closes it. */
