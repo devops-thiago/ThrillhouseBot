@@ -123,6 +123,13 @@ Check these before you upgrade an existing installation:
   quotes of fewer than six characters do not count. The text's other mentions of the old line stay
   with it unless one names the new code. With no such quote, every mention still follows the
   finding.
+- **The review thread of a finding whose code left the diff is resolved** (#1761): when a push
+  removed the code of a finding from the most recent review with findings, the next review closed it
+  as superseded but left its thread open and logged nothing. Only findings of older reviews had
+  their thread resolved. Both do now, and a thread that could not be resolved is tried again by the
+  next review. The log now names a closed finding that has no thread, by its file, line and status.
+  Threads left open this way before the upgrade stay open: resolve them by hand, or with `/resolve`,
+  which resolves every open finding thread of the bot.
 - **A closed finding no longer stays open in `finding_state`** (#1437): a finding the bot closed on
   its own, because its suggested fix landed or a maintainer cleared it while the model said nothing
   of it, was shown to the model again as open. An answer that called it unresolved opened its row

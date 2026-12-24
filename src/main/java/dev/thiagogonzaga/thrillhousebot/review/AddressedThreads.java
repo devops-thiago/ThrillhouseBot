@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
@@ -33,7 +34,9 @@ import org.jboss.logging.Logger;
  * rows keep the close unfinished and the next round tries again (#1437). {@link ReviewPublisher}
  * builds and owns it. Best-effort: the review outcome is already posted when this runs.
  *
- * <p>Every thread it resolves is logged by its finding's key, never by the finding's text.
+ * <p>Every thread it resolves is logged by its finding's key, never by the finding's text. A
+ * finding the round closed whose thread is not found is logged by its {@code path:line} and status
+ * (#1761).
  */
 final class AddressedThreads {
 
@@ -69,15 +72,34 @@ final class AddressedThreads {
    * One closed finding's thread.
    *
    * @param reply whether a conversation directive cleared the finding, so its thread gets a reply
-   * @param retried whether an earlier round closed the finding and left the thread
+   * @param closed the finding's {@code path:line} and the status the round closed it with, for the
+   *     log; {@code null} when an earlier round closed it and left the thread
    */
-  private record Target(String key, Long rootId, boolean reply, boolean retried) {}
+  private record Target(String key, Long rootId, boolean reply, String closed) {
+
+    /** A thread an earlier round left. */
+    static Target left(String key, Long rootId) {
+      return new Target(key, rootId, false, null);
+    }
+
+    boolean retried() {
+      return closed == null;
+    }
+  }
 
   /** What the threads tried so far came to. */
   private static final class Tried {
     private final List<String> refusedRoots = new ArrayList<>();
     private final List<String> resolvedKeys = new ArrayList<>();
     private final Set<String> unresolvedKeys = new LinkedHashSet<>();
+    private final List<String> notFound = new ArrayList<>();
+
+    /** Notes a finding with no thread, once: a retry of it says nothing new. */
+    void notFound(Target target) {
+      if (!target.retried()) {
+        notFound.add(target.closed());
+      }
+    }
 
     Outcome outcome() {
       return new Outcome(refusedRoots, unresolvedKeys);
@@ -110,7 +132,10 @@ final class AddressedThreads {
     for (var target : targets(closes)) {
       if (target.rootId() != null) {
         located.add(target);
-      } else if (worthAnotherLook(target, closes.inlineComments())) {
+        continue;
+      }
+      tried.notFound(target);
+      if (worthAnotherLook(target, closes.inlineComments())) {
         tried.unresolvedKeys.add(target.key());
       }
     }
@@ -118,6 +143,7 @@ final class AddressedThreads {
       resolveLocated(auth, req, located, clearReply, tried);
     }
     logOutcome(req, tried, closes.left().stream().map(Left::key).collect(Collectors.toSet()));
+    logNotFound(req, tried.notFound, closes.inlineComments().complete());
     return tried.outcome();
   }
 
@@ -145,7 +171,9 @@ final class AddressedThreads {
       for (; next < located.size(); next++) {
         var target = located.get(next);
         var thread = threads.get(target.rootId());
-        if (thread != null && !thread.resolved()) {
+        if (thread == null) {
+          tried.notFound(target);
+        } else if (!thread.resolved()) {
           if (target.reply()) {
             clearReply.accept(target.rootId());
           }
@@ -226,6 +254,24 @@ final class AddressedThreads {
     }
   }
 
+  /**
+   * Names what the round closed and found no thread for, in one line. An item that was only listed
+   * in the summary never had one, so this is no warning.
+   */
+  private static void logNotFound(
+      ReviewOrchestrator.ReviewRequest req, List<String> notFound, boolean allCommentsRead) {
+    if (!notFound.isEmpty()) {
+      Log.infof(
+          "No review thread found for %d closed finding(s) on %s/%s #%d%s: %s",
+          notFound.size(),
+          req.owner(),
+          req.repo(),
+          req.prNumber(),
+          allCommentsRead ? "" : ", whose review comments could not all be read",
+          String.join(", ", notFound));
+    }
+  }
+
   /** The threads of what the round closed, then of what earlier closes left. */
   private List<Target> targets(Closes closes) {
     var targets = new ArrayList<Target>();
@@ -248,21 +294,21 @@ final class AddressedThreads {
     }
     for (var left : closes.left()) {
       if (left.rootIds().isEmpty()) {
-        targets.add(new Target(left.key(), null, false, true));
+        targets.add(Target.left(left.key(), null));
       }
-      left.rootIds().forEach(rootId -> targets.add(new Target(left.key(), rootId, false, true)));
+      left.rootIds().forEach(rootId -> targets.add(Target.left(left.key(), rootId)));
     }
     return targets;
   }
 
   /**
-   * Whether {@code status} closed its finding in a way that resolves its thread: a landed fix, a
-   * maintainer's decline or clear, or, on an earlier round's finding, its code leaving the diff.
+   * Whether {@code status} closed its finding, which resolves its thread whichever round raised it:
+   * a landed fix, a maintainer's decline or clear, or its code leaving the diff (#1066, #1761).
    */
   private static boolean isAddressed(ReviewResult.PreviousFindingStatus status) {
     return FindingLedger.RESOLVED.equalsIgnoreCase(status.status())
         || FindingLedger.JUSTIFIED.equalsIgnoreCase(status.status())
-        || status.closesEarlierRound();
+        || FindingLedger.SUPERSEDED.equalsIgnoreCase(status.status());
   }
 
   /**
@@ -275,6 +321,8 @@ final class AddressedThreads {
         FindingLedger.Subject.of(finding).key(),
         rootId,
         FollowUpAnalyzer.conversationClearedNote(botIdentity).equals(status.note()),
-        false);
+        "%s:%d (%s)"
+            .formatted(
+                LogSafe.oneLine(finding.file()), finding.line(), LogSafe.oneLine(status.status())));
   }
 }

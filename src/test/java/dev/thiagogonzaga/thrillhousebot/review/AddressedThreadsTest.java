@@ -131,6 +131,104 @@ class AddressedThreadsTest {
     }
   }
 
+  private static final List<ReviewResult.PreviousFindingStatus> FIRST_SUPERSEDED =
+      List.of(new ReviewResult.PreviousFindingStatus(1, "superseded", "left the diff"));
+
+  /** The effective previous round's own finding, as an older round's always was (#1761). */
+  @Test
+  void aFindingWhoseCodeLeftTheDiffHasItsThreadResolvedWhicheverRoundRaisedIt() {
+    openThreads();
+    when(service.resolve(any(), any())).thenReturn(true);
+    var older =
+        new ReviewResult.PreviousFindingStatus(
+            FollowUpAnalyzer.EARLIER_ROUND_ID,
+            "superseded",
+            "left the diff",
+            new ReviewResult.EarlierRound(SECOND, 200L));
+
+    resolve(POSTED, List.of(FIRST_SUPERSEDED.getFirst(), older));
+
+    verify(service).resolve(AUTH, "T1");
+    verify(service).resolve(AUTH, "T2");
+  }
+
+  @Test
+  void aSupersededFindingsThreadIsRetriedAndItsRefusedRootHiddenAsTheOthersAre() {
+    assertEquals(
+        Set.of(key(FIRST)), resolve(InlineComments.UNREAD, FIRST_SUPERSEDED).unresolvedKeys());
+
+    when(service.threadsByRootComment(AUTH, "owner", "repo", 5))
+        .thenReturn(Map.of(100L, new ThreadRef("T1", false, "ROOT1")));
+    when(service.resolve(AUTH, "T1")).thenThrow(refusal("FORBIDDEN"));
+
+    var refused = resolve(POSTED, FIRST_SUPERSEDED);
+
+    assertEquals(List.of("ROOT1"), refused.refusedRoots());
+    assertEquals(Set.of(), refused.unresolvedKeys());
+  }
+
+  /** The one line that names closed findings with no thread, or none (#1761). */
+  private static List<String> notFound(CapturedLog log) {
+    return log.at(Level.INFO).stream().filter(line -> line.startsWith("No review thread")).toList();
+  }
+
+  @Test
+  void theClosedFindingsWithNoThreadAreNamedByPathLineAndStatusOnOneLine() {
+    var forged = finding(3, "Third secret title").toBuilder().file("src/B\nC.java").build();
+    var statuses =
+        List.of(
+            FIRST_SUPERSEDED.getFirst(),
+            new ReviewResult.PreviousFindingStatus(2, "unresolved", "n"),
+            new ReviewResult.PreviousFindingStatus(
+                FollowUpAnalyzer.EARLIER_ROUND_ID,
+                "justified",
+                "n",
+                new ReviewResult.EarlierRound(forged, null)));
+
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      resolve(InlineComments.NONE, statuses);
+
+      assertEquals(
+          List.of(
+              "No review thread found for 2 closed finding(s) on owner/repo #5:"
+                  + " src/A.java:1 (superseded), src/B C.java:3 (justified)"),
+          notFound(log));
+    }
+  }
+
+  /** Its comment is there, and GitHub lists no thread for it. */
+  @Test
+  void aClosedFindingWhoseCommentHasNoThreadIsNamedToo() {
+    when(service.threadsByRootComment(AUTH, "owner", "repo", 5))
+        .thenReturn(Map.of(200L, new ThreadRef("T2", true)));
+
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      resolve(POSTED, BOTH_RESOLVED, new AddressedThreads.Left("aaaa0001", Set.of(300L)));
+
+      assertEquals(
+          List.of(
+              "No review thread found for 1 closed finding(s) on owner/repo #5:"
+                  + " src/A.java:1 (resolved)"),
+          notFound(log));
+    }
+  }
+
+  @Test
+  void aThreadNotFoundIsNamedInTheRoundThatClosedItsFindingAndNotByTheRetries() {
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      resolve(InlineComments.UNREAD, FIRST_SUPERSEDED);
+      assertEquals(
+          List.of(
+              "No review thread found for 1 closed finding(s) on owner/repo #5, whose review"
+                  + " comments could not all be read: src/A.java:1 (superseded)"),
+          notFound(log));
+
+      resolve(InlineComments.UNREAD, List.of(), new AddressedThreads.Left(key(FIRST), Set.of()));
+
+      assertEquals(1, notFound(log).size());
+    }
+  }
+
   @Test
   void aThreadGitHubDidNotConfirmOrThrottledIsWorthAnotherTry() {
     openThreads();
@@ -229,8 +327,8 @@ class AddressedThreadsTest {
     var statuses =
         List.of(
             new ReviewResult.PreviousFindingStatus(0, "resolved", "n"),
-            new ReviewResult.PreviousFindingStatus(3, "resolved", "n"),
-            new ReviewResult.PreviousFindingStatus(1, "superseded", "n"));
+            new ReviewResult.PreviousFindingStatus(3, "superseded", "n"),
+            new ReviewResult.PreviousFindingStatus(1, "unresolved", "n"));
 
     assertEquals(Set.of(), resolve(InlineComments.UNREAD, statuses).unresolvedKeys());
     verifyNoInteractions(service);

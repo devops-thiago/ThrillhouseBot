@@ -584,10 +584,10 @@ class OpenRowsAcrossRoundsTest {
   @Test
   void aCloseWrittenLateWhoseThreadStaysOpenIsStillAClose() {
     pr.round(List.of(RACE));
+    pr.unresolvedThreads = Set.of(key(RACE));
     pr.states.losesWrites = true;
     fixedBy(FILE);
     pr.states.losesWrites = false;
-    pr.unresolvedThreads = Set.of(key(RACE));
     pr.round(List.of());
     pr.unresolvedThreads = Set.of();
 

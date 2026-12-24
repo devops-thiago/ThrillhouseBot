@@ -57,6 +57,8 @@ import org.junit.jupiter.api.Test;
  *       to both, unless what replaced it was answered;
  *   <li>no round is handed a live thread to resolve: one of a finding told open, or opened since
  *       the close by a round nothing stored knows of;
+ *   <li>the newest thread of a finding told open is not resolved, and while no write was lost a
+ *       finding that is not counted has no open thread (#1761);
  *   <li>no round approves over a finding with no file whose round was not stored, until a push
  *       after a review held for it;
  *   <li>a row is open exactly while its finding is counted ({@link FollowUpRounds} checks it after
@@ -649,6 +651,28 @@ class RandomRoundHistoryTest {
       checkThreads(result, closed, lost);
       checkDeclined(raised);
       takeIn(lost, closed, replaced, raised, stillTold);
+      checkOpenThreads(counted);
+    }
+
+    /**
+     * No thread is open for a finding the round does not count, and one the pull request was told
+     * open has its newest thread open (#1761). An older round's finding declined on the
+     * conversation is let go: its status names no thread, so that thread stays open.
+     */
+    private void checkOpenThreads(Set<String> counted) {
+      for (var defect : defects) {
+        if (defect.file() == null) {
+          continue;
+        }
+        var open = pr.openThreadsOf(defect);
+        var newest = live.get(key(defect));
+        if (told.contains(key(defect))) {
+          assertTrue(newest == null || open.contains(newest), "resolved the live " + newest);
+        }
+        if (losses == 0 && !counted.contains(key(defect)) && !weighedAnew.contains(key(defect))) {
+          assertEquals(Set.of(), open, "open threads of the closed " + name(defect));
+        }
+      }
     }
 
     /** The items the round's findings replace, those the round closes as it does among them. */

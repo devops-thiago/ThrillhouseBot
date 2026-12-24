@@ -2926,9 +2926,15 @@ could not be read) the finding is read as open.
 
 - The round that closes a finding resolves its thread and writes its row, in that order
   (`ReviewOrchestrator`: `ReviewPublisher.resolveAddressedThreads`, then `FindingStates.save`). The
-  thread step (`AddressedThreads`) logs the finding keys whose threads it resolved, never their
-  text. A close whose thread may still be open (a failed or cut-off read of the comments, a failed
-  or throttled call, a resolve GitHub did not confirm) is written with a null `statushead`
+  thread step (`AddressedThreads`) takes every finding the round closed as `resolved`, `justified`
+  or `superseded`, whichever round raised it (#1761): the effective round's `superseded` was left
+  out, and its thread stayed open with nothing logged. It logs the finding keys whose threads it
+  resolved, never their text, and one line with the `path:line` and status of each finding it
+  closed and found no thread for; a retry adds nothing to that line. An older round's `justified`
+  from the PR conversation carries no thread root, so its thread stays open and is named there in
+  every round. `RandomRoundHistoryTest` checks that no other closed finding keeps an open thread.
+  A close whose thread may still be open (a failed or cut-off read of the comments, a failed or
+  throttled call, a resolve GitHub did not confirm) is written with a null `statushead`
   (`FindingLedger.Status.unfinished`), and the next round tries the thread again. A refusal that
   would be repeated, such as a missing permission, is not tried again, and a read cut off at the
   comment limit, which every read is, gets one more look and no more. Only the round that closed the
