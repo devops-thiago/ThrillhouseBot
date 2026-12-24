@@ -38,9 +38,11 @@ import java.util.regex.Pattern;
  * changed files ({@link #computed}) is put in front of what is left: it names the main areas the
  * change touches and states no count (#1323). A sentence an earlier round wrote is never reused:
  * this round's screens and check did not see it, and it may make the very claim that was cut. The
- * ribbon reads the purpose the round stores, so it follows the same lead. When {@link
- * PurposeConformity} cut the whole purpose the lead is the whole paragraph ({@link #standingAlone},
- * #1844), and the ribbon quotes nothing.
+ * ribbon reads the purpose the round stores, so it follows the same lead. When the summary check or
+ * {@link PurposeConformity} cut the whole purpose the lead is the whole paragraph ({@link
+ * #standingAlone}, #1704, #1844). The check runs before the round is stored, so the stored purpose
+ * is that lead and the ribbon reads it as any purpose of one sentence; the conformity screen runs
+ * when the summary is rendered, and the ribbon then quotes nothing.
  */
 final class PurposeLead {
 
@@ -92,9 +94,10 @@ final class PurposeLead {
   /**
    * The summary call's {@code answer} screened ({@link OverviewScreen}, {@link PathMentions},
    * {@link InventedArtifacts}), checked by {@code check}, opened by a lead computed from the
-   * changed files when a screen or the check cut its first sentence, and handed to {@code finish}
-   * with what the screens left (#1626). Each purpose cut is logged by its screen, and a replaced
-   * lead here.
+   * changed files when a screen or the check cut its first sentence, or made of that lead alone
+   * when the check cut every sentence the screens left (#1704), and handed to {@code finish} with
+   * what the screens left (#1626). Each purpose cut is logged by its screen, and a replaced lead
+   * here.
    *
    * @param session the review's ledger key, for the log
    * @param known the text that may name settings and keys ({@link OverviewScreen})
@@ -118,13 +121,34 @@ final class PurposeLead {
             files,
             cuts);
     var checked = check.apply(screened);
+    var cutByCheck = cutLead(screened, checked);
+    if (cutByCheck && isBlank(checked.prPurpose())) {
+      return finish.apply(screened, replacedAfterCheck(session, checked, files));
+    }
     String cutBy = null;
     if (cuts.leadCut()) {
       cutBy = BY_A_SCREEN;
-    } else if (cutLead(screened, checked)) {
+    } else if (cutByCheck) {
       cutBy = "the summary check";
     }
     return finish.apply(screened, openedAfter(session, checked, cutBy, files));
+  }
+
+  /**
+   * {@code checked}, whose whole purpose the summary check cut, with the lead that takes its place
+   * (#1704); logged. With no changed file there is no lead, and the purpose stays empty.
+   */
+  private static ReviewResponse.Summary replacedAfterCheck(
+      long session, ReviewResponse.Summary checked, List<GitHubPullRequestClient.FileDiff> files) {
+    var lead = standingAlone(pathsOf(files));
+    if (lead.isEmpty()) {
+      return checked;
+    }
+    Log.infof(
+        "Summary for session %d lost its whole purpose to the summary check; the paragraph is a"
+            + " lead computed from the changed files",
+        session);
+    return withPurpose(checked, lead);
   }
 
   /**
@@ -162,8 +186,8 @@ final class PurposeLead {
    * Whether {@code after}, the summary check's answer to {@code before}, lost the purpose's first
    * sentence: the two purposes open with different sentences, each read as the check reads it
    * ({@link SummaryStatements#firstSentence}). The check only takes whole sentences out and keeps
-   * the rest and the breaks between them as written, so a kept lead reads the same. Nothing of the
-   * purpose left is no lead to replace.
+   * the rest and the breaks between them as written, so a kept lead reads the same. A purpose the
+   * check left nothing of lost its first sentence too (#1704).
    */
   static boolean cutLead(ReviewResponse.Summary before, ReviewResponse.Summary after) {
     if (before == after || before == null || after == null) {
@@ -171,7 +195,7 @@ final class PurposeLead {
     }
     var was = before.prPurpose();
     var is = after.prPurpose();
-    if (isBlank(was) || isBlank(is)) {
+    if (isBlank(was)) {
       return false;
     }
     return !Objects.equals(
@@ -207,8 +231,9 @@ final class PurposeLead {
   }
 
   /**
-   * The lead that takes the place of a purpose {@link PurposeConformity} cut whole (#1844), or ""
-   * when {@code paths} names no file: there is then no change for it to describe.
+   * The lead that takes the place of a purpose the summary check (#1704) or {@link
+   * PurposeConformity} (#1844) cut whole, or "" when {@code paths} names no file: there is then no
+   * change for it to describe.
    */
   static String standingAlone(List<String> paths) {
     return paths.stream().allMatch(PurposeLead::isBlank) ? "" : computedFromPaths(paths);
@@ -230,8 +255,11 @@ final class PurposeLead {
    * as a count ({@link CountStatements}), it is {@link #GENERIC}.
    */
   static String computed(List<GitHubPullRequestClient.FileDiff> files) {
-    return computedFromPaths(
-        files.stream().map(GitHubPullRequestClient.FileDiff::filename).toList());
+    return computedFromPaths(pathsOf(files));
+  }
+
+  private static List<String> pathsOf(List<GitHubPullRequestClient.FileDiff> files) {
+    return files.stream().map(GitHubPullRequestClient.FileDiff::filename).toList();
   }
 
   /** {@link #computed(List)} for the changed files' paths alone; a blank one is not a path. */

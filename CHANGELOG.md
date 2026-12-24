@@ -446,6 +446,11 @@ Check these before you upgrade an existing installation:
   written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
+- **"What this PR does" no longer keeps a claim the diff refutes because it is the only sentence**
+  (#1704): with `REVIEW_SUMMARY_VERIFICATION_ENABLED` on, the check cut a sentence the diff
+  contradicts only when another one was left, so a one-sentence paragraph was posted as written,
+  above a section saying the opposite. The sentence is now cut, and the paragraph names the main
+  areas the pull request changes instead. A finding alone still never cuts a sentence.
 
 ### Security
 

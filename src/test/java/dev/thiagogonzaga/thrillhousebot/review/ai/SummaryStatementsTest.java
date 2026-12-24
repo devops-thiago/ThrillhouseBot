@@ -381,7 +381,7 @@ class SummaryStatementsTest {
   }
 
   @Test
-  void onlyDiffEvidenceCutsASentenceAndThePurposeIsNeverEmptied() {
+  void onlyDiffEvidenceCutsASentenceTheOnlyOnesIncluded() {
     var statements = SummaryStatements.of(summary252(), true);
     var diff = SummaryStatements.Source.DIFF;
     var finding = SummaryStatements.Source.FINDING;
@@ -390,12 +390,43 @@ class SummaryStatementsTest {
         Set.of("S2", "R2", "D1"),
         statements.cuttable(Map.of("S1", finding, "S2", diff, "R2", finding, "D1", finding)));
     assertEquals(
-        Set.of("R1"), statements.cuttable(Map.of("S1", diff, "S2", diff, "S3", diff, "R1", diff)));
+        Set.of("S1", "S2", "S3", "R1"),
+        statements.cuttable(Map.of("S1", diff, "S2", diff, "S3", diff, "R1", diff)));
+    assertEquals(
+        Set.of("S1", "S3"), statements.cuttable(Map.of("S1", diff, "S2", finding, "S3", diff)));
+    assertEquals(
+        Set.of(), statements.cuttable(Map.of("S1", finding, "S2", finding, "S3", finding)));
     assertEquals(Set.of(), statements.cuttable(Map.of("S9", diff, "X1", diff)));
   }
 
+  /**
+   * #1704: ThrillhouseBot-test#303 in round 21. The diagram went and the only sentence, which makes
+   * the same claim, was posted as written.
+   */
   @Test
-  void aSentencePastTheCapStillCountsTowardKeepingThePurpose() {
+  void anOnlySentenceTheDiffRefutesGoesWithTheDiagramThatDrawsIt() {
+    var statements =
+        SummaryStatements.of(
+            summary(
+                "Implements the beehive weight reading compactor: folds samples into hourly"
+                    + " per-hive buckets, archives each bucket, and saves them to SQLite.",
+                List.of(),
+                "flowchart TD\n    G --> H[\"archiveBuckets (archive.zig)\"]\n"),
+            true);
+    var diff = SummaryStatements.Source.DIFF;
+
+    var cuttable = statements.cuttable(Map.of("S1", diff, "D1", diff));
+
+    assertEquals(Set.of("S1", "D1"), cuttable);
+    assertNull(statements.without(cuttable).prPurpose());
+    // rc8: a finding alone still never cuts it.
+    assertEquals(
+        Set.of("D1"),
+        statements.cuttable(Map.of("S1", SummaryStatements.Source.FINDING, "D1", diff)));
+  }
+
+  @Test
+  void aSentencePastTheCapIsNotJudgedAndStays() {
     var purpose = new StringBuilder();
     for (int i = 1; i <= SummaryStatements.MAX_STATEMENTS + 1; i++) {
       purpose.append("Sentence ").append(i).append(". ");
@@ -406,8 +437,11 @@ class SummaryStatementsTest {
       all.put(statement.id(), SummaryStatements.Source.DIFF);
     }
 
-    // Every judged sentence is named, but one past the cap would be left, so the cuts go ahead.
-    assertEquals(SummaryStatements.MAX_STATEMENTS, statements.cuttable(all).size());
+    var cuttable = statements.cuttable(all);
+    assertEquals(SummaryStatements.MAX_STATEMENTS, cuttable.size());
+    assertEquals(
+        "Sentence " + (SummaryStatements.MAX_STATEMENTS + 1) + ".",
+        statements.without(cuttable).prPurpose());
   }
 
   @Test

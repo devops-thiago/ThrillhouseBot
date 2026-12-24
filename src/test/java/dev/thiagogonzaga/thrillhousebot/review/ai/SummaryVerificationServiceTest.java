@@ -890,7 +890,7 @@ class SummaryVerificationServiceTest {
   }
 
   @Test
-  void thePurposeIsNeverCutDownToNothingEvenOnDiffEvidence() {
+  void aPurposeTheDiffRefutesWholeIsCutWhole() {
     answer(
         """
         {"contradicted": [
@@ -902,7 +902,7 @@ class SummaryVerificationServiceTest {
 
     var verified = service.verify(SESSION, SUMMARY_252, material());
 
-    assertEquals(SUMMARY_252.prPurpose(), verified.prPurpose());
+    assertNull(verified.prPurpose());
     assertEquals(1, verified.fileSummaries().size());
   }
 

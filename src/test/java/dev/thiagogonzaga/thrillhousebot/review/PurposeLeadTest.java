@@ -52,6 +52,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -145,6 +146,22 @@ class PurposeLeadTest {
   private static final String CUT_S1 =
       "{\"contradicted\": [{\"id\": \"S1\", \"source\": \"diff\", \"evidence\": \"main.zig only"
           + " calls c.compact() and store.saveBucket(…); it never calls archive.put\"}]}";
+
+  /** #303 in round 21: the one sentence the summary call wrote. */
+  private static final String ONLY_303 =
+      "Implements the beehive weight reading compactor: reads 'hive_id,unix_ts,grams' samples from"
+          + " stdin, folds them into hourly per-hive buckets with min, max, mean and count,"
+          + " archives each bucket, and saves them to SQLite.";
+
+  private static final String DIAGRAM_303 =
+      """
+      flowchart TD
+          F[Read samples] --> G[Fold into buckets]
+          G --> H["archiveBuckets (archive.zig)"]
+      """;
+
+  private static final String LEAD_303 =
+      "This pull request changes files under zig/, docs/ and .github/.";
 
   private static final String PURPOSE_HEADING = "### What this PR does\n";
 
@@ -251,8 +268,11 @@ class PurposeLeadTest {
     assertFalse(PurposeLead.cutLead(before, null));
     assertFalse(PurposeLead.cutLead(before, answer("Adds a job.\nIt retries.")));
     assertTrue(PurposeLead.cutLead(before, answer("It writes rows.\nIt retries.")));
-    assertFalse(PurposeLead.cutLead(before, answer(" ")));
+    // #1704: a purpose the check emptied lost its first sentence too.
+    assertTrue(PurposeLead.cutLead(before, answer(" ")));
+    assertTrue(PurposeLead.cutLead(before, answer(null)));
     assertFalse(PurposeLead.cutLead(answer(" "), before));
+    assertFalse(PurposeLead.cutLead(answer(" "), answer(null)));
     assertTrue(PurposeLead.cutLead(answer("Line one\nLine two."), answer("Line two.")));
     assertTrue(PurposeLead.cutLead(answer("No end"), answer("Another")));
     assertFalse(PurposeLead.cutLead(answer(null), before));
@@ -269,6 +289,144 @@ class PurposeLeadTest {
     var example = answer("Uses e.g. caching for tokens. Adds validation for keys.");
     assertTrue(PurposeLead.cutLead(example, answer("Adds validation for keys.")));
     assertFalse(PurposeLead.cutLead(example, answer("Uses e.g. caching for tokens.")));
+  }
+
+  /**
+   * #1704, #303 in round 21: the check refutes the only sentence, and the diagram line that draws
+   * the same claim, on diff evidence. The computed lead is the whole paragraph, stored as posted,
+   * and an earlier round's purpose on the same head does not come back.
+   */
+  @Test
+  void anOnlySentenceTheCheckRefutesIsReplacedByTheComputedLead() {
+    checkAnswers(contradicted("diff", "S1", "D2"));
+    var answer = answer(ONLY_303).toBuilder().walkthroughDiagram(DIAGRAM_303).build();
+    var earlier =
+        answer("Implements issue #286: a Zig service that folds hive samples into buckets.");
+
+    for (var ctx :
+        List.of(
+            context(ZIG_303, List.of(), false), context(ZIG_303, List.of(round(earlier)), true))) {
+      var summary = summaryAfter(answer, ctx, true);
+
+      assertEquals(LEAD_303, summary.prPurpose());
+      assertNull(summary.walkthroughDiagram());
+      assertEquals(LEAD_303, storedPurpose());
+      var rendered = rendered(summary);
+      assertEquals(LEAD_303, purposeParagraph(rendered));
+      // The ribbon does not repeat a paragraph of one sentence.
+      assertEquals(List.of(), ribbonExcerpts(rendered));
+      assertFalse(rendered.contains("archives each bucket"), rendered);
+    }
+    assertEquals(
+        2,
+        pipelineLog.at(Level.INFO).stream()
+            .filter(l -> l.contains("lost its whole purpose to the summary check;"))
+            .count(),
+        () -> pipelineLog.at(Level.INFO).toString());
+  }
+
+  /** The lead is the bot's own text, so it is English in a pt-BR review as in any other. */
+  @Test
+  void theLeadThatStandsAloneIsEnglishInAPortugueseReview() {
+    checkAnswers(contradicted("diff", "S1"));
+
+    var summary =
+        summaryAfter(
+            answer("Agrupa as leituras por hora, arquiva cada grupo e grava tudo no SQLite."),
+            context(ZIG_303, "pt-BR"),
+            true);
+
+    assertEquals(LEAD_303, summary.prPurpose());
+  }
+
+  /** A later round on the same head with no summary of its own carries the lead, not the claim. */
+  @Test
+  void aLaterRoundOnTheSameHeadCarriesTheComputedLead() {
+    checkAnswers(contradicted("diff", "S1"));
+    var posted = summaryAfter(answer(ONLY_303), context(ZIG_303, List.of(), false), true);
+    checkAnswers("{\"contradicted\": []}");
+
+    var later = summaryAfter(answer(" "), context(ZIG_303, List.of(round(posted)), true), true);
+
+    assertEquals(LEAD_303, later.prPurpose());
+  }
+
+  /** Every sentence refuted on the diff goes; one named only by a finding stays (rc8). */
+  @Test
+  void onlyTheSentencesTheDiffRefutesGo() {
+    var ctx = context(ZIG_303, List.of(), false);
+
+    checkAnswers(contradicted("diff", "S1", "S2"));
+    assertEquals(LEAD_303, summaryAfter(answer(PURPOSE_303), ctx, true).prPurpose());
+
+    checkAnswers(
+        """
+        {"contradicted": [{"id": "S1", "source": "diff", "evidence": "never archived"},
+          {"id": "S2", "source": "finding", "evidence": "the CI workflow is broken"}]}
+        """);
+    assertEquals(
+        LEAD_303 + " " + REST_303, summaryAfter(answer(PURPOSE_303), ctx, true).prPurpose());
+
+    checkAnswers(contradicted("finding", "S1"));
+    assertEquals(ONLY_303, summaryAfter(answer(ONLY_303), ctx, true).prPurpose());
+  }
+
+  /** A screen cut the first sentence and the check the rest: the lead still stands alone. */
+  @Test
+  void aPurposeAScreenAndTheCheckEmptyTogetherIsTheComputedLead() {
+    checkAnswers(contradicted("diff", "S1"));
+
+    var summary = summaryAfter(answer(PURPOSE_293), context(JAVA_293, List.of(), false), true);
+
+    assertEquals(
+        "This pull request changes files under java/, docs/ and .github/.", summary.prPurpose());
+  }
+
+  /** A purpose a screen empties gets no lead: only one the check emptied does. */
+  @Test
+  void aPurposeAScreenEmptiesGetsNoLead() {
+    var summary =
+        summaryAfter(
+            answer("Adds an expiry tracker spanning ten source files."),
+            context(JAVA_293, List.of(), false),
+            true);
+
+    assertEquals("", summary.prPurpose());
+    assertEquals(List.of(), pipelineLog.at(Level.INFO));
+  }
+
+  /**
+   * With no area to name the lead is the generic one. With no changed file there is no change to
+   * describe: no paragraph is posted, neither the refuted sentence nor an earlier round's.
+   */
+  @Test
+  void aRefutedPurposeWithNoAreaToNameIsNeverPosted() {
+    checkAnswers(contradicted("diff", "S1"));
+    var earlier = List.of(round(answer("Folds hive samples into buckets.")));
+
+    assertEquals(
+        PurposeLead.GENERIC,
+        summaryAfter(answer(ONLY_303), context(files("6-files/a.c"), earlier, true), true)
+            .prPurpose());
+
+    var none = summaryAfter(answer(ONLY_303), context(List.of(), earlier, true), true);
+    assertNull(none.prPurpose());
+    assertFalse(rendered(none).contains(PURPOSE_HEADING), rendered(none));
+  }
+
+  /** The computed sentence on a failing CI check follows a lead that stands alone. */
+  @Test
+  void theCiSentenceFollowsALeadThatStandsAlone() {
+    checkAnswers(contradicted("diff", "S1"));
+
+    var summary = summaryAfter(answer(ONLY_303), context(ZIG_303, List.of(), false), true);
+
+    var paragraph =
+        purposeParagraph(
+            rendered(summary, CiFailureCitations.parse("### zig-ci (conclusion: failure)\n")));
+    assertTrue(
+        paragraph.startsWith(LEAD_303 + " " + CiFailureCitations.SENTENCE_OPENING), paragraph);
+    assertTrue(paragraph.contains("`zig-ci`"), paragraph);
   }
 
   /** With the check on and nothing contradicted, a lead a screen cut is still replaced. */
@@ -485,12 +643,37 @@ class PurposeLeadTest {
         .summary();
   }
 
+  /** Has the summary check answer {@code json} from here on. */
+  private void checkAnswers(String json) {
+    when(verifier.verify(anyString(), anyString(), anyString(), anyString(), anyString()))
+        .thenReturn(aiOk(json));
+  }
+
+  /** A check answer naming {@code ids}, each with evidence from {@code source}. */
+  private static String contradicted(String source, String... ids) {
+    return Stream.of(ids)
+        .map(
+            id ->
+                "{\"id\": \"%s\", \"source\": \"%s\", \"evidence\": \"main.zig never archives\"}"
+                    .formatted(id, source))
+        .collect(Collectors.joining(", ", "{\"contradicted\": [", "]}"));
+  }
+
+  /** The purpose of the round as the session stores it. */
+  private String storedPurpose() {
+    return TestMappers.strict()
+        .readTree(session.getAiResponseJson())
+        .at("/summary/pr_purpose")
+        .asString();
+  }
+
   private SummaryVerificationService checkOn() {
     var config = mock(ThrillhouseConfig.class);
     var review = mock(ThrillhouseConfig.ReviewConfig.class);
     var diagram = mock(ThrillhouseConfig.DiagramConfig.class);
     when(config.review()).thenReturn(review);
     when(review.diagram()).thenReturn(diagram);
+    when(diagram.enabled()).thenReturn(true);
     when(review.summaryVerificationEnabled()).thenReturn(true);
     return new SummaryVerificationService(
         verifier,
@@ -608,6 +791,11 @@ class PurposeLeadTest {
 
   /** The summary comment a round with {@code summary} and no findings posts. */
   private static String rendered(ReviewResponse.Summary summary) {
+    return rendered(summary, CiFailureCitations.NONE);
+  }
+
+  /** As {@link #rendered(ReviewResponse.Summary)}, for a round that read {@code ci}. */
+  private static String rendered(ReviewResponse.Summary summary, CiFailureCitations ci) {
     var builder =
         new VerdictBuilder(
             new PrSummaryGenerator(false),
@@ -622,7 +810,7 @@ class PurposeLeadTest {
             new CiStatusEvaluator.CiEvaluation(List.of(), false),
             plan(),
             "",
-            CiFailureCitations.parse(""))
+            ci)
         .summaryMarkdown();
   }
 
