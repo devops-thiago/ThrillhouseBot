@@ -2588,6 +2588,23 @@ class SecurityScanTest {
   }
 
   @Test
+  void aPriorWithNoFileIsLeftAloneByTheScan() {
+    var s = scan(false, true);
+    var noFile =
+        modelFinding("x", 1, "The change has no tests", "d").toBuilder().file(null).build();
+    var previous = ReviewResponse.builder().findings(List.of(noFile)).build();
+
+    var merged =
+        s.merge(
+            response(),
+            context(List.of(added("pod.yaml", "  hostPID: false")), List.of(previous)),
+            BOT);
+
+    assertEquals(List.of(), merged.previousFindingsStatus());
+    assertEquals(List.of(), merged.findings());
+  }
+
+  @Test
   void aPriorOnARenamedFileIsClosedOnlyWhenThatFileWasScanned() {
     assertEquals(
         List.of(),
