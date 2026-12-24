@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -193,7 +194,8 @@ final class FindingLedger {
     /**
      * This row once a round raised its finding again as {@code again}: what that round raised, on
      * the thread this row knows. While the finding was open a lower rating does not replace a more
-     * severe one, as the rounds list it ({@link FollowUpAnalyzer#listedAsEarlierCopy}).
+     * severe one, as the rounds list it ({@link FollowUpAnalyzer#listedAsEarlierCopy}). How the
+     * same quote was anchored before stands when this round could not tell.
      */
     Row raisedAgain(Row again) {
       var kept =
@@ -203,7 +205,11 @@ final class FindingLedger {
                       < 0
               ? again.subject().rated(subject.risk(), subject.confidence())
               : again.subject();
-      return new Row(key, kept, again.anchor(), again.blobSha(), again.status(), thread);
+      var known =
+          again.anchor() == null && Objects.equals(subject.quote(), again.subject().quote())
+              ? anchor
+              : again.anchor();
+      return new Row(key, kept, known, again.blobSha(), again.status(), thread);
     }
 
     Row withThread(Thread newThread) {
@@ -312,7 +318,7 @@ final class FindingLedger {
     return new Row(
         key,
         subject,
-        raisedAnchor(subject, round.lineResolver()),
+        raisedAnchor(subject, round.lineResolver()).orElse(null),
         subject.file() == null ? null : round.blobs().get(subject.file()),
         new Status(OPEN, round.head(), round.head(), round.id()),
         Thread.NONE);
@@ -332,9 +338,11 @@ final class FindingLedger {
   /**
    * The side of the diff a new finding's quote is on and whether it is there: the base side when
    * the quote is nowhere on the head side but among the lines the pull request removes, as the
-   * publisher posts it (#1321).
+   * publisher posts it (#1321). Empty when nobody could look for the quote ({@link
+   * DiffLineResolver#isPresenceUnknown}): that is not a quote that did not match, which holds its
+   * finding open whatever a later round reads.
    */
-  static DiffLineResolver.RaisedAnchor raisedAnchor(
+  static Optional<DiffLineResolver.RaisedAnchor> raisedAnchor(
       Subject subject, DiffLineResolver lineResolver) {
     var quote = subject.quote();
     var side = DiffLineResolver.Side.RIGHT;
@@ -344,8 +352,13 @@ final class FindingLedger {
         && lineResolver.locateRemovedQuote(subject.file(), quote, subject.line()).isPresent()) {
       side = DiffLineResolver.Side.LEFT;
     }
-    return new DiffLineResolver.RaisedAnchor(
-        side, subject.file() != null && lineResolver.isFindingPresent(subject.file(), quote, side));
+    return lineResolver.isPresenceUnknown(subject.file(), quote, side)
+        ? Optional.empty()
+        : Optional.of(
+            new DiffLineResolver.RaisedAnchor(
+                side,
+                subject.file() != null
+                    && lineResolver.isFindingPresent(subject.file(), quote, side)));
   }
 
   /**
