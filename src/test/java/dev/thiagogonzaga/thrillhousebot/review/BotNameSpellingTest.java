@@ -511,7 +511,7 @@ class BotNameSpellingTest {
               List.of(
                   "reply on this thread — this finding is no longer tracked as open",
                   "is not this thread's finding",
-                  "A review applies the directive when it is posted",
+                  "a decline does not settle the finding by itself",
                   "so nothing will be cleared. Name each one",
                   "Clearing a finding takes write access",
                   "so nothing will be declined. Name each one",

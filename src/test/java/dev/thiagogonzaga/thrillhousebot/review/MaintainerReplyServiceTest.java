@@ -639,7 +639,7 @@ class MaintainerReplyServiceTest {
         .thenReturn(aiOk("Agreed, so I'm marking this finding resolved."));
   }
 
-  // #1710: a decline replied on a thread is not a directive there, and no model answers it.
+  // #1710: a decline replied on a thread settles nothing by itself, and no model answers it.
   @Test
   void aDeclineDirectiveRepliedOnAFindingThreadGetsTheFixedAcknowledgement() {
     authorize();
@@ -648,10 +648,10 @@ class MaintainerReplyServiceTest {
     service.handle(threadReply(DECLINE_ON_THREAD, "OWNER"));
 
     assertEquals(
-        "On a review thread, a decline is read as the maintainer's answer to the thread's finding,"
-            + " not as a directive. While that finding is open, the next review weighs the answer"
-            + " and says whether the finding stays open. A review applies the directive when it is"
-            + " posted on the pull request's conversation as `@thrillhousebot declined"
+        "On a review thread, a decline does not settle the finding by itself. While the finding is"
+            + " open, the next review weighs this reply as the maintainer's answer. If it keeps the"
+            + " finding open, the summary still lists it. The next review applies a decline posted"
+            + " on the pull request's conversation as `@thrillhousebot declined"
             + " <path>:<line> — <title>`, with the reason on the next line.",
         threadAck());
     verifyNoInteractions(replyAssistant, reviewThreadService, commentClient, findingStates);

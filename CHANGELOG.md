@@ -443,8 +443,9 @@ Check these before you upgrade an existing installation:
 - **A `declined` reply on a finding's thread no longer gets a generated answer** (#1710): the bot
   could reply "I'm marking this finding resolved" while the finding stayed open, because only
   `@thrillhousebot resolved` had a fixed answer on a thread. `@thrillhousebot declined` now has one
-  too. It says that the next review weighs the reply and says whether the finding stays open, and
-  shows the directive to post on the pull request's conversation. How a review weighs the reply is
+  too. It says that the reply does not settle the finding by itself and that the next review weighs
+  it, and shows the directive to post on the pull request's conversation. When the finding was
+  raised again on a newer thread, it says to reply there. How a review weighs the reply is
   unchanged.
 
 ### Security
