@@ -207,6 +207,11 @@ public class MaintainerReplyService {
       clearFromThread(auth, task, rootIsBot ? root : null, comments);
       return;
     }
+    if (FollowUpAnalyzer.isDeclineDirective(task.question(), botIdentity)) {
+      boolean notAFinding = root != null && !(rootIsBot && carriesFindingMarker(root));
+      acknowledgeThreadDecline(auth, task, notAFinding);
+      return;
+    }
 
     String finding = rootIsBot ? root.body() : "";
     String thread = renderThread(comments, task.rootCommentId(), task.triggeringCommentId());
@@ -260,6 +265,40 @@ public class MaintainerReplyService {
     Log.infof(
         "Acknowledged a maintainer clear directive in review thread %d on %s/%s #%d",
         task.rootCommentId(), task.owner(), task.repo(), task.prNumber());
+  }
+
+  /**
+   * Answers an {@code @thrillhousebot declined} directive a maintainer replied on a review thread
+   * with fixed text (#1710): a generated answer could claim the finding was closed. Nothing changes
+   * here. The review reads such a reply as the maintainer's answer to the finding, like any other
+   * reply on its thread ({@link FollowUpAnalyzer#recheckDeclines}), and applies the directive only
+   * from the pull request's conversation.
+   *
+   * @param notAFinding whether the thread is known not to be one of the review's findings; false
+   *     when its root comment could not be read
+   */
+  private void acknowledgeThreadDecline(String auth, ReplyTask task, boolean notAFinding) {
+    String ack;
+    if (!holdsWriteAccess(task)) {
+      ack = declineDirectiveUnauthorizedAck(botIdentity);
+    } else if (notAFinding) {
+      ack = THREAD_DECLINE_NOT_A_FINDING_ACK;
+    } else {
+      ack = threadDeclineAck(botIdentity);
+    }
+    replyInThread(auth, task, ack);
+    Log.infof(
+        "Acknowledged a maintainer decline directive in review thread %d on %s/%s #%d",
+        task.rootCommentId(), task.owner(), task.repo(), task.prNumber());
+  }
+
+  /**
+   * Whether the bot's comment {@code root} opens a finding's thread. Every finding is posted with
+   * its marker; a suggestion of {@code /improve} or {@code /add-docs} has none, and no review reads
+   * the replies to it.
+   */
+  private static boolean carriesFindingMarker(GitHubReviewClient.PullRequestComment root) {
+    return SuggestionFormatter.parseFindingMarker(root.body()).isPresent();
   }
 
   /**
@@ -406,6 +445,24 @@ public class MaintainerReplyService {
           + ReviewThreadService.RESOLVE_PERMISSION
           + " and accept the change on the installation. The finding does not wait for that: the"
           + " next review reads this reply and stops tracking the finding as open.";
+
+  /**
+   * Acknowledgement for a decline directive replied on a finding's thread (#1710). It claims no
+   * status, because the reply changes none: it says how the next review reads the reply and which
+   * form a review applies as a directive.
+   */
+  static String threadDeclineAck(BotIdentity botIdentity) {
+    return "On a review thread, a decline is read as the maintainer's answer to the thread's"
+        + " finding, not as a directive. While that finding is open, the next review weighs the"
+        + " answer and says whether the finding stays open. A review applies the directive when it"
+        + " is posted on the pull request's conversation as `@"
+        + botIdentity.primaryMention()
+        + " declined <path>:<line> — <title>`, with the reason on the next line.";
+  }
+
+  /** The decline counterpart of {@link #THREAD_CLEAR_NOT_A_FINDING_ACK}. */
+  static final String THREAD_DECLINE_NOT_A_FINDING_ACK =
+      "This thread is not one of the review's findings, so there is nothing here to decline.";
 
   /**
    * Acknowledgement posted for an {@code @thrillhousebot resolved} comment that names at least one

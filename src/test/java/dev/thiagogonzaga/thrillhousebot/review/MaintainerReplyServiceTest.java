@@ -599,6 +599,196 @@ class MaintainerReplyServiceTest {
             MaintainerReplyService.threadClearedAck(identity), identity));
   }
 
+  /** The decline a maintainer replied on a finding's thread on #1647. */
+  private static final String DECLINE_ON_THREAD =
+      """
+      @thrillhousebot declined pom.xml:20 — PR description states a different release date and \
+      output timestamp than the diff adds
+
+      Nothing to change in the code: `pom.xml` line 20 and the CHANGELOG heading carry the \
+      intended date, 2026-12-08. The stale date was in the PR description, which now says \
+      2026-12-08 and gives the timestamp as `2026-12-08T16:09:40Z`.
+      """;
+
+  /** Thread 99 opens with {@code body}, posted by {@code login} on {@code pom.xml:20}. */
+  private void threadOpenedWith(String login, String body) {
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("pom.xml")
+                    .body(body)
+                    .user(new GitHubReviewClient.ReviewResponse.User(login))
+                    .line(20)
+                    .originalLine(20)
+                    .build()));
+  }
+
+  /** Thread 99 is the bot's finding, and the assistant has the answer it gave on #1647. */
+  private void descriptionFindingThread() {
+    threadOpenedWith(
+        BOT,
+        "**PR description states a different release date**\n\n"
+            + SuggestionFormatter.findingMarker(1, "pom.xml", 20, "PR description"));
+    assistantClaimsTheFindingResolved();
+  }
+
+  private void assistantClaimsTheFindingResolved() {
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk("Agreed, so I'm marking this finding resolved."));
+  }
+
+  // #1710: a decline replied on a thread is not a directive there, and no model answers it.
+  @Test
+  void aDeclineDirectiveRepliedOnAFindingThreadGetsTheFixedAcknowledgement() {
+    authorize();
+    descriptionFindingThread();
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "OWNER"));
+
+    assertEquals(
+        "On a review thread, a decline is read as the maintainer's answer to the thread's finding,"
+            + " not as a directive. While that finding is open, the next review weighs the answer"
+            + " and says whether the finding stays open. A review applies the directive when it is"
+            + " posted on the pull request's conversation as `@thrillhousebot declined"
+            + " <path>:<line> — <title>`, with the reason on the next line.",
+        threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService, commentClient, findingStates);
+  }
+
+  /** A decline is answered the same way whether or not it names a finding, this one or another. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot declined, it is by design",
+        "@thrillhousebot declined src/Other.java:3 — another finding",
+        "@thrillhousebot declined pom.xml:20 — one\n\n@thrillhousebot declined pom.xml:30 — two",
+        "> @thrillhousebot resolved\n\n@thrillhousebot declined, it is by design"
+      })
+  void everyDeclineOnAFindingThreadGetsTheSameAcknowledgement(String decline) {
+    authorize();
+    descriptionFindingThread();
+
+    service.handle(threadReply(decline, "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadDeclineAck(BotIdentity.from(null)), threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService);
+  }
+
+  @Test
+  void theThreadDeclineAcknowledgementNamesTheConfiguredLogin() {
+    authorize();
+    descriptionFindingThread();
+    var identity = BotIdentity.of("my-review-bot[bot]");
+
+    serviceWith(diffFormatter, identity)
+        .handle(threadReply("@my-review-bot declined, it is by design", "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadDeclineAck(identity), threadAck());
+    assertTrue(threadAck().contains("`@my-review-bot declined <path>:<line>"), threadAck());
+    assertFalse(threadAck().contains("thrillhousebot"), threadAck());
+    verifyNoInteractions(replyAssistant);
+  }
+
+  /** A member whose write access GitHub does not confirm declines nothing. */
+  @Test
+  void aThreadDeclineWithoutConfirmedWriteAccessSaysNothingWillBeDeclined() {
+    authorize();
+    descriptionFindingThread();
+    when(authorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "MEMBER"))
+        .thenReturn(false);
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "MEMBER"));
+
+    assertEquals(
+        MaintainerReplyService.declineDirectiveUnauthorizedAck(BotIdentity.from(null)),
+        threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService);
+  }
+
+  /** A human's thread, and a suggestion the bot posted for {@code /improve}, hold no finding. */
+  @ParameterizedTest
+  @ValueSource(strings = {"someone", BOT})
+  void aDeclineOnAThreadThatIsNotAFindingSaysThereIsNothingToDecline(String login) {
+    authorize();
+    threadOpenedWith(login, "Consider a constant here.");
+    assistantClaimsTheFindingResolved();
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "OWNER"));
+
+    assertEquals(MaintainerReplyService.THREAD_DECLINE_NOT_A_FINDING_ACK, threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService);
+  }
+
+  /** A thread whose root was not read is not said to hold no finding. */
+  @Test
+  void aDeclineOnAThreadThatCouldNotBeReadGetsTheAcknowledgementOfAFindingThread() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenThrow(new IllegalStateException("GitHub down"));
+    assistantClaimsTheFindingResolved();
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadDeclineAck(BotIdentity.from(null)), threadAck());
+    verifyNoInteractions(replyAssistant);
+  }
+
+  /** The review closes a finding for a reply that carries a clear, so the clear is answered. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot resolved\n\n@thrillhousebot declined, it is by design",
+        "@thrillhousebot declined, it is by design\n\n@thrillhousebot resolved"
+      })
+  void aThreadReplyWithBothDirectivesIsAnsweredAsAClear(String both) {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
+    when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
+
+    service.handle(threadReply(both, "OWNER"));
+
+    verify(reviewThreadService).resolve(AUTH, "T99");
+    assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
+    verifyNoInteractions(replyAssistant);
+  }
+
+  /** Quoting the directive, or asking about it, is not using it: the assistant answers. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot what does this do?\n\n> @thrillhousebot declined pom.xml:20 — title",
+        "@thrillhousebot what does this do?\n\n```\n@thrillhousebot declined pom.xml:20\n```",
+        "@thrillhousebot what does `@thrillhousebot declined` do?",
+        "@thrillhousebot declined?"
+      })
+  void aThreadReplyThatOnlyQuotesTheDeclineStillGetsAConversationalReply(String question) {
+    authorize();
+    descriptionFindingThread();
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Answer."));
+
+    service.handle(threadReply(question, "OWNER"));
+
+    assertEquals("Answer.", threadAck());
+  }
+
+  /** The text beside the command makes no claim about the finding, and issues no directive. */
+  @Test
+  void theThreadDeclineAcknowledgementClaimsNoStatusAndIsNoDirective() {
+    var identity = BotIdentity.from(null);
+    var ack = MaintainerReplyService.threadDeclineAck(identity);
+    var prose = ack.replaceAll("`[^`]*`", "");
+    for (var claim : List.of("resolved", "closed", "declined", "marked")) {
+      assertFalse(prose.contains(claim), prose);
+    }
+    assertFalse(FollowUpAnalyzer.isDeclineDirective(ack, identity), ack);
+    assertFalse(FollowUpAnalyzer.isClearDirective(ack, identity), ack);
+  }
+
   private MaintainerReplyService.ReplyTask mentionTask() {
     return new MaintainerReplyService.ReplyTask(
         "owner",

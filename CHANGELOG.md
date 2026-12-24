@@ -428,6 +428,12 @@ Check these before you upgrade an existing installation:
   written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
+- **A `declined` reply on a finding's thread no longer gets a generated answer** (#1710): the bot
+  could reply "I'm marking this finding resolved" while the finding stayed open, because only
+  `@thrillhousebot resolved` had a fixed answer on a thread. `@thrillhousebot declined` now has one
+  too. It says that the next review weighs the reply and says whether the finding stays open, and
+  shows the directive to post on the pull request's conversation. How a review weighs the reply is
+  unchanged.
 
 ### Security
 
