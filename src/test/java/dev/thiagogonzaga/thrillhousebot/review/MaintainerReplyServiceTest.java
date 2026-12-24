@@ -650,9 +650,10 @@ class MaintainerReplyServiceTest {
     assertEquals(
         "On a review thread, a decline does not settle the finding by itself. While the finding is"
             + " open, the next review weighs this reply as the maintainer's answer. If it keeps the"
-            + " finding open, the summary still lists it. The next review applies a decline posted"
+            + " finding open, the summary still counts it. The next review applies a decline posted"
             + " on the pull request's conversation as `@thrillhousebot declined"
-            + " <path>:<line> — <title>`, with the reason on the next line.",
+            + " <path>:<line> — <title>`, with the reason on the next line, unless the reviewed code"
+            + " contradicts that reason.",
         threadAck());
     verifyNoInteractions(replyAssistant, reviewThreadService, commentClient, findingStates);
   }

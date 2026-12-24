@@ -152,10 +152,10 @@ class ThreadDeclineAcrossRoundsTest {
     return pr.open().stream().map(Finding::title).toList();
   }
 
-  /** "Does not settle the finding by itself", and "still lists it" for one the review keeps. */
+  /** "Does not settle the finding by itself", and "still counts it" for one the review keeps. */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void aFindingTheNextReviewKeepsOpenIsStillListed(boolean older) {
+  void aFindingTheNextReviewKeepsOpenIsStillCounted(boolean older) {
     raised(older);
     pr.reply(FINDING, DECLINE + HELD_REASON);
 
@@ -164,8 +164,9 @@ class ThreadDeclineAcrossRoundsTest {
     assertTrue(answer.contains("does not settle the finding by itself"), answer);
     assertTrue(pr.states.openKeys().contains(FollowUpRounds.key(FINDING)));
     assertTrue(
-        answer.contains("If it keeps the finding open, the summary still lists it."), answer);
+        answer.contains("If it keeps the finding open, the summary still counts it."), answer);
     var next = pr.round(List.of());
+    assertEquals(older ? 2 : 1, next.unresolvedPreviousCount());
     assertTrue(openTitles().contains(FINDING.title()), next.previousStatuses().toString());
   }
 
@@ -214,7 +215,64 @@ class ThreadDeclineAcrossRoundsTest {
     assertTrue(openTitles().isEmpty());
   }
 
-  /** The finding closed and was raised again: only its newer thread is weighed. */
+  /** "Unless the reviewed code contradicts that reason": the diff has the concurrent call. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theFormTheAnswerShowsIsNotAppliedWhenTheCodeContradictsItsReason(boolean older) {
+    raised(older);
+    pr.diff =
+        """
+        ### src/Sync.java
+        @@ -9,1 +9,3 @@
+         context
+        +executor.submit(() -> refresh(key));
+        +cache.put(key, value);
+        """;
+
+    pr.say(
+        "@thrillhousebot declined "
+            + FINDING.file()
+            + ":"
+            + FINDING.line()
+            + " — "
+            + FINDING.title()
+            + "\n"
+            + HELD_REASON);
+    pr.round(List.of());
+
+    assertTrue(openTitles().contains(FINDING.title()));
+  }
+
+  /**
+   * A reply on the thread the finding left behind says nothing of the open finding, and still keeps
+   * a repeat out once that one is closed too. So the answer does not call the reply ignored.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aDeclineOnTheOlderThreadStillKeepsARepeatOutOnceTheNewerOneIsClosed(boolean declined) {
+    pr.round(List.of(FINDING));
+    modelReports("resolved");
+    for (var raised :
+        List.of(
+            List.<ReviewResponse.Finding>of(),
+            List.of(FINDING),
+            List.<ReviewResponse.Finding>of())) {
+      pr.push(FINDING.file());
+      pr.round(raised);
+    }
+    if (declined) {
+      var reply = DECLINE + "Accepted for this release.";
+      pr.reply(FINDING, reply);
+      assertEquals(
+          MaintainerReplyService.THREAD_DECLINE_RAISED_AGAIN_ACK,
+          answerOn(pr.threadsOf(FINDING).getFirst(), reply));
+    }
+    pr.push(FINDING.file());
+
+    assertEquals(declined ? 0 : 1, pr.round(List.of(FINDING)).findings().size());
+  }
+
+  /** The finding closed and was raised again: its status follows the newer thread. */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void aDeclineOnTheThreadTheFindingLeftBehindIsSentToTheNewerOne(boolean onTheOlder) {
@@ -236,8 +294,8 @@ class ThreadDeclineAcrossRoundsTest {
     var answer = answerOn(onTheOlder ? threads.getFirst() : threads.getLast(), reply);
 
     var sentOn =
-        "This finding was raised again on a newer thread, and the next review weighs only the"
-            + " replies there. Post this reply on that thread instead.";
+        "This finding was raised again on a newer thread, and its status follows the replies"
+            + " there. Post this reply on that thread instead.";
     assertEquals(onTheOlder, sentOn.equals(answer), answer);
     // The model reads either reply as a decline.
     modelReports("justified");

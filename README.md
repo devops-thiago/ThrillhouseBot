@@ -1468,12 +1468,12 @@ finding names this comment among the ways to settle it (see
 
 `@thrillhousebot declined` replied on a finding's own thread does not settle the
 finding by itself. While the finding is open, the next review weighs the reply
-as the maintainer's answer, and a finding it keeps open stays in the summary.
-The bot answers with a fixed acknowledgement that says so and shows the form to
-post on the PR conversation, never with a generated answer. When the finding was
-raised again on a newer thread, the answer says to reply there, since only that
-thread's replies are weighed. On a thread that is not one of the review's
-findings, it says there is nothing to decline.
+as the maintainer's answer, and the summary still counts a finding it keeps
+open. The bot answers with a fixed acknowledgement that says so and shows the
+form to post on the PR conversation, never with a generated answer. When the
+finding was raised again on a newer thread, the answer says to reply there,
+since the finding's status follows the replies on that thread. On a thread that
+is not one of the review's findings, it says there is nothing to decline.
 
 The word is `declined`, not `decline`. All the rules for `resolved` apply
 unchanged: plain-text directive, both locator and title, write access, quoted

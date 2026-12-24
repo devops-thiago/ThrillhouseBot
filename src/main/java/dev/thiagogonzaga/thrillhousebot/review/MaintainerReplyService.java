@@ -471,18 +471,19 @@ public class MaintainerReplyService {
   /**
    * Acknowledgement for a decline directive replied on a finding's thread (#1710). It claims no
    * status, because the reply settles none by itself, and promises only what every review does: a
-   * finding kept open stays in the summary's lists ({@link PrSummaryGenerator#currentState}), while
-   * an older round's finding whose decline stands leaves them without a word. That a review also
-   * reads the directive here to keep a repeat out ({@code FollowUpAnalyzer.declinedOnOwnThread}) is
-   * left out of the text.
+   * finding kept open stays in the summary's counts ({@link PrSummaryGenerator#currentState}; past
+   * the Key Findings cap it is not named), while an older round's finding whose decline stands
+   * leaves them without a word. That a review also reads the directive here to keep a repeat out
+   * ({@code FollowUpAnalyzer.declinedOnOwnThread}) is left out of the text.
    */
   static String threadDeclineAck(BotIdentity botIdentity) {
     return "On a review thread, a decline does not settle the finding by itself. While the finding"
         + " is open, the next review weighs this reply as the maintainer's answer. If it keeps the"
-        + " finding open, the summary still lists it. The next review applies a decline posted on"
+        + " finding open, the summary still counts it. The next review applies a decline posted on"
         + " the pull request's conversation as `@"
         + botIdentity.primaryMention()
-        + " declined <path>:<line> — <title>`, with the reason on the next line.";
+        + " declined <path>:<line> — <title>`, with the reason on the next line, unless the"
+        + " reviewed code contradicts that reason.";
   }
 
   /** The decline counterpart of {@link #THREAD_CLEAR_NOT_A_FINDING_ACK}. */
@@ -491,12 +492,14 @@ public class MaintainerReplyService {
 
   /**
    * Acknowledgement when the thread's finding was raised again on a newer thread, the only one
-   * whose replies the next review weighs. The clear directive keeps to the same thread ({@link
-   * #newestThreadKey}).
+   * whose replies decide the finding's status. The clear directive keeps to the same thread ({@link
+   * #newestThreadKey}). The text does not call the older thread's replies ignored: once the finding
+   * is closed, one of them still keeps a repeat out ({@link
+   * FollowUpAnalyzer#dropRepliedDuplicates}).
    */
   static final String THREAD_DECLINE_RAISED_AGAIN_ACK =
-      "This finding was raised again on a newer thread, and the next review weighs only the"
-          + " replies there. Post this reply on that thread instead.";
+      "This finding was raised again on a newer thread, and its status follows the replies"
+          + " there. Post this reply on that thread instead.";
 
   /**
    * Acknowledgement posted for an {@code @thrillhousebot resolved} comment that names at least one
