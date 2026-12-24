@@ -669,7 +669,7 @@ class RandomRoundHistoryTest {
         if (told.contains(key(defect))) {
           assertTrue(newest == null || open.contains(newest), "resolved the live " + newest);
         }
-        if (losses == 0 && !counted.contains(key(defect)) && !weighedAnew.contains(key(defect))) {
+        if (losses == 0 && !counted.contains(key(defect))) {
           assertEquals(Set.of(), open, "open threads of the closed " + name(defect));
         }
       }

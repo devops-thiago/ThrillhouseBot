@@ -2930,9 +2930,10 @@ could not be read) the finding is read as open.
   or `superseded`, whichever round raised it (#1761): the effective round's `superseded` was left
   out, and its thread stayed open with nothing logged. It logs the finding keys whose threads it
   resolved, never their text, and one line with the `path:line` and status of each finding it
-  closed and found no thread for; a retry adds nothing to that line. An older round's `justified`
-  from the PR conversation carries no thread root, so its thread stays open and is named there in
-  every round. `RandomRoundHistoryTest` checks that no other closed finding keeps an open thread.
+  closed and found no thread for; a retry adds nothing to that line. An older round's finding is
+  tried only through the thread root its status carries, so every close of one has to pass it
+  (`conversationDeclineEntry` did not). `RandomRoundHistoryTest` checks that no closed finding
+  keeps an open thread.
   A close whose thread may still be open (a failed or cut-off read of the comments, a failed or
   throttled call, a resolve GitHub did not confirm) is written with a null `statushead`
   (`FindingLedger.Status.unfinished`), and the next round tries the thread again. A refusal that

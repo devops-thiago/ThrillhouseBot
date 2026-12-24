@@ -127,9 +127,10 @@ Check these before you upgrade an existing installation:
   removed the code of a finding from the most recent review with findings, the next review closed it
   as superseded but left its thread open and logged nothing. Only findings of older reviews had
   their thread resolved. Both do now, and a thread that could not be resolved is tried again by the
-  next review. The log now names a closed finding that has no thread, by its file, line and status.
-  Threads left open this way before the upgrade stay open: resolve them by hand, or with `/resolve`,
-  which resolves every open finding thread of the bot.
+  next review. The thread of an older review's finding declined on the pull request conversation is
+  resolved too. The log now names a closed finding that has no thread, by its file, line and status.
+  Threads of superseded findings left open before the upgrade stay open: resolve them by hand, or
+  with `/resolve`, which resolves every open finding thread of the bot.
 - **A closed finding no longer stays open in `finding_state`** (#1437): a finding the bot closed on
   its own, because its suggested fix landed or a maintainer cleared it while the model said nothing
   of it, was shown to the model again as open. An answer that called it unresolved opened its row

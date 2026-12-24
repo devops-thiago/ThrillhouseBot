@@ -95,6 +95,30 @@ class SupersededThreadsTest {
     assertEquals(Set.of(), pr.openThreadsOf(LEAK));
   }
 
+  /** Declined on the conversation, a finding's thread is resolved whichever round raised it. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theThreadOfAFindingDeclinedOnTheConversationIsResolved(boolean older) {
+    pushShowing(RACE, LEAK);
+    pr.round(List.of(RACE));
+    if (older) {
+      pr.round(List.of(LEAK));
+    }
+    pr.say(
+        "@thrillhousebot declined "
+            + RACE.file()
+            + ":"
+            + RACE.line()
+            + " — "
+            + RACE.title()
+            + "\nAccepted for this release.");
+
+    pr.round(List.of());
+
+    assertEquals(Set.of(), pr.openThreadsOf(RACE));
+    assertEquals(older ? 1 : 0, pr.openThreadsOf(LEAK).size());
+  }
+
   @Test
   void aThreadGitHubDidNotResolveIsTriedAgainByTheNextRound() {
     pushShowing(RACE);
