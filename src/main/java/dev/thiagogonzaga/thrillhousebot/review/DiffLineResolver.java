@@ -518,10 +518,31 @@ public final class DiffLineResolver {
       if (holdsRun(fileLines, List.copyOf(lines))) {
         return true;
       }
-      var broken = DiffLineResolver.atEveryLineBreak(fileLines);
+      var broken = atEveryLineBreak(fileLines);
       // With no such break in either, that was this search already.
       return (broken != fileLines || atEveryBreak != lines)
           && holdsRun(broken, List.copyOf(atEveryBreak));
+    }
+
+    /**
+     * {@code fileLines} split again where a carriage return alone ends a line, or the same list
+     * when none does. The reader counts line feeds alone, as the numbers of a diff do; looking for
+     * a quote needs no number.
+     */
+    private static List<String> atEveryLineBreak(List<String> fileLines) {
+      if (fileLines.stream()
+          .noneMatch(
+              line -> {
+                var at = line.indexOf('\r');
+                return at >= 0 && at < line.length() - 1;
+              })) {
+        return fileLines;
+      }
+      return fileLines.stream()
+          .map(line -> line.endsWith("\r") ? line.substring(0, line.length() - 1) : line)
+          .flatMap(
+              line -> line.indexOf('\r') < 0 ? Stream.of(line) : Stream.of(line.split("\r", -1)))
+          .toList();
     }
 
     boolean gaveUp() {
@@ -581,26 +602,6 @@ public final class DiffLineResolver {
     return Stream.concat(namedWithPatch(file), namedWithoutPatch(file))
         .map(headFiles::lines)
         .flatMap(Optional::stream);
-  }
-
-  /**
-   * {@code fileLines} split again where a carriage return alone ends a line, or the same list when
-   * none does. The reader counts line feeds alone, as the numbers of a diff do; looking for a quote
-   * needs no number.
-   */
-  private static List<String> atEveryLineBreak(List<String> fileLines) {
-    if (fileLines.stream()
-        .noneMatch(
-            line -> {
-              var at = line.indexOf('\r');
-              return at >= 0 && at < line.length() - 1;
-            })) {
-      return fileLines;
-    }
-    return fileLines.stream()
-        .map(line -> line.endsWith("\r") ? line.substring(0, line.length() - 1) : line)
-        .flatMap(line -> line.indexOf('\r') < 0 ? Stream.of(line) : Stream.of(line.split("\r", -1)))
-        .toList();
   }
 
   /** The files with a patch that {@code file} names and whose patch leaves them in place. */

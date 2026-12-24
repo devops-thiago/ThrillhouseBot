@@ -312,16 +312,16 @@ final class FollowUpRounds {
     unplaced = Set.copyOf(unrecorded.unplaced());
     var priorRounds = unrecorded.before(storedRounds, UnrecordedFindings.Round::response);
     var roundJsons = unrecorded.before(jsons, round -> analyzer.asStoredJson(round.asRaised()));
-    var ids = new TreeSet<String>();
+    var fileIds = new TreeSet<String>();
     priorRounds.forEach(
         round ->
             Stream.concat(round.findings().stream(), round.unrecordedFindings().stream())
                 .filter(f -> f.file() != null)
-                .forEach(f -> ids.add(idOf(f.file()))));
-    raised.stream().filter(f -> f.file() != null).forEach(f -> ids.add(idOf(f.file())));
-    ids.removeAll(left);
+                .forEach(f -> fileIds.add(idOf(f.file()))));
+    raised.stream().filter(f -> f.file() != null).forEach(f -> fileIds.add(idOf(f.file())));
+    fileIds.removeAll(left);
     var now = new Tree(content, names);
-    var files = ids.stream().map(id -> listed(id, now)).toList();
+    var files = fileIds.stream().map(id -> listed(id, now)).toList();
     var shown = new HashMap<String, String>();
     files.stream().filter(f -> f.patch() != null).forEach(f -> shown.put(f.filename(), f.patch()));
     var withoutPatch =
@@ -417,13 +417,13 @@ final class FollowUpRounds {
   }
 
   private List<FileDiff> differences(Tree then, Tree now) {
-    var ids = new TreeSet<String>();
+    var fileIds = new TreeSet<String>();
     for (var tree : List.of(then, now)) {
-      ids.addAll(tree.content().keySet());
-      ids.addAll(tree.names().keySet());
+      fileIds.addAll(tree.content().keySet());
+      fileIds.addAll(tree.names().keySet());
     }
     var files = new ArrayList<FileDiff>();
-    for (var id : ids) {
+    for (var id : fileIds) {
       var moved = !then.nameOf(id).equals(now.nameOf(id));
       var edited = !then.blobOf(id).equals(now.blobOf(id));
       if (moved || edited) {
