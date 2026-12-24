@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User;
@@ -183,6 +184,24 @@ class UnrecordedFindingsTest {
         row.blobSha(),
         new FindingLedger.Status(FindingLedger.OPEN, raisedHead, "head", round),
         row.thread());
+  }
+
+  /** A stored round whose response cannot be read says nothing, as one that was not stored. */
+  @Test
+  void aRoundThatCannotBeReadCountsAsNotStored() {
+    var unreadable =
+        new FollowUpAnalyzer(TestMappers.strict())
+            .parsePreviousResponses(List.of(SummaryCall.RESULT_NOT_STORED))
+            .getFirst();
+    var again = row(RACE, 2L);
+
+    assertEquals(
+        Map.of(again.key(), STARTS.get(2L)),
+        raisedAgain(stored(List.of(unreadable, raising(RACE)), 2L, 1L), again));
+    assertEquals(
+        Map.of(),
+        raisedAgain(stored(List.of(raising(), raising(RACE)), 2L, 1L), again),
+        "a round that was read, and did not raise it");
   }
 
   /** The head tells of a copy where the row names no review, and only while the finding is open. */
