@@ -207,7 +207,7 @@ class PromptContractValuesTest {
     candidates.forEach(
         status ->
             given.add(new ReviewResponse.PreviousFindingStatus(given.size() + 1, status, "")));
-    return FollowUpAnalyzer.asTheModelMayGive(given).stream()
+    return FollowUpAnalyzer.asTheModelMayGive(given, FollowUpRounds.BOT).stream()
         .map(ReviewResponse.PreviousFindingStatus::status)
         .collect(Collectors.toCollection(LinkedHashSet::new));
   }

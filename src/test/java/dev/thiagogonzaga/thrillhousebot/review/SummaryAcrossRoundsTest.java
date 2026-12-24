@@ -2489,7 +2489,7 @@ class SummaryAcrossRoundsTest {
 
   /** Round three's response as the pipeline's guard leaves it, before the verdict. */
   private ReviewResponse guarded(ReviewResponse raw, List<ReviewResponse> priors) {
-    return FollowUpAnalyzer.withoutOpenThreadDuplicates(
+    return OpenThreadGuard.withoutOpenThreadDuplicates(
         raw, priors, List.of(), new DiffLineResolver(PATCHES), Map.of(), BOT);
   }
 
@@ -3597,7 +3597,7 @@ class SummaryAcrossRoundsTest {
       int reported,
       List<ReviewResponse> priors,
       ReviewContextLoader.ReviewContext ctx) {
-    return FollowUpAnalyzer.withoutOpenThreadDuplicates(
+    return OpenThreadGuard.withoutOpenThreadDuplicates(
         allUnresolved(raised, reported),
         priors,
         ctx.inlineComments(),

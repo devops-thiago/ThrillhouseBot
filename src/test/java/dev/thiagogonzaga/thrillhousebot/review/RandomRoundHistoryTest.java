@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -50,6 +51,10 @@ import org.junit.jupiter.api.Test;
  *   <li>one a maintainer answered on its thread is not posted again, nor one a maintainer cleared
  *       on the conversation while its file is as it was raised and closed on and the comment
  *       stands; and one a stored round closed is not counted again unless it is raised again;
+ *   <li>a finding the model raises is posted, unless the round counts it or one it repeats as open,
+ *       or a maintainer answered one of those (#1890): on its thread, declined on the conversation,
+ *       or cleared there while its file is as it was. One that repeats two defects needs an answer
+ *       to both, unless what replaced it was answered;
  *   <li>no round is handed a live thread to resolve: one of a finding told open, or opened since
  *       the close by a round nothing stored knows of;
  *   <li>no round approves over a finding with no file whose round was not stored, until a push
@@ -71,6 +76,7 @@ class RandomRoundHistoryTest {
 
   private static final String FILE = "src/Orders.java";
   private static final String POOL = "src/Pool.java";
+  private static final String CLIENT = "src/Client.java";
   private static final String COUNTER = "The order counter is never reset";
 
   private static final List<ReviewResponse.Finding> DEFECTS =
@@ -81,7 +87,20 @@ class RandomRoundHistoryTest {
           finding("medium", "high", FILE, 31, COUNTER, "count = count + 2;"),
           finding("low", "high", FILE, 32, COUNTER, "count = count + 3;"),
           finding("high", "high", POOL, 40, "The connection stays open", "open();"),
-          finding("high", "high", null, 0, "The change has no tests", null));
+          finding("high", "high", null, 0, "The change has no tests", null),
+          finding("medium", "low", FILE, 70, "syncSensors drops the last page", "sync(page);"),
+          finding("medium", "low", POOL, 90, "parseSensors drops the last row", "parse(row);"),
+          finding(
+              "medium",
+              "high",
+              CLIENT,
+              80,
+              "syncSensors and parseSensors drop the last page and row",
+              "drop(last);"));
+
+  /** Two different defects and, last, the finding that reports both. */
+  private static final List<ReviewResponse.Finding> TWO_AND_BOTH =
+      DEFECTS.subList(DEFECTS.size() - 3, DEFECTS.size());
 
   private static ReviewResponse.Finding finding(
       String risk, String confidence, String file, int line, String title, String quote) {
@@ -104,7 +123,7 @@ class RandomRoundHistoryTest {
   }
 
   /** The key of the finding with no file. */
-  private static final String NO_FILE = key(DEFECTS.getLast());
+  private static final String NO_FILE = key(DEFECTS.get(DEFECTS.size() - 4));
 
   /** The writes a round can lose. */
   private enum Loss {
@@ -126,6 +145,12 @@ class RandomRoundHistoryTest {
 
     /** Those a round reported declined: the model may still call one of them unresolved later. */
     private final Set<String> declined = new HashSet<>();
+
+    /**
+     * Those whose decline the round being run weighed for a finding it was not asked about: weighed
+     * anew every round, so the stored rounds hold the finding open.
+     */
+    private final Set<String> weighedAnew = new HashSet<>();
 
     /** The findings whose newest thread a maintainer answered. */
     private final Set<String> answered = new HashSet<>();
@@ -174,14 +199,48 @@ class RandomRoundHistoryTest {
     /** Those a stored round closed for that on the file they were raised on, with its content. */
     private final Map<String, Integer> clearedOn = new HashMap<>();
 
+    /**
+     * The contents of its file that a comment still on the conversation clears a finding for. The
+     * verdict clears a copy raised after the comment was written too, so that one is let go here.
+     */
+    private final Map<String, Set<Integer>> clearedFor = new HashMap<>();
+
+    /**
+     * Every content of its file that a finding was raised or closed on: the round that closed it
+     * stands in for the one that raised it when that one is not stored.
+     */
+    private final Map<String, Set<Integer>> seenOn = new HashMap<>();
+
+    /** The findings a maintainer ever replied to on a thread of their own. */
+    private final Set<String> replied = new HashSet<>();
+
+    /** The findings each item was replaced by, and the items replaced in the round being run. */
+    private final Map<String, Set<ReviewResponse.Finding>> replacedBy = new HashMap<>();
+
+    private final Set<String> replacedNow = new HashSet<>();
+
+    /** Whether a round could not read the rows, so it knew less than the pull request was told. */
+    private boolean lostARead;
+
+    /** The findings a comment still on the conversation declines. */
+    private final Set<String> refused = new HashSet<>();
+
     /** Whether the finding with no file is known by its row alone, and the heads held for it. */
     private boolean unplaced;
 
     private final Set<String> heldAt = new HashSet<>();
+
     private final Set<String> everRaised = new HashSet<>();
+
+    /** Those a stored round raised: nothing tells of the others what a thread replaced. */
+    private final Set<String> everStored = new HashSet<>();
+
     private final List<String> heads = new ArrayList<>();
     private final StringBuilder script = new StringBuilder();
     private final List<ReviewResponse.Finding> defects;
+
+    /** Whether they are {@link #TWO_AND_BOTH}, each at a grade of its own. */
+    private final boolean twoAndBoth;
 
     /** Whether the rows were ever written by a release that did not keep the round. */
     private boolean forgot;
@@ -195,18 +254,32 @@ class RandomRoundHistoryTest {
       lossesLeft = Math.min(2, random.nextInt(5));
       var shuffled = new ArrayList<>(DEFECTS);
       Collections.shuffle(shuffled, random);
-      defects = List.copyOf(shuffled.subList(0, 1 + random.nextInt(3)));
+      twoAndBoth = chance(0.25);
+      defects =
+          twoAndBoth
+              ? TWO_AND_BOTH.stream().map(this::graded).toList()
+              : List.copyOf(shuffled.subList(0, 1 + random.nextInt(3)));
       script.append("seed ").append(seed).append(", losing ").append(lossesLeft);
       pr.checksRounds = false;
       showCode();
     }
 
+    /** {@code finding} as an item or with a thread, the first of the three low now and then. */
+    private ReviewResponse.Finding graded(ReviewResponse.Finding finding) {
+      var low = finding == TWO_AND_BOTH.getFirst() && chance(0.3);
+      return finding.toBuilder()
+          .risk(low ? "low" : finding.risk())
+          .confidence(chance(0.5) ? "low" : "high")
+          .build();
+    }
+
     /** The patches of the head under review: each defect's code, unless it left the diff. */
     private void showCode() {
-      for (var file : List.of(FILE, POOL)) {
+      for (var file : List.of(FILE, POOL, CLIENT)) {
         var patch = new StringBuilder("@@ -0,0 +1,1 @@\n+package orders;\n");
         DEFECTS.stream()
-            .filter(defect -> file.equals(defect.file()) && !gone.contains(defect))
+            .filter(defect -> file.equals(defect.file()))
+            .filter(defect -> gone.stream().noneMatch(left -> key(left).equals(key(defect))))
             .forEach(
                 defect ->
                     patch
@@ -291,6 +364,7 @@ class RandomRoundHistoryTest {
           .append(", ")
           .append(result.previousStatuses().stream().map(this::told).toList());
       check(result, lost);
+      checkDropped(raised, result);
       if (chance(0.3)) {
         // A comment that was deleted answers nothing from then on.
         script.append(", then the conversation is deleted");
@@ -298,7 +372,63 @@ class RandomRoundHistoryTest {
         cleared.clear();
         clearedSinceRaised.clear();
         clearedOn.clear();
+        clearedFor.clear();
+        refused.clear();
       }
+    }
+
+    /**
+     * Each finding the model raised and the round did not post is one the pull request can still
+     * see: counted as open, by itself or as the finding it repeats, or answered by a maintainer.
+     */
+    private void checkDropped(List<ReviewResponse.Finding> raised, ReviewResult result) {
+      var posted = keysOf(result);
+      var counted = OpenSetInvariants.openSet(result, BlockingStrictness.BALANCED).keySet();
+      for (var finding : raised) {
+        if (finding.file() == null || posted.contains(key(finding))) {
+          continue;
+        }
+        var repeats =
+            DEFECTS.stream()
+                .filter(
+                    defect -> defect.file() != null && DefectIdentity.sameDefect(finding, defect))
+                .toList();
+        assertTrue(
+            repeats.stream().map(FollowUpRounds::key).anyMatch(counted::contains)
+                || repeats.stream().map(FollowUpRounds::key).anyMatch(replacedNow::contains)
+                || replacedBy.getOrDefault(key(finding), Set.of()).stream()
+                    .anyMatch(this::isAnswered)
+                || repeats.stream().anyMatch(prior -> isAnswered(prior) && covers(prior, repeats))
+                || areAnswered(
+                    repeats.stream()
+                        .filter(prior -> !key(prior).equals(key(finding)))
+                        .filter(prior -> everRaised.contains(key(prior)))
+                        .toList()),
+            "drops " + finding.title() + ":" + finding.line() + " and counts nothing for it");
+      }
+    }
+
+    /** Whether a maintainer answered {@code parts}, the findings one repeats: each stored one. */
+    private boolean areAnswered(List<ReviewResponse.Finding> parts) {
+      return parts.stream().anyMatch(this::isAnswered)
+          && parts.stream()
+              .filter(part -> everStored.contains(key(part)))
+              .allMatch(this::isAnswered);
+    }
+
+    /** Whether {@code prior} is the defect of each of {@code repeats}, not of a part of them. */
+    private static boolean covers(
+        ReviewResponse.Finding prior, List<ReviewResponse.Finding> repeats) {
+      return repeats.stream().allMatch(other -> DefectIdentity.sameDefect(prior, other));
+    }
+
+    /** Whether a maintainer's answer still settles {@code prior}, on its file as it is now. */
+    private boolean isAnswered(ReviewResponse.Finding prior) {
+      var key = key(prior);
+      return replied.contains(key)
+          || refused.contains(key)
+          || declined.contains(key)
+          || clearedFor.getOrDefault(key, Set.of()).contains(content.getOrDefault(prior.file(), 0));
     }
 
     /** What {@code status} says of which finding. */
@@ -332,8 +462,16 @@ class RandomRoundHistoryTest {
         checkOut(heads.getLast());
         script.append("same head; ");
       } else if (move < 0.902) {
-        push(chance(0.7) ? FILE : POOL);
+        push(aFile());
       }
+    }
+
+    /** The file a push changes: any of the three when one finding reports two defects. */
+    private String aFile() {
+      if (twoAndBoth) {
+        return defects.get(random.nextInt(defects.size())).file();
+      }
+      return chance(0.7) ? FILE : POOL;
     }
 
     private void checkOut(String head) {
@@ -373,18 +511,20 @@ class RandomRoundHistoryTest {
       if (chance(0.15)) {
         script.append("clears ").append(name(defect)).append("; ");
         cleared.add(key(defect));
+        clearedFor
+            .computeIfAbsent(key(defect), k -> new HashSet<>())
+            .addAll(seenOn.getOrDefault(key(defect), Set.of()));
         if (told.contains(key(defect))) {
           clearedSinceRaised.add(key(defect));
         }
-        pr.say(
-            "@thrillhousebot resolved "
-                + defect.file()
-                + ":"
-                + defect.line()
-                + " — "
-                + defect.title());
+        say("resolved", defect);
+      } else if (chance(0.08)) {
+        script.append("refuses ").append(name(defect)).append("; ");
+        refused.add(key(defect));
+        say("declined", defect);
       } else if (chance(0.25) && told.contains(key(defect)) && !pr.threadsOf(defect).isEmpty()) {
         answered.add(key(defect));
+        replied.add(key(defect));
         knownAnswered.add(key(defect));
         if (chance(0.3)) {
           script.append("declines ").append(name(defect)).append("; ");
@@ -401,6 +541,18 @@ class RandomRoundHistoryTest {
         pr.resolvedByReply(defect);
         pr.states.losesWrites = false;
       }
+    }
+
+    private void say(String directive, ReviewResponse.Finding defect) {
+      pr.say(
+          "@thrillhousebot "
+              + directive
+              + " "
+              + defect.file()
+              + ":"
+              + defect.line()
+              + " — "
+              + defect.title());
     }
 
     /**
@@ -448,6 +600,7 @@ class RandomRoundHistoryTest {
       counted.remove(NO_FILE);
       var closed = new HashSet<String>();
       var replaced = new HashSet<String>();
+      weighedAnew.clear();
       for (var status : result.previousStatuses()) {
         var finding = subjectOf(status);
         if (finding.file() == null) {
@@ -460,12 +613,20 @@ class RandomRoundHistoryTest {
           closed.add(key(finding));
           if (FindingLedger.JUSTIFIED.equals(status.status())) {
             declined.add(key(finding));
+            if (status.fromEarlierRound()) {
+              weighedAnew.add(key(finding));
+            }
           }
         }
       }
       var stillTold = new TreeSet<>(told);
       stillTold.removeAll(closed);
       stillTold.removeAll(replaced);
+      noteReplacements(replaced, keysOf(result));
+      lostARead |= lost.contains(Loss.READ);
+      if (lostARead) {
+        stillTold.removeIf(key -> !counted.contains(key) && isCarried(key, counted));
+      }
       var raised = keysOf(result);
       raised.remove(NO_FILE);
       if (!lost.contains(Loss.READ)) {
@@ -486,7 +647,35 @@ class RandomRoundHistoryTest {
         assertNotEquals(ReviewState.APPROVE, result.reviewState(), "approved over " + stillTold);
       }
       checkThreads(result, closed, lost);
+      checkDeclined(raised);
       takeIn(lost, closed, replaced, raised, stillTold);
+    }
+
+    /** The items the round's findings replace, those the round closes as it does among them. */
+    private void noteReplacements(Set<String> replaced, Set<String> raised) {
+      replacedNow.clear();
+      replacedNow.addAll(replaced);
+      for (var item : defects) {
+        if (!isThread(item) && everRaised.contains(key(item))) {
+          defects.stream()
+              .filter(by -> !by.equals(item) && raised.contains(key(by)))
+              .filter(by -> DefectIdentity.sameDefect(item, by))
+              .forEach(by -> replacedBy.computeIfAbsent(key(item), k -> new HashSet<>()).add(by));
+        }
+      }
+    }
+
+    /**
+     * Whether an open thread counts for the item under {@code key}, which it replaced: a round that
+     * could not read the rows raises the thread without knowing of the item, so no status says so.
+     */
+    private boolean isCarried(String key, Set<String> counted) {
+      return replacedBy.getOrDefault(key, Set.of()).stream()
+          .anyMatch(by -> isThread(by) && counted.contains(key(by)));
+    }
+
+    private static boolean isThread(ReviewResponse.Finding finding) {
+      return Finding.fromAiResponse(finding).postsInline();
     }
 
     /** The content, at the head under review, of the file the finding under {@code key} is on. */
@@ -503,6 +692,7 @@ class RandomRoundHistoryTest {
       var key = key(finding);
       return modelResolved.contains(key)
           || cleared.contains(key)
+          || refused.contains(key)
           || answered.contains(key)
           || !raisedOn.getOrDefault(key, 0).equals(content.getOrDefault(finding.file(), 0));
     }
@@ -529,6 +719,18 @@ class RandomRoundHistoryTest {
       }
     }
 
+    /**
+     * One a maintainer declined by name on the conversation is not posted again while the comment
+     * stands and the stored rounds hold it open, whatever replaced it and was closed since. Once a
+     * round recorded its decline nothing remembers it, and it may come back.
+     */
+    private void checkDeclined(Set<String> raised) {
+      var back = new TreeSet<>(raised);
+      back.retainAll(refused);
+      back.retainAll(storedOpen);
+      assertEquals(Set.of(), back, "posted again though declined");
+    }
+
     private void takeIn(
         Set<Loss> lost,
         Set<String> closed,
@@ -536,12 +738,19 @@ class RandomRoundHistoryTest {
         Set<String> raised,
         Set<String> stillTold) {
       live.keySet().removeAll(closed);
+      for (var key : closed) {
+        seenOn.computeIfAbsent(key, k -> new HashSet<>()).add(contentOf(key));
+        if (cleared.contains(key)) {
+          clearedFor.computeIfAbsent(key, k -> new HashSet<>()).add(contentOf(key));
+        }
+      }
       if (!lost.contains(Loss.RESPONSE)) {
         closed.stream()
             .filter(clearedSinceRaised::contains)
             .filter(key -> knownRaisedOn.get(key).equals(contentOf(key)))
             .forEach(key -> clearedOn.put(key, contentOf(key)));
-        storedOpen.removeAll(closed);
+        storedOpen.removeAll(
+            closed.stream().filter(key -> !weighedAnew.contains(key)).collect(Collectors.toSet()));
       }
       for (var key : raised) {
         if (!lost.contains(Loss.RESPONSE)) {
@@ -565,6 +774,7 @@ class RandomRoundHistoryTest {
       for (var defect : defects) {
         if (raised.contains(key(defect))) {
           raisedOn.put(key(defect), content.getOrDefault(defect.file(), 0));
+          seenOn.computeIfAbsent(key(defect), k -> new HashSet<>()).add(contentOf(key(defect)));
           var threads = pr.threadsOf(defect);
           if (!threads.isEmpty()) {
             live.put(key(defect), threads.getLast());
@@ -578,6 +788,9 @@ class RandomRoundHistoryTest {
         stillTold.addAll(raised);
       }
       everRaised.addAll(raised);
+      if (!lost.contains(Loss.RESPONSE)) {
+        everStored.addAll(raised);
+      }
       told.clear();
       told.addAll(stillTold);
     }

@@ -130,7 +130,7 @@ class GapLeftByFixTest {
         analyzer.dropRepliedDuplicates(
             response, json(roundOne), threads, BOT, KnownWriters.ALL, diff);
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             kept, List.of(roundOne), threads, diff, Map.of(), BOT);
 
     assertEquals(List.of(gap), guarded.findings(), "the gap posts as a new finding");
