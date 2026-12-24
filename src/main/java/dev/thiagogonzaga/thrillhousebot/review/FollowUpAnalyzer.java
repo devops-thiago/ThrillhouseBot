@@ -5567,6 +5567,12 @@ public class FollowUpAnalyzer {
    * with no thread does not replace it either: the prior says more, and the guard drops a listed
    * one ({@link #restatesListed}).
    *
+   * <p>A thread also replaces the item it restates some lines away when one of the two cites the
+   * lines of the other ({@link DefectIdentity#restatesCitedLines}, #1630). Only a thread does, and
+   * no other pass asks that, since a wrong answer there would drop a finding nobody has seen. Here
+   * it takes an item that was listed out of the counts, so once the thread closes the review can
+   * approve with the item's defect unfixed.
+   *
    * <p>Not {@link #isSameFinding}: its content-overlap arm has no line bound and reads two rows of
    * one config table as one defect, so a finding about one key replaced the still-open item about
    * the next (#961). Replacement removes the prior from the counts even when the model reports it
@@ -5574,17 +5580,20 @@ public class FollowUpAnalyzer {
    */
   static boolean replaces(
       ReviewResponse.Finding finding, ReviewResponse.Finding prior, BooleanSupplier threaded) {
-    var raised = Finding.fromAiResponse(finding);
-    var earlier = Finding.fromAiResponse(prior);
-    // The identity test first: the thread is looked up only for the few pairs that pass it.
-    return DefectIdentity.sameDefect(raised, earlier)
-        && (raised.risk().compareTo(earlier.risk()) <= 0 || threaded.getAsBoolean());
+    return replaces(Finding.fromAiResponse(finding), Finding.fromAiResponse(prior), threaded);
   }
 
   /** {@link #replaces(ReviewResponse.Finding, ReviewResponse.Finding, BooleanSupplier)}. */
   static boolean replaces(Finding finding, Finding prior, boolean threaded) {
-    return DefectIdentity.sameDefect(finding, prior)
-        && (threaded || finding.risk().compareTo(prior.risk()) <= 0);
+    return replaces(finding, prior, () -> threaded);
+  }
+
+  private static boolean replaces(Finding finding, Finding prior, BooleanSupplier threaded) {
+    // The identity tests first: the thread is looked up only for the few pairs that pass one.
+    if (DefectIdentity.sameDefect(finding, prior)) {
+      return finding.risk().compareTo(prior.risk()) <= 0 || threaded.getAsBoolean();
+    }
+    return DefectIdentity.restatesCitedLines(finding, prior) && threaded.getAsBoolean();
   }
 
   /**
@@ -5775,11 +5784,11 @@ public class FollowUpAnalyzer {
    * <p>An open finding is the unit that is listed, counted and closed. Whether two findings are one
    * defect is decided once, when the later one is raised: the guard drops a repeat of an open
    * thread ({@link #withoutOpenThreadDuplicates}, by {@link #isRepeat}) and a thread replaces the
-   * double-check item it was raised for ({@link #replacedPriors}, by {@link
-   * DefectIdentity#sameDefect}), and the stored rounds carry that decision. Nothing is merged here
-   * afterwards. The backstop used to group the open findings of different rounds that read alike by
-   * the looser {@link #isSameFinding} and keep one entry per group, which made the open set depend
-   * on things that change from round to round with nothing resolved:
+   * double-check item it was raised for ({@link #replacedPriors}, by {@link #replaces}), and the
+   * stored rounds carry that decision. Nothing is merged here afterwards. The backstop used to
+   * group the open findings of different rounds that read alike by the looser {@link
+   * #isSameFinding} and keep one entry per group, which made the open set depend on things that
+   * change from round to round with nothing resolved:
    *
    * <ul>
    *   <li>the member kept was the most severe, the earliest among equals, so an open thread left
