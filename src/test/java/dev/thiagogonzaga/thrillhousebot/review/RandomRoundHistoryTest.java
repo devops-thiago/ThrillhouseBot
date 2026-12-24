@@ -34,21 +34,23 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
  * Random review histories with lost writes (#1437): findings raised, closed and raised again at the
  * same line or another, on new heads, heads reviewed twice and heads a force-push brings back, with
- * code that leaves the diff and comes back, files listed without a patch, maintainers who answer on
- * a thread or on the conversation, findings with no file, and up to two failures on the way (a
+ * code that leaves the diff and comes back, files listed without a patch, files that move, which
+ * the pull request's listing shows or only the comparison of two heads does, maintainers who answer
+ * on a thread or on the conversation, findings with no file, and up to two failures on the way (a
  * round's rows or its response not written, both when it is killed once it has posted, a thread not
  * resolved, the rows not read, a row a reply did not close). Whatever the order:
  *
  * <ul>
  *   <li>a finding the pull request was told is open is counted until a round closes it with a
  *       status, and no round approves over it;
- *   <li>a round closes one only when the model said resolved in that round, a maintainer answered
- *       it or its file changed since it was raised;
+ *   <li>a round closes one only when a maintainer answered it or its file changed since it was
+ *       raised, by its name changing alone never;
  *   <li>one a maintainer answered on its thread is not posted again, nor one a maintainer cleared
  *       on the conversation while its file is as it was raised and closed on and the comment
  *       stands; and one a stored round closed is not counted again unless it is raised again;
@@ -176,6 +178,12 @@ class RandomRoundHistoryTest {
      */
     private final Map<String, Integer> knownRaisedOn = new HashMap<>();
 
+    /**
+     * Those whose rows were not written by the round that raised them: a later one writes a row
+     * that names no head, so no comparison can tell what their file was renamed to since.
+     */
+    private final Set<String> raisedAtNoKnownHead = new HashSet<>();
+
     /** The findings the stored rounds hold open. */
     private final Set<String> storedOpen = new HashSet<>();
 
@@ -195,11 +203,16 @@ class RandomRoundHistoryTest {
 
     private final Map<String, Map<String, Boolean>> withoutPatchAt = new HashMap<>();
 
-    /** Draws how a push leaves its file listed, apart from {@link #random}. */
-    private final Random listing;
+    /** The name of each file that moved, at the head under review and at every one reviewed. */
+    private Map<String, String> names = Map.of();
 
-    /** What the model called resolved in the round being run. */
-    private final Set<String> modelResolved = new HashSet<>();
+    private final Map<String, Map<String, String>> namesAt = new HashMap<>();
+
+    /** The files that ever moved. */
+    private final Set<String> everMoved = new HashSet<>();
+
+    /** Draws how a push leaves its file listed and what moves, apart from {@link #random}. */
+    private final Random listing;
 
     /** The findings a comment still on the conversation clears. */
     private final Set<String> cleared = new HashSet<>();
@@ -262,7 +275,8 @@ class RandomRoundHistoryTest {
     History(long seed) {
       random = new Random(seed);
       listing = new Random(~seed);
-      pr.headFiles = this::headFile;
+      pr.headFiles = path -> headFile(pr.idOf(path));
+      Stream.of(FILE, POOL, CLIENT).filter(file -> listing.nextBoolean()).forEach(pr.inBase::add);
       // Most histories lose two writes and turn on few findings: that is where an order is lost.
       lossesLeft = Math.min(2, random.nextInt(5));
       var shuffled = new ArrayList<>(DEFECTS);
@@ -346,22 +360,17 @@ class RandomRoundHistoryTest {
       var raised =
           defects.stream()
               .filter(defect -> !gone.contains(defect) && chance(0.4))
+              // Raised on a file that moved, it would be another finding: its file is in its key.
+              .filter(defect -> defect.file() == null || !names.containsKey(defect.file()))
               .map(defect -> defect.toBuilder().build())
               .toList();
       maintainerAnswers();
       var fixes = random.nextDouble();
-      modelResolved.clear();
       pr.answer =
           statuses ->
               statuses.stream()
                   .filter(status -> !chance(0.1))
-                  .map(
-                      status ->
-                          withStatus(
-                              status,
-                              chance(fixes) && modelResolved.add(status.key())
-                                  ? "resolved"
-                                  : "unresolved"))
+                  .map(status -> withStatus(status, chance(fixes) ? "resolved" : "unresolved"))
                   .toList();
       if (chance(0.1)) {
         // The rows of a database the round was not kept in yet.
@@ -386,6 +395,7 @@ class RandomRoundHistoryTest {
       heads.add(pr.lastHead);
       contentAt.put(pr.lastHead, content);
       withoutPatchAt.put(pr.lastHead, withoutPatch);
+      namesAt.put(pr.lastHead, names);
       goneAt.put(pr.lastHead, gone);
       script
           .append("raises ")
@@ -428,6 +438,7 @@ class RandomRoundHistoryTest {
                 .toList();
         assertTrue(
             repeats.stream().map(FollowUpRounds::key).anyMatch(counted::contains)
+                || repeats.stream().anyMatch(this::movesUncounted)
                 || repeats.stream().map(FollowUpRounds::key).anyMatch(replacedNow::contains)
                 || replacedBy.getOrDefault(key(finding), Set.of()).stream()
                     .anyMatch(this::isAnswered)
@@ -439,6 +450,15 @@ class RandomRoundHistoryTest {
                         .toList()),
             "drops " + finding.title() + ":" + finding.line() + " and counts nothing for it");
       }
+    }
+
+    /**
+     * Whether the file is listed with no line counted and had another name once. The comparison of
+     * two heads that name it differently counts none either, so this test, which knows its content
+     * by version, does not judge what a clear covers there.
+     */
+    private boolean movesUncounted(ReviewResponse.Finding finding) {
+      return pr.binary.contains(finding.file()) && everMoved.contains(finding.file());
     }
 
     /** Whether a maintainer answered {@code parts}, the findings one repeats: each stored one. */
@@ -497,6 +517,26 @@ class RandomRoundHistoryTest {
       } else if (move < 0.902) {
         push(aFile());
       }
+      if (!heads.isEmpty() && listing.nextDouble() < 0.15) {
+        moveAFile();
+      }
+    }
+
+    /** Moves a file and changes nothing in it: to a new name, or back to the one it had first. */
+    private void moveAFile() {
+      var file = List.of(FILE, POOL, CLIENT).get(listing.nextInt(3));
+      var back = names.containsKey(file) && listing.nextBoolean();
+      // Not a path the old one is the end of: those two would read as one file.
+      var name = back ? file : file.replace("src/", "moved" + ++pushes + "/");
+      pr.move(names.getOrDefault(file, file), name);
+      everMoved.add(file);
+      names = new HashMap<>(names);
+      if (back) {
+        names.remove(file);
+      } else {
+        names.put(file, name);
+      }
+      script.append("moves ").append(file).append(" to ").append(name).append("; ");
     }
 
     /** The file a push changes: any of the three when one finding reports two defects. */
@@ -513,6 +553,7 @@ class RandomRoundHistoryTest {
       content = contentAt.get(head);
       gone = goneAt.get(head);
       withoutPatch = withoutPatchAt.get(head);
+      names = namesAt.get(head);
       showCode();
     }
 
@@ -734,14 +775,19 @@ class RandomRoundHistoryTest {
       if (cleared.contains(key) || refused.contains(key) || answered.contains(key)) {
         return true;
       }
+      if (raisedAtNoKnownHead.contains(key) && names.containsKey(finding.file())) {
+        return true;
+      }
       var readable = withoutPatch.get(finding.file());
       if (Boolean.FALSE.equals(readable)
           || (!isGone(finding)
               && (readable != null || ClosedFindingNames.SUPERSEDED.equals(status)))) {
         return false;
       }
-      return modelResolved.contains(key)
-          || !raisedOn.getOrDefault(key, 0).equals(content.getOrDefault(finding.file(), 0));
+      // While no write was lost the model's word closes nothing on a file that is as it was. After
+      // one the stored rounds may know an older copy of the finding, which its file changed since.
+      return !raisedOn.getOrDefault(key, 0).equals(content.getOrDefault(finding.file(), 0))
+          || (losses > 0 && !ClosedFindingNames.SUPERSEDED.equals(status));
     }
 
     /**
@@ -798,6 +844,10 @@ class RandomRoundHistoryTest {
             .forEach(key -> clearedOn.put(key, contentOf(key)));
         storedOpen.removeAll(
             closed.stream().filter(key -> !weighedAnew.contains(key)).collect(Collectors.toSet()));
+      }
+      raisedAtNoKnownHead.removeAll(raised);
+      if (lost.contains(Loss.ROWS)) {
+        raisedAtNoKnownHead.addAll(raised);
       }
       for (var key : raised) {
         if (!lost.contains(Loss.RESPONSE)) {

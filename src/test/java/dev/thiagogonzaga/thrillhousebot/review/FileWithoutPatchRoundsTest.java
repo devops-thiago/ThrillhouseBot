@@ -368,11 +368,11 @@ class FileWithoutPatchRoundsTest {
   /** The finding raised under the old name, then the file listed as renamed with no change. */
   private static FollowUpRounds renamed(Case at, boolean changed) {
     var pr = at.rounds();
-    pr.binary.clear();
-    pr.renamed.put(FILE, "lib/Orders.java");
+    pr.inBase.add(FILE);
     if (!changed) {
       pr.checkOut(pr.lastHead);
     }
+    pr.move(FILE, "lib/Orders.java");
     return pr;
   }
 
@@ -409,9 +409,5 @@ class FileWithoutPatchRoundsTest {
     var result = pr.round(List.of());
 
     assertOpen(pr, result, "unchanged");
-    if (!at.older() && at.model() == Model.SILENT) {
-      assertTrue(
-          result.previousStatuses().getFirst().note().contains("renamed without content changes"));
-    }
   }
 }

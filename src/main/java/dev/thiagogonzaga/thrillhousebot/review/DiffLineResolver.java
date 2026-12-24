@@ -126,7 +126,25 @@ public final class DiffLineResolver {
     default Optional<Set<Integer>> addedLinesSince(int round, String path) {
       return Optional.empty();
     }
+
+    /**
+     * What the file at {@code path}, at the head the prior round at {@code round} reviewed, was
+     * renamed to since; empty when it was not, or when that is not known.
+     */
+    default Optional<Renamed> renamedSince(int round, String path) {
+      return Optional.empty();
+    }
   }
+
+  /**
+   * A file a comparison of two heads lists as renamed.
+   *
+   * @param path the name it has now
+   * @param blobSha its blob SHA now; {@code null} when GitHub gives none
+   * @param linesCounted whether the listing counts a changed line: with none the file was only
+   *     moved, or GitHub takes it for binary and lists it so whatever changed in it
+   */
+  public record Renamed(String path, String blobSha, boolean linesCounted) {}
 
   /**
    * How a finding was anchored in the round that raised it (#1318, #1319).
@@ -208,6 +226,7 @@ public final class DiffLineResolver {
     CONSTRUCTION_COUNT.incrementAndGet();
     this.changedFiles = new HashSet<>(changedFiles);
     this.changedFiles.addAll(patchesByFile.keySet());
+    this.changedFiles.addAll(withoutPatch);
     this.withoutPatch = new HashSet<>(withoutPatch);
     this.withoutPatch.removeAll(patchesByFile.keySet());
     this.headFiles = headFiles;
@@ -229,6 +248,79 @@ public final class DiffLineResolver {
    */
   public FileChange fileChangeSince(int round, String file) {
     return file == null ? FileChange.UNKNOWN : roundChanges.since(round, file);
+  }
+
+  /**
+   * Where a finding is looked for now: this diff, under the name the finding's file has. For a file
+   * the pull request does not list, the diff is one that knows no more than that file at the head.
+   */
+  public final class Place {
+
+    private final String path;
+
+    private Place(String path) {
+      this.path = path;
+    }
+
+    /** The name the file has now; {@code null} for a finding with no file. */
+    String path() {
+      return path;
+    }
+
+    /** Whether the finding's code is there, or may be ({@link #isFindingStillPresent}). */
+    boolean mayHold(ReviewResponse.Finding finding) {
+      return isFindingStillPresent(finding, path);
+    }
+
+    /** Whether the head file cannot tell if it is ({@link #isPresenceUnknown}). */
+    boolean isUnread(ReviewResponse.Finding finding) {
+      return isPresenceUnknown(finding, path);
+    }
+
+    /** Whether no patch shows what changed in the file. */
+    boolean isWithoutPatch() {
+      return DiffLineResolver.this.isWithoutPatch(path);
+    }
+
+    /** {@link #addsEveryLineNear} in the file, around where {@code finding} quotes it. */
+    boolean addsNear(ReviewResponse.Finding finding, Collection<String> lines, int margin) {
+      return addsEveryLineNear(path, finding.suggestionOld(), finding.line(), lines, margin);
+    }
+
+    /** {@link #addsEveryLine} in the file. */
+    boolean adds(Collection<String> lines) {
+      return addsEveryLine(path, lines);
+    }
+  }
+
+  /**
+   * Where the file {@code file}, as the prior round at {@code round} (newest first) had it, is now:
+   * under the new name {@code renameTargets} give it, the pull request's own renames, else under
+   * its name when the pull request changes that, else under the name the comparison of the two
+   * heads says it was renamed to. Only that comparison shows the move of a file the pull request
+   * adds, or a second move of one, which the pull request lists as added or under its first name.
+   *
+   * <p>A file moved to a name the pull request does not list is read at the head alone when the
+   * listing counts no line of it: moved back to where the base branch has it, it may hold the code
+   * still. One edited on the way out of the pull request leaves it like any other file.
+   */
+  public Place placeNow(int round, String file, Map<String, String> renameTargets) {
+    var listed = file == null ? null : renameTargets.get(file);
+    if (listed != null) {
+      return new Place(listed);
+    }
+    if (file == null || changedFiles.contains(file)) {
+      return new Place(file);
+    }
+    var renamed = roundChanges.renamedSince(round, file);
+    if (renamed.isEmpty()) {
+      return new Place(file);
+    }
+    var path = renamed.get().path();
+    return renamed.get().linesCounted() || changedFiles.contains(path)
+        ? new Place(path)
+        : new DiffLineResolver(Map.of(), List.of(), Set.of(path), headFiles, roundChanges)
+        .new Place(path);
   }
 
   /**

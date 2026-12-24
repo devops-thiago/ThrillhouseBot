@@ -574,15 +574,16 @@ public class SecurityScan {
     if (!enabled()) {
       return response;
     }
+    var renameTargets = VerdictBuilder.renameTargets(ctx.files());
     return merge(
         response,
         scanOnce(ctx.reviewableFiles()),
-        underCurrentNames(ctx.previousFindingsList(), VerdictBuilder.renameTargets(ctx.files())),
+        previousUnderCurrentNames(ctx, renameTargets),
         FollowUpAnalyzer.settledPreviousIds(ctx.priorAiResponses()),
         FollowUpAnalyzer.openEarlierRoundFindings(
             ctx,
             response.previousFindingsStatus(),
-            VerdictBuilder.renameTargets(ctx.files()),
+            renameTargets,
             botIdentity,
             (finding, round) -> reportsCarriedStandInSecret(finding, round, ctx.lineResolver())),
         new Declines(
@@ -591,15 +592,19 @@ public class SecurityScan {
             ctx.previousRoundHeadUnchanged()));
   }
 
-  /** {@code findings} in their order, each on a file since renamed moved to its new name. */
-  private static List<ReviewResponse.Finding> underCurrentNames(
-      List<ReviewResponse.Finding> findings, Map<String, String> renameTargets) {
-    return findings.stream()
+  /**
+   * The effective previous round's findings, in their order, each on the name its file has now: the
+   * one this scan reads it under.
+   */
+  private static List<ReviewResponse.Finding> previousUnderCurrentNames(
+      ReviewContextLoader.ReviewContext ctx, Map<String, String> renameTargets) {
+    var round = FollowUpAnalyzer.effectivePreviousRoundIndex(ctx.priorAiResponses());
+    return ctx.previousFindingsList().stream()
         .map(
             finding ->
-                finding.file() != null && renameTargets.containsKey(finding.file())
-                    ? finding.toBuilder().file(renameTargets.get(finding.file())).build()
-                    : finding)
+                FollowUpAnalyzer.onPath(
+                    finding,
+                    ctx.lineResolver().placeNow(round, finding.file(), renameTargets).path()))
         .toList();
   }
 

@@ -126,12 +126,12 @@ Check these before you upgrade an existing installation:
 - **A finding on a file GitHub returns without a diff stays open while its code is in the file**:
   GitHub lists a changed file without a diff when the diff is too large to display or when it takes
   the file for binary. A finding on such a file was closed as superseded, as if its code had left
-  the diff. The review now reads the file at the head commit, under its new name when it was
-  renamed. The finding is closed when its code is no longer there, and stays open when it is, or
-  when the file cannot be read as text. A `resolved` the model reports for it needs the same
-  evidence, since the model was given no diff of the file. A maintainer's `resolved` or `declined`
-  closes it as before. A finding an earlier release closed this way stays closed unless a review
-  raises it again.
+  the diff. The review now reads the file at the head commit, and a finding on a moved file is
+  looked for under the new name. The finding is closed when its code is no longer there, and stays
+  open when it is, or when the file cannot be read as text. A `resolved` the model reports for it
+  needs the same evidence, since the model was given no diff of the file. A maintainer's `resolved`
+  or `declined` closes it as before. A finding an earlier release closed this way stays closed
+  unless a review raises it again.
 - **A closed finding no longer stays open in `finding_state`** (#1437): a finding the bot closed on
   its own, because its suggested fix landed or a maintainer cleared it while the model said nothing
   of it, was shown to the model again as open. An answer that called it unresolved opened its row

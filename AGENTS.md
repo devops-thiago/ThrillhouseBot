@@ -1022,10 +1022,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   comparison is three-dot, so it is read only when the head is `ahead` of the round's head or
   `identical` to it; a diverged (force-pushed) history, a failed call, a listing at GitHub's
   300-file cap and a history whose heads do not line up with its responses all answer
-  `UNKNOWN`, and then everything behaves as before. So does a file listed as renamed with no line
-  counted, since GitHub lists one it takes for binary that way when it was edited too. The stored
-  blob SHA settles it where a row has one, under the old name as under the new
-  (`FindingStates.headBlobsByEveryName`): the same blob is unchanged. The comparison's patches also
+  `UNKNOWN`, and then everything behaves as before. A file listed as renamed with no line counted
+  is unchanged there, though GitHub lists one it takes for binary that way when it was edited too:
+  the stored blob SHA is asked first and settles it, under the old name as under the new
+  (`FindingStates.headBlobsByEveryName`, `RoundChanges.renamedSince`), and with none to compare
+  nothing shows an edit, so the finding is held. The comparison's patches also
   give the lines added since a round (`RoundChanges.addedLinesSince`, unknown for a file listed
   with no patch): a re-raised finding
   is a gap its prior's fix left (`FollowUpAnalyzer.leftByFix`, #1388) only when its quote reaches
@@ -1197,30 +1198,40 @@ also posts a finding through the publisher and finds its thread from the stored 
   the same removed lines, and reading those as present would hold it open for good.
 - **Presence on a changed file GitHub lists without a patch is read from the head file.** Such a
   file (`ReviewDiffFormatter.withoutPatch`) has a diff too large to display, is one GitHub takes for
-  binary, or is listed as renamed with no line counted, wherever it moved; a removed file or
-  another ignored one is never one. `VerdictBuilder.renameTargets` names the new path of every
-  rename, so a finding stored under the old name is read there; known unchanged since its round
-  (the same blob), it is held without a read. An anchor found in the head file is present and one
-  not found is gone. When the file could not be read, or holds a character no text does
+  binary, or is listed as renamed with no line counted, wherever it moved; a removed file or another
+  ignored one is never one. A finding stays stored under the name its file had, and
+  `DiffLineResolver.placeNow(round, file, renameTargets)` is the one answer to where that file is
+  now: never read `renameTargets` for it alone. That map is the pull request's own listing, which
+  shows a move only of a file the base branch has, under its first name; a file the pull request
+  adds and then moves is listed as added, and a second move or a move back names no such step. Those
+  show only in the comparison with the round's head (`RoundChanges.renamedSince`). A move alone
+  never closes a finding: with the blob it was raised on, under whichever name, or no blob to
+  compare, the file is unchanged and the finding is held without a read. Moved and edited, its code
+  is looked for under the new name. Moved, with no line counted, to a name the pull request does not
+  list, the file is still read at the head. An anchor found in the head file is present and one not
+  found is gone. When the file could not be read, or holds a character no text does
   (`DiffLineResolver.isText`), presence is unknown (`DiffLineResolver.isPresenceUnknown`).
-  `isFindingPresent` answers whether the code was seen, so
-  unknown is `false` there. `FindingLedger.raisedAnchor` stores no anchor for a quote nobody could
-  look for: "did not match" holds a finding open whatever later rounds read, and this is not that. A
-  row with no anchor side reads as not known, as one written before the column was filled does.
-  What would close or lose a finding asks a question that is `true` for unknown:
-  `isFindingStillPresent` (the supersede, the backstop, the open-thread guard, the earlier rounds'
-  listing) and `mayHoldCode` (`SupersededFindingsCarryover.stillInDiff`). The guard may drop a repeat
-  of a finding held as unknown because the verdict counts that finding as open by the same answer;
-  never give the two different ones. A new caller picks by which wrong answer loses a finding.
-  A path that is such a file never resolves to a patched file of the same path suffix, so a line or
-  a fix in that other file says nothing about it. A finding the backstop holds as unknown carries
-  `HELD_UNREAD_NOTE`, not the note that says its code is present. No review call is given what
-  changed in such a file, so a model `resolved` on it is weighed as when the file's change is
-  `UNKNOWN` (`ModelStatusScreen`, `NO_DIFF_HELD_NOTE`), and `SecurityScan` closes a prior only when
-  the very file it is on, under its current name, was scanned (`clearedPriorIds`). The reader counts
-  line feeds alone, as a diff's line numbers do; the search for a quote also ends a line at a
-  carriage return alone (`DiffLineResolver.atEveryLineBreak`). `FileWithoutPatchRoundsTest` runs
-  whole rounds.
+  `isFindingPresent` answers whether the code was seen, so unknown is `false` there.
+  `FindingLedger.raisedAnchor` stores no anchor for a quote nobody could look for: "did not match"
+  holds a finding open whatever later rounds read, and this is not that. A row with no anchor side
+  reads as not known, as one written before the column was filled does. What would close or lose a
+  finding asks a question that is `true` for unknown: `isFindingStillPresent` (the supersede, the
+  backstop, the open-thread guard, the earlier rounds' listing) and `mayHoldCode`
+  (`SupersededFindingsCarryover.stillInDiff`). The guard may drop a repeat of a finding held as
+  unknown because the verdict counts that finding as open by the same answer; never give the two
+  different ones. A new caller picks by which wrong answer loses a finding. A path that is such a
+  file never resolves to a patched file of the same path suffix, so a line or a fix in that other
+  file says nothing about it. A finding the backstop holds as unknown carries `HELD_UNREAD_NOTE`,
+  not the note that says its code is present. No review call is given what changed in such a file,
+  so a model `resolved` on it is weighed as when the file's change is `UNKNOWN`
+  (`ModelStatusScreen`, `NO_DIFF_HELD_NOTE`), and `SecurityScan` closes a prior only when the very
+  file it is on, under its current name, was scanned (`clearedPriorIds`). The reader counts line
+  feeds alone, as a diff's line numbers do; the search for a quote looks for it split so, and then
+  with file and quote both split at a carriage return alone too (`DiffLineResolver.Quote`).
+  `FileWithoutPatchRoundsTest` and `MovedFileRoundsTest` run whole rounds; `FollowUpRounds` answers
+  through the real `RoundFileChanges` and `FindingStates.roundChanges`, never a stand-in, since what
+  the comparison says of a rename is part of the rule, and `RandomRoundHistoryTest` moves files both
+  ways.
 - **A "Things to double-check" item is counted once and replaced only by the same defect** (#951,
   #961). A listed-only repeat at no higher severity is dropped by the open-thread guard
   (`restatesListed`); a finding with a review thread, at any severity, or one rated the same or

@@ -1469,11 +1469,10 @@ class FollowUpAnalyzerTest {
 
     var statuses = analyzer.addUnreportedVanished(previous, reported, resolver, renameTargets);
 
-    assertEquals(List.of(1, 4, 6, 7), statuses.stream().map(s -> s.id()).toList());
+    // The one on the unchanged file has no status here: the backstop holds it, or weighs a reply.
+    assertEquals(List.of(1, 4, 6), statuses.stream().map(s -> s.id()).toList());
     assertEquals("superseded", statuses.get(1).status());
     assertEquals("superseded", statuses.get(2).status());
-    assertEquals("unresolved", statuses.get(3).status());
-    assertTrue(statuses.get(3).note().contains("renamed without content changes"));
   }
 
   @Test
@@ -1810,31 +1809,6 @@ class FollowUpAnalyzerTest {
             Map.of("src/A.java", "lib/A.java"));
 
     assertEquals(statuses, rewritten);
-  }
-
-  @Test
-  void unreportedPureRenameShouldRemainUnresolved() {
-    var previous =
-        List.of(
-            ReviewResponse.Finding.builder()
-                .risk("medium")
-                .file("old/A.java")
-                .line(10)
-                .title("Finding")
-                .description("description")
-                .suggestionOld("flagged()")
-                .build());
-
-    var statuses =
-        analyzer.addUnreportedVanished(
-            previous,
-            List.of(),
-            movedUnchanged(Map.of(), "old/A.java"),
-            Map.of("old/A.java", "new/A.java"));
-
-    assertEquals(1, statuses.size());
-    assertEquals("unresolved", statuses.get(0).status());
-    assertTrue(statuses.get(0).note().contains("renamed without content changes"));
   }
 
   @Test
@@ -2331,7 +2305,7 @@ class FollowUpAnalyzerTest {
             .build();
 
     assertFalse(
-        FollowUpAnalyzer.isStillPresent(nullFile, new DiffLineResolver(Map.of()), Map.of()),
+        FollowUpAnalyzer.isStillPresent(0, nullFile, new DiffLineResolver(Map.of()), Map.of()),
         "a null-file finding cannot be placed in the diff, so it is never present");
   }
 

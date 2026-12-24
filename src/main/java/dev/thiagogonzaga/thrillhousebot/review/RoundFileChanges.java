@@ -42,8 +42,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * rewrote the round's commit leaves the two diverged, and then nothing is known. So does a failed
  * call, a listing at GitHub's file cap, and anything past {@link #MAX_COMPARISONS} heads per
  * review: every such answer is {@link FileChange#UNKNOWN}, and the content checks decide as they
- * did before. A file listed as renamed with no line counted is not known either: a file GitHub
- * takes for binary is listed so when it was edited too.
+ * did before. A file listed as renamed with no line counted reads as unchanged. GitHub lists a file
+ * it takes for binary so when it was edited too, which only a blob SHA can tell ({@link
+ * StoredRoundChanges}); with none to compare, holding the finding is the safe answer.
  */
 final class RoundFileChanges implements DiffLineResolver.RoundChanges {
 
@@ -103,28 +104,40 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
    * What one comparison lists.
    *
    * @param paths the paths that differ, a renamed file under both its names
-   * @param unsettled both names of each file listed as renamed with no line counted: it was only
-   *     moved, or GitHub takes it for binary and lists it so whatever changed in it
+   * @param renamed what each renamed file became, by the name it had
    * @param patches each listed file's patch by its current name, for the files GitHub gave one
    */
-  private record Changed(Set<String> paths, Set<String> unsettled, Map<String, String> patches) {
+  private record Changed(
+      Set<String> paths,
+      Map<String, DiffLineResolver.Renamed> renamed,
+      Map<String, String> patches) {
 
-    /** What {@code files} list. */
+    /**
+     * What {@code files} list; a pure rename moves the content without changing it, so only its new
+     * name is kept.
+     */
     static Changed of(List<GitHubPullRequestClient.FileDiff> files) {
       var changed = new HashSet<String>();
-      var unsettled = new HashSet<String>();
+      var renamed = new HashMap<String, DiffLineResolver.Renamed>();
       var patches = new HashMap<String, String>();
       for (var file : files) {
-        var names = pureRename(file) ? unsettled : changed;
-        names.add(file.filename());
+        if ("renamed".equals(file.status()) && file.previousFilename() != null) {
+          renamed.put(
+              file.previousFilename(),
+              new DiffLineResolver.Renamed(file.filename(), file.sha(), file.changes() != 0));
+        }
+        if (pureRename(file)) {
+          continue;
+        }
+        changed.add(file.filename());
         if (file.previousFilename() != null) {
-          names.add(file.previousFilename());
+          changed.add(file.previousFilename());
         }
         if (file.patch() != null && !file.patch().isBlank()) {
           patches.put(file.filename(), file.patch());
         }
       }
-      return new Changed(changed, unsettled, patches);
+      return new Changed(changed, renamed, patches);
     }
 
     private static boolean pureRename(GitHubPullRequestClient.FileDiff file) {
@@ -152,10 +165,22 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
     if (base.equalsIgnoreCase(head)) {
       return FileChange.UNCHANGED;
     }
-    return changedByBase
-        .computeIfAbsent(base.toLowerCase(Locale.ROOT), this::changedFiles)
-        .map(changed -> changes(changed, path))
+    return comparedWith(base)
+        .map(changed -> changes(changed.paths(), path))
         .orElse(FileChange.UNKNOWN);
+  }
+
+  private Optional<Changed> comparedWith(String base) {
+    return changedByBase.computeIfAbsent(base.toLowerCase(Locale.ROOT), this::changedFiles);
+  }
+
+  @Override
+  public Optional<DiffLineResolver.Renamed> renamedSince(int round, String path) {
+    var base = round < 0 || round >= roundHeads.size() ? null : roundHeads.get(round);
+    if (base == null || base.isBlank() || base.equalsIgnoreCase(head)) {
+      return Optional.empty();
+    }
+    return comparedWith(base).map(changed -> changed.renamed().get(path));
   }
 
   /**
@@ -171,8 +196,7 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
       case UNCHANGED -> Optional.of(Set.of());
       case UNKNOWN -> Optional.empty();
       case CHANGED ->
-          changedByBase
-              .get(roundHeads.get(round).toLowerCase(Locale.ROOT))
+          comparedWith(roundHeads.get(round))
               .flatMap(changed -> patchOf(changed, path))
               .map(RoundFileChanges::addedLines);
     };
@@ -204,15 +228,10 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
   }
 
   /** A path the comparison lists, under its own name or a model's shorter or longer variant. */
-  private static FileChange changes(Changed changed, String path) {
-    if (names(changed.paths(), path)) {
-      return FileChange.CHANGED;
-    }
-    return names(changed.unsettled(), path) ? FileChange.UNKNOWN : FileChange.UNCHANGED;
-  }
-
-  private static boolean names(Set<String> listed, String path) {
-    return listed.contains(path) || listed.stream().anyMatch(name -> FilePaths.same(name, path));
+  private static FileChange changes(Set<String> changed, String path) {
+    return changed.contains(path) || changed.stream().anyMatch(name -> FilePaths.same(name, path))
+        ? FileChange.CHANGED
+        : FileChange.UNCHANGED;
   }
 
   /** The paths that differ between {@code base} and the head, or empty when that is not known. */

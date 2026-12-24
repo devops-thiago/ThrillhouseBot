@@ -41,8 +41,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * #60: merging the deterministic security scan into a review — the findings it raises, the model
@@ -2585,6 +2588,71 @@ class SecurityScanTest {
             .build()
             .withVerifiedWriters(KnownWriters.ALL);
     return s.merge(response(), ctx, BOT);
+  }
+
+  /**
+   * Round one raises on {@code deploy/pod.yaml}, round two something else, and the file is {@code
+   * k8s/main.yaml} by round three: in the pull request's listing, or only between its heads.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anOlderRoundsFindingOnARenamedFileIsNotRaisedAgain(boolean inTheListing) {
+    var s = scan(false, true);
+    var line = "  hostNetwork: true";
+    var roundOne =
+        s.merge(response(), s.scan(List.of(added("deploy/pod.yaml", line))), List.of(), Set.of());
+    var raised = roundOne.findings().getFirst();
+    var roundTwo =
+        ReviewResponse.builder()
+            .findings(List.of(modelFinding("src/main.rs", 3, "Poller never started", "unwired")))
+            .build();
+    var thread =
+        GitHubReviewClient.PullRequestComment.builder(100L)
+            .path(raised.file())
+            .body(
+                new SuggestionFormatter()
+                    .formatReviewComment(Finding.fromAiResponse(raised), true, 1))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
+    var moved = added("k8s/main.yaml", line).toBuilder();
+    if (inTheListing) {
+      moved.status("renamed").previousFilename("deploy/pod.yaml");
+    }
+    var file = moved.build();
+    var changes =
+        new DiffLineResolver.RoundChanges() {
+          @Override
+          public DiffLineResolver.FileChange since(int round, String path) {
+            return DiffLineResolver.FileChange.UNKNOWN;
+          }
+
+          @Override
+          public Optional<DiffLineResolver.Renamed> renamedSince(int round, String path) {
+            return "deploy/pod.yaml".equals(path)
+                ? Optional.of(new DiffLineResolver.Renamed(file.filename(), "blob", false))
+                : Optional.empty();
+          }
+        };
+    var ctx =
+        context(List.of(file), List.of(roundTwo, roundOne), List.of(thread)).toBuilder()
+            .lineResolverSupplier(
+                () ->
+                    new DiffLineResolver(
+                        Map.of(file.filename(), file.patch()),
+                        List.of(file.filename()),
+                        DiffLineResolver.HeadFiles.NONE,
+                        changes))
+            .build();
+
+    assertEquals(List.of(), s.merge(response(), ctx, BOT).findings());
+
+    // The round right after the one that raised it tracks it by its number.
+    var next = ctx.toBuilder().priorAiResponses(List.of(roundOne)).build();
+    var merged = s.merge(response(), next, BOT);
+    assertEquals(List.of(), merged.findings());
+    assertEquals(
+        List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", stillDetectedNote())),
+        merged.previousFindingsStatus());
   }
 
   @Test

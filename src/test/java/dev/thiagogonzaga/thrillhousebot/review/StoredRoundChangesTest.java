@@ -192,24 +192,76 @@ class StoredRoundChangesTest {
   }
 
   @Test
+  void theStatesReadARenamedFilesBlobUnderItsOldName() {
+    var states =
+        new InMemoryFindingStates(
+            dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]")));
+    states.rows.put("k", row("k", FILE, HEAD_1, "sha-a", null));
+    var renamed =
+        dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(
+                "b/New.java")
+            .status("renamed")
+            .previousFilename(FILE)
+            .sha("sha-a")
+            .build();
+
+    var changes = states.roundChanges(request(), List.of(HEAD_1), List.of(renamed), FALLBACK);
+
+    assertEquals(FileChange.UNCHANGED, changes.since(0, FILE));
+  }
+
+  @Test
+  void aFileOnlyTheComparisonShowsAsRenamedIsReadByTheBlobItGives() {
+    for (var now : Arrays.asList("SHA-A", "sha-b", null)) {
+      var renamed = new DiffLineResolver.Renamed("b/New.java", now, false);
+      var comparison =
+          new DiffLineResolver.RoundChanges() {
+            @Override
+            public FileChange since(int round, String path) {
+              return FileChange.UNKNOWN;
+            }
+
+            @Override
+            public Optional<DiffLineResolver.Renamed> renamedSince(int round, String path) {
+              return FILE.equals(path) ? Optional.of(renamed) : Optional.empty();
+            }
+          };
+      var changes =
+          new StoredRoundChanges(
+              List.of(row("k", FILE, HEAD_1, "sha-a", null)),
+              List.of(HEAD_1),
+              Map.of("b/New.java", "sha-a"),
+              comparison);
+
+      var expected =
+          Map.of("SHA-A", FileChange.UNCHANGED, "sha-b", FileChange.CHANGED)
+              .getOrDefault(String.valueOf(now), FileChange.UNKNOWN);
+      assertEquals(expected, changes.since(0, FILE), "now " + now);
+      assertEquals(Optional.of(renamed), changes.renamedSince(0, FILE));
+    }
+  }
+
+  @Test
   void rowsThatCannotBeReadLeaveTheFallbackToAnswer() {
     // Outside the application there is no database, so reading the rows fails.
     var states =
         new FindingStates(
             dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]")));
-    var request =
-        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
-            .commitSha("head")
-            .prTitle("t")
-            .prDescription("b")
-            .baseSha("base")
-            .defaultBranch("main")
-            .installationId(1L)
-            .repositoryId(2L)
-            .baseRef("main")
-            .build();
 
-    assertSame(FALLBACK, states.roundChanges(request, List.of(), List.of(), FALLBACK));
+    assertSame(FALLBACK, states.roundChanges(request(), List.of(), List.of(), FALLBACK));
+  }
+
+  private static ReviewOrchestrator.ReviewRequest request() {
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+        .commitSha("head")
+        .prTitle("t")
+        .prDescription("b")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(2L)
+        .baseRef("main")
+        .build();
   }
 
   /** The #1318 shape: a quote that runs past the patch, in a file the next round left alone. */

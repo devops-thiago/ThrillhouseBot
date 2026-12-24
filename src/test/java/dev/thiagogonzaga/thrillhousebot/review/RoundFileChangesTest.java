@@ -87,7 +87,7 @@ class RoundFileChangesTest {
   }
 
   @Test
-  void aRenamedFileChangedUnderBothNamesAndOneListedWithoutChangesIsNotKnown() {
+  void aRenamedFileChangedUnderBothNamesUnlessItsContentDidNot() {
     compares(
         ROUND,
         new CompareResponse(
@@ -109,12 +109,47 @@ class RoundFileChangesTest {
 
     assertEquals(FileChange.CHANGED, changes.since(0, "src/Old.java"));
     assertEquals(FileChange.CHANGED, changes.since(0, "src/New.java"));
-    // A file GitHub takes for binary is listed the same way when it was edited.
-    assertEquals(FileChange.UNKNOWN, changes.since(0, "src/Was.java"));
-    assertEquals(FileChange.UNKNOWN, changes.since(0, "src/Moved.java"));
-    assertEquals(FileChange.UNKNOWN, changes.since(0, "repo/src/Moved.java"));
-    assertEquals(Optional.empty(), changes.addedLinesSince(0, "src/Moved.java"));
-    assertEquals(FileChange.UNCHANGED, changes.since(0, "src/Other.java"));
+    assertEquals(FileChange.UNCHANGED, changes.since(0, "src/Was.java"));
+  }
+
+  @Test
+  void aRenamedFilesNewNameIsTheComparisons() {
+    compares(
+        ROUND,
+        new CompareResponse(
+            1,
+            List.of(
+                FileDiff.builder("src/New.java")
+                    .status("renamed")
+                    .additions(1)
+                    .changes(1)
+                    .previousFilename("src/Old.java")
+                    .sha("s1")
+                    .build(),
+                FileDiff.builder("src/Moved.java")
+                    .status("renamed")
+                    .previousFilename("src/Was.java")
+                    .build(),
+                FileDiff.builder("src/Copy.java")
+                    .status("copied")
+                    .previousFilename("src/Source.java")
+                    .build(),
+                FileDiff.builder("src/NoPrevious.java").status("renamed").build()),
+            "ahead"));
+    var changes = changes(ROUND, HEAD, null, " ");
+
+    assertEquals(
+        Optional.of(new DiffLineResolver.Renamed("src/New.java", "s1", true)),
+        changes.renamedSince(0, "src/Old.java"));
+    assertEquals(
+        Optional.of(new DiffLineResolver.Renamed("src/Moved.java", null, false)),
+        changes.renamedSince(0, "src/Was.java"));
+    for (var path : List.of("src/New.java", "src/Source.java", "src/Other.java")) {
+      assertEquals(Optional.empty(), changes.renamedSince(0, path), path);
+    }
+    for (var round : List.of(-1, 1, 2, 3, 4)) {
+      assertEquals(Optional.empty(), changes.renamedSince(round, "src/Old.java"), "at " + round);
+    }
   }
 
   @Test

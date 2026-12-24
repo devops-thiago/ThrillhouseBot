@@ -28,9 +28,9 @@ import java.util.Set;
  * Which files changed since each earlier round, read from the stored finding rows first (#1319): a
  * row keeps its file's blob SHA at the head of the round that raised it, and the pull request's
  * file listing gives the blob SHA at this head, so the same SHA means the same content without a
- * call to GitHub. Where no row knows the file at that round, or the file is not in this head's
- * listing, the answer is {@code fallback}'s (the comparison of the two heads, {@link
- * RoundFileChanges}).
+ * call to GitHub. For a file this head's listing does not name, the comparison of the two heads
+ * ({@code fallback}, {@link RoundFileChanges}) gives the SHA under its new name when it was
+ * renamed. Where neither tells, the answer is {@code fallback}'s.
  *
  * <p>The rows also say how each finding was anchored in the round that raised it ({@link
  * #raisedAnchor}), whatever the rounds' heads are.
@@ -75,11 +75,27 @@ final class StoredRoundChanges implements DiffLineResolver.RoundChanges {
   public FileChange since(int round, String path) {
     var head = round >= 0 && round < roundHeads.size() ? roundHeads.get(round) : null;
     var then = head == null || path == null ? null : blobsAtRaise.get(at(head, path));
-    var now = path == null ? null : headBlobs.get(path);
-    if (then == null || now == null) {
+    var now = then == null ? null : blobNow(round, path);
+    if (now == null) {
       return fallback.since(round, path);
     }
     return then.equalsIgnoreCase(now) ? FileChange.UNCHANGED : FileChange.CHANGED;
+  }
+
+  /**
+   * The blob SHA now of the file {@code path} was at the round's head: the one this head lists, or,
+   * for a name it no longer lists, the one the comparison gives with the file's new name.
+   */
+  private String blobNow(int round, String path) {
+    var listed = headBlobs.get(path);
+    return listed != null
+        ? listed
+        : fallback.renamedSince(round, path).map(DiffLineResolver.Renamed::blobSha).orElse(null);
+  }
+
+  @Override
+  public Optional<DiffLineResolver.Renamed> renamedSince(int round, String path) {
+    return fallback.renamedSince(round, path);
   }
 
   /**

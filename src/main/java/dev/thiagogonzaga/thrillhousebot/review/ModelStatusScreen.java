@@ -199,7 +199,7 @@ final class ModelStatusScreen {
       }
       var finding = previous.get(status.id() - 1);
       var round = listing.rounds().get(status.id() - 1);
-      screened.add(contradicted(status, finding, round) ? held(status, finding) : status);
+      screened.add(contradicted(status, finding, round) ? held(status, finding, round) : status);
     }
     return List.copyOf(screened);
   }
@@ -250,7 +250,7 @@ final class ModelStatusScreen {
       return true;
     }
     return switch (lineResolver.fileChangeSince(round, finding.file())) {
-      case CHANGED -> isWithoutPatch(finding) && isUnsupported(finding, round);
+      case CHANGED -> placeOf(finding, round).isWithoutPatch() && isUnsupported(finding, round);
       case UNCHANGED ->
           !NamedFiles.changedSince(round, finding, lineResolver)
               && !DescriptionClaims.withdrawn(finding, prText);
@@ -263,16 +263,16 @@ final class ModelStatusScreen {
    * its suggested fix did not land, no file it names changed and the PR text holds what it quotes.
    */
   private boolean isUnsupported(ReviewResponse.Finding finding, int round) {
-    return FollowUpAnalyzer.isStillPresent(finding, lineResolver, renameTargets)
-        && !FollowUpAnalyzer.suggestedFixLanded(finding, lineResolver, renameTargets)
-        && !NamedFiles.changedSince(round, finding, lineResolver)
+    var place = placeOf(finding, round);
+    return place.mayHold(finding)
+        && !FollowUpAnalyzer.suggestedFixLanded(finding, place)
+        && !NamedFiles.changedSince(round, finding, place.path(), lineResolver)
         && !DescriptionClaims.withdrawn(finding, prText);
   }
 
-  /** Whether GitHub lists the finding's file, under its current name, without a patch. */
-  private boolean isWithoutPatch(ReviewResponse.Finding finding) {
-    return finding.file() != null
-        && lineResolver.isWithoutPatch(renameTargets.getOrDefault(finding.file(), finding.file()));
+  /** Where the finding's file is now, under the name it has ({@link DiffLineResolver#placeNow}). */
+  private DiffLineResolver.Place placeOf(ReviewResponse.Finding finding, int round) {
+    return lineResolver.placeNow(round, finding.file(), renameTargets);
   }
 
   /**
@@ -281,7 +281,7 @@ final class ModelStatusScreen {
    * lists its file without a patch, otherwise under {@link #CONTRADICTED_NOTE}.
    */
   private ReviewResponse.PreviousFindingStatus held(
-      ReviewResponse.PreviousFindingStatus status, ReviewResponse.Finding finding) {
+      ReviewResponse.PreviousFindingStatus status, ReviewResponse.Finding finding, int round) {
     if (DescriptionClaims.stillHeld(finding, prText)) {
       Log.infof(
           "Holding previous finding #%d '%s' (%s:%d) unresolved: the model reported it resolved,"
@@ -305,7 +305,7 @@ final class ModelStatusScreen {
     return new ReviewResponse.PreviousFindingStatus(
         status.id(),
         STATUS_UNRESOLVED,
-        isWithoutPatch(finding) ? NO_DIFF_HELD_NOTE : CONTRADICTED_NOTE,
+        placeOf(finding, round).isWithoutPatch() ? NO_DIFF_HELD_NOTE : CONTRADICTED_NOTE,
         status.key());
   }
 }

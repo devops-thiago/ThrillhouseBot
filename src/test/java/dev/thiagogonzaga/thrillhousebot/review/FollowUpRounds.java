@@ -22,13 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -154,8 +155,33 @@ final class FollowUpRounds {
    */
   private Map<String, Integer> content = new HashMap<>();
 
-  /** The files' content at each head a round reviewed. */
-  private final Map<String, Map<String, Integer>> contentAt = new HashMap<>();
+  /** The name each moved file has at the head under review; any other has its own. */
+  private Map<String, String> names = new HashMap<>();
+
+  /** The file each name was ever given to. */
+  private final Map<String, String> idsByName = new HashMap<>();
+
+  /**
+   * The files at one head. A file is known by the name it had first, whatever it is called there.
+   */
+  private record Tree(Map<String, Integer> content, Map<String, String> names) {
+
+    Tree {
+      content = Map.copyOf(content);
+      names = Map.copyOf(names);
+    }
+
+    String nameOf(String id) {
+      return names.getOrDefault(id, id);
+    }
+
+    String blobOf(String id) {
+      return id + "@" + content.getOrDefault(id, 0);
+    }
+  }
+
+  /** The files at each head a round reviewed. */
+  private final Map<String, Tree> treeAt = new HashMap<>();
 
   /** The versions pushed so far, over all files, so two pushes never give the same content. */
   private int pushes;
@@ -180,8 +206,12 @@ final class FollowUpRounds {
   /** The files GitHub lists with neither lines counted nor a patch, as a binary file. */
   final Set<String> binary = new HashSet<>();
 
-  /** The files GitHub lists as renamed with no line counted and no patch, by their new name. */
-  final Map<String, String> renamed = new HashMap<>();
+  /**
+   * The files the base branch has, under the name they had first. The pull request lists one that
+   * moved as renamed, and any other as added under the name it has: only a comparison of two of its
+   * heads shows that one moved.
+   */
+  final Set<String> inBase = new HashSet<>();
 
   /** Those of either kind that the pull request removes. */
   final Set<String> removed = new HashSet<>();
@@ -245,7 +275,7 @@ final class FollowUpRounds {
     heads.add("stored " + stored.size());
     ids.add((long) stored.size());
     starts.add(nextRoundStart());
-    contentAt.put(heads.getLast(), Map.copyOf(content));
+    treeAt.put(heads.getLast(), new Tree(content, names));
     post(round.findings());
   }
 
@@ -282,53 +312,35 @@ final class FollowUpRounds {
     unplaced = Set.copyOf(unrecorded.unplaced());
     var priorRounds = unrecorded.before(storedRounds, UnrecordedFindings.Round::response);
     var roundJsons = unrecorded.before(jsons, round -> analyzer.asStoredJson(round.asRaised()));
-    var paths = new TreeSet<String>();
+    var ids = new TreeSet<String>();
     priorRounds.forEach(
         round ->
             Stream.concat(round.findings().stream(), round.unrecordedFindings().stream())
                 .filter(f -> f.file() != null)
-                .forEach(f -> paths.add(f.file())));
-    raised.stream().filter(f -> f.file() != null).forEach(f -> paths.add(f.file()));
-    paths.removeAll(left);
+                .forEach(f -> ids.add(idOf(f.file()))));
+    raised.stream().filter(f -> f.file() != null).forEach(f -> ids.add(idOf(f.file())));
+    ids.removeAll(left);
+    var now = new Tree(content, names);
+    var files = ids.stream().map(id -> listed(id, now)).toList();
     var shown = new HashMap<String, String>();
-    patches.forEach(
-        (path, patch) -> {
-          if (paths.contains(path) && !isWithoutPatch(path)) {
-            shown.put(path, patch);
-          }
-        });
-    var files = new ArrayList<FileDiff>();
-    paths.forEach(
-        path ->
-            files.add(
-                FileDiff.builder(renamed.getOrDefault(path, path))
-                    .previousFilename(renamed.containsKey(path) ? path : null)
-                    .status(statusOf(path))
-                    .additions(binary.contains(path) || renamed.containsKey(path) ? 0 : 1)
-                    .changes(binary.contains(path) || renamed.containsKey(path) ? 0 : 1)
-                    .patch(shown.get(path))
-                    .build()));
-    var listed = files.stream().map(FileDiff::filename).toList();
+    files.stream().filter(f -> f.patch() != null).forEach(f -> shown.put(f.filename(), f.patch()));
     var withoutPatch =
         ReviewDiffFormatter.withoutPatch(
-            files.stream().filter(file -> isWithoutPatch(file.filename())).toList());
+            files.stream().filter(file -> isWithoutPatch(idOf(file.filename()))).toList());
     var priorHeads = unrecorded.before(storedHeads, UnrecordedFindings.Round::head);
-    var now = Map.copyOf(content);
-    DiffLineResolver.RoundChanges unchanged =
-        (round, path) -> {
-          var then = round < 0 ? null : contentAt.get(priorHeads.get(round));
-          if (then == null) {
-            return FileChange.UNKNOWN;
-          }
-          return then.getOrDefault(path, 0).equals(now.getOrDefault(path, 0))
-              ? FileChange.UNCHANGED
-              : FileChange.CHANGED;
-        };
+    var request = request(head == null ? "round " + (results.size() + 1) : head);
+    var compared =
+        RoundFileChanges.of(
+            comparing(now),
+            "auth",
+            "owner",
+            "repo",
+            request.commitSha(),
+            new RoundFileChanges.Rounds(priorHeads, priorHeads.size()));
+    var changes = losesReads ? compared : states.roundChanges(request, priorHeads, files, compared);
+    var paths = files.stream().map(FileDiff::filename).toList();
     return ReviewContextLoader.ReviewContext.builder(
-            files,
-            () ->
-                new DiffLineResolver(
-                    shown, listed, withoutPatch, headFiles, withStoredAnchors(unchanged)))
+            files, () -> new DiffLineResolver(shown, paths, withoutPatch, headFiles, changes))
         .diff(diff)
         .priorAiResponseJsons(roundJsons)
         .priorAiResponses(priorRounds)
@@ -350,25 +362,83 @@ final class FollowUpRounds {
         .withVerifiedWriters(writers);
   }
 
-  /** {@code changes} with how the rows say each finding was anchored when it was raised. */
-  private DiffLineResolver.RoundChanges withStoredAnchors(DiffLineResolver.RoundChanges changes) {
-    return new StoredRoundChanges(
-        losesReads ? List.of() : List.copyOf(states.rows.values()), List.of(), Map.of(), changes);
+  /** The file {@code id} as the pull request lists it at {@code now}. */
+  private FileDiff listed(String id, Tree now) {
+    var name = now.nameOf(id);
+    var moved = inBase.contains(id) && !name.equals(id);
+    var lines = binary.contains(id) ? 0 : 1;
+    return FileDiff.builder(name)
+        .status(moved ? "renamed" : statusOf(id))
+        .previousFilename(moved ? id : null)
+        .additions(lines)
+        .changes(lines)
+        .patch(isWithoutPatch(id) ? null : patches.get(id))
+        .sha(now.blobOf(id))
+        .build();
   }
 
-  private String statusOf(String path) {
-    if (renamed.containsKey(path)) {
-      return "renamed";
+  private String statusOf(String id) {
+    if (removed.contains(id)) {
+      return "removed";
     }
-    return removed.contains(path) ? "removed" : "added";
+    return inBase.contains(id) ? "modified" : "added";
   }
 
-  /** Whether GitHub lists {@code path} without a patch, whatever {@link #patches} holds for it. */
-  private boolean isWithoutPatch(String path) {
-    return tooLarge.contains(path)
-        || binary.contains(path)
-        || renamed.containsKey(path)
-        || renamed.containsValue(path);
+  /** Whether GitHub lists the file {@code id} without a patch, whatever {@link #patches} holds. */
+  private boolean isWithoutPatch(String id) {
+    return tooLarge.contains(id) || binary.contains(id);
+  }
+
+  /** The file {@code path} names, at whatever head it had that name. */
+  String idOf(String path) {
+    return idsByName.getOrDefault(path, path);
+  }
+
+  /**
+   * GitHub comparing the head of an earlier round to {@code now}: every file that differs, one that
+   * only moved with no line counted. A head no round reviewed is not known to it. The head always
+   * reads as ahead, a force-pushed one too, so what the files hold is told.
+   */
+  private GitHubPullRequestClient comparing(Tree now) {
+    // No mock: a test may build a context in the middle of stubbing one of its own.
+    return (GitHubPullRequestClient)
+        Proxy.newProxyInstance(
+            GitHubPullRequestClient.class.getClassLoader(),
+            new Class<?>[] {GitHubPullRequestClient.class},
+            (proxy, method, arguments) -> {
+              var then =
+                  "compareCommits".equals(method.getName()) ? treeAt.get(arguments[4]) : null;
+              if (then == null) {
+                throw new IllegalStateException("no such commit");
+              }
+              return new GitHubPullRequestClient.CompareResponse(
+                  1, differences(then, now), "ahead");
+            });
+  }
+
+  private List<FileDiff> differences(Tree then, Tree now) {
+    var ids = new TreeSet<String>();
+    for (var tree : List.of(then, now)) {
+      ids.addAll(tree.content().keySet());
+      ids.addAll(tree.names().keySet());
+    }
+    var files = new ArrayList<FileDiff>();
+    for (var id : ids) {
+      var moved = !then.nameOf(id).equals(now.nameOf(id));
+      var edited = !then.blobOf(id).equals(now.blobOf(id));
+      if (moved || edited) {
+        var lines = edited && !binary.contains(id) ? 1 : 0;
+        files.add(
+            FileDiff.builder(now.nameOf(id))
+                .status(moved ? "renamed" : "modified")
+                .previousFilename(moved ? then.nameOf(id) : null)
+                .additions(lines)
+                .changes(lines)
+                .sha(now.blobOf(id))
+                .build());
+      }
+    }
+    return files;
   }
 
   /** What the guards leave of {@code raised} in a round over the stored rounds. */
@@ -442,7 +512,7 @@ final class FollowUpRounds {
   ReviewResult round(List<ReviewResponse.Finding> raised) {
     var at = "round " + (results.size() + 1);
     var reviewed = head == null ? at : head;
-    contentAt.put(reviewed, Map.copyOf(content));
+    treeAt.put(reviewed, new Tree(content, names));
     var start = nextRoundStart();
     var ctx = context(raised);
     var guarded = guarded(ctx, raised);
@@ -558,19 +628,33 @@ final class FollowUpRounds {
   /** A push that takes {@code path} out of the pull request's diff. */
   void pushWithout(String path) {
     push(path);
-    left.add(path);
+    left.add(idOf(path));
+  }
+
+  /** The file {@code path} is as the base branch has it, so the pull request does not list it. */
+  void leavesTheListing(String path) {
+    left.add(idOf(path));
   }
 
   /** A push that changes {@code path}: it reads as changed since every round stored so far. */
   void push(String path) {
     head = null;
-    content.put(path, ++pushes);
+    content.put(idOf(path), ++pushes);
+  }
+
+  /** A push that moves the file {@code path} to {@code name} and changes nothing in it. */
+  void move(String path, String name) {
+    head = null;
+    names.put(idOf(path), name);
+    idsByName.put(name, idOf(path));
   }
 
   /** The rounds that follow review {@code name}: a new head, or one a force-push brings back. */
   void checkOut(String name) {
     head = name;
-    content = new HashMap<>(contentAt.getOrDefault(name, content));
+    var tree = treeAt.getOrDefault(name, new Tree(content, names));
+    content = new HashMap<>(tree.content());
+    names = new HashMap<>(tree.names());
   }
 
   /** A maintainer's reply on the first thread of {@code finding}. */
