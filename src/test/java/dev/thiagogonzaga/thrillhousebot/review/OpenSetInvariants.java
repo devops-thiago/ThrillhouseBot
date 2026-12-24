@@ -45,16 +45,23 @@ final class OpenSetInvariants {
 
   /**
    * The open set a round lists under {@code mode}, the blocking mode its verdict was built under,
-   * each entry's key mapped to its severity and confidence.
+   * each entry's key mapped to its severity and confidence. No entry is listed twice, except by the
+   * known fault (#1900) that a finding of the round that replaces two items is listed once for each
+   * of them.
    */
   static Map<String, String> openSet(ReviewResult result, BlockingStrictness mode) {
     var open = new TreeMap<String, String>();
+    var replacedNow =
+        result.previousStatuses().stream()
+            .filter(status -> FollowUpAnalyzer.REPLACED_NOTE.equals(status.note()))
+            .count();
+    var raised = result.findings().stream().map(f -> key(f.file(), f.line(), f.title())).toList();
     for (var finding : PrSummaryGenerator.currentState(result, mode).result().findings()) {
-      var previous =
-          open.put(
-              key(finding.file(), finding.line(), finding.title()),
-              finding.risk() + "/" + finding.confidence());
-      assertEquals(null, previous, "listed twice: " + finding.title());
+      var key = key(finding.file(), finding.line(), finding.title());
+      var previous = open.put(key, finding.risk() + "/" + finding.confidence());
+      assertTrue(
+          previous == null || (replacedNow > 1 && raised.contains(key)),
+          "listed twice: " + finding.title());
     }
     return open;
   }

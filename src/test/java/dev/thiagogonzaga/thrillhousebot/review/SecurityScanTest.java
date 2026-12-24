@@ -35,6 +35,7 @@ import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
+import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -1907,6 +1908,64 @@ class SecurityScanTest {
         s.merge(response(), context(files, rounds, List.of()), BOT).findings().stream()
             .map(ReviewResponse.Finding::title)
             .toList());
+  }
+
+  /**
+   * The model calls an older round's scan finding resolved on a file that changed, and the scan
+   * still detects it (#1890). The verdict closes the finding, so the detection has to be raised.
+   */
+  @Test
+  void aDetectionIsRaisedAgainInTheRoundThatClosesTheFindingItRepeats() {
+    var files = List.of(added("rust/Dockerfile", "FROM rust:1.80", "USER root"));
+    var s = scan(true, true);
+    var roundOne = s.merge(response(), s.scan(files), List.of(), Set.of());
+    var raised = roundOne.findings().getFirst();
+    var roundTwo =
+        ReviewResponse.builder()
+            .findings(
+                List.of(modelFinding("rust/src/main.rs", 3, "Poller never started", "unwired")))
+            .build();
+    var thread =
+        GitHubReviewClient.PullRequestComment.builder(100L)
+            .path(raised.file())
+            .body(
+                new SuggestionFormatter()
+                    .formatReviewComment(Finding.fromAiResponse(raised), true, 1))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
+    var ctx = context(files, List.of(roundTwo, roundOne), List.of(thread));
+
+    for (var status : List.of("resolved", "unresolved")) {
+      var answer =
+          ReviewResponse.builder()
+              .previousFindingsStatus(
+                  List.of(
+                      new ReviewResponse.PreviousFindingStatus(
+                          2, status, "n", FollowUpRounds.key(raised))))
+              .build();
+
+      assertEquals(
+          "resolved".equals(status) ? List.of(raised) : List.of(),
+          s.merge(answer, ctx, BOT).findings(),
+          status);
+      var declined =
+          ctx.toBuilder()
+              .conversationComments(
+                  List.of(
+                      IssueComments.of(
+                          200L,
+                          "@thrillhousebot declined "
+                              + raised.file()
+                              + ":"
+                              + raised.line()
+                              + " — "
+                              + raised.title(),
+                          new GitHubReviewClient.ReviewResponse.User("maintainer"),
+                          "OWNER",
+                          "2026-01-02T00:00:00Z")))
+              .build();
+      assertEquals(List.of(), s.merge(answer, declined, BOT).findings(), status + ", declined");
+    }
   }
 
   private static ReviewContextLoader.ReviewContext context(

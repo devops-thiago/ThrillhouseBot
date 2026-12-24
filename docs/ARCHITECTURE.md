@@ -407,7 +407,8 @@ stored session or dashboard view.
 
 The scan also tracks its own findings across rounds:
 
-- A detection that matches a scan finding still open from an earlier round is not raised again.
+- A detection that matches a scan finding still open from an earlier round is not raised again,
+  unless this round closes that finding.
   The scan reports that finding `unresolved` while it still matches and `resolved` once it does
   not.
 - A detection that matches a scan finding a maintainer declined (a round recorded it `justified`)
@@ -478,8 +479,23 @@ again.
    title to be answered again. Six wordings of a MEDIUM one end as two or three threads. A
    duplicate thread can be seen and answered; a dropped blocking finding is neither. The prompt
    lists the open threads as not to be raised again, which is what keeps the model from rewording
-   one. Same defect
-   means, in the same file, the same title, a similar title within
+   one. A repeat is dropped only when this round counts its defect as open, in the finding it
+   repeats or in the copy that replaced it, or when a maintainer answered it. A repeat of a
+   finding that is closed, or that this round closes or records as declined, is otherwise
+   posted and counted. Raised again under its own file, line and title, the answer to that
+   finding or to the copy that replaced it is enough; any other repeat needs an answer to each
+   finding it repeats, those already closed included. One finding can report two defects, and
+   an answer to one of them does not settle the other, provided an earlier round raised that
+   other one on its own. Such a finding, raised again under its
+   own name, stays out once the copy that replaced it for one of the two was answered. A
+   `declined` directive, on the conversation or on the copy's thread, holds whatever is pushed,
+   and so does a decline an earlier round recorded; a `resolved` directive holds while the file
+   of the cleared copy and the repeat's own file are unchanged. A plain reply on a thread that
+   has since closed counts only when a round recorded it as a decline. An answer covers its own
+   finding at any severity, and another copy only while that copy is not posted as a thread at
+   a higher one. An item declined on the conversation and raised again as a thread is posted
+   all the same, since an item is no duplicate of a finding that gets a thread.
+   Same defect means, in the same file, the same title, a similar title within
    three lines, the same line with shared title words or a common identifier, or titles that restate
    each other; in any file, both titles naming the same key or symbol plus another shared word or
    defect class (a restatement on the paired doc or code file), or one finding citing the other's

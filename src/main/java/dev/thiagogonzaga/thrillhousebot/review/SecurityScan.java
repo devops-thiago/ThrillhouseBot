@@ -580,11 +580,11 @@ public class SecurityScan {
         ctx.previousFindingsList(),
         FollowUpAnalyzer.settledPreviousIds(ctx.priorAiResponses()),
         FollowUpAnalyzer.openEarlierRoundFindings(
-            ctx.priorAiResponses(),
-            ctx.lineResolver(),
+            ctx,
+            response.previousFindingsStatus(),
             VerdictBuilder.renameTargets(ctx.files()),
-            ctx.inlineComments(),
-            botIdentity),
+            botIdentity,
+            (finding, round) -> reportsCarriedStandInSecret(finding, round, ctx.lineResolver())),
         new Declines(
             FollowUpAnalyzer.justifiedPriorFindings(ctx.priorAiResponses()),
             FollowUpAnalyzer.justifiedByLatestRound(ctx.priorAiResponses()),

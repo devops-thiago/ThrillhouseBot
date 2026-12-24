@@ -209,7 +209,7 @@ class RoundFinalStatusReplayTest {
             .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             screened,
             priorRounds,
             ctx.inlineComments(),

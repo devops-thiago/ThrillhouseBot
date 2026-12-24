@@ -496,7 +496,8 @@ public class VerdictBuilder {
     // and one from an author without confirmed write access cannot close a finding.
     // The model's statuses are taken in here on every lane: anything it may not give, such as
     // the bot's own "superseded", is an "unresolved" before it is weighed or stored.
-    var modelStatuses = FollowUpAnalyzer.asTheModelMayGive(aiResponse.previousFindingsStatus());
+    var modelStatuses =
+        FollowUpAnalyzer.asTheModelMayGive(aiResponse.previousFindingsStatus(), botIdentity);
     var rawStatuses =
         FollowUpAnalyzer.withoutUnconfirmedDeclines(
             ctx.previousFindingsList(),

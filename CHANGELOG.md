@@ -140,6 +140,18 @@ Check these before you upgrade an existing installation:
   where it left with none. A `resolved` reply that resolves a finding's newest thread closes its row
   at once, and the log names the key of every finding whose thread the bot resolves, `/resolve`
   included. `/resolve` still closes no finding, and the README now says so.
+- **A finding raised again is no longer dropped as a duplicate of one that is closed** (#1890): a
+  "Things to double-check" item that a later review posted as a thread was still taken as open once
+  that thread was resolved. When the item was raised again it was dropped, nothing counted it, and
+  the review could approve with the code unchanged. The same happened to a finding raised again in
+  the review that closed the earlier copy, to one that shared a thread with another defect, and to a
+  detection of the security scan. A repeat is now dropped only when the review counts its defect as
+  open or a maintainer answered it. A decline of the finding, or of the copy that replaced it, holds
+  whatever is pushed, except for a copy posted as a thread at a higher severity. Still posted are an
+  item declined on the conversation and raised again as a thread, and a declined thread raised again
+  in new words when an older finding on that defect was closed without an answer. `@thrillhousebot
+  resolved` holds until a file of either changes. A plain reply on a thread that is closed by now
+  holds only when a review recorded it as a decline.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of
