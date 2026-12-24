@@ -380,6 +380,12 @@ class PurposeLeadTest {
 
     assertEquals(
         "This pull request changes files under java/, docs/ and .github/.", summary.prPurpose());
+    assertEquals(
+        1,
+        pipelineLog.at(Level.INFO).stream()
+            .filter(l -> l.contains("lost its whole purpose to a screen and the summary check;"))
+            .count(),
+        pipelineLog.at(Level.INFO).toString());
   }
 
   /** A purpose a screen empties gets no lead: only one the check emptied does. */

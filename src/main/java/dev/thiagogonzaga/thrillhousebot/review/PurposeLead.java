@@ -64,6 +64,8 @@ final class PurposeLead {
   /** Who cut a lead, when a screen did. */
   private static final String BY_A_SCREEN = "a screen";
 
+  private static final String BY_THE_CHECK = "the summary check";
+
   /** The area of a file at the top of the repository. */
   private static final String ROOT = "the repository root";
 
@@ -123,31 +125,36 @@ final class PurposeLead {
     var checked = check.apply(screened);
     var cutByCheck = cutLead(screened, checked);
     if (cutByCheck && isBlank(checked.prPurpose())) {
-      return finish.apply(screened, replacedAfterCheck(session, checked, files));
+      var cutBy = cuts.leadCut() ? BY_A_SCREEN + " and " + BY_THE_CHECK : BY_THE_CHECK;
+      return finish.apply(screened, replaced(session, checked, cutBy, files));
     }
     String cutBy = null;
     if (cuts.leadCut()) {
       cutBy = BY_A_SCREEN;
     } else if (cutByCheck) {
-      cutBy = "the summary check";
+      cutBy = BY_THE_CHECK;
     }
     return finish.apply(screened, openedAfter(session, checked, cutBy, files));
   }
 
   /**
-   * {@code checked}, whose whole purpose the summary check cut, with the lead that takes its place
-   * (#1704); logged. With no changed file there is no lead, and the purpose stays empty.
+   * {@code checked}, of whose purpose nothing is left, with the lead that takes its place (#1704);
+   * logged with {@code cutBy}, what cut the purpose. With no changed file there is no lead, and the
+   * purpose stays empty.
    */
-  private static ReviewResponse.Summary replacedAfterCheck(
-      long session, ReviewResponse.Summary checked, List<GitHubPullRequestClient.FileDiff> files) {
+  private static ReviewResponse.Summary replaced(
+      long session,
+      ReviewResponse.Summary checked,
+      String cutBy,
+      List<GitHubPullRequestClient.FileDiff> files) {
     var lead = standingAlone(pathsOf(files));
     if (lead.isEmpty()) {
       return checked;
     }
     Log.infof(
-        "Summary for session %d lost its whole purpose to the summary check; the paragraph is a"
-            + " lead computed from the changed files",
-        session);
+        "Summary for session %d lost its whole purpose to %s; the paragraph is a lead computed from"
+            + " the changed files",
+        session, cutBy);
     return withPurpose(checked, lead);
   }
 
