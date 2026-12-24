@@ -1027,8 +1027,7 @@ class OpenSetCorpusReplayTest {
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             priorRounds,
-            new ConversationComments(
-                List.of(clear), List.of(Instant.parse("2026-11-01T00:00:00Z")), Map.of()),
+            Conversations.of(List.of(clear), List.of(Instant.parse("2026-11-01T00:00:00Z"))),
             ctx.lineResolver(),
             BOT,
             KnownWriters.ALL);
@@ -1372,8 +1371,7 @@ class OpenSetCorpusReplayTest {
           FollowUpAnalyzer.withoutConversationCleared(
               response,
               priorRounds,
-              new ConversationComments(
-                  List.of(clear), List.of(Instant.parse("2026-11-01T00:00:00Z")), Map.of()),
+              Conversations.of(List.of(clear), List.of(Instant.parse("2026-11-01T00:00:00Z"))),
               ctx.lineResolver(),
               BOT,
               KnownWriters.ALL);

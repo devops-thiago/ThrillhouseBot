@@ -35,7 +35,19 @@ final class Conversations {
 
   /** {@code comments}, each written after every prior round started. */
   static ConversationComments afterEveryRound(List<IssueComment> comments) {
-    return new ConversationComments(timed(comments), starts(), Map.of());
+    return of(timed(comments), starts());
+  }
+
+  /**
+   * {@code comments} against rounds that started at {@code starts}, newest first, with nothing
+   * found of what they posted.
+   */
+  static ConversationComments of(List<IssueComment> comments, List<Instant> starts) {
+    return new ConversationComments(
+        comments,
+        starts.stream().map(start -> new ConversationComments.Round(null, start)).toList(),
+        Map.of(),
+        PostedOutput.none());
   }
 
   /** The start of as many rounds as a test has, all before {@link #timed}'s time. */

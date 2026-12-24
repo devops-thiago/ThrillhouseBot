@@ -2241,13 +2241,11 @@ public class FollowUpAnalyzer {
    * raised it may not be stored (#1437). An absent round raised nothing.
    */
   static Set<String> sharedAcrossRounds(List<ReviewResponse> rounds) {
-    return rounds == null
-        ? Set.of()
-        : sharedPostedLocators(
-            rounds.stream()
-                .filter(Objects::nonNull)
-                .flatMap(r -> Stream.concat(raisedIn(r).stream(), r.closedEarlierRound().stream()))
-                .toList());
+    return sharedPostedLocators(
+        rounds.stream()
+            .filter(Objects::nonNull)
+            .flatMap(r -> Stream.concat(raisedIn(r).stream(), r.closedEarlierRound().stream()))
+            .toList());
   }
 
   /** {@link #sharedPostedLocators} over findings, those without a file left out. */
@@ -2285,13 +2283,14 @@ public class FollowUpAnalyzer {
     /**
      * The previous round of {@code priorRounds} (newest first), with the names shared among all
      * their findings: a name the previous round and an older one post alike holds both, whichever
-     * step reads the directive.
+     * step reads the directive. An absent list is an empty one.
      */
     public static PreviousRound over(List<ReviewResponse> priorRounds) {
+      List<ReviewResponse> rounds = priorRounds == null ? List.of() : priorRounds;
       return new PreviousRound(
-          effectivePreviousFindings(priorRounds),
-          sharedAcrossRounds(priorRounds),
-          effectivePreviousRoundIndex(priorRounds));
+          effectivePreviousFindings(rounds),
+          sharedAcrossRounds(rounds),
+          effectivePreviousRoundIndex(rounds));
     }
 
     /** {@code findings} alone, as the newest round's, with the names shared among them. */
@@ -2856,7 +2855,7 @@ public class FollowUpAnalyzer {
               id,
               round,
               ctx.inlineComments(),
-              ctx.conversation(),
+              ConversationComments.of(ctx, botIdentity),
               botIdentity,
               conversationMayName(finding, shared));
         });
@@ -3967,7 +3966,7 @@ public class FollowUpAnalyzer {
             priorAiResponses,
             currentStatuses,
             new ReplyThreads(inlineComments, botIdentity, writers),
-            new ConversationComments(List.of(), List.of(), Map.of()),
+            ConversationComments.NONE,
             lineResolver,
             renameTargets,
             null));
@@ -4147,7 +4146,7 @@ public class FollowUpAnalyzer {
         currentStatuses,
         new BackstopInputs(
             ctx.inlineComments(),
-            ctx.conversation(),
+            ConversationComments.of(ctx, botIdentity),
             ctx.lineResolver(),
             botIdentity,
             ctx.verifiedWriters(),
@@ -4904,7 +4903,7 @@ public class FollowUpAnalyzer {
       Set<String> modelResolvedKeys) {
     return new BackstopInputs(
         ctx.inlineComments(),
-        ctx.conversation(),
+        ConversationComments.of(ctx, botIdentity),
         lineResolver,
         botIdentity,
         ctx.verifiedWriters(),

@@ -40,15 +40,16 @@ import org.junit.jupiter.api.Test;
  * same line or another, on new heads, heads reviewed twice and heads a force-push brings back, with
  * code that leaves the diff and comes back, maintainers who answer on a thread or on the
  * conversation, findings with no file, and up to two failures on the way (a round's rows or its
- * response not written, both when it is killed once it has posted, a thread not resolved, the rows
- * not read, a row a reply did not close). Whatever the order:
+ * response not written, or written so that no later one can read it, both when it is killed once it
+ * has posted, a thread not resolved, the rows not read, a row a reply did not close). A maintainer
+ * may also write while a round runs, in time for it to read or not. Whatever the order:
  *
  * <ul>
  *   <li>a finding the pull request was told is open is counted until a round closes it with a
  *       status, and no round approves over it;
  *   <li>a round closes one only when the model said resolved in that round, a maintainer answered
  *       it or its file changed since it was raised. A comment that clears one answers the copies
- *       raised before it alone (#1897), and those are counted no more;
+ *       that were on the pull request when it was written (#1897), and those are counted no more;
  *   <li>one a maintainer answered on its thread is not posted again, nor one a maintainer cleared
  *       on the conversation while its file is as it was raised and closed on and the comment
  *       stands; and one a stored round closed is not counted again unless it is raised again;
@@ -68,11 +69,13 @@ import org.junit.jupiter.api.Test;
  * lets go is a finding whose round lost both its rows and its response: nothing stored knows it was
  * raised, and only its thread is watched.
  *
- * <p>A failure names its seed. {@code -Dround.histories=N} runs more of them.
+ * <p>A failure names its seed. {@code -Dround.histories=N} runs N of them, from {@code
+ * -Dround.seed=S} on (0 by default): the seeds S to S + N - 1.
  */
 class RandomRoundHistoryTest {
 
   private static final int HISTORIES = Integer.getInteger("round.histories", 1000);
+  private static final int FIRST_SEED = Integer.getInteger("round.seed", 0);
   private static final int MAX_ROUNDS = 8;
 
   private static final String FILE = "src/Orders.java";
@@ -118,8 +121,9 @@ class RandomRoundHistoryTest {
 
   @Test
   void noPresentFindingIsClosedOrApprovedOverWhateverWritesAreLost() {
-    for (var seed = Integer.getInteger("round.seed", 0); seed < HISTORIES; seed++) {
-      new History(seed).run();
+    assertTrue(HISTORIES > 0, "round.histories is how many histories to run");
+    for (var i = 0; i < HISTORIES; i++) {
+      new History((long) FIRST_SEED + i).run();
     }
   }
 
@@ -353,6 +357,9 @@ class RandomRoundHistoryTest {
       pr.losesReads = lost.contains(Loss.READ);
       pr.beforeWrites = result -> loseWrites(result, lost);
 
+      var seen = new HashMap<String, Set<Integer>>();
+      seenOn.forEach((key, contents) -> seen.put(key, Set.copyOf(contents)));
+
       var result = pr.round(raised);
 
       heads.add(pr.lastHead);
@@ -369,6 +376,9 @@ class RandomRoundHistoryTest {
           .append(result.previousStatuses().stream().map(this::told).toList());
       check(result, lost);
       checkDropped(raised, result);
+      if (chance(0.1)) {
+        clearsWhileItRan(defects.get(random.nextInt(defects.size())), keysOf(result), seen, lost);
+      }
       if (chance(0.3)) {
         // A comment that was deleted answers nothing from then on.
         script.append(", then the conversation is deleted");
@@ -521,7 +531,12 @@ class RandomRoundHistoryTest {
         if (told.contains(key(defect))) {
           clearedSinceRaised.add(key(defect));
         }
-        say("resolved", defect);
+        if (chance(0.3)) {
+          script.append("while the round starts; ");
+          pr.sayAsTheNextStarts(naming("resolved", defect));
+        } else {
+          say("resolved", defect);
+        }
       } else if (chance(0.08)) {
         script.append("refuses ").append(name(defect)).append("; ");
         refused.add(key(defect));
@@ -548,15 +563,46 @@ class RandomRoundHistoryTest {
     }
 
     private void say(String directive, ReviewResponse.Finding defect) {
-      pr.say(
-          "@thrillhousebot "
-              + directive
-              + " "
-              + defect.file()
-              + ":"
-              + defect.line()
-              + " — "
-              + defect.title());
+      pr.say(naming(directive, defect));
+    }
+
+    private static String naming(String directive, ReviewResponse.Finding defect) {
+      return "@thrillhousebot "
+          + directive
+          + " "
+          + defect.file()
+          + ":"
+          + defect.line()
+          + " — "
+          + defect.title();
+    }
+
+    /**
+     * A maintainer clears {@code defect} while the round just run was running, too late for it to
+     * read. That says nothing of what the round {@code raised}, only of the copies before it, on
+     * the contents of its file {@code seen} by then.
+     */
+    private void clearsWhileItRan(
+        ReviewResponse.Finding defect,
+        Set<String> raised,
+        Map<String, Set<Integer>> seen,
+        Set<Loss> lost) {
+      if (defect.file() == null) {
+        return;
+      }
+      var key = key(defect);
+      script.append(", cleared ").append(name(defect)).append(" while it ran");
+      pr.sayWhileItRan(naming("resolved", defect));
+      var isNew = raised.contains(key);
+      if (!isNew || (lost.contains(Loss.ROWS) && lost.contains(Loss.RESPONSE))) {
+        cleared.add(key);
+      }
+      if (!isNew && told.contains(key)) {
+        clearedSinceRaised.add(key);
+      }
+      clearedFor
+          .computeIfAbsent(key, k -> new HashSet<>())
+          .addAll((isNew ? seen : seenOn).getOrDefault(key, Set.of()));
     }
 
     /**
@@ -582,7 +628,9 @@ class RandomRoundHistoryTest {
       lose(Loss.THREADS, closes ? 0.2 : 0.05, lost);
       losses += lost.size();
       pr.states.losesWrites = lost.contains(Loss.ROWS);
-      pr.losesResponses = lost.contains(Loss.RESPONSE);
+      pr.storesUnreadable = lost.contains(Loss.RESPONSE) && chance(0.3);
+      pr.losesResponses = lost.contains(Loss.RESPONSE) && !pr.storesUnreadable;
+      script.append(pr.storesUnreadable ? "stored unreadable; " : "");
       pr.unresolvedThreads =
           lost.contains(Loss.THREADS)
               ? new HashSet<>(DEFECTS.stream().map(FollowUpRounds::key).toList())

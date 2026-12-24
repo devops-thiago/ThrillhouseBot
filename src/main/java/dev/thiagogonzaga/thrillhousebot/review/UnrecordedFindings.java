@@ -22,6 +22,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 
 /**
  * The findings the stored rows hold and the stored rounds do not count (#1437): the round that
@@ -79,7 +80,7 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
       Collection<FindingLedger.Row> rows,
       StoredRounds stored,
       String head,
-      Function<Long, Instant> startOf) {
+      LongFunction<Instant> startOf) {
     var left =
         rows.stream()
             .filter(stored::leaveToRow)
@@ -113,7 +114,7 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
    * known. A closed row names the round that closed the finding, so nothing says when it was
    * raised. A reply on its thread still answers it, and the conversation has to be told again.
    */
-  private static Instant raisedAt(FindingLedger.Row row, Function<Long, Instant> startOf) {
+  private static Instant raisedAt(FindingLedger.Row row, LongFunction<Instant> startOf) {
     var round = row.status().round();
     return round != null && FindingLedger.OPEN.equals(row.status().value())
         ? startOf.apply(round)

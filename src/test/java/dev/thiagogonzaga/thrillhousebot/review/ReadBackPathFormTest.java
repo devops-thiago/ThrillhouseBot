@@ -123,11 +123,10 @@ class ReadBackPathFormTest {
             List.of(
                 ReviewResponse.builder().build(),
                 ReviewResponse.builder().findings(List.of(prior)).build()),
-            new ConversationComments(
+            Conversations.of(
                 cleared,
                 List.of(
-                    Instant.parse("2026-01-03T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z")),
-                Map.of()),
+                    Instant.parse("2026-01-03T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"))),
             new DiffLineResolver(
                 Map.of(),
                 List.of(),

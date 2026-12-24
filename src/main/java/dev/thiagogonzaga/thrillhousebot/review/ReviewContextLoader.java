@@ -160,6 +160,8 @@ public class ReviewContextLoader {
    * @param raisedAgain when a review that was not stored raised a finding of {@code
    *     priorAiResponses} again, by the finding's key, where a stored row tells of it ({@link
    *     StoredRounds#raisedAgain}): the copy on the pull request is that review's
+   * @param priorRoundHeads the head each of {@code priorAiResponses} reviewed, in the same order;
+   *     {@code null} when not known
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -199,7 +201,8 @@ public class ReviewContextLoader {
       List<Long> priorRoundIds,
       boolean openFindingsUnread,
       boolean heldUntilPush,
-      Map<String, Instant> raisedAgain) {
+      Map<String, Instant> raisedAgain,
+      List<String> priorRoundHeads) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -214,6 +217,7 @@ public class ReviewContextLoader {
       repoSettings = repoSettings == null ? RepoSettings.EMPTY : repoSettings;
       priorRoundIds = Collections.unmodifiableList(new ArrayList<>(priorRoundIds));
       raisedAgain = Map.copyOf(raisedAgain);
+      priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -290,7 +294,8 @@ public class ReviewContextLoader {
           .priorRoundIds(priorRoundIds)
           .openFindingsUnread(openFindingsUnread)
           .heldUntilPush(heldUntilPush)
-          .raisedAgain(raisedAgain);
+          .raisedAgain(raisedAgain)
+          .priorRoundHeads(priorRoundHeads);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -329,6 +334,7 @@ public class ReviewContextLoader {
       private Long roundId;
       private List<Long> priorRoundIds = List.of();
       private Map<String, Instant> raisedAgain = Map.of();
+      private List<String> priorRoundHeads = List.of();
       private boolean openFindingsUnread;
       private boolean heldUntilPush;
       private RepoSettings repoSettings = RepoSettings.EMPTY;
@@ -550,6 +556,11 @@ public class ReviewContextLoader {
         return this;
       }
 
+      public Builder priorRoundHeads(List<String> priorRoundHeads) {
+        this.priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -589,7 +600,8 @@ public class ReviewContextLoader {
             priorRoundIds,
             openFindingsUnread,
             heldUntilPush,
-            raisedAgain);
+            raisedAgain,
+            priorRoundHeads);
       }
     }
 
@@ -605,11 +617,6 @@ public class ReviewContextLoader {
      */
     public InlineComments inlineCommentsRead() {
       return new InlineComments(inlineComments, inlineCommentsComplete);
-    }
-
-    /** {@link #conversationComments}, read against the rounds in {@link #priorAiResponses}. */
-    ConversationComments conversation() {
-      return new ConversationComments(conversationComments, priorRoundStarts, raisedAgain);
     }
 
     /**
@@ -904,6 +911,7 @@ public class ReviewContextLoader {
                     req.commitSha()))
             .verifiedWriters(verifiedWriters)
             .priorRoundStarts(earlier.rounds().starts())
+            .priorRoundHeads(priorRoundHeads)
             .raisedAgain(earlier.raisedAgain())
             .repoSettings(repoSettings)
             .inlineCommentsComplete(earlier.inlineComments().complete())

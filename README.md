@@ -1417,9 +1417,11 @@ While the finding's file, and any other changed file its text names, is
 unchanged since the round that raised it, a later review does not raise the same
 defect again, even worded differently. After a change to one of them, or when
 the bot cannot tell whether the finding's file changed (a force push, for
-example), the finding can be raised again. A comment covers only what was raised
-before it was written: if the finding comes back after a change, clear it again
-with a new comment. Editing an old one does not count, since it keeps its date.
+example), the finding can be raised again. A comment covers only what was on the
+pull request when it was written: if the finding comes back after a change,
+clear it again with a new comment. That includes one a review posts after you
+wrote, though it was already running. Editing an old comment does not count,
+since it keeps its date.
 
 The bot's reply says which open findings on record the comment matched, and for
 a `path:line` named with a different title it shows the title on record. A title

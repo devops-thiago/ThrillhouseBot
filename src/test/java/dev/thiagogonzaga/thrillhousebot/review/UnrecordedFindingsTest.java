@@ -169,6 +169,20 @@ class UnrecordedFindingsTest {
     assertEquals(Map.of(), raisedAgain(since, row(RACE, 2L)), "a later stored round raised it");
     assertEquals(Map.of(), raisedAgain(raised, row(LEAK, 2L)), "no stored round raised it");
     assertEquals(Map.of(), raisedAgain(raised, closedByReply(RACE, 2L)), "it is closed");
+    assertEquals(Map.of(), raisedAgain(raised, listedBy(2L, null)), "no row before that review");
+    assertEquals(Map.of(), raisedAgain(raised, listedBy(2L, "before")), "it opened a closed row");
+  }
+
+  /** The row of {@link #RACE}, set open by a review that raised it at {@code raisedHead} or not. */
+  private static FindingLedger.Row listedBy(Long round, String raisedHead) {
+    var row = row(RACE, round);
+    return new FindingLedger.Row(
+        row.key(),
+        row.subject(),
+        row.anchor(),
+        row.blobSha(),
+        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, "head", round),
+        row.thread());
   }
 
   private static Map<String, Instant> raisedAgain(StoredRounds rounds, FindingLedger.Row row) {

@@ -155,10 +155,11 @@ Check these before you upgrade an existing installation:
 - **An old `@thrillhousebot resolved` comment no longer closes a finding raised again after it**
   (#1897): a finding cleared on the pull request conversation can come back once its file changed.
   It was posted again, and the review after that closed it by the old comment and could approve with
-  the defect still there. A `resolved` comment now closes only what was raised by a review that
-  started before the comment was written, so a finding that came back stays open until it is fixed or
-  cleared by a new comment. Editing the old comment is not enough, since its date stays. A
-  `declined` comment still covers the same finding when it is raised again later.
+  the defect still there. A `resolved` comment now closes only what was on the pull request when it
+  was written, so a finding that came back stays open until it is fixed or cleared by a new comment.
+  That includes one posted after the comment by a review that was already running. Editing the old
+  comment is not enough, since its date stays. A `declined` comment still covers the same finding
+  when it is raised again later.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of

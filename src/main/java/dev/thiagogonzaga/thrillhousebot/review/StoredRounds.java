@@ -25,12 +25,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.function.LongFunction;
 import java.util.stream.IntStream;
 
 /**
  * What the stored rounds say of the finding of an open row (#1437): whether they still count it,
  * and whether one of them closed it and could not write the row.
+ *
+ * <p>A stored round whose response cannot be read counts as one that was not stored: it says
+ * neither what it raised nor what it closed.
  *
  * <p>The two are told apart by a recorded fact, the round that last set the row ({@link
  * FindingLedger.Status#round}), never by a commit: one head is reviewed more than once. Only a
@@ -56,15 +59,17 @@ final class StoredRounds {
 
   /**
    * @param prior the prior rounds, newest first; one that only hands on unrecorded findings ({@link
-   *     UnrecordedFindings}) is no stored round and is passed over
+   *     UnrecordedFindings}) is no stored round and is passed over, as is one that cannot be read
    * @param comments the pull request's review comments, for whether a finding has its thread
    */
   StoredRounds(
       PriorRounds prior, List<GitHubReviewClient.PullRequestComment> comments, BotIdentity bot) {
     this.posted = new FollowUpAnalyzer.PostedThreads(comments, bot);
     for (var i = 0; i < prior.responses().size(); i++) {
-      if (prior.responses().get(i).unrecordedFindings().isEmpty()) {
-        rounds.add(prior.responses().get(i));
+      var response = prior.responses().get(i);
+      if (response.unrecordedFindings().isEmpty()
+          && FollowUpAnalyzer.isPersistedResponse(response)) {
+        rounds.add(response);
         heads.add(prior.of(prior.heads(), i));
         ids.add(prior.of(prior.ids(), i));
         starts.add(prior.of(prior.starts(), i));
@@ -217,7 +222,7 @@ final class StoredRounds {
    * @param startOf when a review session started, by its id; {@code null} for one that is gone
    */
   Map<String, Instant> raisedAgain(
-      Collection<FindingLedger.Row> rows, Function<Long, Instant> startOf) {
+      Collection<FindingLedger.Row> rows, LongFunction<Instant> startOf) {
     var raised = new HashMap<String, Instant>();
     for (var row : rows) {
       if (isRaisedAgain(row)) {
@@ -228,12 +233,20 @@ final class StoredRounds {
     return raised;
   }
 
+  /**
+   * Whether the review that last set the open {@code row} raised its finding, on the head it left
+   * there as the last to raise it, and not only listed it: a review that finds no row for an open
+   * finding, or a closed one, writes an open one too.
+   */
   private boolean isRaisedAgain(FindingLedger.Row row) {
-    var setBy = row.status().round();
+    var status = row.status();
+    var setBy = status.round();
     var copy = copies.get(row.key());
     return copy != null
         && setBy != null
-        && FindingLedger.OPEN.equals(row.status().value())
+        && FindingLedger.OPEN.equals(status.value())
+        && status.raisedHead() != null
+        && status.raisedHead().equals(status.changedHead())
         && !ids.contains(setBy)
         && after(setBy) <= copy.position();
   }

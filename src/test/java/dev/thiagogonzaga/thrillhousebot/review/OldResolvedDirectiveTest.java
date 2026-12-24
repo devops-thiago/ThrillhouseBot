@@ -78,9 +78,12 @@ class OldResolvedDirectiveTest {
 
   /** A maintainer's directive on the pull request conversation. */
   private void say(String directive, ReviewResponse.Finding finding) {
-    pr.say(
-        "@thrillhousebot %s %s:%d — %s\nWe looked at it."
-            .formatted(directive, finding.file(), finding.line(), finding.title()));
+    pr.say(naming(directive, finding));
+  }
+
+  private static String naming(String directive, ReviewResponse.Finding finding) {
+    return "@thrillhousebot %s %s:%d — %s"
+        .formatted(directive, finding.file(), finding.line(), finding.title());
   }
 
   /** The finding is cleared and closed, its file changes, and it is raised again. */
@@ -306,6 +309,137 @@ class OldResolvedDirectiveTest {
     pr.say("/resolve");
 
     assertCounts(raises(), RACE);
+  }
+
+  /**
+   * Written while the review that raises the finding again was running, so about the copy that was
+   * on the pull request: it closes that one and not the new one, though it is later than the
+   * review's start. Whether the running review read it in time makes no difference.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aCommentWrittenWhileAReviewRanDoesNotCoverWhatItRaised(String confidence, boolean read) {
+    var finding = race(confidence);
+    if (read) {
+      raises(finding);
+      pr.push(FILE);
+      pr.sayAsTheNextStarts(naming("resolved", finding));
+      assertCounts(raises(finding), finding);
+    } else {
+      // A finding still open is not raised again, so an earlier review has to have closed it.
+      clearedAndRaisedAgain(finding);
+      pr.sayWhileItRan(naming("resolved", finding));
+    }
+
+    assertCounts(raises(), finding);
+    assertCounts(raises(), finding);
+    say("resolved", finding);
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+  }
+
+  /** The finding is on the pull request, though the review that raised it has not ended. */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aCommentWrittenAsSoonAsTheFindingAppearsClosesIt(String confidence) {
+    var finding = race(confidence);
+    raises(finding);
+    pr.sayAtOnce(naming("resolved", finding));
+
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+  }
+
+  /** With the threads deleted or not read, the review says when the finding appeared. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aFindingWhoseThreadIsNotFoundIsReadAgainstItsReview(boolean whileItRan) {
+    raises(RACE);
+    if (whileItRan) {
+      pr.sayWhileItRan(naming("resolved", RACE));
+    } else {
+      pr.sayAtOnce(naming("resolved", RACE));
+    }
+    pr.forgetThreads();
+
+    var round = raises();
+
+    assertEquals(whileItRan, round.reviewState() != ReviewState.APPROVE);
+  }
+
+  /** Nothing tells when it appeared until the reviews can be read: a comment then closes it. */
+  @Test
+  void aCommentClosesAnItemOnceTheReviewsCanBeRead() {
+    raises(ITEM);
+    say("resolved", ITEM);
+    pr.readsReviews = false;
+    assertCounts(raises(), ITEM);
+    pr.readsReviews = true;
+
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+  }
+
+  /**
+   * The review that raised it again is stored, and its response cannot be read. Only the row tells
+   * of that copy, as when nothing was stored.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aFindingRaisedAgainByAReviewThatCannotBeReadStaysOpen(String confidence, boolean cleared) {
+    var finding = race(confidence);
+    pr.checksRounds = false;
+    raises(finding);
+    say("resolved", finding);
+    pr.push(FILE);
+    pr.storesUnreadable = true;
+    assertCounts(raises(finding), finding);
+    pr.storesUnreadable = false;
+
+    if (cleared) {
+      say("resolved", finding);
+      raises();
+      assertEquals(ReviewState.APPROVE, raises().reviewState(), "the unreadable round held one");
+    } else {
+      assertCounts(raises(), finding);
+      assertCounts(raises(), finding);
+    }
+  }
+
+  /**
+   * A review that lost its rows and its response leaves the thread it opened, which is later than
+   * the comment. An item it raised again leaves nothing, and the older copy is closed.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aFindingRaisedAgainByAReviewNothingStoredTellsOfIsKnownByItsThread(String confidence) {
+    var finding = race(confidence);
+    pr.checksRounds = false;
+    raises(finding);
+    say("resolved", finding);
+    pr.push(FILE);
+    pr.losesResponses = true;
+    pr.states.losesWrites = true;
+    raises(finding);
+    pr.losesResponses = false;
+    pr.states.losesWrites = false;
+
+    assertEquals("low".equals(confidence), raises().reviewState() == ReviewState.APPROVE);
+  }
+
+  /**
+   * The rows of the review that raised it were lost, so the next one wrote its row, and was not
+   * stored. That one only listed the finding: the comment came before it, and after the finding.
+   */
+  @Test
+  void aReviewThatWasNotStoredAndOnlyListedTheFindingDoesNotMakeTheCommentOlder() {
+    pr.checksRounds = false;
+    pr.states.losesWrites = true;
+    raises(ITEM);
+    pr.states.losesWrites = false;
+    pr.losesResponses = true;
+    raises();
+    pr.losesResponses = false;
+    pr.sayWhileItRan(naming("resolved", ITEM));
+
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
   }
 
   /** Nothing of the finding changes for a review that runs long after the comment. */

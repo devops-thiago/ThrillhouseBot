@@ -35,7 +35,7 @@ class ConversationCommentsTest {
 
   private static final IssueComment BETWEEN = comment(1, "2026-01-02T00:00:00Z");
   private static final IssueComment AT_THE_START = comment(2, "2026-01-02T12:00:00Z");
-  private static final IssueComment WHILE_IT_RAN = comment(3, "2026-01-02T12:00:01Z");
+  private static final IssueComment AFTER_THE_START = comment(3, "2026-01-02T12:00:01Z");
 
   private static IssueComment comment(long id, String createdAt) {
     return IssueComments.of(
@@ -51,13 +51,14 @@ class ConversationCommentsTest {
 
   private static ConversationComments conversation(
       List<IssueComment> comments, List<Instant> starts) {
-    return new ConversationComments(comments, starts, Map.of());
+    return Conversations.of(comments, starts);
   }
 
+  /** Nothing the round posted can be found, so its start is all there is to go by. */
   @Test
-  void aRoundIsAnsweredByWhatWasWrittenAfterItStarted() {
+  void aRoundThatLeftNothingIsAnsweredByWhatWasWrittenAfterItStarted() {
     var conversation =
-        conversation(List.of(BETWEEN, AT_THE_START, WHILE_IT_RAN), List.of(NEWEST, OLDER));
+        conversation(List.of(BETWEEN, AT_THE_START, AFTER_THE_START), List.of(NEWEST, OLDER));
 
     assertEquals(List.of(3L), ids(conversation.since(0, RACE)));
     assertEquals(List.of(1L, 2L, 3L), ids(conversation.since(1, RACE)));
@@ -65,7 +66,7 @@ class ConversationCommentsTest {
 
   @Test
   void aRoundWhoseStartIsNotKnownIsAnsweredByNoComment() {
-    var conversation = conversation(List.of(WHILE_IT_RAN), Arrays.asList(null, OLDER));
+    var conversation = conversation(List.of(AFTER_THE_START), Arrays.asList(null, OLDER));
 
     assertEquals(List.of(), conversation.since(0, RACE));
     assertEquals(List.of(3L), ids(conversation.since(1, RACE)));
@@ -78,9 +79,10 @@ class ConversationCommentsTest {
     var other = RACE.toBuilder().title("Another race").build();
     var conversation =
         new ConversationComments(
-            List.of(BETWEEN, WHILE_IT_RAN),
-            List.of(OLDER),
-            Map.of(FollowUpRounds.key(RACE), NEWEST));
+            List.of(BETWEEN, AFTER_THE_START),
+            List.of(new ConversationComments.Round(null, OLDER)),
+            Map.of(FollowUpRounds.key(RACE), NEWEST),
+            PostedOutput.none());
 
     assertEquals(List.of(3L), ids(conversation.since(0, RACE)));
     assertEquals(List.of(1L, 3L), ids(conversation.since(0, other)));
@@ -89,10 +91,10 @@ class ConversationCommentsTest {
   /** A review's own list holds none of these, but the analyzer is called with others. */
   @Test
   void anAbsentCommentOrListIsNobodySayingAnything() {
-    var conversation = conversation(Arrays.asList(null, WHILE_IT_RAN), List.of(OLDER));
+    var conversation = conversation(Arrays.asList(null, AFTER_THE_START), List.of(OLDER));
 
-    assertEquals(List.of(WHILE_IT_RAN), conversation.all());
-    assertEquals(List.of(WHILE_IT_RAN), conversation.since(0, RACE));
+    assertEquals(List.of(AFTER_THE_START), conversation.all());
+    assertEquals(List.of(AFTER_THE_START), conversation.since(0, RACE));
     assertEquals(List.of(), conversation(null, List.of(OLDER)).all());
   }
 

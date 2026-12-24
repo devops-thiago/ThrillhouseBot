@@ -431,8 +431,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   a reply that is no clear stands on the thread; otherwise it has the limits of a clear. A
   `resolved` directive holds while the files of the cleared copy, of the finding repeated and of
   the repeat, and the changed files the cleared copy's text names, are unchanged since the round
-  that raised the cleared copy (`isAsCleared`), and covers no copy raised after it (see the next
-  rule). A finding's own answer covers it at any grade; another copy's does not cover a finding
+  that raised the cleared copy (`isAsCleared`), and covers no copy that appeared after it (see the
+  next rule). A finding's own answer covers it at any grade; another copy's does not cover a finding
   rated for a thread and more severe than that copy.
   `/resolve` closes no finding, so its threads' findings are still counted. `SecurityScan.merge`
   asks the same of the older rounds' scan findings. Any new way for the verdict to close or leave
@@ -451,9 +451,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   same defect was closed without an answer. A finding raised again in the round that closes it
   gets a second thread. One cleared after its file changed comes back in every round that raises
   it.
-- **A `resolved` directive on the conversation covers only what was raised before it** (#1430,
-  #1897): the copies of a finding whose round started before the comment was written. The guard on
-  new findings kept to that while the verdict did not, so an old comment closed a finding raised
+- **A `resolved` directive on the conversation covers only what was on the pull request when it was
+  written** (#1430, #1897): the copies of a finding that had appeared by then. The guard on new
+  findings compared times while the verdict did not, so an old comment closed a finding raised
   again after its file changed, and the round approved over it. `ConversationComments.since` is the
   one place that compares the times. Everything that reads such a directive for a stored finding
   takes its comments from there, by the round that raised that copy, not by a later one that listed
@@ -461,9 +461,15 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`entryFacts`), `withoutConversationCleared`, `withoutPreviouslyLitigated` and the stand-in rule
   (`answeredByAMaintainer`). A `declined` directive is read from every comment: it says that the
   finding is wrong, not that the code was fixed, so it covers a copy raised later too.
+  - **When a copy appeared is a time of GitHub's** (`PostedOutput.appeared`): when its newest thread
+    was opened, if after the round started, else the first thing the round posted on its head: a
+    thread, its review, or the comment that stands in for a review GitHub refused. Not the round's
+    start: a round runs for minutes, and a maintainer who writes meanwhile means the copy already
+    there. One comment then closed the old copy in that round and the new one in the next. The start
+    is used only when nothing the round posted is found. When the reviews could not be read and no
+    thread tells, no comment counts in that round, and a later one that reads them counts it.
   - The time of a comment is when it was first written (`created_at`): a directive edited into an
-    old comment covers no more than that comment did. A comment written while a round ran covers
-    what that round raised, since its start is what is compared.
+    old comment covers no more than that comment did.
   - No comment covers a round whose start is not known, and a comment with no readable time covers
     no round: a finding left open can be cleared again. Every release stored the start of a review,
     so no stored round lacks one. A finding only its row holds (#1437) gets the start of the review
@@ -472,7 +478,11 @@ also posts a finding through the publisher and finds its thread from the stored 
     that was not stored: it names that round, and nothing says when the finding was raised.
   - A review that was not stored may have raised again a finding the stored rounds still hold. The
     row names that review, and its start is the one compared (`StoredRounds.raisedAgain`,
-    `ReviewContext.raisedAgain`), or the old comment would close the copy the pull request shows.
+    `ReviewContext.raisedAgain`), or the old comment would close the copy the pull request shows. A
+    stored round whose response cannot be read counts as not stored in `StoredRounds`.
+  - Known limit: a review that lost both its rows and its response leaves only its thread to tell
+    that it raised a finding again. A "Things to double-check" item has none, so an old comment can
+    still close the older copy of one.
   - Nothing says when a finding was raised that a stored round closed for one that is not stored
     (`closedForUnstored`). `withoutConversationCleared` counts a comment for it only when that round
     recorded that a comment closed it: a round stores the closes of older findings among its

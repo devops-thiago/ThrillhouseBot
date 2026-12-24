@@ -75,6 +75,7 @@ final class FollowUpRounds {
   private final List<ReviewResponse> stored = new ArrayList<>();
   private final List<GitHubReviewClient.PullRequestComment> comments = new ArrayList<>();
   private final List<GitHubCommentClient.IssueComment> conversation = new ArrayList<>();
+  private final List<GitHubReviewClient.ReviewResponse> reviews = new ArrayList<>();
   private final List<ReviewResult> results = new ArrayList<>();
   private long nextId = 1000;
 
@@ -106,6 +107,15 @@ final class FollowUpRounds {
 
   /** Whether the rounds end without their response stored, as when the process stops there. */
   boolean losesResponses;
+
+  /**
+   * Whether a round is stored with a response no later one can read, where it would be stored
+   * otherwise.
+   */
+  boolean storesUnreadable;
+
+  /** Whether the rounds can list the reviews on the pull request when they load. */
+  boolean readsReviews = true;
 
   /** The head of each stored round. */
   private final List<String> heads = new ArrayList<>();
@@ -235,7 +245,7 @@ final class FollowUpRounds {
     starts.add(nextRoundStart());
     started.put(ids.getLast(), starts.getLast());
     contentAt.put(heads.getLast(), Map.copyOf(content));
-    post(round.findings());
+    post(round.findings(), heads.getLast());
   }
 
   /** Discussion replies on the bot's threads until the pull request carries {@code total}. */
@@ -317,6 +327,9 @@ final class FollowUpRounds {
         .roundId((long) results.size() + FIRST_ID)
         .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
         .priorRoundStarts(unrecorded.before(roundStarts(), UnrecordedFindings.Round::start))
+        .priorRoundHeads(priorHeads)
+        .priorReviews(readsReviews ? List.copyOf(reviews) : List.of())
+        .priorReviewsRead(readsReviews)
         .raisedAgain(known.raisedAgain(rows, started::get))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
@@ -366,7 +379,12 @@ final class FollowUpRounds {
             screened, ctx.priorAiResponseJsons(), ctx.inlineComments(), BOT, writers, lineResolver);
     var uncleared =
         FollowUpAnalyzer.withoutConversationCleared(
-            unanswered, ctx.priorAiResponses(), ctx.conversation(), lineResolver, BOT, writers);
+            unanswered,
+            ctx.priorAiResponses(),
+            ConversationComments.of(ctx, BOT),
+            lineResolver,
+            BOT,
+            writers);
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
         uncleared,
         ctx,
@@ -420,9 +438,12 @@ final class FollowUpRounds {
     lastPrevious = ctx.previousFindingsList();
     beforeWrites.accept(result);
     recordRows(ctx, result, reviewed, at);
-    post(guarded.findings());
+    post(guarded.findings(), reviewed);
     if (!losesResponses) {
-      stored.add(result.recordedResponse(guarded));
+      stored.add(
+          storesUnreadable
+              ? analyzer.parsePreviousResponses(List.of(SummaryCall.RESULT_NOT_STORED)).getFirst()
+              : result.recordedResponse(guarded));
       heads.add(reviewed);
       ids.add((long) results.size() + FIRST_ID);
       starts.add(start);
@@ -485,7 +506,18 @@ final class FollowUpRounds {
             prText));
   }
 
-  private void post(List<ReviewResponse.Finding> kept) {
+  /** Posts a thread for each finding rated for one, and the review of a round that has any. */
+  private void post(List<ReviewResponse.Finding> kept, String reviewed) {
+    if (!kept.isEmpty()) {
+      reviews.add(
+          GitHubReviewClient.ReviewResponse.builder(nextId++)
+              .body("Findings below.")
+              .state("COMMENTED")
+              .commitId(reviewed)
+              .user(BOT_USER)
+              .submittedAt(beforeNextRound(2))
+              .build());
+    }
     for (var i = 0; i < kept.size(); i++) {
       var finding = kept.get(i);
       if (Finding.fromAiResponse(finding).postsInline() && gitHubAccepts.test(finding)) {
@@ -501,6 +533,7 @@ final class FollowUpRounds {
                         + SuggestionFormatter.findingMarker(
                             i + 1, finding.file(), finding.line(), finding.title()))
                 .user(BOT_USER)
+                .originalCommitId(reviewed)
                 .createdAt(beforeNextRound(2))
                 .build());
       }
@@ -569,8 +602,32 @@ final class FollowUpRounds {
 
   /** A maintainer's comment on the pull request conversation. */
   void say(String body) {
-    // Written after the newest stored round started, as a comment on its review is.
-    conversation.add(IssueComments.of(nextId++, body, MAINTAINER, "OWNER", beforeNextRound(1)));
+    // Written after the newest round posted its review, as a comment on it is.
+    sayAt(beforeNextRound(1), body);
+  }
+
+  /** As {@link #say}, while the newest round ran: it had not posted anything yet. */
+  void sayWhileItRan(String body) {
+    sayAt(beforeNextRound(23), body);
+  }
+
+  /** As {@link #say}, just after the next round starts, which reads the comment. */
+  void sayAsTheNextStarts(String body) {
+    sayAt(FIRST_ROUND.plus(days, ChronoUnit.DAYS).plusSeconds(5).toString(), body);
+  }
+
+  /** As {@link #say}, seconds after what the newest round raised appeared. */
+  void sayAtOnce(String body) {
+    sayAt(Instant.parse(beforeNextRound(2)).plusSeconds(3).toString(), body);
+  }
+
+  private void sayAt(String time, String body) {
+    conversation.add(IssueComments.of(nextId++, body, MAINTAINER, "OWNER", time));
+  }
+
+  /** The bot's threads deleted from the pull request, or left out of a read that was cut off. */
+  void forgetThreads() {
+    comments.clear();
   }
 
   /** The conversation as a round sees it once its comments were deleted. */

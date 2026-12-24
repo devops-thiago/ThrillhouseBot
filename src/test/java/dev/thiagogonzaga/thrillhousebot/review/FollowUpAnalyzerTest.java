@@ -1653,7 +1653,7 @@ class FollowUpAnalyzerTest {
         FollowUpAnalyzer.withoutConversationCleared(
             raised,
             List.of(closing),
-            new ConversationComments(
+            Conversations.of(
                 List.of(
                     IssueComments.of(
                         1,
@@ -1661,8 +1661,7 @@ class FollowUpAnalyzerTest {
                         maintainer,
                         "OWNER",
                         "2026-01-01T00:00:00Z")),
-                List.of(Instant.EPOCH),
-                Map.of()),
+                List.of(Instant.EPOCH)),
             new DiffLineResolver(Map.of()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             KnownWriters.ALL));
@@ -5931,7 +5930,7 @@ class FollowUpAnalyzerTest {
             FollowUpAnalyzer.withoutConversationCleared(
                 roundOf(shown),
                 List.of(roundOf(hidden, shown)),
-                new ConversationComments(cleared, starts, Map.of()),
+                Conversations.of(cleared, starts),
                 unchanged,
                 BOT_ID,
                 KnownWriters.ALL)));
@@ -5941,7 +5940,7 @@ class FollowUpAnalyzerTest {
             FollowUpAnalyzer.withoutConversationCleared(
                 roundOf(shown),
                 List.of(roundOf(shown)),
-                new ConversationComments(cleared, starts, Map.of()),
+                Conversations.of(cleared, starts),
                 unchanged,
                 BOT_ID,
                 KnownWriters.ALL)));
@@ -6063,7 +6062,7 @@ class FollowUpAnalyzerTest {
             current,
             twiceLitigatedRounds(),
             List.of(),
-            new ConversationComments(conversation.all(), raisedSince, Map.of()),
+            Conversations.of(conversation.all(), raisedSince),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -9132,7 +9131,7 @@ class FollowUpAnalyzerTest {
         FollowUpAnalyzer.withoutConversationCleared(
             ReviewResponse.builder().findings(findings).build(),
             List.of(ReviewResponse.builder().findings(findings).build()),
-            new ConversationComments(
+            Conversations.of(
                 List.of(
                     IssueComments.of(
                         905L,
@@ -9140,8 +9139,7 @@ class FollowUpAnalyzerTest {
                         new GitHubReviewClient.ReviewResponse.User("maintainer"),
                         "MEMBER",
                         "2026-01-02T00:00:00Z")),
-                List.of(java.time.Instant.parse("2026-01-01T00:00:00Z")),
-                Map.of()),
+                List.of(java.time.Instant.parse("2026-01-01T00:00:00Z"))),
             unchanged,
             BOT_ID,
             KnownWriters.ALL);
