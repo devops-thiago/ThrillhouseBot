@@ -611,11 +611,12 @@ public class FindingPipeline {
         FollowUpAnalyzer.withoutOpenThreadDuplicates(
             securityScan.merge(
                 securityScan.withoutStandInSecrets(cited, lineResolver), ctx, botIdentity),
-            ctx.priorAiResponses(),
-            ctx.inlineComments(),
+            ctx,
             lineResolver,
             VerdictBuilder.renameTargets(ctx.files()),
-            botIdentity));
+            botIdentity,
+            (finding, round) ->
+                securityScan.reportsCarriedStandInSecret(finding, round, lineResolver)));
   }
 
   /**

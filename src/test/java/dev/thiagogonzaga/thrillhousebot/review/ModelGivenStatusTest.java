@@ -144,6 +144,20 @@ class ModelGivenStatusTest {
     }
   }
 
+  /** The note of a declined finding is written only by the bot itself; the rest is kept. */
+  @Test
+  void aStatusGivenUnderTheNoteOfADeclineLosesThatNoteAlone() {
+    var note = FollowUpAnalyzer.conversationDeclinedNote(FollowUpRounds.BOT);
+    var other = new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there", null);
+
+    assertEquals(
+        List.of(other, new ReviewResponse.PreviousFindingStatus(2, "justified", null, "aaaaaaaa")),
+        FollowUpAnalyzer.asTheModelMayGive(
+            List.of(
+                other, new ReviewResponse.PreviousFindingStatus(2, "justified", note, "aaaaaaaa")),
+            FollowUpRounds.BOT));
+  }
+
   /** The model's note is kept with the status read as unresolved, and the echoed key with it. */
   @Test
   void onlyTheThreeStatusesAreReadAsGiven() {
@@ -155,9 +169,9 @@ class ModelGivenStatusTest {
     var mixed = new ArrayList<>(given);
     mixed.add(new ReviewResponse.PreviousFindingStatus(4, "superseded", "moved", "bbbbbbbb"));
 
-    assertSame(given, FollowUpAnalyzer.asTheModelMayGive(given));
-    assertNull(FollowUpAnalyzer.asTheModelMayGive(null));
-    var read = FollowUpAnalyzer.asTheModelMayGive(mixed);
+    assertSame(given, FollowUpAnalyzer.asTheModelMayGive(given, FollowUpRounds.BOT));
+    assertNull(FollowUpAnalyzer.asTheModelMayGive(null, FollowUpRounds.BOT));
+    var read = FollowUpAnalyzer.asTheModelMayGive(mixed, FollowUpRounds.BOT);
     assertEquals(given, read.subList(0, 3));
     assertEquals(
         new ReviewResponse.PreviousFindingStatus(4, "unresolved", "moved", "bbbbbbbb"),
@@ -274,15 +288,15 @@ class ModelGivenStatusTest {
 
       assertEquals(
           List.of(resolved, held),
-          FollowUpAnalyzer.asTheModelMayGive(List.of(resolved, again, held)),
+          FollowUpAnalyzer.asTheModelMayGive(List.of(resolved, again, held), FollowUpRounds.BOT),
           String.valueOf(word));
       assertEquals(
           List.of(resolved, held),
-          FollowUpAnalyzer.asTheModelMayGive(List.of(again, resolved, held)),
+          FollowUpAnalyzer.asTheModelMayGive(List.of(again, resolved, held), FollowUpRounds.BOT),
           String.valueOf(word));
       assertEquals(
           List.of(new ReviewResponse.PreviousFindingStatus(3, "unresolved", "first", null)),
-          FollowUpAnalyzer.asTheModelMayGive(List.of(other, otherAgain)),
+          FollowUpAnalyzer.asTheModelMayGive(List.of(other, otherAgain), FollowUpRounds.BOT),
           String.valueOf(word));
     }
   }

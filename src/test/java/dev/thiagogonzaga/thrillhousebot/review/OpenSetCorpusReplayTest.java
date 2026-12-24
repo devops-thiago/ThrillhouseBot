@@ -265,7 +265,7 @@ class OpenSetCorpusReplayTest {
     var raw = ReviewResponse.builder().findings(raised).previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             screened,
             priorRounds,
             ctx.inlineComments(),
@@ -624,7 +624,7 @@ class OpenSetCorpusReplayTest {
     var ctx = context(priorRounds, List.of(raised), threadsBefore(pullRequest, round));
 
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             ReviewResponse.builder().findings(List.of(raised)).build(),
             priorRounds,
             ctx.inlineComments(),
@@ -1068,7 +1068,7 @@ class OpenSetCorpusReplayTest {
             .build();
     var priorRounds = List.of(ReviewResponse.builder().findings(List.of(prior)).build());
     var ctx = context(priorRounds, List.of(raised), List.of(root));
-    return FollowUpAnalyzer.withoutOpenThreadDuplicates(
+    return OpenThreadGuard.withoutOpenThreadDuplicates(
         ReviewResponse.builder().findings(List.of(raised)).build(),
         priorRounds,
         List.of(root),
@@ -1121,7 +1121,7 @@ class OpenSetCorpusReplayTest {
     var ctx = context(priorRounds, List.of(separator), List.of());
 
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             ReviewResponse.builder().findings(List.of(separator)).build(),
             priorRounds,
             List.of(),
@@ -1201,7 +1201,7 @@ class OpenSetCorpusReplayTest {
       var priorRounds = new ArrayList<>(kept).reversed();
       var ctx = context(priorRounds, raised, threadsOf(pullRequest, kept));
       var guarded =
-          FollowUpAnalyzer.withoutOpenThreadDuplicates(
+          OpenThreadGuard.withoutOpenThreadDuplicates(
               ReviewResponse.builder().findings(raised).build(),
               priorRounds,
               ctx.inlineComments(),
@@ -1361,7 +1361,7 @@ class OpenSetCorpusReplayTest {
       var ctx = context(priorRounds, List.of(raised), List.of(root, reply));
 
       var guarded =
-          FollowUpAnalyzer.withoutOpenThreadDuplicates(
+          OpenThreadGuard.withoutOpenThreadDuplicates(
               response, priorRounds, List.of(root), ctx.lineResolver(), Map.of(), BOT);
       var afterReply =
           new FollowUpAnalyzer(MAPPER)

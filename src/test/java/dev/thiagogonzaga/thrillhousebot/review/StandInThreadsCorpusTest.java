@@ -314,7 +314,7 @@ class StandInThreadsCorpusTest {
       var priorRounds = new ArrayList<>(kept).reversed();
       var ctx = context(priorRounds, raised, threadsOf(pullRequest, kept), Map.of());
       var guarded =
-          FollowUpAnalyzer.withoutOpenThreadDuplicates(
+          OpenThreadGuard.withoutOpenThreadDuplicates(
               ReviewResponse.builder().findings(raised).build(),
               priorRounds,
               ctx.inlineComments(),
