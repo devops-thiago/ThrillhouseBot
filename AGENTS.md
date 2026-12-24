@@ -1402,7 +1402,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   text always tells that apart: any citing sentence, of the thread or of the item, that says what is
   wrong at the other place and names the citing finding's own subject passes. The item is then
   replaced wrongly and no longer counted, so once the thread closes the review can approve with the
-  item's defect unfixed. Both checks on the sentence are needed: "The credit note handler has the
+  item's defect unfixed. For the same reason an answer to the thread does not answer the item:
+  `isAccountedFor` asks `sameDefect`, so the item is listed again when it is raised after its
+  thread was declined (`DuplicateOfClosedFindingTest`). Both checks on the sentence are needed: "The credit note handler has the
   same gap (handlers.py:40-46)" fails the second, "The primary (rds.tf:30-38) does not set
   storage_encrypted either, so its disk is in clear text too" the first. Do not
   add a rule that one line of code quoted in both descriptions pairs two findings either: most
