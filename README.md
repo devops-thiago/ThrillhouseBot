@@ -138,11 +138,15 @@ write access the bot answers it once per pull request per hour and ignores the
 repeats.
 
 **Directives.** `@thrillhousebot resolved` and `@thrillhousebot declined` are
-not slash commands. They have no `/` form and are applied by the next review,
-not straight away. The bot replies at once to say what that review will
-evaluate, and when the comment names no `path:line` it says that nothing will
-be cleared. A trailing question mark (`@thrillhousebot resolved?`) makes it a
-question, which changes nothing. `resolved` is not `/resolve`: `/resolve`
+not slash commands and have no `/` form. Posted on the PR conversation, they are
+applied by the next review, not straight away. The bot replies at once to say
+what that review will evaluate, and when the comment names no `path:line` it
+says that nothing will be cleared. Replied on a finding's own thread, `resolved`
+resolves the thread at once and needs no `path:line`, and `declined` is weighed
+by the next review as the maintainer's answer (see **Clearing a finding with no
+thread** and **Declining a finding with no thread** under Configuration). A
+trailing question mark (`@thrillhousebot resolved?`) makes it a question, which
+changes nothing. `resolved` is not `/resolve`: `/resolve`
 resolves review threads and closes no finding, so the next review still counts
 and checks each one.
 
@@ -1461,6 +1465,15 @@ The same comment also declines a finding that has a thread, when the review
 keeps that finding open after a reply there. The review body's note on such a
 finding names this comment among the ways to settle it (see
 [Re-checking declines](#re-checking-declines)).
+
+`@thrillhousebot declined` replied on a finding's own thread does not settle the
+finding by itself. While the finding is open, the next review weighs the reply
+as the maintainer's answer, and the summary still counts a finding it keeps
+open. The bot answers with a fixed acknowledgement that says so and shows the
+form to post on the PR conversation, never with a generated answer. When the
+finding was raised again on a newer thread, the answer says to reply there,
+since the finding's status follows the replies on that thread. On a thread that
+is not one of the review's findings, it says there is nothing to decline.
 
 The word is `declined`, not `decline`. All the rules for `resolved` apply
 unchanged: plain-text directive, both locator and title, write access, quoted

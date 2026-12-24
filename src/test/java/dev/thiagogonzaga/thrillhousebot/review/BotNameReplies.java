@@ -342,6 +342,7 @@ final class BotNameReplies {
         "\n\n",
         MaintainerReplyService.threadClearedAck(identity),
         MaintainerReplyService.threadClearOtherFindingAck(identity),
+        MaintainerReplyService.threadDeclineAck(identity),
         MaintainerReplyService.clearDirectiveNoLocatorAck(identity),
         MaintainerReplyService.clearDirectiveUnauthorizedAck(identity),
         MaintainerReplyService.declineDirectiveNoLocatorAck(identity),
