@@ -303,7 +303,7 @@ class Pr1315ReplayTest {
             .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(raw, ctx, lineResolver, BOT);
     var guarded =
-        FollowUpAnalyzer.withoutOpenThreadDuplicates(
+        OpenThreadGuard.withoutOpenThreadDuplicates(
             screened,
             priorRounds,
             ctx.inlineComments(),

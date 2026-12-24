@@ -57,6 +57,10 @@ final class FollowUpRounds {
   static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
 
   private static final ObjectMapper MAPPER = TestMappers.strict();
+
+  /** The stand-in rule runs with the scan off, in the guard as in the verdict. */
+  private static final SecurityScan SCAN = SecurityScan.disabled();
+
   private static final GitHubReviewClient.ReviewResponse.User BOT_USER =
       new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]");
   private static final GitHubReviewClient.ReviewResponse.User MAINTAINER =
@@ -361,11 +365,11 @@ final class FollowUpRounds {
             writers);
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
         uncleared,
-        ctx.priorAiResponses(),
-        ctx.inlineComments(),
+        ctx,
         lineResolver,
         VerdictBuilder.renameTargets(ctx.files()),
-        BOT);
+        BOT,
+        (finding, round) -> SCAN.reportsCarriedStandInSecret(finding, round, lineResolver));
   }
 
   /** When each stored round started, newest first. */
@@ -567,6 +571,11 @@ final class FollowUpRounds {
   /** The conversation as a round sees it once its comments were deleted. */
   void forgetConversation() {
     conversation.clear();
+  }
+
+  /** The review threads as a round sees them once every reply on them was deleted. */
+  void forgetReplies() {
+    comments.removeIf(comment -> comment.inReplyToId() != null);
   }
 
   /** How many threads the bot has opened on {@code file}. */
