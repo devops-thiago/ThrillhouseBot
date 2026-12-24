@@ -495,6 +495,8 @@ public class SecurityScan {
    * @param detections the scan's findings, in file then line order
    * @param redactions the matched secret values to scrub out of every other text, longest first
    * @param scannedFiles the files the scan read, so a finding it no longer sees there can be closed
+   * @param unreadFiles the files the review covers that the scan did not read: listed without a
+   *     patch, or skipped. Nothing is known of what one holds
    * @param waivers the lines an allow marker kept out of the findings, each once however many rules
    *     matched it
    */
@@ -502,17 +504,20 @@ public class SecurityScan {
       List<Detection> detections,
       List<Redaction> redactions,
       List<String> scannedFiles,
+      List<String> unreadFiles,
       List<Waiver> waivers) {
     Result {
       detections = List.copyOf(detections);
       redactions = List.copyOf(redactions);
       scannedFiles = List.copyOf(scannedFiles);
+      // GitHub's listing is not checked for a name, and no finding is on a file without one.
+      unreadFiles = unreadFiles.stream().filter(Objects::nonNull).toList();
       waivers = waivers.stream().distinct().toList();
     }
 
-    /** A pass in which no allow marker kept a match out. */
+    /** A pass that read every file and in which no allow marker kept a match out. */
     Result(List<Detection> detections, List<Redaction> redactions, List<String> scannedFiles) {
-      this(detections, redactions, scannedFiles, List.of());
+      this(detections, redactions, scannedFiles, List.of(), List.of());
     }
   }
 
@@ -683,7 +688,7 @@ public class SecurityScan {
         raised.add(detection.finding());
       }
     }
-    var cleared = clearedPriorIds(scanPriors, tracked.keySet(), result.scannedFiles());
+    var cleared = clearedPriorIds(scanPriors, tracked.keySet(), result);
 
     var kept = new ArrayList<ReviewResponse.Finding>();
     int duplicates = 0;
@@ -908,9 +913,11 @@ public class SecurityScan {
     var detections = new ArrayList<Detection>();
     var redactions = new ArrayList<Redaction>();
     var scanned = new ArrayList<String>();
+    var unread = new ArrayList<String>();
     var waivers = new ArrayList<Waiver>();
     for (var file : files) {
       if (file.patch() == null || file.patch().isBlank() || skippedFiles.matches(file.filename())) {
+        unread.add(file.filename());
         continue;
       }
       scanned.add(file.filename());
@@ -923,7 +930,7 @@ public class SecurityScan {
       }
     }
     redactions.sort(Comparator.comparingInt((Redaction r) -> r.literal().length()).reversed());
-    return new Result(detections, redactions, scanned, waivers);
+    return new Result(detections, redactions, scanned, unread, waivers);
   }
 
   private void scanSecrets(
@@ -1451,18 +1458,19 @@ public class SecurityScan {
 
   /**
    * The open scan priors this scan provably no longer sees: raised by a rule whose half is on, in a
-   * file the scan read, and not repeated by any detection.
+   * file the scan read, and not repeated by any detection. A prior on a file the scan did not read
+   * is not one, though it read another whose path ends the same.
    */
   private Set<Integer> clearedPriorIds(
-      Map<Integer, ReviewResponse.Finding> scanPriors,
-      Set<Integer> trackedIds,
-      List<String> scannedFiles) {
+      Map<Integer, ReviewResponse.Finding> scanPriors, Set<Integer> trackedIds, Result result) {
     var cleared = new HashSet<Integer>();
-    var scanned = PathIndex.of(scannedFiles, file -> file, file -> "");
+    var scanned = PathIndex.of(result.scannedFiles(), file -> file, file -> "");
+    var unread = new HashSet<>(result.unreadFiles());
     for (var entry : scanPriors.entrySet()) {
       var prior = entry.getValue();
       if (halfEnabled(SecurityRule.fromTitle(prior.title()))
           && !trackedIds.contains(entry.getKey())
+          && !unread.contains(prior.file())
           && !scanned.candidates(prior.file(), "").isEmpty()) {
         cleared.add(entry.getKey());
       }

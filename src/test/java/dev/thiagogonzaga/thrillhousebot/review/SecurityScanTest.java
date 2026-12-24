@@ -315,6 +315,7 @@ class SecurityScanTest {
             List.of(),
             List.of(),
             List.of("pod.yaml"),
+            List.of(),
             List.of(once, new SecurityScan.Waiver("pod.yaml", 4, marker), once));
 
     assertEquals(List.of(once), result.waivers());
@@ -2529,6 +2530,28 @@ class SecurityScanTest {
     assertFalse(text.contains(key), text);
     assertEquals(List.of("security"), scrubbed.suggestedLabels());
     assertEquals("a.env", scrubbed.fileSummaries().get(0).path());
+  }
+
+  @Test
+  void aPriorOnAFileTheScanDidNotReadIsNotClosedByAnotherFileOfThatPathSuffix() {
+    var s = scan(false, true);
+    var raised =
+        s.merge(
+                response(),
+                s.scan(List.of(added("deploy/pod.yaml", "  hostNetwork: true"))),
+                List.of(),
+                Set.of())
+            .findings();
+    var listedWithoutPatch = FileDiff.builder("deploy/pod.yaml").status("modified").build();
+
+    var merged =
+        s.merge(
+            response(),
+            s.scan(List.of(listedWithoutPatch, added("eu/deploy/pod.yaml", "  hostPID: false"))),
+            raised,
+            Set.of());
+
+    assertEquals(List.of(), merged.previousFindingsStatus());
   }
 
   @Test
