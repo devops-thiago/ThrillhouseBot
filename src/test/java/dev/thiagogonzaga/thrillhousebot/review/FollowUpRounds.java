@@ -177,6 +177,11 @@ final class FollowUpRounds {
    */
   final Map<String, String> patches = new HashMap<>();
 
+  /**
+   * The diff text the review read, which a decline's reason is checked against; none by default.
+   */
+  String diff = "";
+
   /** What the model answers in place of the statuses built for it. */
   UnaryOperator<List<ReviewResponse.PreviousFindingStatus>> answer = statuses -> statuses;
 
@@ -305,6 +310,7 @@ final class FollowUpRounds {
     return ReviewContextLoader.ReviewContext.builder(
             files,
             () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged))
+        .diff(diff)
         .priorAiResponseJsons(roundJsons)
         .priorAiResponses(priorRounds)
         .firstVisibleReview(priorRounds.isEmpty())

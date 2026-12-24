@@ -170,6 +170,54 @@ class DuplicateOfClosedFindingTest {
     assertCounts(raises(), ITEM);
   }
 
+  /** The missing buckets table, as an item and as the thread five lines below it (#1630). */
+  private void anItemReplacedByTheThreadSomeLinesBelow() {
+    pr.patches.put(
+        DefectIdentityTest.STORE, "@@ -0,0 +22,6 @@\n" + "+  insert(bucket);\n".repeat(6));
+    raises(DefectIdentityTest.BUCKETS_ITEM);
+    assertCounts(raises(DefectIdentityTest.BUCKETS_THREAD), DefectIdentityTest.BUCKETS_THREAD);
+  }
+
+  /**
+   * The thread takes the item's place only because one cites the lines of the other, so the copy
+   * raised again is a repeat of the item and not of the thread. It goes by the thread all the same.
+   */
+  @Test
+  void anItemReplacedByAThreadSomeLinesAwayIsDroppedOnlyWhileTheThreadIsOpen() {
+    anItemReplacedByTheThreadSomeLinesBelow();
+
+    var whileOpen = raises(DefectIdentityTest.BUCKETS_ITEM);
+
+    assertEquals(List.of(), whileOpen.findings());
+    assertCounts(whileOpen, DefectIdentityTest.BUCKETS_THREAD);
+    pr.push(DefectIdentityTest.STORE);
+    modelResolves();
+    raises();
+    modelStopsResolving();
+    assertCounts(raises(DefectIdentityTest.BUCKETS_ITEM), DefectIdentityTest.BUCKETS_ITEM);
+    assertCounts(raises(), DefectIdentityTest.BUCKETS_ITEM);
+  }
+
+  /**
+   * The decline answers the thread. That the two cite each other's lines is enough to list one of
+   * them, not to take an answer to one for the other: the item is listed again until it is answered
+   * itself.
+   */
+  @Test
+  void aDeclineOfAThreadSomeLinesAwayDoesNotAnswerTheItemItReplaced() {
+    anItemReplacedByTheThreadSomeLinesBelow();
+    say("declined", DefectIdentityTest.BUCKETS_THREAD);
+    assertStaysOut(raises());
+
+    var again = raises(DefectIdentityTest.BUCKETS_ITEM);
+
+    assertEquals(
+        Set.of(key(DefectIdentityTest.BUCKETS_ITEM)),
+        OpenSetInvariants.openSet(again, BlockingStrictness.BALANCED).keySet());
+    say("declined", DefectIdentityTest.BUCKETS_ITEM);
+    assertStaysOut(raises());
+  }
+
   /** The thread replaced an item that had replaced this one: the last of them decides. */
   @Test
   void anItemReplacedThroughAnotherItemIsCountedOnceTheThreadIsFixed() {

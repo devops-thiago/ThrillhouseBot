@@ -463,7 +463,14 @@ again.
    posts it as a thread, at any severity, or rates it at the same or higher severity. The thread
    has to be on the pull request: a copy whose thread was refused or fell past the comment cap
    leaves the item listed. The round that raises the copy goes by what it is set to post (rated
-   for a thread, on a changed file, within the comment cap). The open-thread guard drops a new
+   for a thread, on a changed file, within the comment cap). A thread also replaces an item some
+   lines away in the same file, under a reworded title, when one of the two cites a range of up to
+   nine lines the other is on in a sentence that states the defect there and names its own subject,
+   and their titles and descriptions agree (findings in English only). Only this replacement uses
+   that rule, since a finding also cites lines to compare another place. A comparison can still pass:
+   any sentence of either finding that says what is wrong at the other place and names the citing
+   finding's subject. The item is then no longer counted, and the review can approve once the thread
+   closes. An item and a thread raised in one round both stay listed. The open-thread guard drops a new
    finding only when it is certainly a repeat of an open thread at no higher severity, and the
    test differs by grade. A HIGH or CRITICAL finding is a repeat only by identity: the same title
    (the same words in the same order, whatever the case and punctuation) within three lines in the
@@ -991,7 +998,7 @@ sequenceDiagram
     TB-->>GH: 200 OK
     Note over TB: Async, after a write-access check
     alt resolved or declined directive
-        TB->>GH: fixed acknowledgement, applied by the next review
+        TB->>GH: fixed acknowledgement (the next review reads the directive)
     else question
         TB->>AI: reply call (concise model)
         TB->>GH: reply in the thread or a PR comment

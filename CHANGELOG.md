@@ -437,6 +437,12 @@ Check these before you upgrade an existing installation:
   this way is listed again, and a gap one title puts another way may now be listed or posted twice:
   "README does not mention KEY" beside "KEY is not documented", or "KEY is missing from the docs"
   beside "KEY is undocumented".
+- **A "Things to double-check" item is replaced by a thread on the same defect a few lines away**
+  (#1630): the summary listed and counted both when the thread was more than three lines off and
+  worded differently. The thread now takes the item's place when one of the two describes the defect
+  at the other's lines. New findings, and findings carried over from a superseded run, are dropped
+  as repeats only by the rules they had. An item can still be replaced wrongly, by a thread on
+  another place when one of the two also describes the other's; it is then no longer counted.
 - **The log line for a round whose head GitHub does not compare as ahead reads for every status**
   (#1765): after a force-push that diverged from the reviewed head, the line read "the head is
   diverged it, not ahead", a sentence written for "behind" only. It now reads "GitHub compares the
@@ -447,6 +453,13 @@ Check these before you upgrade an existing installation:
   written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
+- **A `declined` reply on a finding's thread no longer gets a generated answer** (#1710): the bot
+  could reply "I'm marking this finding resolved" while the finding stayed open, because only
+  `@thrillhousebot resolved` had a fixed answer on a thread. `@thrillhousebot declined` now has one
+  too. It says that the reply does not settle the finding by itself and that the next review weighs
+  it, and shows the directive to post on the pull request's conversation. When the finding was
+  raised again on a newer thread, it says to reply there. How a review weighs the reply is
+  unchanged.
 
 ### Security
 

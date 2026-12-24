@@ -50,6 +50,8 @@ import java.util.function.BiFunction;
 import java.util.function.IntFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -3656,9 +3658,9 @@ class SummaryAcrossRoundsTest {
 
   /**
    * A finding rated for a thread that never got one, and the thread a later round posted for the
-   * same defect in other words (ThrillhouseBot-test#303, {@code zig/src/store.zig:27} beside the
-   * item on line 22). The thread is listed in every round, and so is the earlier copy: nothing
-   * merges two stored findings after the fact, so neither can leave with nothing resolved.
+   * same defect in other words. The thread is listed in every round, and so is the earlier copy:
+   * only a double-check item is replaced, and nothing merges two stored findings after the fact, so
+   * neither can leave with nothing resolved.
    */
   @ParameterizedTest
   @EnumSource(BlockingStrictness.class)
@@ -3938,5 +3940,101 @@ class SummaryAcrossRoundsTest {
 
     assertTrue(lists(result, DOUBLE_CHECK));
     assertEquals(1, FollowUpDeltaSummary.newFindingCount(result));
+  }
+
+  /** ThrillhouseBot-test#303's {@code zig/src/store.zig}, the lines of {@code saveBucket}. */
+  private static final String STORE_PATCH =
+      """
+      @@ -22,0 +22,7 @@
+      +pub fn saveBucket(allocator: std.mem.Allocator, db_path: []const u8, b: Bucket) !void {
+      +    const quoted_db = try shellQuote(allocator, db_path);
+      +    defer allocator.free(quoted_db);
+      +    const cmd = try std.fmt.allocPrint(
+      +        allocator,
+      +        "sqlite3 {s} \\"INSERT INTO buckets(hive_id,start_ts) VALUES ('{s}',{d});\\"",
+      +        .{ quoted_db, b.hive_id, b.start },\
+      """;
+
+  /**
+   * #1630: the missing buckets table, listed under "Things to double-check" on line 22 and posted
+   * as a thread on line 27 two rounds later. From the round that posts it on, the thread is the one
+   * entry of that defect on every surface. Both used to be listed and counted.
+   */
+  @ParameterizedTest
+  @EnumSource(BlockingStrictness.class)
+  void aThreadFiveLinesBelowTheItemItRestatesIsCountedOnce(BlockingStrictness mode) {
+    patches = Map.of(DefectIdentityTest.STORE, STORE_PATCH, FILE, PATCH);
+    var item = DefectIdentityTest.BUCKETS_ITEM;
+    var raised = DefectIdentityTest.BUCKETS_THREAD;
+    var thread = rootComment(4_556_536_694L, raised, 1);
+
+    var results =
+        replay(
+            mode,
+            List.of(List.of(item), List.of(), List.of(raised), List.of(), List.of()),
+            round -> round < 3 ? Posted.of() : Posted.of(thread));
+
+    assertTrue(lists(results.get(1), item));
+    for (var result : results.subList(2, results.size())) {
+      assertEquals(1, OpenSetInvariants.openSet(result, mode).size());
+      assertEquals(1, result.unresolvedPreviousCount());
+      assertTrue(lists(result, raised));
+      assertFalse(lists(result, item));
+      var summary = new PrSummaryGenerator(false).generate(1, 1, 0, List.of(), null, result);
+      assertRisk(summary, 0, 0, 1, 0);
+      assertTrue(section(summary, "### Key Findings").contains(raised.title()), summary);
+      assertFalse(summary.contains("### Things to double-check"), summary);
+      assertFalse(summary.contains(item.title()), summary);
+    }
+    assertEquals(0, FollowUpDeltaSummary.newFindingCount(results.get(2)));
+  }
+
+  /**
+   * #1630: a thread on the refund handler says the credit note and the late fee handlers have the
+   * same gap, and cites their lines. The items on those two are other defects: they stay listed
+   * beside the thread, and once the thread is resolved they are what is left, so the review does
+   * not approve.
+   */
+  @Test
+  void aThreadThatOnlyComparesTheItemsPlacesLeavesThemOpenAfterItIsResolved() {
+    assertItemsOutliveTheThread(
+        DefectIdentityTest.REFUND, DefectIdentityTest.CREDIT_NOTE, DefectIdentityTest.LATE_FEE);
+  }
+
+  /** #1630: the same for a thread that restates the item's defect in a sentence of its own. */
+  @Test
+  void aThreadThatRestatesTheItemsDefectBesideItsOwnLeavesItOpenAfterItIsResolved() {
+    assertItemsOutliveTheThread(DefectIdentityTest.REPLICA, DefectIdentityTest.PRIMARY);
+  }
+
+  /** Raises {@code items}, then {@code raised} as a thread, then resolves the thread. */
+  private void assertItemsOutliveTheThread(
+      ReviewResponse.Finding raised, ReviewResponse.Finding... items) {
+    var lines = IntStream.range(30, 98).mapToObj(n -> "+    line_" + n + " = load(" + n + ")");
+    patches =
+        Map.of(raised.file(), "@@ -30,0 +30,68 @@\n" + lines.collect(Collectors.joining("\n")));
+    var listed = ReviewResponse.builder().findings(List.of(items)).build();
+    var ctx = followUp(List.of(listed), List.of());
+    var posting = guardedRound(List.of(raised), items.length, List.of(listed), ctx);
+
+    var posted = builder.build(ctx, posting, CI_CLEAR, plan);
+
+    assertEquals(
+        items.length + 1, OpenSetInvariants.openSet(posted, BlockingStrictness.BALANCED).size());
+    var priors = List.of(posted.recordedResponse(posting), listed);
+    var next = followUp(priors, List.of(rootComment(22L, raised, 1)), "");
+    assertEquals(raised.title(), next.previousFindingsList().get(0).title());
+    var fixed =
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "checked now")))
+            .build();
+
+    var result = builder.build(next, fixed, CI_CLEAR, plan);
+
+    assertEquals(
+        Stream.of(items).map(ReviewResponse.Finding::title).sorted().toList(), openTitles(result));
+    assertEquals(1, result.resolvedPreviousCount());
+    assertEquals(ReviewState.COMMENT, result.reviewState());
   }
 }
