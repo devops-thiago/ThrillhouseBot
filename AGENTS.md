@@ -431,9 +431,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   a reply that is no clear stands on the thread; otherwise it has the limits of a clear. A
   `resolved` directive holds while the files of the cleared copy, of the finding repeated and of
   the repeat, and the changed files the cleared copy's text names, are unchanged since the round
-  that raised the cleared copy (`isAsCleared`), and only when written after that round started or
-  on the copy's own thread (`isClearedSinceRaised`). A finding's own answer covers it at any grade;
-  another copy's does not cover a finding rated for a thread and more severe than that copy.
+  that raised the cleared copy (`isAsCleared`), and covers no copy raised after it (see the next
+  rule). A finding's own answer covers it at any grade; another copy's does not cover a finding
+  rated for a thread and more severe than that copy.
   `/resolve` closes no finding, so its threads' findings are still counted. `SecurityScan.merge`
   asks the same of the older rounds' scan findings. Any new way for the verdict to close or leave
   out an open finding has to be read here too (`DuplicateOfClosedFindingTest`, and
@@ -451,11 +451,36 @@ also posts a finding through the publisher and finds its thread from the stored 
   same defect was closed without an answer. A finding raised again in the round that closes it
   gets a second thread. One cleared after its file changed comes back in every round that raises
   it.
+- **A `resolved` directive on the conversation covers only what was raised before it** (#1430,
+  #1897): the copies of a finding whose round started before the comment was written. The guard on
+  new findings kept to that while the verdict did not, so an old comment closed a finding raised
+  again after its file changed, and the round approved over it. `ConversationComments.since` is the
+  one place that compares the times. Everything that reads such a directive for a stored finding
+  takes its comments from there, by the round that raised that copy, not by a later one that listed
+  it: the verdict (`clearNamedInConversation`), the backstop and the guard on repeats
+  (`entryFacts`), `withoutConversationCleared`, `withoutPreviouslyLitigated` and the stand-in rule
+  (`answeredByAMaintainer`). A `declined` directive is read from every comment: it says that the
+  finding is wrong, not that the code was fixed, so it covers a copy raised later too.
+  - The time of a comment is when it was first written (`created_at`): a directive edited into an
+    old comment covers no more than that comment did. A comment written while a round ran covers
+    what that round raised, since its start is what is compared.
+  - No comment covers a round whose start is not known, and a comment with no readable time covers
+    no round: a finding left open can be cleared again. Every release stored the start of a review,
+    so no stored round lacks one. A finding only its row holds (#1437) gets the start of the review
+    that raised it (`UnrecordedFindings.raisedAt`), read by the session id on the row. A row from
+    before that id was kept has none, and needs a new comment once. So does a row closed by a round
+    that was not stored: it names that round, and nothing says when the finding was raised.
+  - A review that was not stored may have raised again a finding the stored rounds still hold. The
+    row names that review, and its start is the one compared (`StoredRounds.raisedAgain`,
+    `ReviewContext.raisedAgain`), or the old comment would close the copy the pull request shows.
+  - Nothing says when a finding was raised that a stored round closed for one that is not stored
+    (`closedForUnstored`). `withoutConversationCleared` counts a comment for it only when that round
+    recorded that a comment closed it: a round stores the closes of older findings among its
+    statuses too, under id 0, with the key and the note (`ReviewResult.recordedResponse`).
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
   (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
   every other changed file its text names (`NamedFiles`, #1316), unchanged since the round that
-  raised it. A directive counts only for rounds that started before it was written, so a finding
-  raised again after a change needs its own clear. A missing round or comment time drops nothing.
+  raised it. A finding raised again after a change needs its own clear.
 - **The still-open set is one entry per open finding, by identity** (#917, #934).
   `FollowUpAnalyzer.stillOpenFindings` is the distinct in-range `unresolved` ids plus the backstop's
   holds; the two cannot overlap because the backstop skips ids the round reported. The summary's
@@ -2935,7 +2960,8 @@ could not be read) the finding is read as open.
   second thread. `dropRepliedDuplicates` reads the finding from its row in that round and from
   `closedEarlierRound` in the ones after (`FollowUpAnalyzer.closedForUnstored`: closed there while
   no stored round held it open), and `withoutConversationCleared` does the same for a clear on the
-  conversation while the file is unchanged since the round that closed it. `LeftOutRows` never finishes the first kind: a round that
+  conversation that the closing round recorded, while the file is unchanged since that round.
+  `LeftOutRows` never finishes the first kind: a round that
   gave it no status could not read the rows.
 - Rows that cannot be read are not "none": on a pull request reviewed before, a round that finds
   nothing else holds its approval and says so, as for a stored round that cannot be read

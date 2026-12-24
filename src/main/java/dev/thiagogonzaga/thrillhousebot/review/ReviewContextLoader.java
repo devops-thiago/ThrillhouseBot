@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -156,6 +157,9 @@ public class ReviewContextLoader {
    *     file, so nothing can place it ({@link UnrecordedFindings#unplaced}, #1437)
    * @param heldUntilPush whether {@code openFindingsUnread} is for such a finding with no file: the
    *     hold then lasts until the pull request is pushed to, not for this round alone
+   * @param raisedAgain when a review that was not stored raised a finding of {@code
+   *     priorAiResponses} again, by the finding's key, where a stored row tells of it ({@link
+   *     StoredRounds#raisedAgain}): the copy on the pull request is that review's
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -194,7 +198,8 @@ public class ReviewContextLoader {
       Long roundId,
       List<Long> priorRoundIds,
       boolean openFindingsUnread,
-      boolean heldUntilPush) {
+      boolean heldUntilPush,
+      Map<String, Instant> raisedAgain) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -208,6 +213,7 @@ public class ReviewContextLoader {
       priorRoundStarts = Collections.unmodifiableList(new ArrayList<>(priorRoundStarts));
       repoSettings = repoSettings == null ? RepoSettings.EMPTY : repoSettings;
       priorRoundIds = Collections.unmodifiableList(new ArrayList<>(priorRoundIds));
+      raisedAgain = Map.copyOf(raisedAgain);
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -283,7 +289,8 @@ public class ReviewContextLoader {
           .roundId(roundId)
           .priorRoundIds(priorRoundIds)
           .openFindingsUnread(openFindingsUnread)
-          .heldUntilPush(heldUntilPush);
+          .heldUntilPush(heldUntilPush)
+          .raisedAgain(raisedAgain);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -321,6 +328,7 @@ public class ReviewContextLoader {
       private List<Instant> priorRoundStarts = List.of();
       private Long roundId;
       private List<Long> priorRoundIds = List.of();
+      private Map<String, Instant> raisedAgain = Map.of();
       private boolean openFindingsUnread;
       private boolean heldUntilPush;
       private RepoSettings repoSettings = RepoSettings.EMPTY;
@@ -537,6 +545,11 @@ public class ReviewContextLoader {
         return this;
       }
 
+      public Builder raisedAgain(Map<String, Instant> raisedAgain) {
+        this.raisedAgain = Map.copyOf(raisedAgain);
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -575,7 +588,8 @@ public class ReviewContextLoader {
             roundId,
             priorRoundIds,
             openFindingsUnread,
-            heldUntilPush);
+            heldUntilPush,
+            raisedAgain);
       }
     }
 
@@ -591,6 +605,11 @@ public class ReviewContextLoader {
      */
     public InlineComments inlineCommentsRead() {
       return new InlineComments(inlineComments, inlineCommentsComplete);
+    }
+
+    /** {@link #conversationComments}, read against the rounds in {@link #priorAiResponses}. */
+    ConversationComments conversation() {
+      return new ConversationComments(conversationComments, priorRoundStarts, raisedAgain);
     }
 
     /**
@@ -885,6 +904,7 @@ public class ReviewContextLoader {
                     req.commitSha()))
             .verifiedWriters(verifiedWriters)
             .priorRoundStarts(earlier.rounds().starts())
+            .raisedAgain(earlier.raisedAgain())
             .repoSettings(repoSettings)
             .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)

@@ -116,6 +116,9 @@ final class FollowUpRounds {
   /** When each stored round started. */
   private final List<Instant> starts = new ArrayList<>();
 
+  /** When each round started, stored or not, by its review session. */
+  private final Map<Long, Instant> started = new HashMap<>();
+
   /** The rounds so far, stored or not: one a day. */
   private int days;
 
@@ -225,6 +228,7 @@ final class FollowUpRounds {
     heads.add("stored " + stored.size());
     ids.add((long) stored.size());
     starts.add(nextRoundStart());
+    started.put(ids.getLast(), starts.getLast());
     contentAt.put(heads.getLast(), Map.copyOf(content));
     post(round.findings());
   }
@@ -251,14 +255,13 @@ final class FollowUpRounds {
     var jsons = storedRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
     var storedHeads = new ArrayList<>(heads).reversed();
     var storedIds = new ArrayList<>(ids).reversed();
+    var rows = losesReads ? List.<FindingLedger.Row>of() : states.rows.values();
+    var known =
+        new StoredRounds(
+            new PriorRounds(storedRounds, storedHeads, roundStarts(), storedIds), comments, BOT);
     var unrecorded =
         UnrecordedFindings.of(
-            losesReads ? List.of() : states.rows.values(),
-            new StoredRounds(
-                new PriorRounds(storedRounds, storedHeads, roundStarts(), storedIds),
-                comments,
-                BOT),
-            head == null ? "round " + (results.size() + 1) : head);
+            rows, known, head == null ? "round " + (results.size() + 1) : head, started::get);
     unplaced = Set.copyOf(unrecorded.unplaced());
     var priorRounds = unrecorded.before(storedRounds, UnrecordedFindings.Round::response);
     var roundJsons = unrecorded.before(jsons, round -> analyzer.asStoredJson(round.asRaised()));
@@ -307,7 +310,8 @@ final class FollowUpRounds {
         .firstVisibleReview(priorRounds.isEmpty())
         .roundId((long) results.size() + FIRST_ID)
         .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
-        .priorRoundStarts(unrecorded.before(roundStarts(), round -> Instant.EPOCH))
+        .priorRoundStarts(unrecorded.before(roundStarts(), UnrecordedFindings.Round::start))
+        .raisedAgain(known.raisedAgain(rows, started::get))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())
@@ -356,13 +360,7 @@ final class FollowUpRounds {
             screened, ctx.priorAiResponseJsons(), ctx.inlineComments(), BOT, writers, lineResolver);
     var uncleared =
         FollowUpAnalyzer.withoutConversationCleared(
-            unanswered,
-            ctx.priorAiResponses(),
-            ctx.priorRoundStarts(),
-            ctx.conversationComments(),
-            lineResolver,
-            BOT,
-            writers);
+            unanswered, ctx.priorAiResponses(), ctx.conversation(), lineResolver, BOT, writers);
     return FollowUpAnalyzer.withoutOpenThreadDuplicates(
         uncleared,
         ctx,
@@ -395,6 +393,7 @@ final class FollowUpRounds {
     var reviewed = head == null ? at : head;
     contentAt.put(reviewed, Map.copyOf(content));
     var start = nextRoundStart();
+    started.put((long) results.size() + FIRST_ID, start);
     var ctx = context(raised);
     var guarded = guarded(ctx, raised);
     var result = build(ctx, guarded);

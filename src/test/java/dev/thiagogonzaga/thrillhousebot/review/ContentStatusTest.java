@@ -404,7 +404,7 @@ class ContentStatusTest {
         List.of(effective, older),
         statuses,
         new FollowUpAnalyzer.ReplyThreads(List.of(), BOT, KnownWriters.ALL),
-        List.of(),
+        Conversations.silent(),
         diff,
         Map.of(),
         null);
@@ -640,7 +640,7 @@ class ContentStatusTest {
                 priors,
                 List.of(unresolved(1)),
                 new FollowUpAnalyzer.ReplyThreads(List.of(), BOT, KnownWriters.ALL),
-                List.of(),
+                Conversations.silent(),
                 diff,
                 Map.of(),
                 null)

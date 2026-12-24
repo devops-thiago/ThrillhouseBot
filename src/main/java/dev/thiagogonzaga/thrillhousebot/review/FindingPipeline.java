@@ -1204,8 +1204,7 @@ public class FindingPipeline {
         FollowUpAnalyzer.withoutConversationCleared(
             kept,
             ctx.priorAiResponses(),
-            ctx.priorRoundStarts(),
-            ctx.conversationComments(),
+            ctx.conversation(),
             lineResolver,
             botIdentity,
             ctx.verifiedWriters());
@@ -1213,7 +1212,7 @@ public class FindingPipeline {
         kept,
         ctx.priorAiResponses(),
         ctx.inlineComments(),
-        ctx.conversationComments(),
+        ctx.conversation(),
         botIdentity,
         ctx.verifiedWriters());
   }

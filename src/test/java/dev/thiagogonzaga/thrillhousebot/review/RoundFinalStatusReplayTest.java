@@ -180,7 +180,8 @@ class RoundFinalStatusReplayTest {
         .previousAiResponseJson(jsons.get(0))
         .inlineComments(threads(priorRounds))
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .conversationComments(head.conversation())
+        .conversationComments(Conversations.timed(head.conversation()))
+        .priorRoundStarts(Conversations.starts())
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }

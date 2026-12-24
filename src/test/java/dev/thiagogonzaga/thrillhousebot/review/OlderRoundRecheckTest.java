@@ -184,7 +184,8 @@ class OlderRoundRecheckTest {
         .previousAiResponseJson(jsons.get(0))
         .inlineComments(threads(priorRounds))
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .conversationComments(conversation)
+        .conversationComments(Conversations.timed(conversation))
+        .priorRoundStarts(Conversations.starts())
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }

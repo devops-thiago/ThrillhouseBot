@@ -1481,7 +1481,8 @@ class VerdictBuilderTest {
                     .changes(1)
                     .patch("")
                     .build()))
-        .conversationComments(conversation)
+        .conversationComments(Conversations.timed(conversation))
+        .priorRoundStarts(Conversations.starts())
         .verifiedWriters(KnownWriters.ALL)
         .build();
   }

@@ -20,10 +20,12 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /**
@@ -205,6 +207,37 @@ final class StoredRounds {
         && !closedSince(row);
   }
 
+  /**
+   * The findings of open {@code rows} that a review raised again after the newest copy the stored
+   * rounds have, and that was not stored itself, by key, with the start of that review. The rounds
+   * go on with their older copy, so a comment on the conversation has to be read against this start
+   * (#1897). A review whose start is gone reads as later than every comment. A row that names no
+   * review says nothing.
+   *
+   * @param startOf when a review session started, by its id; {@code null} for one that is gone
+   */
+  Map<String, Instant> raisedAgain(
+      Collection<FindingLedger.Row> rows, Function<Long, Instant> startOf) {
+    var raised = new HashMap<String, Instant>();
+    for (var row : rows) {
+      if (isRaisedAgain(row)) {
+        var start = startOf.apply(row.status().round());
+        raised.put(row.key(), start == null ? Instant.MAX : start);
+      }
+    }
+    return raised;
+  }
+
+  private boolean isRaisedAgain(FindingLedger.Row row) {
+    var setBy = row.status().round();
+    var copy = copies.get(row.key());
+    return copy != null
+        && setBy != null
+        && FindingLedger.OPEN.equals(row.status().value())
+        && !ids.contains(setBy)
+        && after(setBy) <= copy.position();
+  }
+
   /** The review session of the round that closed {@code row}'s finding; {@code null} for none. */
   Long closedBy(FindingLedger.Row row) {
     var close = closes.get(row.key());
@@ -228,7 +261,7 @@ final class StoredRounds {
     var close = closes.get(row.key());
     var closedIn = close == null ? null : starts.get(close.position());
     return closedIn != null
-        && FollowUpAnalyzer.writtenAt(root.id(), root.createdAt())
+        && ConversationComments.writtenAt(root.id(), root.createdAt())
             .filter(created -> created.isBefore(closedIn))
             .isPresent();
   }

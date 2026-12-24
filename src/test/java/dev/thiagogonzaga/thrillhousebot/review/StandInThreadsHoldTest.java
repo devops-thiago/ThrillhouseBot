@@ -34,10 +34,12 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.StandInThreads.PullRequest;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -164,6 +166,30 @@ class StandInThreadsHoldTest {
 
       assertEquals("resolved", status.status(), status.toString());
       assertEquals(FollowUpAnalyzer.conversationClearedNote(BOT), status.note());
+    }
+  }
+
+  /**
+   * A clear written before the round that raised the finding is about an earlier copy of it
+   * (#1897): it neither closes the finding under its own note nor counts as an answer that keeps
+   * the stand-in rule from closing it, whether or not its author could be confirmed.
+   */
+  @ParameterizedTest
+  @CsvSource({"true, true", "true, false", "false, true", "false, false"})
+  void aClearFromBeforeTheFindingWasRaisedSaysNothingOfIt(boolean earlierRound, boolean confirmed) {
+    for (var model : MODELS) {
+      var pullRequest =
+          new PullRequest()
+              .adds(ANGULAR, ANGULAR_LINES)
+              .carried(VET_BOARD_TOKEN, earlierRound)
+              .say("@thrillhousebot resolved `angular/Dockerfile:10` — " + VET_BOARD_TOKEN.title());
+      pullRequest.roundsStarted = Instant.parse("2026-12-02T00:00:00Z");
+      pullRequest.writers = confirmed ? KnownWriters.ALL : VerifiedWriters.none();
+
+      var status = pullRequest.next(model).statusOf(VET_BOARD_TOKEN);
+
+      assertEquals("resolved", status.status(), status.toString());
+      assertEquals(NOTE, status.note());
     }
   }
 

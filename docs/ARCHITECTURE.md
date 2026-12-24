@@ -490,7 +490,8 @@ again.
    own name, stays out once the copy that replaced it for one of the two was answered. A
    `declined` directive, on the conversation or on the copy's thread, holds whatever is pushed,
    and so does a decline an earlier round recorded; a `resolved` directive holds while the file
-   of the cleared copy and the repeat's own file are unchanged. A plain reply on a thread that
+   of the cleared copy and the repeat's own file are unchanged, and one on the conversation covers
+   no copy raised after it was written. A plain reply on a thread that
    has since closed counts only when a round recorded it as a decline. An answer covers its own
    finding at any severity, and another copy only while that copy is not posted as a thread at
    a higher one. An item declined on the conversation and raised again as a thread is posted
@@ -528,8 +529,9 @@ again.
    and the decline is offered to the learnings capture. Every other older-round finding still gets
    a status: superseded when its code left the diff, resolved when its suggested fix landed beside
    the flagged line, and resolved or justified when a maintainer
-   cleared or declined it on the PR conversation. Holds and standing declines are evaluated again
-   on later rounds. An earlier finding closed this round is recorded once with its finding identity
+   cleared or declined it on the PR conversation. A `resolved` comment there closes only copies
+   raised by a round that started before it was written; a `declined` one covers later copies too.
+   Holds and standing declines are evaluated again on later rounds. An earlier finding closed this round is recorded once with its finding identity
    in the persisted response (#1066), so the next round does not report that closure again. Those
    recorded closes contribute to the resolved count and names in the review outcome, including its
    opt-in delta section.

@@ -154,6 +154,18 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
         persistence.findAllPriorIds(TestScopes.scope("owner/repo"), 3, current.id));
   }
 
+  /**
+   * A session that stored no response has its start too: its findings' rows may name it (#1897).
+   */
+  @Test
+  void aSessionsStartIsKnownWhateverBecameOfIt() throws Exception {
+    var failed =
+        persistSessionWith("owner/repo", 3, ReviewSession.STATUS_FAILED, null, "sha-failed");
+
+    assertEquals(startedAt(failed), persistence.findStartTime(failed.id));
+    assertNull(persistence.findStartTime(failed.id + 1000));
+  }
+
   @Test
   void completedDegradedRoundsStayInPriorHistoryWhileSupersededAndSkippedStayOut()
       throws Exception {

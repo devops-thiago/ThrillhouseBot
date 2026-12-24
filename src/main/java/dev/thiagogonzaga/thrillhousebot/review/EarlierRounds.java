@@ -19,8 +19,10 @@ import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSessionPersistence;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.jboss.logging.Logger;
@@ -36,6 +38,7 @@ import org.jboss.logging.Logger;
  * @param inlineComments the pull request's review comments; none without {@code hasContext}
  * @param hasContext whether anything is left from an earlier round
  * @param rowsRead whether the stored rows could be read
+ * @param raisedAgain as {@link ReviewContextLoader.ReviewContext#raisedAgain}
  */
 record EarlierRounds(
     PriorRounds rounds,
@@ -43,7 +46,8 @@ record EarlierRounds(
     UnrecordedFindings unrecorded,
     InlineComments inlineComments,
     boolean hasContext,
-    boolean rowsRead) {
+    boolean rowsRead,
+    Map<String, Instant> raisedAgain) {
 
   /**
    * The category of every line this class logs: {@link ReviewContextLoader}'s, which these lines
@@ -87,11 +91,10 @@ record EarlierRounds(
     var rows = rowsToRead(states, req);
     var hasContext = !storedJsons.isEmpty() || rows.filter(read -> !read.isEmpty()).isPresent();
     var inlineComments = hasContext ? comments.get() : InlineComments.NONE;
+    var known = rows.orElse(List.of());
+    var storedRounds = new StoredRounds(stored, inlineComments.comments(), bot);
     var unrecorded =
-        UnrecordedFindings.of(
-            rows.orElse(List.of()),
-            new StoredRounds(stored, inlineComments.comments(), bot),
-            req.commitSha());
+        UnrecordedFindings.of(known, storedRounds, req.commitSha(), sessions::findStartTime);
     logUnrecorded(req, unrecorded);
     return new EarlierRounds(
         stored.behind(unrecorded),
@@ -99,7 +102,8 @@ record EarlierRounds(
         unrecorded,
         inlineComments,
         hasContext,
-        rows.isPresent());
+        rows.isPresent(),
+        storedRounds.raisedAgain(known, sessions::findStartTime));
   }
 
   /** The stored text of the round at {@code index}; {@code null} when no round is stored. */

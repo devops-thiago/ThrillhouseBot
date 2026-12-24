@@ -101,8 +101,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             List.of(ReviewResponse.builder().findings(List.of(naming)).build()),
-            List.of(roundStarts.get(1)),
-            cleared,
+            new ConversationComments(cleared, List.of(roundStarts.get(1)), Map.of()),
             new DiffLineResolver(
                 Map.of(),
                 List.of(FILE, "deploy.env"),
@@ -127,8 +126,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             raisedAgainAfterTheClear,
-            List.of(roundStarts.get(0)),
-            cleared,
+            new ConversationComments(cleared, List.of(roundStarts.get(0)), Map.of()),
             resolver((round, path) -> DiffLineResolver.FileChange.UNCHANGED),
             BOT,
             KnownWriters.ALL);
@@ -147,8 +145,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             ReviewResponse.builder().findings(List.of(reRaised)).build(),
             priorRounds,
-            Arrays.asList(null, null),
-            cleared,
+            new ConversationComments(cleared, Arrays.asList(null, null), Map.of()),
             resolver(unchangedSinceTheOlderRound()),
             BOT,
             KnownWriters.ALL);
@@ -196,8 +193,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             priorRounds,
-            roundStarts,
-            List.of(),
+            new ConversationComments(List.of(), roundStarts, Map.of()),
             resolver(DiffLineResolver.RoundChanges.NONE),
             BOT,
             KnownWriters.ALL));
@@ -216,8 +212,7 @@ class ConversationClearedDuplicateTest {
     return FollowUpAnalyzer.withoutConversationCleared(
         ReviewResponse.builder().findings(List.of(finding)).build(),
         priorRounds,
-        roundStarts,
-        comments,
+        new ConversationComments(comments, roundStarts, Map.of()),
         resolver(changes),
         BOT,
         KnownWriters.ALL);

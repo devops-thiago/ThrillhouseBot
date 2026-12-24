@@ -47,7 +47,8 @@ import org.junit.jupiter.api.Test;
  *   <li>a finding the pull request was told is open is counted until a round closes it with a
  *       status, and no round approves over it;
  *   <li>a round closes one only when the model said resolved in that round, a maintainer answered
- *       it or its file changed since it was raised;
+ *       it or its file changed since it was raised. A comment that clears one answers the copies
+ *       raised before it alone (#1897), and those are counted no more;
  *   <li>one a maintainer answered on its thread is not posted again, nor one a maintainer cleared
  *       on the conversation while its file is as it was raised and closed on and the comment
  *       stands; and one a stored round closed is not counted again unless it is raised again;
@@ -190,7 +191,10 @@ class RandomRoundHistoryTest {
     /** What the model called resolved in the round being run. */
     private final Set<String> modelResolved = new HashSet<>();
 
-    /** The findings a comment still on the conversation clears. */
+    /**
+     * The findings a comment still on the conversation clears: one written after the copy the
+     * rounds know of was raised. A copy raised later needs a comment of its own (#1897).
+     */
     private final Set<String> cleared = new HashSet<>();
 
     /** Those of them the comment was written about: told open then, and not raised since. */
@@ -200,8 +204,8 @@ class RandomRoundHistoryTest {
     private final Map<String, Integer> clearedOn = new HashMap<>();
 
     /**
-     * The contents of its file that a comment still on the conversation clears a finding for. The
-     * verdict clears a copy raised after the comment was written too, so that one is let go here.
+     * The contents of its file that a comment still on the conversation clears a finding for: what
+     * it was raised or closed on before the comment, and what the comment closed it on.
      */
     private final Map<String, Set<Integer>> clearedFor = new HashMap<>();
 
@@ -648,6 +652,7 @@ class RandomRoundHistoryTest {
       }
       checkThreads(result, closed, lost);
       checkDeclined(raised);
+      checkCleared(raised, counted);
       takeIn(lost, closed, replaced, raised, stillTold);
     }
 
@@ -731,6 +736,19 @@ class RandomRoundHistoryTest {
       assertEquals(Set.of(), back, "posted again though declined");
     }
 
+    /**
+     * One a maintainer cleared by name on the conversation since it was last raised is counted no
+     * more, however many rounds ago that was. A row that lost its round no longer tells when.
+     */
+    private void checkCleared(Set<String> raised, Set<String> counted) {
+      if (!forgot) {
+        var kept = new TreeSet<>(counted);
+        kept.retainAll(clearedSinceRaised);
+        kept.removeAll(raised);
+        assertEquals(Set.of(), kept, "counted though cleared");
+      }
+    }
+
     private void takeIn(
         Set<Loss> lost,
         Set<String> closed,
@@ -751,6 +769,12 @@ class RandomRoundHistoryTest {
             .forEach(key -> clearedOn.put(key, contentOf(key)));
         storedOpen.removeAll(
             closed.stream().filter(key -> !weighedAnew.contains(key)).collect(Collectors.toSet()));
+      } else if (!lost.contains(Loss.ROWS)) {
+        // Its row names the round that closed it, not the one that raised it, so nothing tells
+        // that the comment came later, and the conversation has to be told again.
+        var untold = closed.stream().filter(key -> !storedOpen.contains(key)).toList();
+        clearedSinceRaised.removeAll(untold);
+        cleared.removeAll(untold);
       }
       for (var key : raised) {
         if (!lost.contains(Loss.RESPONSE)) {
@@ -759,6 +783,10 @@ class RandomRoundHistoryTest {
         } else if (!storedOpen.contains(key)) {
           knownRaisedOn.put(key, contentOf(key));
         }
+      }
+      if (!lost.contains(Loss.ROWS) || !lost.contains(Loss.RESPONSE)) {
+        // Nothing stored knows of a round that lost both, so the copy before it is the one read.
+        cleared.removeAll(raised);
       }
       clearedSinceRaised.removeAll(raised);
       clearedOn.keySet().removeAll(raised);

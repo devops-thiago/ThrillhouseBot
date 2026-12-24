@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
@@ -60,6 +61,10 @@ class UnrecordedFindingsTest {
   /** The head under review. */
   private static final String HEAD = "now";
 
+  /** When some of the review sessions started; the others are gone. */
+  private static final Map<Long, Instant> STARTS =
+      Map.of(1L, Instant.parse("2026-01-01T00:00:00Z"), 2L, Instant.parse("2026-01-02T00:00:00Z"));
+
   /** An open row of {@code finding}, last set by the round {@code setBy}. */
   private static FindingLedger.Row row(ReviewResponse.Finding finding, Long setBy) {
     var subject = FindingLedger.Subject.of(finding);
@@ -93,7 +98,9 @@ class UnrecordedFindingsTest {
   /** The findings handed on for {@code row}. */
   private static List<ReviewResponse.Finding> unrecorded(
       FindingLedger.Row row, List<ReviewResponse> newestFirst, Long... ids) {
-    return UnrecordedFindings.of(List.of(row), stored(newestFirst, ids), HEAD).rounds().stream()
+    return UnrecordedFindings.of(List.of(row), stored(newestFirst, ids), HEAD, STARTS::get)
+        .rounds()
+        .stream()
         .flatMap(round -> round.response().unrecordedFindings().stream())
         .toList();
   }
@@ -104,7 +111,8 @@ class UnrecordedFindingsTest {
     var rows = List.of(row(RACE, 2L), row(LEAK, null), row(other, 9L));
 
     var unrecorded =
-        UnrecordedFindings.of(rows, stored(List.of(raising(), raising()), 5L, 1L), HEAD);
+        UnrecordedFindings.of(
+            rows, stored(List.of(raising(), raising()), 5L, 1L), HEAD, STARTS::get);
 
     var ids = unrecorded.before(List.of(5L, 1L), UnrecordedFindings.Round::id);
     assertEquals(List.of(5L, 1L), ids.subList(3, 5));
@@ -118,6 +126,53 @@ class UnrecordedFindingsTest {
     assertTrue(
         unrecorded.rounds().stream().allMatch(round -> round.response().findings().isEmpty()),
         "it takes no number of a round");
+  }
+
+  /**
+   * When the round that raised the finding of {@code row} started, as a comment is read against.
+   */
+  private static Instant startOf(FindingLedger.Row row) {
+    var rounds = UnrecordedFindings.of(List.of(row), stored(List.of()), HEAD, STARTS::get).rounds();
+    assertEquals(1, rounds.size());
+    return rounds.getFirst().start();
+  }
+
+  /**
+   * A comment on the conversation has to be written after the round that raised the finding started
+   * (#1897): with no known start it clears nothing. The round a closed row names closed the
+   * finding, and may have started long after the one that raised it.
+   */
+  @Test
+  void aFindingHandedOnCarriesTheStartOfTheRoundThatRaisedIt() {
+    assertEquals(STARTS.get(2L), startOf(row(RACE, 2L)));
+    assertNull(startOf(row(RACE, 9L)), "the session is gone");
+    assertNull(startOf(row(RACE, null)), "written before the round was kept");
+    assertNull(startOf(closedByReply(RACE, 2L)));
+    assertNull(startOf(row(RACE, 1L).withStatus(FindingLedger.JUSTIFIED, "head", 2L)));
+  }
+
+  /**
+   * The stored rounds hold a finding a review that was not stored raised again: that review's start
+   * is what a comment on the conversation is read against (#1897).
+   */
+  @Test
+  void aFindingRaisedAgainByAReviewThatWasNotStoredHasItsStart() {
+    var key = row(RACE, 2L).key();
+    var raised = stored(List.of(raising(RACE)), 1L);
+    var since = stored(List.of(raising(RACE), raising(RACE)), 3L, 1L);
+
+    assertEquals(Map.of(key, STARTS.get(2L)), raisedAgain(raised, row(RACE, 2L)));
+    assertEquals(
+        Map.of(key, Instant.MAX), raisedAgain(raised, row(RACE, 9L)), "the session is gone");
+    assertEquals(Map.of(), raisedAgain(raised, row(RACE, 1L)), "the round is stored");
+    assertEquals(Map.of(), raisedAgain(raised, row(RACE, null)), "nothing says which review");
+    assertEquals(Map.of(), raisedAgain(since, row(RACE, 2L)), "a later stored round raised it");
+    assertEquals(Map.of(), raisedAgain(raised, row(LEAK, 2L)), "no stored round raised it");
+    assertEquals(Map.of(), raisedAgain(raised, closedByReply(RACE, 2L)), "it is closed");
+  }
+
+  private static Map<String, Instant> raisedAgain(StoredRounds rounds, FindingLedger.Row row) {
+    return rounds.raisedAgain(List.of(row), STARTS::get);
   }
 
   @Test
@@ -271,10 +326,14 @@ class UnrecordedFindingsTest {
         List.of(), unrecorded(row(RACE, 1L).unfinished(FindingLedger.SUPERSEDED), List.of()));
     var declined = row(finding(null, "Nowhere"), 1L).unfinished(FindingLedger.JUSTIFIED);
     assertEquals(
-        List.of(), UnrecordedFindings.of(List.of(declined), stored(List.of()), HEAD).unplaced());
+        List.of(),
+        UnrecordedFindings.of(List.of(declined), stored(List.of()), HEAD, STARTS::get).unplaced());
     var noFile =
         UnrecordedFindings.of(
-            List.of(closedByReply(finding(null, "Nowhere"), 1L)), stored(List.of()), HEAD);
+            List.of(closedByReply(finding(null, "Nowhere"), 1L)),
+            stored(List.of()),
+            HEAD,
+            STARTS::get);
     assertEquals(List.of(), noFile.unplaced());
   }
 
@@ -285,7 +344,7 @@ class UnrecordedFindingsTest {
     var noFile = row(finding(null, "Nowhere"), 1L);
 
     assertEquals(List.of(), unrecorded(closed, List.of()));
-    var unrecorded = UnrecordedFindings.of(List.of(noFile), stored(List.of()), HEAD);
+    var unrecorded = UnrecordedFindings.of(List.of(noFile), stored(List.of()), HEAD, STARTS::get);
     assertEquals(List.of(), unrecorded.rounds());
     assertEquals(List.of(noFile.key()), unrecorded.unplaced());
     assertEquals(List.of(noFile.key()), unrecorded.news());
@@ -302,7 +361,8 @@ class UnrecordedFindingsTest {
     return UnrecordedFindings.of(
             List.of(row(finding(null, "Nowhere"), setBy)),
             new StoredRounds(prior, List.of(), BOT),
-            HEAD)
+            HEAD,
+            STARTS::get)
         .unplaced();
   }
 
@@ -323,7 +383,10 @@ class UnrecordedFindingsTest {
   /** Which findings with no file are news to an operator, over {@code newestFirst}. */
   private static List<String> news(Long setBy, List<ReviewResponse> newestFirst, Long... ids) {
     return UnrecordedFindings.of(
-            List.of(row(finding(null, "Nowhere"), setBy)), stored(newestFirst, ids), HEAD)
+            List.of(row(finding(null, "Nowhere"), setBy)),
+            stored(newestFirst, ids),
+            HEAD,
+            STARTS::get)
         .news();
   }
 

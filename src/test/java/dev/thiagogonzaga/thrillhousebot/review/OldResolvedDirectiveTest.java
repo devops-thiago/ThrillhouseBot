@@ -1,0 +1,325 @@
+/*
+ * Copyright 2026 Thiago Gonzaga
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package dev.thiagogonzaga.thrillhousebot.review;
+
+import static dev.thiagogonzaga.thrillhousebot.review.FollowUpRounds.key;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * A {@code resolved} directive on the pull request conversation closes the copies of a finding
+ * raised before it was written, and none raised after it (#1897). A finding cleared once and raised
+ * again after its file changed was closed by the old comment one review later, and approved over.
+ */
+class OldResolvedDirectiveTest {
+
+  private static final String FILE = "src/Orders.java";
+  private static final String CODE = "map.put(id);";
+
+  private static final ReviewResponse.Finding RACE = race("high");
+
+  /** The same finding as a "Things to double-check" item, which has no thread. */
+  private static final ReviewResponse.Finding ITEM = race("low");
+
+  /** Another defect: the round that raises it is the newest one that raised something. */
+  private static final ReviewResponse.Finding OTHER =
+      FollowUpRounds.finding(
+          "high", "high", "src/Pool.java", 40, "Connection is never closed", "It leaks.");
+
+  private static ReviewResponse.Finding race(String confidence) {
+    return FollowUpRounds.finding(
+            "medium",
+            confidence,
+            FILE,
+            20,
+            "Two threads race on the order map",
+            "Both write the same key.")
+        .toBuilder()
+        .suggestionOld(CODE)
+        .build();
+  }
+
+  private final FollowUpRounds pr = new FollowUpRounds(BlockingStrictness.BALANCED);
+
+  /** The flagged code is in the diff whatever is pushed, so nothing leaves as gone. */
+  @BeforeEach
+  void theCodeStays() {
+    pr.patches.put(FILE, "@@ -0,0 +20,1 @@\n+" + CODE);
+  }
+
+  /** A copy each time: a stored round is parsed anew, and copies are told apart by identity. */
+  private ReviewResult raises(ReviewResponse.Finding... findings) {
+    return pr.round(Stream.of(findings).map(f -> f.toBuilder().build()).toList());
+  }
+
+  /** A maintainer's directive on the pull request conversation. */
+  private void say(String directive, ReviewResponse.Finding finding) {
+    pr.say(
+        "@thrillhousebot %s %s:%d — %s\nWe looked at it."
+            .formatted(directive, finding.file(), finding.line(), finding.title()));
+  }
+
+  /** The finding is cleared and closed, its file changes, and it is raised again. */
+  private void clearedAndRaisedAgain(ReviewResponse.Finding finding) {
+    raises(finding);
+    say("resolved", finding);
+    assertEquals(ReviewState.APPROVE, raises().reviewState(), "the clear closes what it covers");
+    pr.push(FILE);
+    assertCounts(raises(finding), finding);
+  }
+
+  private static void assertCounts(ReviewResult round, ReviewResponse.Finding... findings) {
+    var expected = new TreeSet<String>();
+    Stream.of(findings).forEach(finding -> expected.add(key(finding)));
+    assertNotEquals(ReviewState.APPROVE, round.reviewState());
+    assertEquals(expected, OpenSetInvariants.openSet(round, BlockingStrictness.BALANCED).keySet());
+  }
+
+  /** The three steps of the issue, whether or not the model reports the finding. */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aFindingRaisedAgainAfterTheCommentStaysOpen(String confidence, boolean modelReports) {
+    var finding = race(confidence);
+    clearedAndRaisedAgain(finding);
+    pr.modelReports = modelReports;
+
+    assertCounts(raises(), finding);
+    assertCounts(raises(), finding);
+    assertEquals(FindingLedger.OPEN, pr.states.statusOf(key(finding)));
+  }
+
+  /** The round after next no longer reports on it, so the backstop weighs the comment. */
+  @Test
+  void anOlderRoundsFindingRaisedAgainAfterTheCommentStaysOpen() {
+    clearedAndRaisedAgain(RACE);
+    raises(OTHER);
+
+    assertCounts(raises(), RACE, OTHER);
+  }
+
+  /** Raised again while the first copy was still open: the newest copy is the one to close. */
+  @Test
+  void aFindingRaisedAgainInTheReviewThatReadsTheCommentStaysOpen() {
+    raises(RACE);
+    say("resolved", RACE);
+    pr.push(FILE);
+    assertCounts(raises(RACE), RACE);
+
+    assertCounts(raises(), RACE);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aSecondCommentAfterTheSecondRaiseClosesIt(boolean older) {
+    clearedAndRaisedAgain(RACE);
+    if (older) {
+      raises(OTHER);
+    }
+    say("resolved", RACE);
+
+    var round = raises();
+
+    assertEquals(1, round.resolvedPreviousCount());
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+    assertEquals(
+        older ? Set.of(key(OTHER)) : Set.of(),
+        OpenSetInvariants.openSet(round, BlockingStrictness.BALANCED).keySet());
+  }
+
+  /**
+   * The first review after the comment could not confirm its author and listed the finding again.
+   * The round that raised it still started before the comment, so a later one closes it.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aFindingListedAgainAfterTheCommentIsClosedByIt(boolean older) {
+    raises(RACE);
+    if (older) {
+      raises(OTHER);
+    }
+    say("resolved", RACE);
+    pr.push("src/Unrelated.java");
+    var confirmed = pr.writers;
+    pr.writers = VerifiedWriters.none();
+    raises();
+    raises();
+    pr.writers = confirmed;
+
+    var round = raises();
+
+    assertEquals(1, round.resolvedPreviousCount());
+    assertEquals(FindingLedger.RESOLVED, pr.states.statusOf(key(RACE)));
+  }
+
+  /** Changed back to what it was when cleared, the copy raised in between is still open. */
+  @Test
+  void aCopyRaisedAfterTheCommentStaysOpenOnTheHeadThatWasCleared() {
+    pr.checkOut("H1");
+    raises(RACE);
+    say("resolved", RACE);
+    raises();
+    pr.push(FILE);
+    raises(RACE);
+    pr.checkOut("H1");
+
+    assertCounts(raises(RACE), RACE);
+  }
+
+  /**
+   * The review that raised it again was not stored, and its row alone knows the finding: the
+   * comment is as old for that copy.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aFindingRaisedAgainByAReviewThatWasNotStoredStaysOpen(boolean clearedAgain) {
+    pr.checksRounds = false;
+    raises(RACE);
+    say("resolved", RACE);
+    raises();
+    pr.push(FILE);
+    pr.losesResponses = true;
+    raises(RACE);
+    pr.losesResponses = false;
+
+    if (clearedAgain) {
+      say("resolved", RACE);
+      assertEquals(ReviewState.APPROVE, raises().reviewState());
+    } else {
+      assertCounts(raises(), RACE);
+      assertCounts(raises(), RACE);
+    }
+  }
+
+  /**
+   * The review that read the comment closed the first copy and raised the finding again, and was
+   * not stored. The rounds still hold the first copy, which the comment covers.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aCopyOnlyItsRowTellsOfStaysOpenThoughTheRoundsHoldTheOneBeforeIt(boolean clearedAgain) {
+    pr.checksRounds = false;
+    raises(RACE);
+    say("resolved", RACE);
+    pr.push(FILE);
+    pr.losesResponses = true;
+    raises(RACE);
+    pr.losesResponses = false;
+
+    if (clearedAgain) {
+      say("resolved", RACE);
+      assertEquals(ReviewState.APPROVE, raises().reviewState());
+    } else {
+      assertCounts(raises(), RACE);
+      assertCounts(raises(), RACE);
+    }
+  }
+
+  /**
+   * A stored round closed the finding of one that was not, because the model said it was fixed. The
+   * comment names the finding and is older, so it did not close it and does not keep it out, though
+   * a newer one closed another finding in that round.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aFindingAStoredRoundClosedForALostOneIsNotKeptOutByAnOlderComment(boolean besideAnother) {
+    pr.checksRounds = false;
+    say("resolved", RACE);
+    pr.losesResponses = true;
+    raises(RACE, OTHER);
+    pr.losesResponses = false;
+    pr.push(FILE);
+    if (besideAnother) {
+      say("resolved", OTHER);
+    } else {
+      pr.push(OTHER.file());
+    }
+    pr.answer =
+        statuses ->
+            statuses.stream()
+                .map(
+                    listed ->
+                        new ReviewResponse.PreviousFindingStatus(
+                            listed.id(), "resolved", "fixed", listed.key()))
+                .toList();
+    assertEquals(2, raises().resolvedPreviousCount());
+
+    assertCounts(raises(RACE), RACE);
+  }
+
+  /**
+   * A {@code declined} directive says that the finding is wrong, not that the code was fixed: it
+   * covers every copy, whatever is pushed or raised after it.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aDeclineCoversACopyRaisedAfterIt(boolean modelReports) {
+    raises(ITEM);
+    raises(OTHER);
+    say("declined", ITEM);
+    raises();
+    pr.push(FILE);
+    // An item is no duplicate of a finding rated for a thread, so this one is posted.
+    assertCounts(raises(RACE), RACE, OTHER);
+    pr.modelReports = modelReports;
+
+    assertCounts(raises(), OTHER);
+    assertEquals(FindingLedger.JUSTIFIED, pr.states.statusOf(key(RACE)));
+  }
+
+  /** A clear on the finding's own thread names that thread's finding, whenever it was raised. */
+  @Test
+  void aClearOnTheNewThreadClosesTheCopyRaisedAgain() {
+    clearedAndRaisedAgain(RACE);
+    pr.replyOnNewest(RACE, "@thrillhousebot resolved");
+
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+  }
+
+  /** {@code /resolve} closes threads on GitHub and no finding. */
+  @Test
+  void theResolveCommandClosesNoFinding() {
+    raises(RACE);
+    pr.say("/resolve");
+
+    assertCounts(raises(), RACE);
+  }
+
+  /** Nothing of the finding changes for a review that runs long after the comment. */
+  @Test
+  void aCommentStillClosesAFindingRaisedBeforeItManyReviewsLater() {
+    raises(RACE);
+    raises(OTHER);
+    for (var round = 0; round < 5; round++) {
+      assertCounts(raises(), RACE, OTHER);
+    }
+    say("resolved", RACE);
+    raises();
+
+    assertCounts(raises(), OTHER);
+    assertEquals(List.of(), raises(RACE).findings());
+  }
+}

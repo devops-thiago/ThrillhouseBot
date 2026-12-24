@@ -28,7 +28,9 @@ import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -352,6 +354,9 @@ final class StandInThreads {
 
     long nextId = 500;
 
+    /** When every stored round started: before the conversation unless a test says otherwise. */
+    Instant roundsStarted = Instant.EPOCH;
+
     /** A file the pull request adds, every line in its patch. */
     PullRequest adds(String path, String... lines) {
       return patched(path, added(lines));
@@ -450,6 +455,7 @@ final class StandInThreads {
               .firstVisibleReview(false)
               .hasContext(true)
               .previousAiResponseJson(jsons.get(0))
+              .priorRoundStarts(Collections.nCopies(stored.size(), roundsStarted))
               .inlineComments(List.copyOf(comments))
               .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
               .conversationComments(List.copyOf(conversation))
