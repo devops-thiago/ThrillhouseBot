@@ -188,4 +188,20 @@ class DiffLineResolverWithoutPatchTest {
     assertTrue(patched.isFindingPresent(FILE, "last();"));
     assertFalse(patched.isFindingPresent(FILE, "c();"));
   }
+
+  @Test
+  void aQuoteThatHoldsACarriageReturnIsFoundAsTheDiffShowsItOrLineByLine() {
+    var lines = List.of("a();", "x();\ry();", "z();", "last();\r");
+    var patched = resolver(Map.of(FILE, "@@ -1 +1 @@\n+a();"), Set.of(), Map.of(FILE, lines));
+    var unpatched = resolver(Map.of(), Set.of(FILE), Map.of(FILE, lines));
+
+    for (var resolver : List.of(patched, unpatched)) {
+      for (var quote :
+          List.of(
+              "x();\ry();\nz();", "x();\ry();", "x();\r\ny();", "x();\ny();\nz();", "last();")) {
+        assertTrue(resolver.isFindingPresent(FILE, quote), quote);
+      }
+      assertFalse(resolver.isFindingPresent(FILE, "y();\rx();"));
+    }
+  }
 }

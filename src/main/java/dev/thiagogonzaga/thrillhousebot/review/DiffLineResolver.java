@@ -388,17 +388,54 @@ public final class DiffLineResolver {
     if (file == null) {
       return false;
     }
-    var matchers = anchorMatchers(anchor);
-    List<Predicate<String>> anchorLines = List.copyOf(matchers);
-    if (anchorLines.isEmpty()) {
+    var quote = Quote.of(anchor);
+    if (quote.lines().isEmpty()) {
       return isWithoutPatch(file)
           || presentInFileOrVariant(file, FileSide::hasLines, patch -> true);
     }
     boolean found =
-        side == Side.LEFT
-            ? isRemovalPresent(file, anchorLines)
-            : isRightSidePresent(file, anchorLines);
-    return found || gaveUp(file, matchers);
+        side == Side.LEFT ? isRemovalPresent(file, quote) : isRightSidePresent(file, quote);
+    return found || gaveUp(file, quote);
+  }
+
+  /**
+   * A quote as the search reads it.
+   *
+   * @param lines its lines, ended at a line feed, as the lines of a patch are
+   * @param atEveryBreak its lines, ended at a carriage return alone too; the same list when it
+   *     holds none within a line
+   */
+  private record Quote(
+      List<RedactedAnchor.LineMatcher> lines, List<RedactedAnchor.LineMatcher> atEveryBreak) {
+
+    static Quote of(String anchor) {
+      var lines = anchorMatchers(anchor);
+      return new Quote(
+          lines,
+          anchor == null || anchor.indexOf('\r') < 0
+              ? lines
+              : anchorMatchers(anchor.replace('\r', '\n')));
+    }
+
+    /**
+     * Whether {@code fileLines}, read at the head, hold the quote: with both ended at a line feed,
+     * as the diff the quote was taken from may show it, or with both ended at a carriage return
+     * alone too, as one written line by line needs in a file that ends its lines so.
+     */
+    boolean isIn(List<String> fileLines) {
+      if (holdsRun(fileLines, List.copyOf(lines))) {
+        return true;
+      }
+      var broken = DiffLineResolver.atEveryLineBreak(fileLines);
+      // With no such break in either, that was this search already.
+      return (broken != fileLines || atEveryBreak != lines)
+          && holdsRun(broken, List.copyOf(atEveryBreak));
+    }
+
+    boolean gaveUp() {
+      return Stream.concat(lines.stream(), atEveryBreak.stream())
+          .anyMatch(RedactedAnchor.LineMatcher::gaveUp);
+    }
   }
 
   /**
@@ -406,8 +443,8 @@ public final class DiffLineResolver {
    * RedactedAnchor.LineMatcher#gaveUp}). No line was found, but one of those may be the anchor's,
    * so the finding is not shown to be gone and reads as present: the holding direction.
    */
-  private static boolean gaveUp(String file, List<RedactedAnchor.LineMatcher> anchorLines) {
-    boolean gaveUp = anchorLines.stream().anyMatch(RedactedAnchor.LineMatcher::gaveUp);
+  private static boolean gaveUp(String file, Quote quote) {
+    boolean gaveUp = quote.gaveUp();
     if (gaveUp) {
       Log.infof(
           "A finding's redacted anchor on %s could not be read against every line; it is held as"
@@ -417,12 +454,13 @@ public final class DiffLineResolver {
     return gaveUp;
   }
 
-  private boolean isRightSidePresent(String file, List<Predicate<String>> anchorLines) {
+  private boolean isRightSidePresent(String file, Quote quote) {
+    List<Predicate<String>> anchorLines = List.copyOf(quote.lines());
     if (presentInFileOrVariant(
         file, FileSide::hasRightText, patch -> !patch.rightRuns(anchorLines).isEmpty())) {
       return true;
     }
-    boolean inHeadFile = headFileLines(file).anyMatch(lines -> holdsRun(lines, anchorLines));
+    boolean inHeadFile = headFileLines(file).anyMatch(quote::isIn);
     if (inHeadFile) {
       Log.infof(
           "A finding's anchor on %s is outside the patch's context but in the head file; it is"
@@ -432,10 +470,11 @@ public final class DiffLineResolver {
     return inHeadFile;
   }
 
-  private boolean isRemovalPresent(String file, List<Predicate<String>> anchorLines) {
+  private boolean isRemovalPresent(String file, Quote quote) {
+    List<Predicate<String>> anchorLines = List.copyOf(quote.lines());
     return presentInFileOrVariant(
             file, FileSide::hasLeftText, patch -> !patch.removedRuns(anchorLines).isEmpty())
-        || headFileLines(file).anyMatch(lines -> !holdsRun(lines, anchorLines));
+        || headFileLines(file).anyMatch(lines -> !quote.isIn(lines));
   }
 
   /**
@@ -449,15 +488,23 @@ public final class DiffLineResolver {
   private Stream<List<String>> headFileLines(String file) {
     return Stream.concat(namedWithPatch(file), namedWithoutPatch(file))
         .map(headFiles::lines)
-        .flatMap(Optional::stream)
-        .map(DiffLineResolver::atEveryLineBreak);
+        .flatMap(Optional::stream);
   }
 
   /**
-   * {@code fileLines} split again where a carriage return alone ends a line. The reader counts line
-   * feeds alone, as the numbers of a diff do; looking for a quote needs no number.
+   * {@code fileLines} split again where a carriage return alone ends a line, or the same list when
+   * none does. The reader counts line feeds alone, as the numbers of a diff do; looking for a quote
+   * needs no number.
    */
   private static List<String> atEveryLineBreak(List<String> fileLines) {
+    if (fileLines.stream()
+        .noneMatch(
+            line -> {
+              var at = line.indexOf('\r');
+              return at >= 0 && at < line.length() - 1;
+            })) {
+      return fileLines;
+    }
     return fileLines.stream()
         .map(line -> line.endsWith("\r") ? line.substring(0, line.length() - 1) : line)
         .flatMap(line -> line.indexOf('\r') < 0 ? Stream.of(line) : Stream.of(line.split("\r", -1)))
