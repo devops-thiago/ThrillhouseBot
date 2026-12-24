@@ -2853,6 +2853,7 @@ class ReviewContextLoaderTest {
       assertEquals(Map.of(), unknown.raisedAgain());
       assertEquals(2, held.priorAiResponses().size());
       assertEquals(Map.of(again.keySet().iterator().next(), started), held.raisedAgain());
+      assertEquals(Map.of(again.keySet().iterator().next(), "lost"), held.raisedHeads());
     }
 
     @Test

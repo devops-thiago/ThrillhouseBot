@@ -185,6 +185,16 @@ class UnrecordedFindingsTest {
         row.thread());
   }
 
+  /** The head tells of a copy where the row names no review, and only while the finding is open. */
+  @Test
+  void anOpenRowTellsTheHeadItsFindingWasLastRaisedOn() {
+    var key = row(RACE, 2L).key();
+
+    assertEquals(Map.of(key, "head"), FindingLedger.raisedHeads(List.of(row(RACE, null))));
+    assertEquals(Map.of(), FindingLedger.raisedHeads(List.of(listedBy(2L, null))));
+    assertEquals(Map.of(), FindingLedger.raisedHeads(List.of(closedByReply(RACE, 2L))));
+  }
+
   private static Map<String, Instant> raisedAgain(StoredRounds rounds, FindingLedger.Row row) {
     return rounds.raisedAgain(List.of(row), STARTS::get);
   }

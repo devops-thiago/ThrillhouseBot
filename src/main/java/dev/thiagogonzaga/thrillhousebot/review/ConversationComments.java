@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 /**
@@ -39,17 +40,19 @@ import java.util.stream.IntStream;
  * @param all every comment the review read
  * @param rounds the head and the start of each prior round, newest first
  * @param raisedAgain as {@link ReviewContextLoader.ReviewContext#raisedAgain}
+ * @param raisedHeads as {@link ReviewContextLoader.ReviewContext#raisedHeads}
  * @param posted what the bot posted on the pull request
  */
 record ConversationComments(
     List<GitHubCommentClient.IssueComment> all,
     List<Round> rounds,
     Map<String, Instant> raisedAgain,
+    Map<String, String> raisedHeads,
     PostedOutput posted) {
 
   /** A pull request nobody commented on. */
   static final ConversationComments NONE =
-      new ConversationComments(List.of(), List.of(), Map.of(), PostedOutput.none());
+      new ConversationComments(List.of(), List.of(), Map.of(), Map.of(), PostedOutput.none());
 
   /**
    * A prior round. Every stored review has its start, so none is a round only a stored row tells
@@ -76,6 +79,7 @@ record ConversationComments(
                 i -> new Round(heads.size() == starts.size() ? heads.get(i) : null, starts.get(i)))
             .toList(),
         ctx.raisedAgain(),
+        ctx.raisedHeads(),
         PostedOutput.of(ctx, bot));
   }
 
@@ -91,15 +95,28 @@ record ConversationComments(
     var key = FindingLedger.Subject.of(finding).key();
     var raised = round < rounds.size() ? rounds.get(round) : new Round(null, null);
     if (raisedAgain.containsKey(key)) {
-      raised = new Round(null, raisedAgain.get(key));
+      raised = new Round(raisedHeads.get(key), raisedAgain.get(key));
     }
     if (raised.start() == null) {
       return List.of();
     }
     return posted
         .appeared(key, raised.head(), raised.start())
+        .map(later(raised, raisedHeads.get(key)))
         .map(this::writtenAfter)
         .orElse(List.of());
+  }
+
+  /**
+   * The time of a copy {@code raised}, or that of the bot's first output after it on {@code head},
+   * where the finding was last raised, if later. A row from before it kept the review that set it
+   * tells of a copy no stored round has by its head alone.
+   */
+  private UnaryOperator<Instant> later(Round raised, String head) {
+    return shown ->
+        head == null || head.equals(raised.head())
+            ? shown
+            : posted.firstOn(head, raised.start()).filter(shown::isBefore).orElse(shown);
   }
 
   private List<GitHubCommentClient.IssueComment> writtenAfter(Instant shown) {

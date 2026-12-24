@@ -486,6 +486,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   - A review that was not stored may have raised again a finding the stored rounds still hold. The
     row names that review, and its start is the one compared (`StoredRounds.raisedAgain`,
     `ReviewContext.raisedAgain`), or the old comment would close the copy the pull request shows. A
+    row from before it named one tells of that copy by the head it was raised on
+    (`ReviewContext.raisedHeads`): the bot's first output there after the stored copy counts. A
     stored round whose response cannot be read counts as not stored in `StoredRounds`.
   - Known limit: a review that lost both its rows and its response leaves only its thread to tell
     that it raised a finding again. A "Things to double-check" item has none, so an old comment can

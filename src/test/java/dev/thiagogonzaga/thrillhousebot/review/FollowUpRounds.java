@@ -335,6 +335,7 @@ final class FollowUpRounds {
         .priorReviewsRead(readsReviews)
         .inlineCommentsComplete(readsAllComments)
         .raisedAgain(known.raisedAgain(rows, started::get))
+        .raisedHeads(FindingLedger.raisedHeads(rows))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())

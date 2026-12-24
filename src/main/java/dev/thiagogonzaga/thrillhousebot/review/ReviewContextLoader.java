@@ -162,6 +162,9 @@ public class ReviewContextLoader {
    *     StoredRounds#raisedAgain}): the copy on the pull request is that review's
    * @param priorRoundHeads the head each of {@code priorAiResponses} reviewed, in the same order;
    *     {@code null} when not known
+   * @param raisedHeads the head each open finding was last raised on, by its key, where its stored
+   *     row has it: another than that of its copy in {@code priorAiResponses} is that of a review
+   *     that was not stored
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -202,7 +205,8 @@ public class ReviewContextLoader {
       boolean openFindingsUnread,
       boolean heldUntilPush,
       Map<String, Instant> raisedAgain,
-      List<String> priorRoundHeads) {
+      List<String> priorRoundHeads,
+      Map<String, String> raisedHeads) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -218,6 +222,7 @@ public class ReviewContextLoader {
       priorRoundIds = Collections.unmodifiableList(new ArrayList<>(priorRoundIds));
       raisedAgain = Map.copyOf(raisedAgain);
       priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
+      raisedHeads = Map.copyOf(raisedHeads);
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -295,7 +300,8 @@ public class ReviewContextLoader {
           .openFindingsUnread(openFindingsUnread)
           .heldUntilPush(heldUntilPush)
           .raisedAgain(raisedAgain)
-          .priorRoundHeads(priorRoundHeads);
+          .priorRoundHeads(priorRoundHeads)
+          .raisedHeads(raisedHeads);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -335,6 +341,7 @@ public class ReviewContextLoader {
       private List<Long> priorRoundIds = List.of();
       private Map<String, Instant> raisedAgain = Map.of();
       private List<String> priorRoundHeads = List.of();
+      private Map<String, String> raisedHeads = Map.of();
       private boolean openFindingsUnread;
       private boolean heldUntilPush;
       private RepoSettings repoSettings = RepoSettings.EMPTY;
@@ -561,6 +568,11 @@ public class ReviewContextLoader {
         return this;
       }
 
+      public Builder raisedHeads(Map<String, String> raisedHeads) {
+        this.raisedHeads = Map.copyOf(raisedHeads);
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -601,7 +613,8 @@ public class ReviewContextLoader {
             openFindingsUnread,
             heldUntilPush,
             raisedAgain,
-            priorRoundHeads);
+            priorRoundHeads,
+            raisedHeads);
       }
     }
 
@@ -913,6 +926,7 @@ public class ReviewContextLoader {
             .priorRoundStarts(earlier.rounds().starts())
             .priorRoundHeads(priorRoundHeads)
             .raisedAgain(earlier.raisedAgain())
+            .raisedHeads(earlier.raisedHeads())
             .repoSettings(repoSettings)
             .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)

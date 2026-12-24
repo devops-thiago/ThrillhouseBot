@@ -53,6 +53,7 @@ class PostedOutputTest {
   private List<String> heads = List.of("head");
   private boolean reviewsRead = true;
   private boolean commentsRead = true;
+  private Map<String, String> raisedHeads = Map.of();
   private List<Instant> starts = List.of(START);
 
   /** A thread opened at {@code time} and posted alone, which GitHub wraps in a review. */
@@ -106,6 +107,7 @@ class PostedOutputTest {
         .conversationComments(conversation)
         .priorRoundHeads(heads)
         .priorRoundStarts(starts)
+        .raisedHeads(raisedHeads)
         .inlineCommentsComplete(commentsRead)
         .build();
   }
@@ -244,6 +246,32 @@ class PostedOutputTest {
     assertEquals(at("2026-01-01T12:06:00Z"), appeared());
   }
 
+  /**
+   * An open row says the finding was last raised on another head than the round's: the comment has
+   * to be later than what the bot posted there too, if that is known and later.
+   */
+  @Test
+  void aFindingLastRaisedOnAnotherHeadCountsFromItsOutputThere() {
+    says(MAINTAINER, "before", "2026-01-01T12:30:00Z");
+    says(MAINTAINER, "after", "2026-01-01T14:00:00Z");
+    review("head", "2026-01-01T12:05:00Z");
+    raisedHeads = Map.of(KEY, "elsewhere");
+    assertEquals(List.of("before", "after"), counting(RACE), "nothing found there");
+
+    review("elsewhere", "2026-01-01T13:00:00Z");
+
+    assertEquals(List.of("after"), counting(RACE));
+    assertEquals(List.of("before", "after"), counting(OTHER), "no row says so of this one");
+    raisedHeads = Map.of(KEY, "head");
+    assertEquals(List.of("before", "after"), counting(RACE), "the head the round reviewed");
+  }
+
+  private List<String> counting(ReviewResponse.Finding finding) {
+    return ConversationComments.of(context(), BOT).since(0, finding).stream()
+        .map(IssueComment::body)
+        .toList();
+  }
+
   /** The directive counts from when the finding could be read, not from when the round started. */
   @Test
   void aCommentCoversOnlyWhatWasOnThePullRequestWhenItWasWritten() {
@@ -255,11 +283,7 @@ class PostedOutputTest {
     for (var known : List.of(List.of("head"), List.<String>of())) {
       heads = known;
       for (var finding : List.of(RACE, OTHER)) {
-        assertEquals(
-            List.of("right after"),
-            ConversationComments.of(context(), BOT).since(0, finding).stream()
-                .map(IssueComment::body)
-                .toList());
+        assertEquals(List.of("right after"), counting(finding));
       }
     }
   }

@@ -444,6 +444,33 @@ class OldResolvedDirectiveTest {
   }
 
   /**
+   * The row of the copy that was not stored is from before a row kept the review that set it. The
+   * head it was raised on is not that of the copy the rounds have, and what the bot posted there
+   * tells when it appeared, also once a later review has set the row.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aCopyAnOldRowTellsOfByItsHeadStaysOpen(String confidence, boolean cleared) {
+    var finding = race(confidence);
+    pr.checksRounds = false;
+    raises(finding);
+    say("resolved", finding);
+    pr.push(FILE);
+    pr.losesResponses = true;
+    raises(finding);
+    pr.losesResponses = false;
+    pr.states.forgetRounds();
+
+    if (cleared) {
+      say("resolved", finding);
+      assertEquals(ReviewState.APPROVE, raises().reviewState());
+    } else {
+      assertCounts(raises(), finding);
+      assertCounts(raises(), finding);
+    }
+  }
+
+  /**
    * A review that lost its rows and its response leaves the thread it opened, which is later than
    * the comment. An item it raised again leaves nothing, and the older copy is closed.
    */

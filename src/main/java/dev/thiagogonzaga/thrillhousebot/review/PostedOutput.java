@@ -145,12 +145,16 @@ final class PostedOutput {
           ? Optional.empty()
           : submitted(thread).or(() -> nextStart(thread.opened()));
     }
+    return firstOn(head, start).or(() -> readInFull ? Optional.of(start) : nextStart(start));
+  }
+
+  /** When the bot's first output on {@code head} after {@code start} appeared, if it is known. */
+  Optional<Instant> firstOn(String head, Instant start) {
     return posts.stream()
         .filter(post -> post.at().isAfter(start))
         .filter(post -> head == null || post.head() == null || head.equalsIgnoreCase(post.head()))
         .map(Post::at)
-        .findFirst()
-        .or(() -> readInFull ? Optional.of(start) : nextStart(start));
+        .findFirst();
   }
 
   /** Whether the review {@code thread} belongs to was never submitted, so nobody can see it. */

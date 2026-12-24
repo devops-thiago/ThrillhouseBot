@@ -82,6 +82,7 @@ class ConversationCommentsTest {
             List.of(BETWEEN, AFTER_THE_START),
             List.of(new ConversationComments.Round(null, OLDER)),
             Map.of(FollowUpRounds.key(RACE), NEWEST),
+            Map.of(),
             PostedOutput.none());
 
     assertEquals(List.of(3L), ids(conversation.since(0, RACE)));

@@ -19,6 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -444,6 +445,17 @@ final class FindingLedger {
                                         ? head
                                         : first.originalCommitId()))));
     return byKey;
+  }
+
+  /** The head each finding of an open row was last raised on, by key, where its row has it. */
+  static Map<String, String> raisedHeads(Collection<Row> rows) {
+    var heads = new HashMap<String, String>();
+    for (var row : rows) {
+      if (OPEN.equals(row.status().value()) && row.status().raisedHead() != null) {
+        heads.put(row.key(), row.status().raisedHead());
+      }
+    }
+    return heads;
   }
 
   /** The root comments of the bot's own finding threads, by the key their marker carries. */
