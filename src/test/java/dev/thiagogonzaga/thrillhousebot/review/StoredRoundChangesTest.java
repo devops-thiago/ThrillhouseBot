@@ -160,6 +160,38 @@ class StoredRoundChangesTest {
   }
 
   @Test
+  void aRenamedFilesBlobIsKnownUnderItsOldNameToo() {
+    var files =
+        List.of(
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(
+                    "b/New.java")
+                .status("renamed")
+                .previousFilename(FILE)
+                .sha("sha-a")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(
+                    "b/Copy.java")
+                .status("renamed")
+                .previousFilename(OTHER)
+                .sha("sha-b")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(OTHER)
+                .status("modified")
+                .sha("sha-c")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(
+                    "b/Unknown.java")
+                .status("renamed")
+                .previousFilename("a/Unknown.java")
+                .build());
+
+    assertEquals(
+        Map.of("b/New.java", "sha-a", FILE, "sha-a", "b/Copy.java", "sha-b", OTHER, "sha-c"),
+        FindingStates.headBlobsByEveryName(files),
+        "a file listed under the old name is that name's own");
+  }
+
+  @Test
   void rowsThatCannotBeReadLeaveTheFallbackToAnswer() {
     // Outside the application there is no database, so reading the rows fails.
     var states =

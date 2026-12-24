@@ -227,8 +227,14 @@ class ModelStatusScreenTest {
             .description("d")
             .suggestionOld("x();")
             .build();
-    var diff = new DiffLineResolver(Map.of());
-    var screen = new ModelStatusScreen(List.of(noFile, renamed), diff, Map.of("old/A.java", ""));
+    var diff =
+        new DiffLineResolver(
+            Map.of(),
+            List.of(),
+            DiffLineResolver.HeadFiles.NONE,
+            (round, path) -> DiffLineResolver.FileChange.UNCHANGED);
+    var screen =
+        new ModelStatusScreen(List.of(noFile, renamed), diff, Map.of("old/A.java", "new/A.java"));
 
     var screened =
         screen.screen(

@@ -3104,9 +3104,9 @@ public class FollowUpAnalyzer {
 
   /**
    * Adds deterministic statuses when the model omits a prior finding entirely. Vanished findings
-   * become superseded; findings moved by a content-identical pure rename remain unresolved because
-   * their flagged code is unchanged. This keeps the regenerated summary and approval gate in sync
-   * even when {@code previous_findings_status} is empty.
+   * become superseded; a finding whose file was renamed and is known to hold what it held then
+   * remains unresolved because its flagged code is unchanged. This keeps the regenerated summary
+   * and approval gate in sync even when {@code previous_findings_status} is empty.
    */
   public List<ReviewResponse.PreviousFindingStatus> addUnreportedVanished(
       List<ReviewResponse.Finding> previous,
@@ -3159,16 +3159,14 @@ public class FollowUpAnalyzer {
       if (reportedIds.contains(id) || settledIds.contains(id) || finding.file() == null) {
         continue;
       }
-      var currentPath = renameTargets.getOrDefault(finding.file(), finding.file());
-      if (currentPath.isBlank()) {
-        // A content-identical rename is deliberately absent from the reviewable diff. The anchor
-        // therefore cannot be resolved at either path, but the unchanged finding must keep holding
-        // approval when the model silently omits it.
-        result.add(
-            new ReviewResponse.PreviousFindingStatus(
-                id, STATUS_UNRESOLVED, PURE_RENAME_UNRESOLVED_NOTE));
-      } else if (!unchangedSince(previousRound, finding, lineResolver)
-          && !lineResolver.isFindingStillPresent(finding, currentPath)) {
+      var currentPath = currentPath(finding, renameTargets);
+      if (unchangedSince(previousRound, finding, lineResolver)) {
+        if (!currentPath.equals(finding.file())) {
+          result.add(
+              new ReviewResponse.PreviousFindingStatus(
+                  id, STATUS_UNRESOLVED, PURE_RENAME_UNRESOLVED_NOTE));
+        }
+      } else if (!lineResolver.isFindingStillPresent(finding, currentPath)) {
         result.add(vanishedStatus(id, finding, lineResolver, renameTargets));
       }
     }
@@ -3220,11 +3218,13 @@ public class FollowUpAnalyzer {
     if (finding.file() == null || unchangedSince(previousRound, finding, lineResolver)) {
       return false;
     }
-    var currentPath = renameTargets.getOrDefault(finding.file(), finding.file());
-    if (currentPath.isBlank()) {
-      return false;
-    }
-    return !lineResolver.isFindingStillPresent(finding, currentPath);
+    return !lineResolver.isFindingStillPresent(finding, currentPath(finding, renameTargets));
+  }
+
+  /** The path {@code finding}'s file has now: the name it was renamed to, else its own. */
+  private static String currentPath(
+      ReviewResponse.Finding finding, Map<String, String> renameTargets) {
+    return renameTargets.getOrDefault(finding.file(), finding.file());
   }
 
   /**
@@ -5923,7 +5923,7 @@ public class FollowUpAnalyzer {
    */
   private static String heldNote(OpenFinding member, BackstopInputs in) {
     var finding = member.finding();
-    var path = in.renameTargets().getOrDefault(finding.file(), finding.file());
+    var path = currentPath(finding, in.renameTargets());
     return !unchangedSince(member.priorRound(), finding, in.lineResolver())
             && in.lineResolver().isPresenceUnknown(finding, path)
         ? HELD_UNREAD_NOTE
@@ -6060,7 +6060,7 @@ public class FollowUpAnalyzer {
    * in the file says nothing about this one. At least one must hold {@link #MIN_FIX_LINE_CHARS}
    * non-whitespace characters. A false close is worse than a missed one, so a finding with no
    * suggestion or no flagged code to locate, a suggestion that only removes or reorders lines, one
-   * made only of short lines, and a file renamed with no content change all stay held.
+   * made only of short lines, and one on a file with no patch to read all stay held.
    */
   static boolean suggestedFixLanded(
       ReviewResponse.Finding finding,
@@ -6070,14 +6070,12 @@ public class FollowUpAnalyzer {
     if (fixLines.isEmpty()) {
       return false;
     }
-    var path = renameTargets.getOrDefault(finding.file(), finding.file());
-    return !path.isBlank()
-        && lineResolver.addsEveryLineNear(
-            path,
-            finding.suggestionOld(),
-            finding.line(),
-            fixLines,
-            strippedLines(finding.suggestionNew()).size());
+    return lineResolver.addsEveryLineNear(
+        currentPath(finding, renameTargets),
+        finding.suggestionOld(),
+        finding.line(),
+        fixLines,
+        strippedLines(finding.suggestionNew()).size());
   }
 
   /**
@@ -6095,8 +6093,7 @@ public class FollowUpAnalyzer {
     if (fixLines.isEmpty() || finding.file() == null) {
       return false;
     }
-    var path = renameTargets.getOrDefault(finding.file(), finding.file());
-    return !path.isBlank() && lineResolver.addsEveryLine(path, fixLines);
+    return lineResolver.addsEveryLine(currentPath(finding, renameTargets), fixLines);
   }
 
   /**
@@ -6538,10 +6535,8 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Whether a finding's flagged code is still in the current diff, resolving a renamed-and-edited
-   * file to its rename target as {@link #hasVanished} does. A content-identical pure rename (blank
-   * target) leaves the anchor resolvable at neither path but the finding unchanged, so it counts as
-   * present — the same way {@link #addUnreportedVanished} keeps it {@code unresolved}.
+   * Whether a finding's flagged code is still in the current diff, resolving a renamed file to its
+   * rename target as {@link #hasVanished} does.
    *
    * <p>The {@code file() == null} guard is defensive: {@link #backstopEntry} only passes open
    * findings, and {@link #addOpenFindings} admits a finding to the open set only when {@link
@@ -6556,11 +6551,7 @@ public class FollowUpAnalyzer {
     if (finding.file() == null) {
       return false;
     }
-    var currentPath = renameTargets.getOrDefault(finding.file(), finding.file());
-    if (currentPath.isBlank()) {
-      return true;
-    }
-    return lineResolver.isFindingStillPresent(finding, currentPath);
+    return lineResolver.isFindingStillPresent(finding, currentPath(finding, renameTargets));
   }
 
   /**

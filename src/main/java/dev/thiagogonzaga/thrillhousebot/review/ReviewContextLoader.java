@@ -705,10 +705,15 @@ public class ReviewContextLoader {
     // Memoized so a no-context path that never touches it (e.g. VerdictBuilder when hasContext is
     // false) does not pay for a full patch parse.
     var patchesByFile = diffFormatter.patchesByReviewableFiles(reviewableFiles);
-    // A pure rename is in no review call, but a finding on its new name is still judged by it.
+    // A pure rename is in no review call wherever it moves to, so a finding on it is still judged.
     var withoutPatch =
         ReviewDiffFormatter.withoutPatch(
-            files.stream().filter(file -> !ignoreGlobs.matches(file.filename())).toList());
+            files.stream()
+                .filter(
+                    file ->
+                        ReviewDiffFormatter.isPureRename(file)
+                            || !ignoreGlobs.matches(file.filename()))
+                .toList());
     // #1321: presence reads a changed file at the head when an anchor runs past its patch.
     var headFiles = new HeadFileLines(prClient, auth, req.owner(), req.repo(), req.commitSha());
 

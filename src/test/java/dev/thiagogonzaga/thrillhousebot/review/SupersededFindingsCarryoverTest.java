@@ -403,6 +403,24 @@ class SupersededFindingsCarryoverTest {
     assertEquals(
         List.of("Held.java", "Unread.java"),
         kept.stream().map(placed -> placed.finding().file()).toList());
+
+    var beforeTheRename =
+        new SupersededFindingsCarryover.Carried(
+            List.of(verifiedEarlier(quoting("Before.java", "code();"))));
+    var moved =
+        VerdictBuilder.renameTargets(
+            List.of(
+                GitHubPullRequestClient.FileDiff.builder("Held.java")
+                    .status("renamed")
+                    .previousFilename("Before.java")
+                    .build()));
+    assertEquals(
+        List.of("Held.java"),
+        SupersededFindingsCarryover.stillInDiff(beforeTheRename, resolver, moved, List.of())
+            .stream()
+            .map(placed -> placed.finding().file())
+            .toList(),
+        "a rename listed without changes");
   }
 
   private static String lines(String... lines) {

@@ -99,7 +99,7 @@ final class ModelStatusScreen {
   /**
    * @param previous the findings the prompt listed by number, in order, raised by rounds not known
    * @param lineResolver the current diff
-   * @param renameTargets each renamed file's new path, blank for a content-identical rename
+   * @param renameTargets each renamed file's new path
    */
   ModelStatusScreen(
       List<ReviewResponse.Finding> previous,
@@ -113,7 +113,7 @@ final class ModelStatusScreen {
    *
    * @param listing the findings the prompt listed by number, each with the round that raised it
    * @param lineResolver the current diff, and the files changed since each prior round
-   * @param renameTargets each renamed file's new path, blank for a content-identical rename
+   * @param renameTargets each renamed file's new path
    */
   ModelStatusScreen(
       PriorListing listing, DiffLineResolver lineResolver, Map<String, String> renameTargets) {
@@ -123,7 +123,7 @@ final class ModelStatusScreen {
   /**
    * @param listing the findings the prompt listed by number, each with the round that raised it
    * @param lineResolver the current diff, and the files changed since each prior round
-   * @param renameTargets each renamed file's new path, blank for a content-identical rename
+   * @param renameTargets each renamed file's new path
    * @param prText the PR title and description the review call was given, unfenced; {@code null}
    *     when not known
    */

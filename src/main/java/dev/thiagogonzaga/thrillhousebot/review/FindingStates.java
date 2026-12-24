@@ -177,7 +177,10 @@ public class FindingStates implements PanacheRepository<FindingState> {
       DiffLineResolver.RoundChanges fallback) {
     try {
       return new StoredRoundChanges(
-          load(req.scope(), req.prNumber()).values(), roundHeads, headBlobs(files), fallback);
+          load(req.scope(), req.prNumber()).values(),
+          roundHeads,
+          headBlobsByEveryName(files),
+          fallback);
     } catch (RuntimeException e) {
       Log.warnf(
           "Could not read the stored findings of %s/%s #%d; deciding without them: %s",
@@ -197,6 +200,22 @@ public class FindingStates implements PanacheRepository<FindingState> {
         blobs.put(file.filename(), file.sha());
       }
     }
+    return blobs;
+  }
+
+  /**
+   * {@link #headBlobs}, with a renamed file under its old name too: a finding raised before the
+   * rename is stored under that one. A file listed under the old name itself keeps its own blob.
+   */
+  static Map<String, String> headBlobsByEveryName(List<GitHubPullRequestClient.FileDiff> files) {
+    var blobs = headBlobs(files);
+    VerdictBuilder.renameTargets(files)
+        .forEach(
+            (before, now) -> {
+              if (blobs.containsKey(now)) {
+                blobs.putIfAbsent(before, blobs.get(now));
+              }
+            });
     return blobs;
   }
 

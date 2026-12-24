@@ -388,7 +388,8 @@ class ContentStatusTest {
 
     assertFalse(FollowUpAnalyzer.replacementLanded(shortFix, replaced, Map.of()));
     assertFalse(FollowUpAnalyzer.replacementLanded(noFile, replaced, Map.of()));
-    assertFalse(FollowUpAnalyzer.replacementLanded(GUARD, replaced, Map.of(FILE, "")));
+    assertFalse(
+        FollowUpAnalyzer.replacementLanded(GUARD, replaced, Map.of(FILE, "src/Moved.java")));
     assertTrue(FollowUpAnalyzer.replacementLanded(GUARD, replaced, Map.of()));
     assertFalse(replaced.addsEveryLine("src/Missing.java", List.of("other();")));
     assertFalse(replaced.addsEveryLine(FILE, List.of()));

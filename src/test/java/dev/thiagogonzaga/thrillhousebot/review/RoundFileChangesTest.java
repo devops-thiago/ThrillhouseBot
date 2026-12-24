@@ -87,7 +87,7 @@ class RoundFileChangesTest {
   }
 
   @Test
-  void aRenamedFileChangedUnderBothNamesUnlessItsContentDidNot() {
+  void aRenamedFileChangedUnderBothNamesAndOneListedWithoutChangesIsNotKnown() {
     compares(
         ROUND,
         new CompareResponse(
@@ -109,7 +109,12 @@ class RoundFileChangesTest {
 
     assertEquals(FileChange.CHANGED, changes.since(0, "src/Old.java"));
     assertEquals(FileChange.CHANGED, changes.since(0, "src/New.java"));
-    assertEquals(FileChange.UNCHANGED, changes.since(0, "src/Was.java"));
+    // A file GitHub takes for binary is listed the same way when it was edited.
+    assertEquals(FileChange.UNKNOWN, changes.since(0, "src/Was.java"));
+    assertEquals(FileChange.UNKNOWN, changes.since(0, "src/Moved.java"));
+    assertEquals(FileChange.UNKNOWN, changes.since(0, "repo/src/Moved.java"));
+    assertEquals(Optional.empty(), changes.addedLinesSince(0, "src/Moved.java"));
+    assertEquals(FileChange.UNCHANGED, changes.since(0, "src/Other.java"));
   }
 
   @Test

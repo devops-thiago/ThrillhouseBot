@@ -42,7 +42,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * rewrote the round's commit leaves the two diverged, and then nothing is known. So does a failed
  * call, a listing at GitHub's file cap, and anything past {@link #MAX_COMPARISONS} heads per
  * review: every such answer is {@link FileChange#UNKNOWN}, and the content checks decide as they
- * did before.
+ * did before. A file listed as renamed with no line counted is not known either: a file GitHub
+ * takes for binary is listed so when it was edited too.
  */
 final class RoundFileChanges implements DiffLineResolver.RoundChanges {
 
@@ -102,27 +103,28 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
    * What one comparison lists.
    *
    * @param paths the paths that differ, a renamed file under both its names
+   * @param unsettled both names of each file listed as renamed with no line counted: it was only
+   *     moved, or GitHub takes it for binary and lists it so whatever changed in it
    * @param patches each listed file's patch by its current name, for the files GitHub gave one
    */
-  private record Changed(Set<String> paths, Map<String, String> patches) {
+  private record Changed(Set<String> paths, Set<String> unsettled, Map<String, String> patches) {
 
-    /**
-     * What {@code files} list; a pure rename moves the content without changing it, so it is
-     * skipped.
-     */
+    /** What {@code files} list. */
     static Changed of(List<GitHubPullRequestClient.FileDiff> files) {
       var changed = new HashSet<String>();
+      var unsettled = new HashSet<String>();
       var patches = new HashMap<String, String>();
-      for (var file : files.stream().filter(diff -> !pureRename(diff)).toList()) {
-        changed.add(file.filename());
+      for (var file : files) {
+        var names = pureRename(file) ? unsettled : changed;
+        names.add(file.filename());
         if (file.previousFilename() != null) {
-          changed.add(file.previousFilename());
+          names.add(file.previousFilename());
         }
         if (file.patch() != null && !file.patch().isBlank()) {
           patches.put(file.filename(), file.patch());
         }
       }
-      return new Changed(changed, patches);
+      return new Changed(changed, unsettled, patches);
     }
 
     private static boolean pureRename(GitHubPullRequestClient.FileDiff file) {
@@ -152,7 +154,7 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
     }
     return changedByBase
         .computeIfAbsent(base.toLowerCase(Locale.ROOT), this::changedFiles)
-        .map(changed -> changes(changed.paths(), path))
+        .map(changed -> changes(changed, path))
         .orElse(FileChange.UNKNOWN);
   }
 
@@ -202,10 +204,15 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
   }
 
   /** A path the comparison lists, under its own name or a model's shorter or longer variant. */
-  private static FileChange changes(Set<String> changed, String path) {
-    return changed.contains(path) || changed.stream().anyMatch(name -> FilePaths.same(name, path))
-        ? FileChange.CHANGED
-        : FileChange.UNCHANGED;
+  private static FileChange changes(Changed changed, String path) {
+    if (names(changed.paths(), path)) {
+      return FileChange.CHANGED;
+    }
+    return names(changed.unsettled(), path) ? FileChange.UNKNOWN : FileChange.UNCHANGED;
+  }
+
+  private static boolean names(Set<String> listed, String path) {
+    return listed.contains(path) || listed.stream().anyMatch(name -> FilePaths.same(name, path));
   }
 
   /** The paths that differ between {@code base} and the head, or empty when that is not known. */

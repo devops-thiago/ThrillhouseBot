@@ -180,6 +180,9 @@ final class FollowUpRounds {
   /** The files GitHub lists with neither lines counted nor a patch, as a binary file. */
   final Set<String> binary = new HashSet<>();
 
+  /** The files GitHub lists as renamed with no line counted and no patch, by their new name. */
+  final Map<String, String> renamed = new HashMap<>();
+
   /** Those of either kind that the pull request removes. */
   final Set<String> removed = new HashSet<>();
 
@@ -298,12 +301,14 @@ final class FollowUpRounds {
     paths.forEach(
         path ->
             files.add(
-                FileDiff.builder(path)
-                    .status(removed.contains(path) ? "removed" : "added")
-                    .additions(binary.contains(path) ? 0 : 1)
-                    .changes(binary.contains(path) ? 0 : 1)
+                FileDiff.builder(renamed.getOrDefault(path, path))
+                    .previousFilename(renamed.containsKey(path) ? path : null)
+                    .status(statusOf(path))
+                    .additions(binary.contains(path) || renamed.containsKey(path) ? 0 : 1)
+                    .changes(binary.contains(path) || renamed.containsKey(path) ? 0 : 1)
                     .patch(shown.get(path))
                     .build()));
+    var listed = files.stream().map(FileDiff::filename).toList();
     var withoutPatch =
         ReviewDiffFormatter.withoutPatch(
             files.stream().filter(file -> isWithoutPatch(file.filename())).toList());
@@ -320,7 +325,10 @@ final class FollowUpRounds {
               : FileChange.CHANGED;
         };
     return ReviewContextLoader.ReviewContext.builder(
-            files, () -> new DiffLineResolver(shown, paths, withoutPatch, headFiles, unchanged))
+            files,
+            () ->
+                new DiffLineResolver(
+                    shown, listed, withoutPatch, headFiles, withStoredAnchors(unchanged)))
         .diff(diff)
         .priorAiResponseJsons(roundJsons)
         .priorAiResponses(priorRounds)
@@ -342,9 +350,25 @@ final class FollowUpRounds {
         .withVerifiedWriters(writers);
   }
 
+  /** {@code changes} with how the rows say each finding was anchored when it was raised. */
+  private DiffLineResolver.RoundChanges withStoredAnchors(DiffLineResolver.RoundChanges changes) {
+    return new StoredRoundChanges(
+        losesReads ? List.of() : List.copyOf(states.rows.values()), List.of(), Map.of(), changes);
+  }
+
+  private String statusOf(String path) {
+    if (renamed.containsKey(path)) {
+      return "renamed";
+    }
+    return removed.contains(path) ? "removed" : "added";
+  }
+
   /** Whether GitHub lists {@code path} without a patch, whatever {@link #patches} holds for it. */
   private boolean isWithoutPatch(String path) {
-    return tooLarge.contains(path) || binary.contains(path);
+    return tooLarge.contains(path)
+        || binary.contains(path)
+        || renamed.containsKey(path)
+        || renamed.containsValue(path);
   }
 
   /** What the guards leave of {@code raised} in a round over the stored rounds. */

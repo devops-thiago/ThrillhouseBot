@@ -1358,11 +1358,15 @@ stays open until a reply or a directive closes it.
 
 GitHub returns some changed files without a diff: one whose diff is too large to
 display, or one it takes for binary. For a finding on such a file, the review
-reads the file at the head commit instead. The finding is superseded when its
-code is no longer there, and stays open when it is, or when the file cannot be
-read as text (it is larger than 512 KB, or the read failed). The model was given
-no diff of the file, so its word alone does not close the finding; a
-maintainer's `resolved` or `declined` does.
+reads the file at the head commit instead, under its new name when it was
+renamed. The finding is superseded when its code is no longer there and stays
+open when it is. It also stays open when the review cannot read the file as
+text: the file is larger than 512 KB, it is a real binary or text that is not
+UTF-8 and the code was not found in it, the read failed, or the review had read
+16 files for this check already. A finding that quotes no code has nothing to
+look for, so on such a file it stays open until a maintainer closes it. The
+model was given no diff of the file, so its word alone does not close the
+finding; a maintainer's `resolved` or `declined` does.
 
 A finding whose code left the diff, whose suggested fix landed, or that a
 maintainer cleared is closed once. Its review thread is resolved, the review body

@@ -320,4 +320,98 @@ class FileWithoutPatchRoundsTest {
     assertEquals(2, result.unresolvedPreviousCount());
     verify(client, times(1)).getFileContent(any(), any(), any(), any(), any(), any());
   }
+
+  /**
+   * The finding enters while its file has no patch and cannot be read, a round on another defect
+   * follows when {@code older}, and the next push leaves the file without a patch still.
+   */
+  private static FollowUpRounds raisedUnread(Case at) {
+    var pr = new FollowUpRounds(at.mode());
+    pr.modelReports = at.model() != Model.SILENT;
+    (at.listed() == Listed.BINARY ? pr.binary : pr.tooLarge).add(FILE);
+    pr.push(FILE);
+    pr.round(List.of(RACE));
+    if (at.older()) {
+      pr.round(List.of(LEAK));
+    }
+    if (at.model() == Model.RESOLVED) {
+      pr.answer = statuses -> statuses.stream().map(s -> Case.answered(s, RACE)).toList();
+    }
+    pr.push(FILE);
+    return pr;
+  }
+
+  @ParameterizedTest
+  @MethodSource("cases")
+  void aFindingRaisedWhileItsFileCouldNotBeReadFollowsTheFileOnceItCan(Case at) {
+    var pr = raisedUnread(at);
+    pr.headFiles = path -> Optional.of(WITH_CODE);
+    assertOpen(pr, pr.round(List.of()), "read, with the code");
+
+    pr = raisedUnread(at);
+    pr.headFiles = path -> Optional.of(WITHOUT_CODE);
+    assertClosed(
+        pr,
+        pr.round(List.of()),
+        at.model() == Model.RESOLVED ? "resolved" : "superseded",
+        "read, the code gone");
+
+    pr = raisedUnread(at);
+    assertOpen(pr, pr.round(List.of()), "still not read");
+  }
+
+  /** The modes, rounds and model answers of {@link #cases}, once each. */
+  static Stream<Case> renames() {
+    return cases().filter(at -> at.listed() == Listed.BINARY);
+  }
+
+  /** The finding raised under the old name, then the file listed as renamed with no change. */
+  private static FollowUpRounds renamed(Case at, boolean changed) {
+    var pr = at.rounds();
+    pr.binary.clear();
+    pr.renamed.put(FILE, "lib/Orders.java");
+    if (!changed) {
+      pr.checkOut(pr.lastHead);
+    }
+    return pr;
+  }
+
+  @ParameterizedTest
+  @MethodSource("renames")
+  void aFindingUnderTheOldNameOfARenameListedWithoutChangesFollowsTheFileThatChanged(Case at) {
+    var pr = renamed(at, true);
+    pr.headFiles =
+        path -> path.equals("lib/Orders.java") ? Optional.of(WITH_CODE) : Optional.empty();
+    assertOpen(pr, pr.round(List.of()), "the code is there");
+
+    pr = renamed(at, true);
+    pr.headFiles =
+        path -> path.equals("lib/Orders.java") ? Optional.of(WITHOUT_CODE) : Optional.empty();
+    assertClosed(
+        pr,
+        pr.round(List.of()),
+        at.model() == Model.RESOLVED ? "resolved" : "superseded",
+        "the code is gone");
+
+    pr = renamed(at, true);
+    assertOpen(pr, pr.round(List.of()), "the file cannot be read");
+  }
+
+  @ParameterizedTest
+  @MethodSource("renames")
+  void aFindingOnARenamedFileKnownUnchangedStaysOpenWithoutAReadOfTheFile(Case at) {
+    var pr = renamed(at, false);
+    pr.headFiles =
+        path -> {
+          throw new AssertionError("reads " + path);
+        };
+
+    var result = pr.round(List.of());
+
+    assertOpen(pr, result, "unchanged");
+    if (!at.older() && at.model() == Model.SILENT) {
+      assertTrue(
+          result.previousStatuses().getFirst().note().contains("renamed without content changes"));
+    }
+  }
 }

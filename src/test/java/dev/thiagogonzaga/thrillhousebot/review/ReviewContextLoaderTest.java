@@ -2546,6 +2546,10 @@ class ReviewContextLoaderTest {
                   .status("removed")
                   .deletions(9000)
                   .build(),
+              GitHubPullRequestClient.FileDiff.builder("gen/moved.java")
+                  .status("renamed")
+                  .previousFilename("moved-from.java")
+                  .build(),
               GitHubPullRequestClient.FileDiff.builder("gen/skipped.java")
                   .status("modified")
                   .additions(9000)
@@ -2567,9 +2571,10 @@ class ReviewContextLoaderTest {
 
       assertTrue(resolver.isFindingPresent("binary.java", "flagged();"));
       assertTrue(resolver.isFindingPresent("moved.java", "flagged();"));
+      assertTrue(resolver.isFindingPresent("gen/moved.java", "flagged();"));
       assertFalse(resolver.mayHoldCode("gone.java", "flagged();"));
       assertFalse(resolver.mayHoldCode("gen/skipped.java", "flagged();"));
-      verify(prClient, times(2)).getFileContent(any(), any(), any(), any(), any(), any());
+      verify(prClient, times(3)).getFileContent(any(), any(), any(), any(), any(), any());
     }
 
     @Test

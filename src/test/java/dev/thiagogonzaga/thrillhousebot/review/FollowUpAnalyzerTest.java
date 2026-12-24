@@ -1456,15 +1456,16 @@ class FollowUpAnalyzerTest {
                 .build());
     var reported = List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed"));
     var resolver =
-        new DiffLineResolver(
+        movedUnchanged(
             Map.of(
                 "src/Still.java", "@@ -3,1 +3,1 @@\n-old\n+stillFlagged()",
-                "new/Moved.java", "@@ -5,1 +5,1 @@\n-old\n+movedFlagged()"));
+                "new/Moved.java", "@@ -5,1 +5,1 @@\n-old\n+movedFlagged()"),
+            "old/Pure.java");
     var renameTargets =
         Map.of(
             "old/Moved.java", "new/Moved.java",
             "old/Gone.java", "new/Gone.java",
-            "old/Pure.java", "");
+            "old/Pure.java", "new/Pure.java");
 
     var statuses = analyzer.addUnreportedVanished(previous, reported, resolver, renameTargets);
 
@@ -1785,13 +1786,28 @@ class FollowUpAnalyzerTest {
     assertTrue(context.contains(listed(3, "HIGH", "src/C.java", 7, "Third")), context);
   }
 
+  /** A diff of {@code patches} that knows {@code file} holds what it held in every round. */
+  private static DiffLineResolver movedUnchanged(Map<String, String> patches, String file) {
+    return new DiffLineResolver(
+        patches,
+        List.of(),
+        DiffLineResolver.HeadFiles.NONE,
+        (round, path) ->
+            file.equals(path)
+                ? DiffLineResolver.FileChange.UNCHANGED
+                : DiffLineResolver.FileChange.UNKNOWN);
+  }
+
   @Test
   void supersedeVanishedShouldKeepUnresolvedAcrossPureRename() {
     var statuses = List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still"));
 
     var rewritten =
         analyzer.supersedeVanished(
-            PREVIOUS_JSON, statuses, new DiffLineResolver(Map.of()), Map.of("src/A.java", ""));
+            PREVIOUS_JSON,
+            statuses,
+            movedUnchanged(Map.of(), "src/A.java"),
+            Map.of("src/A.java", "lib/A.java"));
 
     assertEquals(statuses, rewritten);
   }
@@ -1811,7 +1827,10 @@ class FollowUpAnalyzerTest {
 
     var statuses =
         analyzer.addUnreportedVanished(
-            previous, List.of(), new DiffLineResolver(Map.of()), Map.of("old/A.java", ""));
+            previous,
+            List.of(),
+            movedUnchanged(Map.of(), "old/A.java"),
+            Map.of("old/A.java", "new/A.java"));
 
     assertEquals(1, statuses.size());
     assertEquals("unresolved", statuses.get(0).status());
@@ -2262,9 +2281,9 @@ class FollowUpAnalyzerTest {
 
   @Test
   void unreportedUnresolvedShouldHoldFindingUnderAContentIdenticalPureRename() {
-    // The finding's file was renamed without content changes (blank rename target), so its anchor
-    // resolves at neither path — but the finding is unchanged and must still be held (F5), matching
-    // addUnreportedVanished's pure-rename handling.
+    // The finding's file was renamed and is known to hold what it held, so its anchor resolves at
+    // neither path — but the finding is unchanged and must still be held (F5), matching
+    // addUnreportedVanished's handling.
     var round =
         ReviewResponse.builder()
             .findings(
@@ -2278,8 +2297,8 @@ class FollowUpAnalyzerTest {
                         .suggestionOld("unchanged()")
                         .build()))
             .build();
-    var resolver = new DiffLineResolver(Map.of());
-    var renameTargets = Map.of("old/Pure.java", "");
+    var resolver = movedUnchanged(Map.of(), "old/Pure.java");
+    var renameTargets = Map.of("old/Pure.java", "new/Pure.java");
 
     var held =
         analyzer.unreportedUnresolvedStatusesFromParsed(
@@ -8498,15 +8517,6 @@ class FollowUpAnalyzerTest {
                 "SQL injection")
             .holdsOpen(),
         "one suggested line is missing");
-    assertTrue(
-        entryFor(
-                fixCheckOver(
-                    "requireNumeric(id);\nString q = base + id;",
-                    GUARD_ADDED,
-                    Map.of("src/A.java", "")),
-                "SQL injection")
-            .holdsOpen(),
-        "a content-identical rename");
     assertTrue(
         entryFor(
                 fixCheckOver(
