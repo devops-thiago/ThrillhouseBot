@@ -98,8 +98,8 @@ final class FollowUpRounds {
   /** The root comments of the threads the newest round was handed for {@code finding}. */
   Set<Long> handedOn(ReviewResponse.Finding finding) {
     return lastThreads.stream()
-        .filter(threads -> key(finding).equals(threads.key()))
-        .flatMap(threads -> threads.rootIds().stream())
+        .filter(left -> key(finding).equals(left.key()))
+        .flatMap(left -> left.rootIds().stream())
         .collect(Collectors.toSet());
   }
 
