@@ -449,7 +449,19 @@ public final class DiffLineResolver {
   private Stream<List<String>> headFileLines(String file) {
     return Stream.concat(namedWithPatch(file), namedWithoutPatch(file))
         .map(headFiles::lines)
-        .flatMap(Optional::stream);
+        .flatMap(Optional::stream)
+        .map(DiffLineResolver::atEveryLineBreak);
+  }
+
+  /**
+   * {@code fileLines} split again where a carriage return alone ends a line. The reader counts line
+   * feeds alone, as the numbers of a diff do; looking for a quote needs no number.
+   */
+  private static List<String> atEveryLineBreak(List<String> fileLines) {
+    return fileLines.stream()
+        .map(line -> line.endsWith("\r") ? line.substring(0, line.length() - 1) : line)
+        .flatMap(line -> line.indexOf('\r') < 0 ? Stream.of(line) : Stream.of(line.split("\r", -1)))
+        .toList();
   }
 
   /** The files with a patch that {@code file} names and whose patch leaves them in place. */

@@ -175,4 +175,17 @@ class DiffLineResolverWithoutPatchTest {
 
     assertEquals(Set.of("large", "binary", "moved"), ReviewDiffFormatter.withoutPatch(files));
   }
+
+  @Test
+  void aLineEndedByACarriageReturnAloneIsALineOfTheFile() {
+    var text = "class A {\r" + QUOTE + "\rb();\r}\nlast();\r\n";
+    var lines = CitedLocationResolver.splitLines(text);
+
+    assertEquals(2, lines.size(), "the diff's line numbers count line feeds alone");
+    assertTrue(resolver(Map.of(), Set.of(FILE), Map.of(FILE, lines)).isFindingPresent(FILE, QUOTE));
+    var patched = resolver(Map.of(FILE, "@@ -1 +1 @@\n+other();"), Set.of(), Map.of(FILE, lines));
+    assertTrue(patched.isFindingPresent(FILE, QUOTE + "\nb();"));
+    assertTrue(patched.isFindingPresent(FILE, "last();"));
+    assertFalse(patched.isFindingPresent(FILE, "c();"));
+  }
 }
