@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
@@ -30,9 +32,14 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** #961: a later finding replaces an earlier double-check item only when it is the same defect. */
@@ -44,6 +51,10 @@ class DefectIdentityTest {
     return FollowUpAnalyzer.replaces(
         finding, prior, () -> Finding.fromAiResponse(finding).postsInline());
   }
+
+  /** No thread is posted yet; a finding of the round being built gets one when rated for it. */
+  private static final FollowUpAnalyzer.Threads RATED =
+      new FollowUpAnalyzer.Threads(null, null, f -> Finding.fromAiResponse(f).postsInline());
 
   static final String DOC = "docs/CONFIG-SCALA.md";
 
@@ -145,6 +156,116 @@ class DefectIdentityTest {
                   + "description. Verify whether port_events is populated externally; otherwise "
                   + "persist on ingest or serve the events from the tracker's history.")
           .build();
+
+  static final String STORE = "zig/src/store.zig";
+
+  /** ThrillhouseBot-test#303, 2026-10-21: the missing-table defect as a double-check item. */
+  static final ReviewResponse.Finding BUCKETS_ITEM =
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("low")
+          .file(STORE)
+          .line(22)
+          .title("saveBucket assumes a buckets table that nothing in this change creates")
+          .description(
+              "saveBucket executes `\"sqlite3 {s} \\\"INSERT INTO "
+                  + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES "
+                  + "('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` via `sh -c` (store.zig lines 25-31),"
+                  + " but no added file initializes that schema: the Dockerfile only runs `apk "
+                  + "add --no-cache sqlite`, no migration or CREATE TABLE step appears anywhere"
+                  + " in the diff, and the configured default "
+                  + "`BEEHIVE_DB_PATH=/data/beehive.db` points at a database path this PR also "
+                  + "creates nothing at. On a fresh database the sqlite3 tool exits non-zero "
+                  + "with \"no such table: buckets\", saveBucket returns error.SqliteFailed, and "
+                  + "main.zig aborts on the first bucket. If the schema is provisioned outside "
+                  + "this service, verify and document it; otherwise create the table (IF NOT "
+                  + "EXISTS) before the inserts.")
+          .build();
+
+  /** ThrillhouseBot-test#303, 2026-11-12: the same defect posted as a thread (#1630). */
+  static final ReviewResponse.Finding BUCKETS_THREAD =
+      ReviewResponse.Finding.builder()
+          .risk("medium")
+          .confidence("medium")
+          .file(STORE)
+          .line(27)
+          .title("INSERT targets a buckets table nothing in this change creates")
+          .description(
+              "store.saveBucket runs the statement \"INSERT INTO "
+                  + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES (...)\" through the "
+                  + "sqlite3 CLI, but no file in this pull request creates that table. "
+                  + "store.zig is the only code that touches the database, and main.zig goes "
+                  + "straight from compact() to saveBucket (zig/src/main.zig lines 20-22) with "
+                  + "no setup step. sqlite3 creates a missing database file but not a missing "
+                  + "table, so even once the /data directory problem is addressed, the very "
+                  + "first saveBucket call fails with \"no such table: buckets\" and main exits "
+                  + "with an error before any bucket is stored. Verify whether a migration or "
+                  + "external setup step creates the schema; if not, the INSERT needs a CREATE "
+                  + "TABLE IF NOT EXISTS prefix.")
+          .build();
+
+  static final String BILLING = "src/billing/handlers.py";
+
+  private static final String NO_OWNER_CHECK =
+      " handler loads the invoice by id and goes on without checking that the caller owns the"
+          + " account, so any signed-in user can act on another invoice.";
+
+  /** Three handlers with one mistake: two items, and a thread that cites both to compare. */
+  static final ReviewResponse.Finding CREDIT_NOTE =
+      at(
+          "medium",
+          "low",
+          BILLING,
+          42,
+          "Credit note never checks the caller owns the invoice",
+          "The credit note" + NO_OWNER_CHECK);
+
+  static final ReviewResponse.Finding LATE_FEE =
+      at(
+          "medium",
+          "low",
+          BILLING,
+          64,
+          "Late fee never checks the caller owns the invoice",
+          "The late fee" + NO_OWNER_CHECK);
+
+  static final ReviewResponse.Finding REFUND =
+      at(
+          "medium",
+          "medium",
+          BILLING,
+          88,
+          "Refund handler never checks the caller owns the invoice",
+          "The refund"
+              + NO_OWNER_CHECK
+              + " The credit note handler has the same gap (handlers.py:40-46). So has the late fee"
+              + " handler (handlers.py:62-68).");
+
+  /** An item on one database, and a thread on another whose last sentence restates the item. */
+  static final ReviewResponse.Finding PRIMARY =
+      at(
+          "medium",
+          "low",
+          "infra/rds.tf",
+          33,
+          "Database storage of the primary instance lacks encryption",
+          "`storage_encrypted` is not set on the primary, so it defaults to false and "
+              + "customer data is written to disk in clear text, and every replica inherits "
+              + "that. Changing it later forces a new instance, so it is cheap now and "
+              + "expensive after the first deploy.");
+
+  static final ReviewResponse.Finding REPLICA =
+      at(
+          "medium",
+          "medium",
+          "infra/rds.tf",
+          88,
+          "Replica instance: database storage has encryption switched off",
+          "`storage_encrypted` is not set on the replica, so it defaults to false and "
+              + "the snapshots taken from it are readable by anyone with access to the backup "
+              + "account. Changing it later forces a new instance. The primary (rds.tf:30-38) "
+              + "does not set storage_encrypted either, so its disk and its snapshots are in "
+              + "clear text too.");
 
   private static ReviewResponse.Finding at(
       String risk, String confidence, String file, int line, String title, String description) {
@@ -425,6 +546,29 @@ class DefectIdentityTest {
         SummarySurfaceDeduplicator.restatedBy(
             Finding.fromAiResponse(item), List.of(Finding.fromAiResponse(later))));
     assertFalse(replacesWhenRatedForAThread(later, item));
+  }
+
+  /**
+   * {@code thread} takes {@code item}'s place, because one cites the lines of the other (#1630),
+   * and that is all: they are no {@link DefectIdentity#sameDefect}, on which the other callers drop
+   * a finding, and a copy that is only listed replaces nothing.
+   */
+  private static void assertOnlyAThreadReplaces(
+      ReviewResponse.Finding thread, ReviewResponse.Finding item) {
+    assertTrue(FollowUpAnalyzer.replaces(thread, item, () -> true), thread.title());
+    assertTrue(FollowUpAnalyzer.replaces(item, thread, () -> true), "symmetric: " + thread.title());
+    assertFalse(FollowUpAnalyzer.replaces(thread, item, () -> false));
+    assertFalse(DefectIdentity.sameDefect(thread, item));
+    assertFalse(DefectIdentity.sameDefect(item, thread));
+  }
+
+  /** Two findings to every caller: neither replaces the other, nor is dropped as its repeat. */
+  private static void assertTwoFindings(ReviewResponse.Finding a, ReviewResponse.Finding b) {
+    assertApart(a, b);
+    assertFalse(FollowUpAnalyzer.replaces(a, b, () -> true), a.title());
+    assertFalse(FollowUpAnalyzer.replaces(b, a, () -> true), b.title());
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(a, b));
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(b, a));
   }
 
   /** ThrillhouseBot-test#151: the same missing key restated on its paired code file (#956). */
@@ -823,50 +967,740 @@ class DefectIdentityTest {
 
   /**
    * ThrillhouseBot-test#303's missing-table thread and the double-check item five lines above it,
-   * with the texts the bot posted. They are one defect. Apart is only what the predicate answers
-   * today: #1630 is to pair them, and this test changes to {@code assertPaired} with it.
+   * with the texts the bot posted. The item cites "store.zig lines 25-31" in a sentence about
+   * saveBucket, and each description names what only the other title says (#1630).
    */
   @Test
   void theBucketsTableItemAndTheThreadFiveLinesBelowIt() {
-    var item =
+    assertOnlyAThreadReplaces(BUCKETS_THREAD, BUCKETS_ITEM);
+  }
+
+  /** The thread takes the item out, in the round that raises it and in every one after (#1630). */
+  @Test
+  void theBucketsTableThreadReplacesTheItem() {
+    var itemRound = ReviewResponse.builder().findings(List.of(BUCKETS_ITEM)).build();
+    var threadRound = ReviewResponse.builder().findings(List.of(BUCKETS_THREAD)).build();
+    var rounds = List.of(threadRound, itemRound);
+    var bot = BotIdentity.from(List.of("thrillhousebot[bot]"));
+    var comment =
+        GitHubReviewClient.PullRequestComment.builder(4_556_536_694L)
+            .path(STORE)
+            .body(
+                "**🟡 MEDIUM — "
+                    + BUCKETS_THREAD.title()
+                    + "**\n\n"
+                    + BUCKETS_THREAD.description()
+                    + "\n\n"
+                    + SuggestionFormatter.findingMarker(1))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
+
+    assertEquals(
+        Set.of(BUCKETS_ITEM),
+        FollowUpAnalyzer.replacedPriors(List.of(itemRound), List.of(BUCKETS_THREAD), RATED));
+    assertEquals(
+        Set.of(BUCKETS_ITEM),
+        FollowUpAnalyzer.replacedPriors(
+            rounds, List.of(), new FollowUpAnalyzer.Threads(List.of(comment), bot, f -> false)));
+    assertEquals(
+        Set.of(),
+        FollowUpAnalyzer.replacedPriors(rounds, List.of(), RATED),
+        "GitHub refused the thread, so the item is listed again");
+    assertEquals(
+        Set.of(),
+        FollowUpAnalyzer.replacedPriors(
+            List.of(
+                ReviewResponse.builder().findings(List.of(BUCKETS_THREAD, BUCKETS_ITEM)).build()),
+            List.of(),
+            new FollowUpAnalyzer.Threads(List.of(comment), bot, f -> false)),
+        "raised in one round, both stay listed");
+  }
+
+  private static final String HANDLER = "go/handler.go";
+
+  /** ThrillhouseBot-test#292: the lane filter's item, first listed on 2026-11-12. */
+  private static final ReviewResponse.Finding LANE_ITEM =
+      at(
+          "low",
+          "low",
+          HANDLER,
+          16,
+          "Lane filter that fails sanitization silently widens to all lanes",
+          "sanitizeLane rejects a value by returning \"\" — `if "
+              + "!laneIDPattern.MatchString(id) { return \"\" }` — and handleBookings treats "
+              + "\"\" as no filter: `if lane == \"\" || l == lane`. A query param that is "
+              + "present but the wrong shape therefore returns every lane's bookings, "
+              + "indistinguishable from an unfiltered lookup. Inputs not in the diff that reach "
+              + "this: `lane=a1` (lowercase — the pattern `^[A-Z][0-9]{1,2}$` is "
+              + "case-sensitive, so \"a1\" fails and the wildcard branch runs), `lane=A1 ` "
+              + "(trailing space, fails and widens), while `lane=A1'` is silently accepted "
+              + "after the strip at `id = strings.NewReplacer(\"'\", \"\", \"\\\"\", \"\", "
+              + "\";\", \"\").Replace(id)`. Whether a lane value can legitimately reach this "
+              + "handler in a non-uppercase form depends on the gateway, which is not visible "
+              + "here — verify what the gateway passes through (and whether a rejected filter "
+              + "should 400 rather than widen) before treating wildcard-on-reject as intended.");
+
+  /** ThrillhouseBot-test#292's thread on the same defect, 41 lines down where it is called. */
+  private static final ReviewResponse.Finding LANE_THREAD =
+      at(
+          "medium",
+          "medium",
+          HANDLER,
+          57,
+          "Malformed lane query value silently widens the bookings filter to all lanes",
+          "sanitizeLane turns any value that fails the lane pattern into an empty string, "
+              + "and the consumer then treats empty as 'no filter': go/handler.go:57 reads "
+              + "`lane := sanitizeLane(r.URL.Query().Get(\"lane\"))` and sanitizeLane "
+              + "(go/handler.go:14-20) returns \"\" whenever `!laneIDPattern.MatchString(id)`; "
+              + "the scan loop in go/handler.go:57 then branches on <code>if lane &#61;&#61; "
+              + "&#34;&#34; &#124;&#124; l &#61;&#61; lane &#123;</code>. Inputs not in the "
+              + "diff that belong to this rule's domain, since lane is a client-authored query "
+              + "parameter: `?lane=a1` (lowercase fails ^[A-Z][0-9]{1,2}$), `?lane=A111` (too "
+              + "many digits), and `?lane=%3Bdelete` (all characters stripped, then fails the "
+              + "regex). In every one of these cases the caller asked to filter to a specific "
+              + "lane and instead receives the plate's bookings across EVERY lane and sailing, "
+              + "with no error and no indication the filter was dropped — the filter silently "
+              + "broadens to the inverse of what was requested. Suggest rejecting a "
+              + "present-but-invalid lane with 400 so a bad value cannot silently widen the "
+              + "result set.");
+
+  /** #1630's second pair: the thread cites the function the item is in, 41 lines up. */
+  @Test
+  void theLaneFilterItemAndTheThreadOnItsCaller() {
+    assertOnlyAThreadReplaces(LANE_THREAD, LANE_ITEM);
+  }
+
+  /**
+   * ThrillhouseBot-test#292's third item names another cause, a pattern that is too narrow, and
+   * quotes the same line of code as the other two. So a line both descriptions quote is no rule
+   * here (#1630). This copy cites the lines of the item on 16 as well: the titles still share too
+   * little.
+   */
+  @Test
+  void aThirdItemQuotingTheSameLineWithAnotherCauseStaysApart() {
+    var pattern =
+        at(
+            "low",
+            "low",
+            HANDLER,
+            12,
+            "Lane-filter regex only admits uppercase letter-digit IDs; any other lane silently"
+                + " disables the filter",
+            "The new decision rule makes sanitizeLane (go/handler.go:14-20) return \"\" for any "
+                + "lane value that is not exactly one uppercase letter followed by one or two "
+                + "digits, and the handler then treats that empty value as \"no filter\": `if lane "
+                + "== \"\" || l == lane` (go/handler.go:71) returns every booking. Lane IDs are set "
+                + "by operators through FERRY_LANE_IDS, which accepts arbitrary comma-separated "
+                + "values. A query for such a lane comes back unfiltered instead of returning a 400 "
+                + "or an empty result.");
+    assertTwoFindings(LANE_THREAD, pattern);
+    assertTwoFindings(LANE_ITEM, pattern);
+  }
+
+  /**
+   * ThrillhouseBot-test#304: one description cites the lines the other finding is on and the titles
+   * share a run of three words, all of them the key's own. Two defects of one setting.
+   */
+  @Test
+  void aCitedRangeUnderTitlesThatShareOnlyAKeysWordsPairsNothing() {
+    var neverApplied =
         at(
             "medium",
-            "low",
-            "zig/src/store.zig",
-            22,
-            "saveBucket assumes a buckets table that nothing in this change creates",
-            "saveBucket executes `\"sqlite3 {s} \\\"INSERT INTO "
-                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES "
-                + "('{s}',{d},{d:.1},{d:.1},{d:.1});\\\"\"` via `sh -c` (store.zig lines 25-31),"
-                + " but no added file initializes that schema: the Dockerfile only runs `apk "
-                + "add --no-cache sqlite`, no migration or CREATE TABLE step appears anywhere"
-                + " in the diff, and the configured default "
-                + "`BEEHIVE_DB_PATH=/data/beehive.db` points at a database path this PR also "
-                + "creates nothing at. On a fresh database the sqlite3 tool exits non-zero "
-                + "with \"no such table: buckets\", saveBucket returns error.SqliteFailed, and "
-                + "main.zig aborts on the first bucket. If the schema is provisioned outside "
-                + "this service, verify and document it; otherwise create the table (IF NOT "
-                + "EXISTS) before the inserts.");
+            "high",
+            "go/config.go",
+            42,
+            "FERRY_MAX_QUEUE is parsed into MaxQueue but never applied anywhere",
+            "LoadConfig reads the key at lines 40-42, but MaxQueue is never referenced again: the"
+                + " allocation path accepts any request body with no per-sailing queue limit check,"
+                + " and no handler returns 413.");
+    var ignored =
+        at(
+            "medium",
+            "high",
+            "go/config.go",
+            33,
+            "Invalid FERRY_HOLD_TTL and FERRY_MAX_QUEUE values are silently ignored",
+            "LoadConfig swallows parse failures for both numeric variables: the conversion error of"
+                + " FERRY_HOLD_TTL (go/config.go:33-34) leaves the default, and the same shape"
+                + " appears for FERRY_MAX_QUEUE (go/config.go:41-42). An invalid value produces no"
+                + " error and no log line.");
+    assertTwoFindings(neverApplied, ignored);
+  }
+
+  /**
+   * The same mistake in two places, or two mistakes in one, where the later finding cites the other
+   * place to compare it. The titles share most of their words and the descriptions agree, so only
+   * whether the citing sentence states the defect of its own subject tells them apart.
+   */
+  static Stream<Arguments> findingsThatCiteAnotherPlaceToCompareIt() {
+    return Stream.of(
+        // The sentence that compares says what is wrong at the other place and nothing of its own.
+        Arguments.of(REPLICA, PRIMARY),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "app/exports.py",
+                140,
+                "Formula characters in customer names reach the invoice export",
+                "The invoice writer passes `customer.name` to the cell as it is, so a "
+                    + "customer who calls himself `=HYPERLINK(...)` runs a formula on the "
+                    + "accountant's machine when the file is opened. The ticket export in "
+                    + "app/exports.py:80-88 writes the customer name to the cell without escaping "
+                    + "it either, so a name that is a formula runs there too. Prefix such values "
+                    + "with an apostrophe in one shared helper."),
+            at(
+                "medium",
+                "low",
+                "app/exports.py",
+                84,
+                "Ticket export passes customer names with formula characters",
+                "The ticket writer passes `customer.name` to the cell as it is, so a customer "
+                    + "who calls himself `=HYPERLINK(...)` runs a formula on the support agent's "
+                    + "machine when the file is opened. Support agents open these files daily. "
+                    + "Prefix such values with an apostrophe before they reach the writer, as an "
+                    + "invoice would need as well.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/api/users.kt",
+                128,
+                "Client page size reaches the search query with no bound",
+                "`size` goes from the query string to `LIMIT` with no upper bound, so "
+                    + "`?size=1000000` loads a million users with their roles into memory and takes "
+                    + "the pod down; an export of that size does the same. Clamp it to 100, and "
+                    + "return 400 for zero and negative values."),
+            at(
+                "medium",
+                "low",
+                "src/api/users.kt",
+                88,
+                "Export query takes client page size without a bound",
+                "`size` goes from the query string to `LIMIT` with no upper bound, so one "
+                    + "request streams the whole users table and the read transaction stays open "
+                    + "for minutes. The search endpoint (users.kt:120-128) puts the size from the "
+                    + "query string into `LIMIT` with no upper bound as well, and loads the users "
+                    + "into memory. Clamp both.")),
+        // The sentence that compares names a noun of the finding's own title: "handler", "route",
+        // "section", "row", "stage" and "endpoint".
+        Arguments.of(REFUND, CREDIT_NOTE),
+        Arguments.of(REFUND, LATE_FEE),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/routes.ts",
+                140,
+                "DELETE route on projects skips the membership check",
+                "The handler looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a guest can remove a project. The PATCH route "
+                    + "in routes.ts:80-88 does the same."),
+            at(
+                "medium",
+                "low",
+                "src/routes.ts",
+                84,
+                "PATCH handler on projects skips membership check",
+                "The route looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a viewer can rename a project.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "docs/ops.md",
+                40,
+                "Backup section names no user to run the script",
+                "The backup section names the script but no user, so an operator runs it as "
+                    + "root. The restore section (ops.md:20-26) has the same omission."),
+            at(
+                "medium",
+                "low",
+                "docs/ops.md",
+                23,
+                "Restore chapter names no user to run the script",
+                "The restore section names the script but no user, so an operator runs it as "
+                    + "root and the restored files end up unreadable.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "docs/CONFIG.md",
+                24,
+                "Poll interval row gives no unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the scheduler polls far too often. The cache "
+                    + "lifetime row has the same gap (CONFIG.md:8-12)."),
+            at(
+                "medium",
+                "low",
+                "docs/CONFIG.md",
+                9,
+                "Cache lifetime gives no unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the cache keeps entries for far too long.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "Dockerfile",
+                30,
+                "Runtime stage installs packages with unpinned versions",
+                "The runtime stage runs apk add with no versions, so two builds of one commit "
+                    + "can differ. The build stage repeats this (Dockerfile:8-14)."),
+            at(
+                "medium",
+                "low",
+                "Dockerfile",
+                10,
+                "Build image installs packages with unpinned versions",
+                "The build stage runs apk add with no versions, so two builds of one commit "
+                    + "can differ.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/users.py",
+                125,
+                "Update endpoint leaves duplicate email error unhandled",
+                "The update endpoint writes the email without catching IntegrityError, so a "
+                    + "duplicate returns a 500 instead of a 409. The create endpoint has the same "
+                    + "gap in users.py:66-74."),
+            at(
+                "medium",
+                "low",
+                "src/users.py",
+                70,
+                "Create user leaves duplicate email error unhandled",
+                "The create endpoint writes the email without catching IntegrityError, so a "
+                    + "duplicate returns a 500 instead of a 409.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/billing/handlers.py",
+                88,
+                "Missing authorization check before issuing the refund to customer",
+                "The refund handler loads the invoice by id and issues the refund without "
+                    + "checking that the caller owns the account, so any signed-in user can refund "
+                    + "another customer's invoice. The credit note handler has the same gap "
+                    + "(handlers.py:40-46)."),
+            at(
+                "medium",
+                "low",
+                "src/billing/handlers.py",
+                42,
+                "Missing authorization check before issuing a credit note",
+                "The credit note handler loads the invoice by id and issues the note without "
+                    + "checking that the caller owns the account, so any signed-in user can credit "
+                    + "another customer's invoice.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/config.go",
+                70,
+                "`MAX_RETRIES` accepts zero and negative values without any error",
+                "LoadConfig parses the number and stores it as is, so a zero or negative "
+                    + "value reaches the worker loop and it never runs. The poll interval has the "
+                    + "same gap (config.go:30-35)."),
+            at(
+                "medium",
+                "low",
+                "src/config.go",
+                31,
+                "Poll interval accepts zero and negative values without any error",
+                "LoadConfig parses the number and stores it as is, so a zero or negative "
+                    + "value reaches the ticker and it panics at startup.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "docs/CONFIG-SCALA.md",
+                24,
+                "Poll interval row does not give its unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the scheduler polls far too often. The cache "
+                    + "lifetime row has the same gap (CONFIG-SCALA.md:8-12)."),
+            at(
+                "medium",
+                "low",
+                "docs/CONFIG-SCALA.md",
+                9,
+                "Cache lifetime row does not give its unit or allowed range",
+                "The row gives the default without saying whether it is seconds or minutes, "
+                    + "so an operator guesses and the cache keeps entries for far too long.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/routes.ts",
+                140,
+                "DELETE route on projects skips the membership check for guests",
+                "The handler looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a guest can remove a project. Same as the PATCH "
+                    + "route in routes.ts:80-88."),
+            at(
+                "medium",
+                "low",
+                "src/routes.ts",
+                84,
+                "PATCH route on projects skips membership check for viewers",
+                "The handler looks up the project and goes on without asking whether the "
+                    + "session user is a member, so a viewer can rename a project.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/pdf.py",
+                90,
+                "Invoice footer prints tenant address from wrong locale",
+                "`render_invoice` reads `settings.locale` once at import, so a German tenant "
+                    + "gets a US address. The statement header (pdf.py:30-38) reads it at import as "
+                    + "well."),
+            at(
+                "medium",
+                "low",
+                "src/pdf.py",
+                34,
+                "Statement header prints tenant address from wrong locale",
+                "`render_statement` reads `settings.locale` once at import, so a German "
+                    + "tenant gets a US address on every statement.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/queue.go",
+                101,
+                "Consumer retry loop spins without any delay on failure",
+                "`Consume` calls `ch.Get()` again at once after an error, so a broker outage "
+                    + "burns a core. The producer loop (queue.go:44-52) spins the same way on "
+                    + "failure."),
+            at(
+                "medium",
+                "low",
+                "src/queue.go",
+                47,
+                "Producer publish loop spins without any delay on failure",
+                "`Publish` calls `ch.Publish()` again at once after an error, so a broker "
+                    + "outage burns a core. The consumer has the same loop.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/quota.ts",
+                88,
+                "Team quota check ignores pending uploads entirely",
+                "`checkTeamQuota()` sums finished uploads, so like `checkUserQuota()` "
+                    + "(quota.ts:30-36) the team quota ignores the pending ones and two parallel "
+                    + "uploads pass."),
+            at(
+                "medium",
+                "low",
+                "src/quota.ts",
+                33,
+                "User limit check ignores pending uploads entirely",
+                "`checkUserQuota()` sums finished uploads, so two parallel uploads pass the "
+                    + "limit of the user.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "src/routes.ts",
+                140,
+                "DELETE handler for notes skips tenant check completely",
+                "The delete handler loads the note by id and never compares `tenantId`, so "
+                    + "one tenant removes the notes of another. PATCH (routes.ts:80-88) skips it "
+                    + "too."),
+            at(
+                "medium",
+                "low",
+                "src/routes.ts",
+                84,
+                "PATCH handler for notes skips tenant check silently",
+                "The patch handler loads the note by id and never compares `tenantId`, so one "
+                    + "tenant edits the notes of another.")),
+        Arguments.of(
+            at(
+                "medium",
+                "medium",
+                "ci/build.yml",
+                66,
+                "Release workflow uploads artifact without any checksum file",
+                "The release job uploads the jar alone, so nobody can verify it. The nightly "
+                    + "job (build.yml:20-28) uploads its artifact the same way."),
+            at(
+                "medium",
+                "low",
+                "ci/build.yml",
+                24,
+                "Nightly workflow uploads image without any checksum file",
+                "The nightly job uploads the image alone, so nobody can verify it before a "
+                    + "deploy.")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("findingsThatCiteAnotherPlaceToCompareIt")
+  void aFindingThatCitesAnotherPlaceToCompareItIsNotTheFindingThere(
+      ReviewResponse.Finding later, ReviewResponse.Finding item) {
+    assertTwoFindings(later, item);
+    var round = ReviewResponse.builder().findings(List.of(item)).build();
+    assertEquals(Set.of(), FollowUpAnalyzer.replacedPriors(List.of(round), List.of(later), RATED));
+  }
+
+  /** One thread that cites two other places takes neither item off the list: three defects. */
+  @Test
+  void aThreadThatCitesTwoOtherPlacesReplacesNeitherItem() {
+    var round = ReviewResponse.builder().findings(List.of(CREDIT_NOTE, LATE_FEE)).build();
+
+    assertEquals(Set.of(), FollowUpAnalyzer.replacedPriors(List.of(round), List.of(REFUND), RATED));
+  }
+
+  /**
+   * The known limit: the thread compares the other place in the sentence about its own, and the
+   * item names the thread's subject too. No measure of the text tells this from one defect, so the
+   * item is replaced and no longer counted: once the thread closes, the review can approve with the
+   * item's defect still there. No other caller drops a finding for it.
+   */
+  @Test
+  void aThreadThatSpeaksOfBothPlacesInOneSentenceReplacesTheItemAndDropsNothing() {
     var thread =
         at(
             "medium",
             "medium",
-            "zig/src/store.zig",
-            27,
-            "INSERT targets a buckets table nothing in this change creates",
-            "store.saveBucket runs the statement \"INSERT INTO "
-                + "buckets(hive_id,start_ts,min_g,max_g,mean_g) VALUES (...)\" through the "
-                + "sqlite3 CLI, but no file in this pull request creates that table. "
-                + "store.zig is the only code that touches the database, and main.zig goes "
-                + "straight from compact() to saveBucket (zig/src/main.zig lines 20-22) with "
-                + "no setup step. sqlite3 creates a missing database file but not a missing "
-                + "table, so even once the /data directory problem is addressed, the very "
-                + "first saveBucket call fails with \"no such table: buckets\" and main exits "
-                + "with an error before any bucket is stored. Verify whether a migration or "
-                + "external setup step creates the schema; if not, the INSERT needs a CREATE "
-                + "TABLE IF NOT EXISTS prefix.");
+            "src/quota.ts",
+            88,
+            "Team quota check ignores pending uploads entirely",
+            "`checkTeamQuota()` sums finished uploads, so like `checkUserQuota()`, the "
+                + "limit of a user (quota.ts:30-36), the team quota ignores the pending ones "
+                + "and two parallel uploads pass.");
+    var item =
+        at(
+            "medium",
+            "low",
+            "src/quota.ts",
+            33,
+            "User limit check ignores pending uploads entirely",
+            "`checkUserQuota()` sums finished uploads, so two parallel uploads pass the "
+                + "limit of the user; the team quota has the same hole.");
+    assertOnlyAThreadReplaces(thread, item);
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(thread, item));
+    assertFalse(FollowUpAnalyzer.duplicatesOpenThread(item, thread));
+  }
 
-    assertApart(thread, item);
+  private static final String JOBS = "src/mail/jobs.py";
+
+  private static final String SENT_AGAIN = "Digest mail is sent again when the worker restarts";
+
+  private static final String LEFT_UNMARKED = "Worker restart leaves the digest mail unmarked";
+
+  private static final String ITEM_CAUSE =
+      "send_digest() sends the mail and marks the row in the next commit, so a restart between the"
+          + " two leaves the row unmarked and the mail goes out again.";
+
+  /** The thread's description, with the lines it cites in the sentence about its own subject. */
+  private static String threadCause(String cites) {
+    return "In "
+        + cites
+        + " the mail is sent before the row is marked, so a restart leaves the row unmarked and the"
+        + " mail goes out again.";
+  }
+
+  private static ReviewResponse.Finding digestThread(String title, String description) {
+    return at("medium", "medium", JOBS, 60, title, description);
+  }
+
+  private static ReviewResponse.Finding digestItem(String title, String description) {
+    return at("medium", "low", JOBS, 30, title, description);
+  }
+
+  private static void assertReplacedByThread(
+      boolean replaced, ReviewResponse.Finding thread, ReviewResponse.Finding item) {
+    if (replaced) {
+      assertOnlyAThreadReplaces(thread, item);
+    } else {
+      assertTwoFindings(thread, item);
+    }
+  }
+
+  /** What counts as citing the item's lines: a range of two to nine lines that holds its line. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "jobs.py:28-34 | true",
+        "src/mail/jobs.py:30-36 | true",
+        "jobs.py, lines 26 to 30, | true",
+        "lines 28-34 of jobs.py | true",
+        "jobs.py:34-28 | true",
+        "jobs.py:26-34 | true",
+        "jobs.py:25-34 | false",
+        "jobs.py:1-200 | false",
+        "jobs.py:31-36 | false",
+        "jobs.py:24-29 | false",
+        "jobs.py:30 | false",
+        "jobs.py:30-30 | false",
+        "lines 28-34 | false",
+        "admin/jobs.py:28-34 | false",
+        "token.py:28-34 | false",
+        "the job | false"
+      })
+  void onlyAShortRangeOverTheItemsLineLinksAThreadToIt(String cites, boolean replaced) {
+    assertReplacedByThread(
+        replaced,
+        digestThread(SENT_AGAIN, threadCause(cites)),
+        digestItem(LEFT_UNMARKED, ITEM_CAUSE));
+  }
+
+  /** How much of the titles has to agree, with the citation and the descriptions the same. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        // Four of six words, then the same words under the two vetoes: other names, other classes.
+        SENT_AGAIN + " | " + LEFT_UNMARKED + " | true",
+        "Digest mail is sent again when the `mail_worker` restarts"
+            + " | Worker restart leaves the `digest_mail` unmarked | false",
+        "Digest mail races again when the worker restarts"
+            + " | Worker restart leaks the digest mail unmarked | false",
+        // Three of four, three of six, and four of seven.
+        "Worker mails digest again | Unmarked digest mail worker | false",
+        SENT_AGAIN + " | Worker restart leaves the weekly mail unmarked | false",
+        "Digest mail is sent again when the old worker restarts"
+            + " | Worker restart leaves the weekly digest mail unmarked | false",
+        // Four of six, all of them the words of the key both name.
+        "DIGEST_MAIL_WORKER_RESTART is not sent again"
+            + " | DIGEST_MAIL_WORKER_RESTART leaves rows unmarked | false",
+        // Four of five, one of them "documented", which says where and not what (#1634).
+        "Digest mail is documented again for the worker"
+            + " | Worker leaves the documented digest mail unmarked | false"
+      })
+  void aCitedRangeNeedsTwoThirdsOfTheTitle(String title, String itemTitle, boolean replaced) {
+    assertReplacedByThread(
+        replaced,
+        digestThread(title, threadCause("jobs.py:28-34")),
+        digestItem(itemTitle, ITEM_CAUSE));
+  }
+
+  /**
+   * The sentence that cites the lines has to state the defect of its own subject, and each
+   * description has to name what only the other title says: "sent" or "again", "leaves" or
+   * "unmarked".
+   */
+  @Test
+  void aCitedRangeNeedsBothDescriptionsToNameTheOthersSubject() {
+    var item = digestItem(LEFT_UNMARKED, ITEM_CAUSE);
+    var thread = digestThread(SENT_AGAIN, threadCause("jobs.py:28-34"));
+    assertOnlyAThreadReplaces(thread, item);
+
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, threadCause("the job") + " The row is at jobs.py:28-34."), item);
+    for (var end : List.of("; the", "? The", "! The")) {
+      assertTwoFindings(
+          digestThread(
+              SENT_AGAIN, threadCause("the job").replace(".", end + " row is at jobs.py:28-34.")),
+          item);
+    }
+    assertTwoFindings(
+        digestThread(
+            SENT_AGAIN,
+            """
+            The row stays unmarked after a restart in
+            - the job, which has sent the mail
+            - the row of jobs.py:28-34
+            - the mail that goes out again"""),
+        item);
+    assertTwoFindings(
+        digestThread(
+            SENT_AGAIN,
+            "In jobs.py:28-34 the mail is sent before the row is marked, so a restart between the"
+                + " two repeats it and the mail goes out again."),
+        item);
+    assertTwoFindings(
+        thread,
+        digestItem(
+            LEFT_UNMARKED,
+            "send_digest() marks the row in the next commit, so a restart between the two leaves"
+                + " the row unmarked and the mail goes out twice."));
+    assertTwoFindings(thread, item.toBuilder().file("src/sms/jobs.py").build());
+    assertTwoFindings(digestThread(SENT_AGAIN, null), item);
+    assertTwoFindings(thread, digestItem(LEFT_UNMARKED, null));
+  }
+
+  /**
+   * The descriptions have to share 0.41 of the shorter one's content words, as a reworded repeat
+   * does. The second item gives another cause and shares four words of ten, just under it.
+   */
+  @Test
+  void aCitedRangeUnderAlikeTitlesWithAnotherCauseReplacesNothing() {
+    var thread = digestThread(SENT_AGAIN, threadCause("jobs.py:28-34"));
+    assertOnlyAThreadReplaces(thread, digestItem(LEFT_UNMARKED, ITEM_CAUSE));
+    assertTwoFindings(
+        thread,
+        digestItem(
+            LEFT_UNMARKED,
+            "A signal handler exits early, leaves the row alone and mail fails again."));
+  }
+
+  /** The note a fail-open round appends is the same on every finding and says nothing of it. */
+  @Test
+  void theUnverifiedNoteIsNoAgreementOfTwoDescriptions() {
+    var thread = "At jobs.py:28-34 it leaves again.";
+    var item = "Leaves it, goes again.";
+    var note = "\n\n" + FindingVerificationService.UNVERIFIED_NOTE;
+    assertTwoFindings(digestThread(SENT_AGAIN, thread), digestItem(LEFT_UNMARKED, item));
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, thread + note), digestItem(LEFT_UNMARKED, item + note));
+    // Seven words, one short of enough to compare; the note on the item alone does not add any.
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, threadCause("jobs.py:28-34")),
+        digestItem(LEFT_UNMARKED, "A restart leaves the row unmarked, so mail goes again." + note));
+    assertOnlyAThreadReplaces(
+        digestThread(SENT_AGAIN, threadCause("jobs.py:28-34")),
+        digestItem(LEFT_UNMARKED, "A restart leaves the row unmarked, so old mail goes again."));
+    // The citing sentence shares four of its eight words; the whole descriptions, only the note.
+    var longThread =
+        "In jobs.py:28-34 the mail leaves again before its row is marked. The scheduler polls a"
+            + " queue every minute, takes a batch, opens an SMTP connection and writes a log entry.";
+    var longItem =
+        "Again and again a signal handler exits early, leaves some row alone, and support has to"
+            + " explain double mail to angry customers.";
+    assertTwoFindings(digestThread(SENT_AGAIN, longThread), digestItem(LEFT_UNMARKED, longItem));
+    assertTwoFindings(
+        digestThread(SENT_AGAIN, longThread + note), digestItem(LEFT_UNMARKED, longItem + note));
+    assertOnlyAThreadReplaces(
+        digestThread(SENT_AGAIN, threadCause("jobs.py:28-34") + note),
+        digestItem(LEFT_UNMARKED, ITEM_CAUSE + note));
+  }
+
+  /** The words of the cited description are read once, not again for every sentence citing it. */
+  @Test
+  void manySentencesThatCiteTheItemAreReadInTime() {
+    var thread =
+        digestThread(SENT_AGAIN, "The row is unmarked. " + "See jobs.py:28-34 now. ".repeat(4000));
+    var words =
+        IntStream.range(0, 12_000)
+            .mapToObj(n -> Integer.toString(n, 26).replaceAll("\\d", "q") + "word")
+            .collect(Collectors.joining(" "));
+    var item = digestItem(LEFT_UNMARKED, "send_digest() sends the mail again. " + words);
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(5),
+        () -> assertFalse(FollowUpAnalyzer.replaces(thread, item, () -> true)));
+  }
+
+  /** The rule reads English only: in any other language function words count as content. */
+  @Test
+  void aCitedRangeReplacesNothingOutsideEnglish() {
+    assertTwoFindings(
+        digestThread(
+            "Sessão expirada é aceita na rota de renovação",
+            "Na rota (jobs.py:28-34) o código compara a validade com o horário em que o processo"
+                + " iniciou, então uma sessão expirada é aceita, como na entrada."),
+        digestItem(
+            "Sessão expirada é aceita na página de entrada",
+            "O código compara a validade com o horário em que o processo iniciou, então uma sessão"
+                + " expirada é aceita, como na rota de renovação."));
   }
 
   /** ThrillhouseBot-test#186: a reworded concurrency re-raise two lines away (#972). */

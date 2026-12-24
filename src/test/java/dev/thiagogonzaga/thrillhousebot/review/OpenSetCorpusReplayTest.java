@@ -431,12 +431,11 @@ class OpenSetCorpusReplayTest {
    * ThrillhouseBot-test#303: the thread on {@code zig/src/store.zig:27} ("INSERT targets a buckets
    * table nothing in this change creates", key {@code 4b055bd8}) reads like the double-check item
    * on line 22 ("saveBucket assumes a buckets table that nothing in this change creates"), five
-   * lines away under another title. The bot listed the item and dropped the thread. The thread is
-   * listed; the item, which the one test for "same defect" does not pair with it, stays listed
-   * beside it.
+   * lines away under another title. The bot first listed the item and dropped the thread, then
+   * listed both. The item cites the thread's lines, so the thread takes its place (#1630).
    */
   @Test
-  void pr303ListsTheStoreThreadBesideTheItemThatReadsLikeIt() throws IOException {
+  void pr303ListsTheStoreThreadInPlaceOfTheItemThatReadsLikeIt() throws IOException {
     var pullRequest = load(303);
     var thread = finding(pullRequest, "zig/src/store.zig", 27, "INSERT targets a buckets table");
     var item = finding(pullRequest, "zig/src/store.zig", 22, "saveBucket assumes a buckets table");
@@ -446,7 +445,7 @@ class OpenSetCorpusReplayTest {
     var locations = locations(replayNewestRound(pullRequest).manifest());
 
     assertTrue(locations.contains("zig/src/store.zig:27"), locations.toString());
-    assertTrue(locations.contains("zig/src/store.zig:22"), locations.toString());
+    assertFalse(locations.contains("zig/src/store.zig:22"), locations.toString());
   }
 
   /**
@@ -473,17 +472,14 @@ class OpenSetCorpusReplayTest {
         replayed.delta());
   }
 
-  /** ThrillhouseBot-test#303 as a whole: 22 threads and two double-check items, 24 entries. */
+  /** ThrillhouseBot-test#303 as a whole: 22 threads and one double-check item, 23 entries. */
   @Test
   void pr303ListsEveryThreadOnceAndCountsWhatItLists() throws IOException {
     var pullRequest = load(303);
     assertEquals(22, pullRequest.threads().size());
 
     assertOpenSetIsThePullRequests(
-        pullRequest,
-        replayNewestRound(pullRequest),
-        Set.of("docs/CONFIG-ZIG.md:9", "zig/src/store.zig:22"),
-        0);
+        pullRequest, replayNewestRound(pullRequest), Set.of("docs/CONFIG-ZIG.md:9"), 0);
   }
 
   /**
