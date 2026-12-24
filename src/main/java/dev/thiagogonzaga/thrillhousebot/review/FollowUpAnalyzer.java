@@ -4080,6 +4080,11 @@ public class FollowUpAnalyzer {
   static final String HELD_NOTE =
       "Flagged in an earlier round and still present; not addressed in this revision.";
 
+  /** {@link #HELD_NOTE} for a finding whose file could not be read to tell ({@link #heldNote}). */
+  static final String HELD_UNREAD_NOTE =
+      "Flagged in an earlier round; GitHub returned no diff for its file and the file could not be"
+          + " read as text, so it stays open.";
+
   /**
    * The backstop over every earlier round, as the verdict path runs it: each still-present prior
    * finding no round accounted for, as an {@code unresolved} hold, and each one a maintainer
@@ -5909,7 +5914,20 @@ public class FollowUpAnalyzer {
       logStandInClose(member.finding());
       return closed(member, STATUS_RESOLVED, SecurityScan.STAND_IN_NOTE, in);
     }
-    return hold(member, HELD_NOTE);
+    return hold(member, heldNote(member, in));
+  }
+
+  /**
+   * What a hold says of the finding's code: that it is still present, or that its file has no diff
+   * and could not be read ({@link DiffLineResolver#isPresenceUnknown}).
+   */
+  private static String heldNote(OpenFinding member, BackstopInputs in) {
+    var finding = member.finding();
+    var path = in.renameTargets().getOrDefault(finding.file(), finding.file());
+    return !unchangedSince(member.priorRound(), finding, in.lineResolver())
+            && in.lineResolver().isPresenceUnknown(finding, path)
+        ? HELD_UNREAD_NOTE
+        : HELD_NOTE;
   }
 
   /** {@link #suggestedFixLanded} for an open finding no maintainer answered. */

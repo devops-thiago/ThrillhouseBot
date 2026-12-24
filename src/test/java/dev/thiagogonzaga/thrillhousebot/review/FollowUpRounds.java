@@ -174,6 +174,18 @@ final class FollowUpRounds {
    */
   final Map<String, String> patches = new HashMap<>();
 
+  /** The files GitHub lists with counted lines and no patch, as a diff too large to display. */
+  final Set<String> tooLarge = new HashSet<>();
+
+  /** The files GitHub lists with neither lines counted nor a patch, as a binary file. */
+  final Set<String> binary = new HashSet<>();
+
+  /** Those of either kind that the pull request removes. */
+  final Set<String> removed = new HashSet<>();
+
+  /** The files at the head under review; none can be read by default. */
+  DiffLineResolver.HeadFiles headFiles = DiffLineResolver.HeadFiles.NONE;
+
   /**
    * The diff text the review read, which a decline's reason is checked against; none by default.
    */
@@ -278,7 +290,7 @@ final class FollowUpRounds {
     var shown = new HashMap<String, String>();
     patches.forEach(
         (path, patch) -> {
-          if (paths.contains(path)) {
+          if (paths.contains(path) && !isWithoutPatch(path)) {
             shown.put(path, patch);
           }
         });
@@ -287,11 +299,14 @@ final class FollowUpRounds {
         path ->
             files.add(
                 FileDiff.builder(path)
-                    .status("added")
-                    .additions(1)
-                    .changes(1)
+                    .status(removed.contains(path) ? "removed" : "added")
+                    .additions(binary.contains(path) ? 0 : 1)
+                    .changes(binary.contains(path) ? 0 : 1)
                     .patch(shown.get(path))
                     .build()));
+    var withoutPatch =
+        ReviewDiffFormatter.withoutPatch(
+            files.stream().filter(file -> isWithoutPatch(file.filename())).toList());
     var priorHeads = unrecorded.before(storedHeads, UnrecordedFindings.Round::head);
     var now = Map.copyOf(content);
     DiffLineResolver.RoundChanges unchanged =
@@ -305,8 +320,7 @@ final class FollowUpRounds {
               : FileChange.CHANGED;
         };
     return ReviewContextLoader.ReviewContext.builder(
-            files,
-            () -> new DiffLineResolver(shown, paths, DiffLineResolver.HeadFiles.NONE, unchanged))
+            files, () -> new DiffLineResolver(shown, paths, withoutPatch, headFiles, unchanged))
         .diff(diff)
         .priorAiResponseJsons(roundJsons)
         .priorAiResponses(priorRounds)
@@ -326,6 +340,11 @@ final class FollowUpRounds {
         .conversationComments(List.copyOf(conversation))
         .build()
         .withVerifiedWriters(writers);
+  }
+
+  /** Whether GitHub lists {@code path} without a patch, whatever {@link #patches} holds for it. */
+  private boolean isWithoutPatch(String path) {
+    return tooLarge.contains(path) || binary.contains(path);
   }
 
   /** What the guards leave of {@code raised} in a round over the stored rounds. */
@@ -475,7 +494,11 @@ final class FollowUpRounds {
         ctx,
         guarded,
         CI_CLEAR,
-        PLAN,
+        tooLarge.isEmpty()
+            ? PLAN
+            : DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
+                .patchlessFiles(List.copyOf(tooLarge))
+                .build(),
         new VerdictBuilder.RoundSources(
             "",
             CiFailureCitations.NONE,

@@ -705,6 +705,10 @@ public class ReviewContextLoader {
     // Memoized so a no-context path that never touches it (e.g. VerdictBuilder when hasContext is
     // false) does not pay for a full patch parse.
     var patchesByFile = diffFormatter.patchesByReviewableFiles(reviewableFiles);
+    // A pure rename is in no review call, but a finding on its new name is still judged by it.
+    var withoutPatch =
+        ReviewDiffFormatter.withoutPatch(
+            files.stream().filter(file -> !ignoreGlobs.matches(file.filename())).toList());
     // #1321: presence reads a changed file at the head when an anchor runs past its patch.
     var headFiles = new HeadFileLines(prClient, auth, req.owner(), req.repo(), req.commitSha());
 
@@ -745,7 +749,10 @@ public class ReviewContextLoader {
             files,
             RoundFileChanges.of(prClient, auth, req.owner(), req.repo(), req.commitSha(), rounds));
     Supplier<DiffLineResolver> lineResolverSupplier =
-        memoize(() -> new DiffLineResolver(patchesByFile, changedPaths, headFiles, roundChanges));
+        memoize(
+            () ->
+                new DiffLineResolver(
+                    patchesByFile, changedPaths, withoutPatch, headFiles, roundChanges));
     // The round this review reports on is the newest prior round that actually raised findings: a
     // round that legitimately found nothing exposes no ids, and treating it as "the previous round"
     // dropped the still-open finding out of the prompt and out of every id-keyed consumer (#455).

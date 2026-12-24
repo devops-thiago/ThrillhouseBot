@@ -383,6 +383,28 @@ class SupersededFindingsCarryoverTest {
     assertTrue(kept.isEmpty());
   }
 
+  @Test
+  void aFindingOnAFileListedWithoutAPatchIsKeptUnlessTheHeadFileLacksItsCode() {
+    var head = Map.of("Held.java", List.of("code();"), "Fixed.java", List.of("other();"));
+    var files = List.of("Held.java", "Fixed.java", "Unread.java");
+    var resolver =
+        new DiffLineResolver(
+            Map.of(),
+            files,
+            files,
+            path -> Optional.ofNullable(head.get(path)),
+            DiffLineResolver.RoundChanges.NONE);
+    var carried =
+        new SupersededFindingsCarryover.Carried(
+            files.stream().map(file -> verifiedEarlier(quoting(file, "code();"))).toList());
+
+    var kept = SupersededFindingsCarryover.stillInDiff(carried, resolver, Map.of(), List.of());
+
+    assertEquals(
+        List.of("Held.java", "Unread.java"),
+        kept.stream().map(placed -> placed.finding().file()).toList());
+  }
+
   private static String lines(String... lines) {
     return "@@ -0,0 +1," + lines.length + " @@\n+" + String.join("\n+", lines);
   }

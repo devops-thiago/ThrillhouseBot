@@ -1034,9 +1034,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   (`NamedFiles.changedSince`, #1316): a docs-versus-code finding fixed in the document is then
   asked about and its `resolved` stands. A finding about the PR description is fixed in the
   description, not in its file: see the next rule (#1701). A present anchor is open, except that
-  a model `resolved` stands on a changed file (`ModelStatusScreen`); an anchor gone with the
-  suggested replacement added in the
-  file is `resolved` (`replacementLanded`, `REPLACEMENT_LANDED_NOTE`), not superseded; an anchor
+  a model `resolved` stands on a changed file (`ModelStatusScreen`), unless GitHub lists that file
+  without a patch; an anchor gone with the suggested replacement added in the file is `resolved`
+  (`replacementLanded`, `REPLACEMENT_LANDED_NOTE`), not superseded; an anchor
   gone with nothing matching is superseded, as before (the model's `unresolved` cannot keep it, its
   `resolved` closes it); a maintainer's reply or directive works as before. An older round's open
   finding that no maintainer answered on its thread is numbered for the model after the effective
@@ -1185,13 +1185,31 @@ also posts a finding through the publisher and finds its thread from the stored 
   or anchor matches a run of one hunk only, never across two. Presence
   (`DiffLineResolver.isFindingPresent`) reads the right side of the patch, then the whole head
   file of a changed file that is not removed (`HeadFileLines`, read like
-  `CitedLocationResolver.readLines`, at most `HeadFileLines.MAX_FILES` per review, its own count),
+  `CitedLocationResolver.readText`, at most `HeadFileLines.MAX_FILES` per review, its own count),
   so an anchor running past the patch's three context lines is not read as gone (#1318). An
   unreadable file adds nothing. A stored finding does not record which side its anchor quotes, so
   every caller asks on the right side; `Side.LEFT` (the removal still in the patch, or the head
   file still lacking the anchor) is for the per-finding store of #1319. Do not infer the side from
   a match on removed lines: a finding on existing code that the author fixed by deleting it shows
   the same removed lines, and reading those as present would hold it open for good.
+- **Presence on a changed file GitHub lists without a patch is read from the head file.** Such a
+  file (`ReviewDiffFormatter.withoutPatch`) has a diff too large to display, is one GitHub takes for
+  binary, or is a pure rename under its new name; a removed or an ignored file is never one. An
+  anchor found in the head file is present and one not found is gone. When the file could not be
+  read, or holds a character no text does (`DiffLineResolver.isText`), presence is unknown
+  (`DiffLineResolver.isPresenceUnknown`). `isFindingPresent` answers whether the code was seen, so unknown is `false` there;
+  `FindingLedger.raisedAnchor` asks it, and a quote nobody could look for is stored as not matched.
+  What would close or lose a finding asks a question that is `true` for unknown:
+  `isFindingStillPresent` (the supersede, the backstop, the open-thread guard, the earlier rounds'
+  listing) and `mayHoldCode` (`SupersededFindingsCarryover.stillInDiff`). The guard may drop a repeat
+  of a finding held as unknown because the verdict counts that finding as open by the same answer;
+  never give the two different ones. A new caller picks by which wrong answer loses a finding.
+  A path that is such a file never resolves to a patched file of the same path suffix, so a line or
+  a fix in that other file says nothing about it. A finding the backstop holds as unknown carries
+  `HELD_UNREAD_NOTE`, not the note that says its code is present. No review call is given what
+  changed in such a file, so a model `resolved` on it is weighed as when the file's change is
+  `UNKNOWN` (`ModelStatusScreen`, `NO_DIFF_HELD_NOTE`), and `SecurityScan` closes no prior on a file
+  it did not read (`Result.unreadFiles`). `FileWithoutPatchRoundsTest` runs it over whole rounds.
 - **A "Things to double-check" item is counted once and replaced only by the same defect** (#951,
   #961). A listed-only repeat at no higher severity is dropped by the open-thread guard
   (`restatesListed`); a finding with a review thread, at any severity, or one rated the same or

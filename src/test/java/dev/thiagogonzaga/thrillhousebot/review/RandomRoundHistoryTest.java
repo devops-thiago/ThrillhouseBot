@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
@@ -38,10 +39,10 @@ import org.junit.jupiter.api.Test;
 /**
  * Random review histories with lost writes (#1437): findings raised, closed and raised again at the
  * same line or another, on new heads, heads reviewed twice and heads a force-push brings back, with
- * code that leaves the diff and comes back, maintainers who answer on a thread or on the
- * conversation, findings with no file, and up to two failures on the way (a round's rows or its
- * response not written, both when it is killed once it has posted, a thread not resolved, the rows
- * not read, a row a reply did not close). Whatever the order:
+ * code that leaves the diff and comes back, files listed without a patch, maintainers who answer on
+ * a thread or on the conversation, findings with no file, and up to two failures on the way (a
+ * round's rows or its response not written, both when it is killed once it has posted, a thread not
+ * resolved, the rows not read, a row a reply did not close). Whatever the order:
  *
  * <ul>
  *   <li>a finding the pull request was told is open is counted until a round closes it with a
@@ -59,6 +60,8 @@ import org.junit.jupiter.api.Test;
  *       the close by a round nothing stored knows of;
  *   <li>no round approves over a finding with no file whose round was not stored, until a push
  *       after a review held for it;
+ *   <li>none closes one as gone from the diff while its code is in its file; on a file listed
+ *       without a patch that holds it, or cannot be read, only a maintainer closes it;
  *   <li>a row is open exactly while its finding is counted ({@link FollowUpRounds} checks it after
  *       every round that writes its rows).
  * </ul>
@@ -187,6 +190,14 @@ class RandomRoundHistoryTest {
     private final Map<String, Set<ReviewResponse.Finding>> goneAt = new HashMap<>();
     private int pushes;
 
+    /** The files listed without a patch, and whether each can be read at that head. */
+    private Map<String, Boolean> withoutPatch = Map.of();
+
+    private final Map<String, Map<String, Boolean>> withoutPatchAt = new HashMap<>();
+
+    /** Draws how a push leaves its file listed, apart from {@link #random}. */
+    private final Random listing;
+
     /** What the model called resolved in the round being run. */
     private final Set<String> modelResolved = new HashSet<>();
 
@@ -250,6 +261,8 @@ class RandomRoundHistoryTest {
 
     History(long seed) {
       random = new Random(seed);
+      listing = new Random(~seed);
+      pr.headFiles = this::headFile;
       // Most histories lose two writes and turn on few findings: that is where an order is lost.
       lossesLeft = Math.min(2, random.nextInt(5));
       var shuffled = new ArrayList<>(DEFECTS);
@@ -275,6 +288,9 @@ class RandomRoundHistoryTest {
 
     /** The patches of the head under review: each defect's code, unless it left the diff. */
     private void showCode() {
+      pr.tooLarge.clear();
+      pr.binary.clear();
+      (listing.nextBoolean() ? pr.tooLarge : pr.binary).addAll(withoutPatch.keySet());
       for (var file : List.of(FILE, POOL, CLIENT)) {
         var patch = new StringBuilder("@@ -0,0 +1,1 @@\n+package orders;\n");
         DEFECTS.stream()
@@ -290,6 +306,22 @@ class RandomRoundHistoryTest {
                         .append('\n'));
         pr.patches.put(file, patch.toString().stripTrailing());
       }
+    }
+
+    /** The code of {@code file} at the head under review, for one listed without a patch. */
+    private Optional<List<String>> headFile(String file) {
+      return Boolean.TRUE.equals(withoutPatch.get(file))
+          ? Optional.of(
+              DEFECTS.stream()
+                  .filter(defect -> file.equals(defect.file()) && !isGone(defect))
+                  .map(ReviewResponse.Finding::suggestionOld)
+                  .toList())
+          : Optional.empty();
+    }
+
+    /** Whether the code of {@code finding} left its file. */
+    private boolean isGone(ReviewResponse.Finding finding) {
+      return gone.stream().anyMatch(left -> key(left).equals(key(finding)));
     }
 
     void run() {
@@ -353,6 +385,7 @@ class RandomRoundHistoryTest {
 
       heads.add(pr.lastHead);
       contentAt.put(pr.lastHead, content);
+      withoutPatchAt.put(pr.lastHead, withoutPatch);
       goneAt.put(pr.lastHead, gone);
       script
           .append("raises ")
@@ -479,6 +512,7 @@ class RandomRoundHistoryTest {
       script.append("on ").append(head).append("; ");
       content = contentAt.get(head);
       gone = goneAt.get(head);
+      withoutPatch = withoutPatchAt.get(head);
       showCode();
     }
 
@@ -497,6 +531,12 @@ class RandomRoundHistoryTest {
         }
       }
       gone = left;
+      withoutPatch = new HashMap<>(withoutPatch);
+      withoutPatch.remove(file);
+      if (listing.nextDouble() < 0.2) {
+        withoutPatch.put(file, listing.nextBoolean());
+        script.append("no patch, readable ").append(withoutPatch).append("; ");
+      }
       showCode();
       script.append("push ").append(file).append(", without ");
       script.append(gone.stream().map(History::name).toList()).append("; ");
@@ -609,7 +649,8 @@ class RandomRoundHistoryTest {
         if (FollowUpAnalyzer.REPLACED_NOTE.equals(status.note())) {
           replaced.add(key(finding));
         } else if (!"unresolved".equals(status.status())) {
-          assertTrue(mayClose(finding), "closes " + key(finding) + " as " + status);
+          assertTrue(
+              mayClose(finding, status.status()), "closes " + key(finding) + " as " + status);
           closed.add(key(finding));
           if (FindingLedger.JUSTIFIED.equals(status.status())) {
             declined.add(key(finding));
@@ -688,12 +729,18 @@ class RandomRoundHistoryTest {
     }
 
     /** Whether something shows that {@code finding} may be closed in this round. */
-    private boolean mayClose(ReviewResponse.Finding finding) {
+    private boolean mayClose(ReviewResponse.Finding finding, String status) {
       var key = key(finding);
+      if (cleared.contains(key) || refused.contains(key) || answered.contains(key)) {
+        return true;
+      }
+      var readable = withoutPatch.get(finding.file());
+      if (Boolean.FALSE.equals(readable)
+          || (!isGone(finding)
+              && (readable != null || ClosedFindingNames.SUPERSEDED.equals(status)))) {
+        return false;
+      }
       return modelResolved.contains(key)
-          || cleared.contains(key)
-          || refused.contains(key)
-          || answered.contains(key)
           || !raisedOn.getOrDefault(key, 0).equals(content.getOrDefault(finding.file(), 0));
     }
 

@@ -580,7 +580,10 @@ public class SupersededFindingsCarryover {
    * has or the ones the pull request removes, each on the path the diff has it at and with whether
    * its file is the file it was verified against ({@link Placed#unchanged}). One whose code the
    * diff holds in neither place is left behind. A finding on a line of the base that the
-   * superseding push went on to remove is therefore kept, as a finding about removed code.
+   * superseding push went on to remove is therefore kept, as a finding about removed code. So is
+   * one on a file listed without a patch whose text at the head could not be read: nothing else
+   * holds it yet, so left behind it would be lost, and it is posted at low confidence unless its
+   * file is the one it was verified against.
    *
    * @param files the pull request's files at the current head
    */
@@ -592,7 +595,7 @@ public class SupersededFindingsCarryover {
     var placed = new ArrayList<Placed>();
     for (var verified : carried.verified()) {
       var finding = onCurrentPath(verified.finding(), renameTargets).carriedAs(verified.id());
-      if (lineResolver.isFindingPresent(finding.file(), finding.suggestionOld())
+      if (lineResolver.mayHoldCode(finding.file(), finding.suggestionOld())
           || lineResolver
               .locateRemovedQuote(finding.file(), finding.suggestionOld(), finding.line())
               .isPresent()) {
