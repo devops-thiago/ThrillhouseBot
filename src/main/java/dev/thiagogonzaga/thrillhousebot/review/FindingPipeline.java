@@ -632,14 +632,17 @@ public class FindingPipeline {
     var present =
         SupersededFindingsCarryover.stillInDiff(
             ctx.carried(), lineResolver, VerdictBuilder.renameTargets(ctx.files()), ctx.files());
-    // Placing keeps each finding and their order, so the two lists go side by side.
+    // Placing keeps each finding and their order, so the two lists go side by side. Their text and
+    // line are of the head they were raised on, whose diff is not kept, so what this head holds at
+    // that line is not read as what a mention of it names (#1706).
     var placed =
         populateMissingAnchors(
                 ReviewResponse.builder()
                     .findings(
                         present.stream().map(SupersededFindingsCarryover.Placed::finding).toList())
                     .build(),
-                lineResolver)
+                lineResolver,
+                new DiffLineResolver(Map.of()))
             .findings();
     return IntStream.range(0, present.size())
         .mapToObj(
@@ -1249,7 +1252,19 @@ public class FindingPipeline {
     summaryCall.persistAiResponse(session, aiResponse);
   }
 
+  /**
+   * {@code response} with each finding on the line its thread is posted on, its mentions of the
+   * line it was cited at in step, and a missing content anchor filled in.
+   */
   ReviewResponse populateMissingAnchors(ReviewResponse response, DiffLineResolver lineResolver) {
+    return populateMissingAnchors(response, lineResolver, lineResolver);
+  }
+
+  /**
+   * @param citedLines the diff whose lines the findings' descriptions cite
+   */
+  private static ReviewResponse populateMissingAnchors(
+      ReviewResponse response, DiffLineResolver lineResolver, DiffLineResolver citedLines) {
     if (response.findings().isEmpty()) {
       return response;
     }
@@ -1263,7 +1278,12 @@ public class FindingPipeline {
       var finding =
           onCommentableLine(
               SuggestionAnchor.place(lineResolver.withDiffPath(cited), lineResolver), lineResolver);
-      finding = withLineMentionsMoved(finding, cited.line());
+      finding =
+          withLineMentionsMoved(
+              finding,
+              cited.line(),
+              citedLines.getLineText(finding.file(), cited.line()),
+              lineResolver);
       changed |= finding != cited;
       if (finding.suggestionOld() == null || finding.suggestionOld().isBlank()) {
         String fallback = lineResolver.getLineText(finding.file(), finding.line());
@@ -1318,14 +1338,31 @@ public class FindingPipeline {
     return atLine(finding, line.getAsInt(), finding.description());
   }
 
-  /** {@code finding} with its own {@code file:line} mentions following a move from {@code from}. */
+  /**
+   * {@code finding} with its own {@code file:line} mentions following a move from {@code from}. A
+   * mention beside a quote of {@code oldLine}, the text of that line, stays (#1706); when that is
+   * null, nothing tells what is on the line and every mention follows.
+   */
   private static ReviewResponse.Finding withLineMentionsMoved(
-      ReviewResponse.Finding finding, int from) {
+      ReviewResponse.Finding finding, int from, String oldLine, DiffLineResolver lineResolver) {
     var description =
-        LineMentions.moved(finding.description(), finding.file(), from, finding.line());
+        LineMentions.moved(
+            finding.description(),
+            finding.file(),
+            from,
+            finding.line(),
+            oldLine,
+            placedCode(finding, lineResolver));
     return Objects.equals(description, finding.description())
         ? finding
         : atLine(finding, finding.line(), description);
+  }
+
+  /** The code {@code finding} sits on: the line it is placed on and the lines it quotes. */
+  private static String placedCode(ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
+    return Objects.toString(finding.suggestionOld(), "")
+        + "\n"
+        + Objects.toString(lineResolver.getLineText(finding.file(), finding.line()), "");
   }
 
   private static ReviewResponse.Finding atLine(

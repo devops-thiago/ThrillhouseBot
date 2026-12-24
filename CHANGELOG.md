@@ -115,6 +115,14 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A finding placed on another line keeps its description's citation of the code it left** (#1706):
+  when a finding cited one line and its suggestion quoted another, the thread was posted on the
+  quoted line and every `file:line` mention of the first line was changed to match, so the text and
+  the agent prompt could cite one line for two different statements. A mention now stays when the
+  nearest code quoted in its clause is on the old line and not on the code the finding was moved to;
+  quotes of fewer than six characters do not count. The text's other mentions of the old line stay
+  with it unless one names the new code. With no such quote, every mention still follows the
+  finding.
 - **A closed finding no longer stays open in `finding_state`** (#1437): a finding the bot closed on
   its own, because its suggested fix landed or a maintainer cleared it while the model said nothing
   of it, was shown to the model again as open. An answer that called it unresolved opened its row
