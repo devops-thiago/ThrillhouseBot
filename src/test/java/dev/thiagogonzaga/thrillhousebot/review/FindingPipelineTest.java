@@ -2787,6 +2787,55 @@ class FindingPipelineTest {
         .toList();
   }
 
+  /**
+   * A carried finding's description names lines of the head it was written on. The code it calls
+   * line 2 there is on line 3 here, and what line 2 holds now is no evidence about the text.
+   */
+  @Test
+  void aCarriedFindingsMentionsFollowItWhateverTheirOldLineHoldsNow() {
+    var patch =
+        """
+        @@ -0,0 +1,3 @@
+        +prepare(order);
+        +if (retries > 2) return;
+        +save(order.id());
+        """;
+    var files =
+        List.of(
+            FileDiff.builder("b.java")
+                .status("modified")
+                .additions(3)
+                .changes(3)
+                .patch(patch)
+                .sha("now")
+                .build());
+    var carried =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("b.java")
+            .line(2)
+            .title("Carried on b")
+            .description("b.java:2, guarded by `retries > 2`, does not check the write.")
+            .suggestionOld("save(order.id());")
+            .build();
+    var scope = new RepoScope(TestScopes.INSTALLATION_ID, TestScopes.REPOSITORY_ID);
+    var store = new SupersededFindingsCarryover();
+    store.stash(
+        new SupersededFindingsCarryover.Supersession(
+            scope, "owner", "repo", 1, "oldhead", "superseding"),
+        List.of(carried),
+        files,
+        SupersededFindingsCarryover.Carried.NONE);
+    var ctx = contextOf(files, "raw legacy diff", store.take(scope, "owner", "repo", 1, "newhead"));
+
+    var posted = aReviewThatMakesNoReviewCall(ctx, Map.of("b.java", patch)).findings().getFirst();
+
+    assertEquals(3, posted.line());
+    assertEquals(
+        "b.java:3, guarded by `retries > 2`, does not check the write.", posted.description());
+  }
+
   private ReviewResponse aReviewWhoseOnlyCallReadsAJava(ReviewContextLoader.ReviewContext ctx) {
     var session = persistedSession();
     when(aiReviewService.review(eq(session), any())).thenReturn(ReviewResponse.builder().build());
@@ -2806,6 +2855,11 @@ class FindingPipelineTest {
   }
 
   private ReviewResponse aReviewThatMakesNoReviewCall(ReviewContextLoader.ReviewContext ctx) {
+    return aReviewThatMakesNoReviewCall(ctx, Map.of("a.java", CHANGED, "b.java", CHANGED));
+  }
+
+  private ReviewResponse aReviewThatMakesNoReviewCall(
+      ReviewContextLoader.ReviewContext ctx, Map<String, String> patches) {
     var session = persistedSession();
     var result =
         pipeline.run(
@@ -2819,9 +2873,9 @@ class FindingPipelineTest {
                 .build(),
             ctx,
             DiffBudgetPlanner.BudgetPlan.builder(List.of(), true)
-                .omittedFiles(List.of("a.java", "b.java"))
+                .omittedFiles(patches.keySet().stream().sorted().toList())
                 .build(),
-            new DiffLineResolver(Map.of("a.java", CHANGED, "b.java", CHANGED)),
+            new DiffLineResolver(patches),
             ReviewEvidence.NONE);
     verify(aiReviewService, never()).review(any(), any());
     return result;

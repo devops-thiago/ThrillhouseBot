@@ -48,7 +48,12 @@ public final class SentenceBreaks {
     if (mark != '.' || (end < text.length() && !Character.isWhitespace(text.charAt(end)))) {
       return false;
     }
+    return !closesAbbreviation(text, end);
+  }
+
+  /** Whether the text just before {@code end} in {@code text} is an {@link #ABBREVIATION}. */
+  public static boolean closesAbbreviation(String text, int end) {
     var lead = text.substring(Math.max(0, end - ABBREVIATION_CHARS - 1), end);
-    return !ABBREVIATION.matcher(lead).find();
+    return ABBREVIATION.matcher(lead).find();
   }
 }
