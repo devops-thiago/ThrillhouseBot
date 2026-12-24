@@ -366,13 +366,15 @@ review calls read, the findings the round posts and the PR text. The answer name
 material contradicts, each with its evidence, and `SummaryStatements` removes them: a sentence is
 cut, a row loses its file summary, and any named diagram line drops the diagram. An entry with no
 evidence is ignored. Each entry names its source, the diff or a finding. A purpose sentence is
-cut only on evidence from the diff, and when every purpose sentence would go, all of them stay; a
-missing or unknown source counts as a finding. The check runs on that round's new summary text,
-before earlier overview text fills missing fields. On the head the previous round reviewed, that
-round's walkthrough rows go into the same call after the new text: a removed row takes the earlier
-row for its file only when the call read that row and did not name it, and an earlier row the call
-names is not carried. Removed sentences and diagrams are not filled back in. Each removal is logged with its statement and evidence. Errors, empty, cut or malformed answers,
-and input or spend limits keep the summary unchanged. The check never changes findings.
+cut only on evidence from the diff; a missing or unknown source counts as a finding. When every
+purpose sentence is cut, the paragraph is the sentence `PurposeLead` builds from the changed files.
+The check runs on that round's new summary text, before earlier overview text fills missing
+fields. On the head the previous round reviewed, that round's walkthrough rows go into the same
+call after the new text: a removed row takes the earlier row for its file only when the call read
+that row and did not name it, and an earlier row the call names is not carried. Removed sentences
+and diagrams are not filled back in. Each removal is logged with its statement and evidence.
+Errors, empty, cut or malformed answers, and input or spend limits keep the summary unchanged. The
+check never changes findings.
 
 ### Response repair
 
