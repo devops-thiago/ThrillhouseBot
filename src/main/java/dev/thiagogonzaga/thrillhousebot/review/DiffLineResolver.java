@@ -545,6 +545,20 @@ public final class DiffLineResolver {
           .toList();
     }
 
+    /**
+     * Whether {@code fileLines} hold the anchor as a run in order, stepping over at most {@link
+     * CitedLocationResolver#MAX_BLANK_GAP} blank lines between two of its lines (its own blank
+     * lines were dropped), the matching {@link CitedLocationResolver} reads a whole file with.
+     */
+    private static boolean holdsRun(List<String> fileLines, List<Predicate<String>> anchorLines) {
+      for (int start = 0; start < fileLines.size(); start++) {
+        if (runEndAt(fileLines, start, anchorLines) >= 0) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     boolean gaveUp() {
       return Stream.concat(lines.stream(), atEveryBreak.stream())
           .anyMatch(RedactedAnchor.LineMatcher::gaveUp);
@@ -620,27 +634,9 @@ public final class DiffLineResolver {
   }
 
   /**
-   * Whether {@code fileLines} hold the anchor as a run in order, stepping over at most {@link
-   * CitedLocationResolver#MAX_BLANK_GAP} blank lines between two of its lines (its own blank lines
-   * were dropped), the matching {@link CitedLocationResolver} reads a whole file with.
-   */
-  private static boolean holdsRun(List<String> fileLines, List<Predicate<String>> anchorLines) {
-    for (int start = 0; start < fileLines.size(); start++) {
-      if (runStartsAt(fileLines, start, anchorLines)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private static boolean runStartsAt(
-      List<String> fileLines, int start, List<Predicate<String>> anchorLines) {
-    return runEndAt(fileLines, start, anchorLines) >= 0;
-  }
-
-  /**
    * The index of the last line of the run of {@code anchorLines} that starts at {@code start} in
-   * {@code fileLines}, matched as {@link #holdsRun} matches; {@code -1} when none starts there.
+   * {@code fileLines}, matched as {@link Quote#holdsRun} matches; {@code -1} when none starts
+   * there.
    */
   private static int runEndAt(
       List<String> fileLines, int start, List<Predicate<String>> anchorLines) {
@@ -665,9 +661,9 @@ public final class DiffLineResolver {
   /**
    * Whether {@code quote} (a finding's {@code suggestion_old}) stands exactly once in {@code
    * fileLines}, every line of a file in order, and that run holds line {@code line}, the lines
-   * matched as {@link #holdsRun} matches a head file (#1631). False for a blank quote, at a second
-   * run, and when a line was given up ({@link RedactedAnchor.LineMatcher#gaveUp}): where else the
-   * quote stands is then not known.
+   * matched as {@link Quote#holdsRun} matches a head file (#1631). False for a blank quote, at a
+   * second run, and when a line was given up ({@link RedactedAnchor.LineMatcher#gaveUp}): where
+   * else the quote stands is then not known.
    */
   static boolean quotedOnceOn(String quote, List<String> fileLines, int line) {
     return onlyRun(quote, fileLines).filter(run -> run.holds(line)).isPresent();
