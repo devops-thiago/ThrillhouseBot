@@ -4524,14 +4524,14 @@ public class FollowUpAnalyzer {
     var replay = replayRounds(chrono);
     var resolved = resolvedThisRound(replay.reportedRound(), statuses);
     var in = thisRound(ctx, ctx.lineResolver(), renameTargets, botIdentity, standIns, resolved);
+    var history = StoredHistory.of(chrono, replay, statuses, in);
     return openEarlierRounds(
             replay,
             ctx.priorAiResponses(),
             in.lineResolver(),
             in.renameTargets(),
             new ReplyThreads(in.inlineComments(), botIdentity, in.writers()))
-        .filter(
-            prior -> isAccountedFor(prior.finding(), List.of(prior), chrono, replay, statuses, in))
+        .filter(prior -> isAccountedFor(prior.finding(), List.of(prior), history))
         .map(OpenFinding::finding)
         .toList();
   }
@@ -4869,6 +4869,7 @@ public class FollowUpAnalyzer {
         listed.add(prior);
       }
     }
+    var history = StoredHistory.of(chrono, replay, statuses, in);
     var kept = new ArrayList<ReviewResponse.Finding>();
     for (var finding : response.findings()) {
       var repeated =
@@ -4880,7 +4881,7 @@ public class FollowUpAnalyzer {
                       : Stream.empty())
               .filter(prior -> isStillOpen(prior, in.lineResolver(), in.renameTargets()))
               .toList();
-      if (!isAccountedFor(finding, repeated, chrono, replay, statuses, in)) {
+      if (!isAccountedFor(finding, repeated, history)) {
         kept.add(finding);
         continue;
       }
@@ -4965,26 +4966,18 @@ public class FollowUpAnalyzer {
    *       of {@code raised} needs an answer ({@link #isAnswered}), the closed ones included: its
    *       own, or one to a finding of the same defect that it replaced or that replaced it.
    * </ul>
-   *
-   * @param statuses this round's statuses, screened
-   * @param in what the round reads, with the keys of the findings it reports resolved
    */
   private static boolean isAccountedFor(
-      ReviewResponse.Finding raised,
-      List<OpenFinding> repeated,
-      List<ReviewResponse> chrono,
-      RoundReplay replay,
-      List<ReviewResponse.PreviousFindingStatus> statuses,
-      BackstopInputs in) {
+      ReviewResponse.Finding raised, List<OpenFinding> repeated, StoredHistory history) {
     if (repeated.isEmpty()) {
       return false;
     }
-    var stored = storedFindings(chrono);
-    var facts = factsIn(chrono, in);
-    var posted = new PostedThreads(in.inlineComments(), in.botIdentity());
-    // As the verdict reads them: a round that was not stored replaced nothing.
-    BiPredicate<OpenFinding, OpenFinding> replaces =
-        (later, copy) -> replacesCopy(later, copy, posted) && stored.contains(later);
+    // Asked first, since it needs no comparison of the finding with every stored one.
+    if (repeated.stream().anyMatch(history::counts)) {
+      return true;
+    }
+    var stored = history.stored();
+    BiPredicate<OpenFinding, OpenFinding> replaces = history::replaces;
     // Oldest first: one of a round that was not stored stands after every stored round.
     var copies =
         Stream.concat(
@@ -4996,18 +4989,13 @@ public class FollowUpAnalyzer {
                 repeated.stream())
             .distinct()
             .toList();
-    if (reached(repeated, copies, replaces).stream()
-        .filter(copy -> isOpen(copy, replay))
-        .filter(copy -> stored.stream().noneMatch(later -> replaces.test(later, copy)))
-        .anyMatch(
-            copy -> isCounted(copy, facts.apply(copy), isKeptOpen(copy, replay, statuses), in))) {
+    if (reached(repeated, copies, replaces).stream().anyMatch(history::counts)) {
       return true;
     }
     BiPredicate<OpenFinding, OpenFinding> answers =
         (copy, one) ->
             (copy.equals(one) || DefectIdentity.sameDefect(copy.finding(), one.finding()))
-                && isAnswered(
-                    copy, facts.apply(copy), List.of(raised, one.finding()), chrono, replay, in);
+                && history.isAnsweredFor(copy, List.of(raised, one.finding()));
     Predicate<OpenFinding> answeredSince =
         one ->
             reached(List.of(one), copies, replaces).stream()
@@ -5023,6 +5011,69 @@ public class FollowUpAnalyzer {
                                 (earlier, copy) -> replaces.test(copy, earlier))
                             .stream()
                             .anyMatch(copy -> answers.test(copy, one)));
+  }
+
+  /**
+   * What {@link #isAccountedFor} reads, worked out once for all the findings of a round.
+   *
+   * @param chrono the stored rounds, oldest first
+   * @param statuses this round's statuses, screened
+   * @param in what the round reads, with the keys of the findings it reports resolved
+   * @param stored the findings of the stored rounds, oldest first
+   * @param known {@code stored}, to look one up in
+   * @param facts the facts of a stored finding
+   */
+  private record StoredHistory(
+      List<ReviewResponse> chrono,
+      RoundReplay replay,
+      List<ReviewResponse.PreviousFindingStatus> statuses,
+      BackstopInputs in,
+      List<OpenFinding> stored,
+      Set<OpenFinding> known,
+      Function<OpenFinding, EntryFacts> facts,
+      PostedThreads posted) {
+
+    static StoredHistory of(
+        List<ReviewResponse> chrono,
+        RoundReplay replay,
+        List<ReviewResponse.PreviousFindingStatus> statuses,
+        BackstopInputs in) {
+      var stored = storedFindings(chrono);
+      return new StoredHistory(
+          chrono,
+          replay,
+          statuses,
+          in,
+          stored,
+          new HashSet<>(stored),
+          factsIn(chrono, in),
+          new PostedThreads(in.inlineComments(), in.botIdentity()));
+    }
+
+    /**
+     * Whether {@code later} replaced {@code copy}, as the verdict reads it: a round that was not
+     * stored replaced nothing.
+     */
+    boolean replaces(OpenFinding later, OpenFinding copy) {
+      return replacesCopy(later, copy, posted) && known.contains(later);
+    }
+
+    /**
+     * Whether this round's verdict counts {@code copy} as open: the stored rounds leave it open,
+     * nothing replaced it, and the round does not close it ({@link #isCounted}).
+     */
+    boolean counts(OpenFinding copy) {
+      return isOpen(copy, replay)
+          && isCounted(copy, facts.apply(copy), isKeptOpen(copy, replay, statuses), in)
+          && stored.stream().noneMatch(later -> replaces(later, copy));
+    }
+
+    /**
+     * Whether a maintainer's answer to {@code copy} covers {@code repeats} ({@link #isAnswered}).
+     */
+    boolean isAnsweredFor(OpenFinding copy, List<ReviewResponse.Finding> repeats) {
+      return isAnswered(copy, facts.apply(copy), repeats, chrono, replay, in);
+    }
   }
 
   /** The findings of the stored rounds, oldest first. */
