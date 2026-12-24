@@ -1015,7 +1015,7 @@ sequenceDiagram
     TB-->>GH: 200 OK
     Note over TB: Async, after a write-access check
     alt resolved or declined directive
-        TB->>GH: fixed acknowledgement, applied by the next review
+        TB->>GH: fixed acknowledgement (the next review reads the directive)
     else question
         TB->>AI: reply call (concise model)
         TB->>GH: reply in the thread or a PR comment

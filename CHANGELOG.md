@@ -472,6 +472,36 @@ This release needs no new GitHub App permission or webhook event.
   written before the head is read. It now ends in "(sha: (manual))", as the dispatcher's line
   does, and a second line, "Reviewing … at its head …", names the commit once it is read. A review
   that names its head logs the line it always did.
+- **A `declined` reply on a finding's thread no longer gets a generated answer** (#1710): the bot
+  could reply "I'm marking this finding resolved" while the finding stayed open, because only
+  `@thrillhousebot resolved` had a fixed answer on a thread. `@thrillhousebot declined` now has one
+  too. It says that the reply does not settle the finding by itself and that the next review weighs
+  it, and shows the directive to post on the pull request's conversation. When the finding was
+  raised again on a newer thread, it says to reply there. How a review weighs the reply is
+  unchanged.
+
+### Security
+
+- **The startup scope backfill needs a reviewed commit, not only a name**: rows stored before
+  0.9.0 were given to the repository that now has their `owner/repo` name when they were not older
+  than it. A repository renamed or transferred to the name of a deleted one keeps its creation
+  date, so it could take the deleted repository's stored reviews and show them on its dashboard.
+  A review session is now filled only when the commit it reviewed is found in the matched
+  repository, and feedback and learnings only when every earlier session of their pull request
+  was; everything else stays hidden, including feedback and learnings on a pull request with no
+  stored review session or with one whose commit cannot be found. Each start looks up at most 100
+  commits, in a random order, stops starting new lookups after a minute, stops early when GitHub
+  throttles it or after 5 failures in a row, logs how many it found, and leaves the rest and any
+  failed lookup to a later start. Legacy pauses still follow the name. Rows an earlier version already filled are not
+  looked at again.
+- **The native image moves to the 2026-12-13 UBI9 micro base** (#1800), which ships `glibc`
+  2.34-290.el9_9.2 with the fix for CVE-2026-136270 (high). The native binary links `libc`, so the
+  fix reaches the bot itself and not only the image. The `-distroless` image still has `libc6`
+  2.36-9+deb12u14: Debian has a fixed package, but the distroless base has not picked it up yet.
+- Pinned `css-what` to 8.1.0 in `website/` (#1800) for GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 and
+  GHSA-9j36-46c5-8qff. `svgo` 4.1.0, the newest release, still asks for `css-what` ^7, so an
+  override replaces it. It reaches the tree through the docs site's SVG optimizer and is not in the
+  bot image.
 - **"What this PR does" no longer claims the change delivers what the description states while the
   same summary lists the mismatch** (#1629): a purpose sentence such as "…, the features the PR
   description states" or "…, as issue #N asks" was posted directly above a Description vs.
