@@ -204,4 +204,14 @@ class DiffLineResolverWithoutPatchTest {
       assertFalse(resolver.isFindingPresent(FILE, "y();\rx();"));
     }
   }
+
+  @Test
+  void onlyACarriageReturnWithinALineSplitsIt() {
+    var ended = holding("x();\r", "y();\r");
+
+    assertTrue(ended.isFindingPresent(FILE, "x();\ry();"), "the quote alone holds one");
+    assertTrue(ended.isFindingPresent(FILE, "x();\ny();"));
+    assertFalse(ended.isFindingPresent(FILE, "z();"));
+    assertFalse(holding("x();", "y();").isFindingPresent(FILE, "y();\rx();"));
+  }
 }
