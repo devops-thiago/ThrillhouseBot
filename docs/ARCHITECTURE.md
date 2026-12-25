@@ -682,8 +682,9 @@ copy of what they need.
 ### Threads
 
 After the review is posted, `ReviewPublisher.resolveAddressedThreads` resolves the review thread of
-every finding of the reported round whose final status is `resolved` or `justified`. A finding
-cleared from the PR conversation gets a short reply on its thread first.
+every finding the round closed: `resolved`, `justified`, or `superseded` because its code left the
+diff, whichever round raised it. A finding cleared from the PR conversation gets a short reply on
+its thread first. The log names a closed finding with no thread by its `path:line` and status.
 
 ## Verdict and check run
 

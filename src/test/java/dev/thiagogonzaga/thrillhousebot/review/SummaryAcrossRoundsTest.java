@@ -2276,7 +2276,8 @@ class SummaryAcrossRoundsTest {
             NEW_ROUND_TWO_ONLY,
             new InlineComments(threads, true),
             result.previousStatuses(),
-            List.of()));
+            List.of(),
+            Set.of()));
   }
 
   /**
