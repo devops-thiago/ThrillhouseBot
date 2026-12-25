@@ -124,8 +124,7 @@ final class PurposeLead {
                     OverviewScreen.screen(answer, files, known, cuts, ctx.reviewLanguage()), cuts),
                 files,
                 cuts),
-            cuts,
-            ctx.reviewLanguage());
+            cuts);
     var checked = check.apply(screened);
     var cutByCheck = cutLead(screened, checked);
     if (cuts.emptied()) {
@@ -166,10 +165,10 @@ final class PurposeLead {
   }
 
   /**
-   * A salvaged summary with its counts and sizes cut ({@link CountStatements}, #1323), and what its
-   * purpose says of unconfirmed claims ({@link UnconfirmedClaims}, #1703), opened by a lead
-   * computed from {@code files} when a cut took its first sentence (#1626), or made of that lead
-   * alone when nothing but unconfirmed claims was in it. Read in the review's {@code language}.
+   * A salvaged summary with its counts and sizes cut ({@link CountStatements}, #1323, read in the
+   * review's {@code language}), and what its purpose says of how a claim was checked ({@link
+   * UnconfirmedClaims}, #1703), opened by a lead computed from {@code files} when a cut took its
+   * first sentence (#1626), or made of that lead alone when nothing but such hedges was in it.
    */
   static ReviewResponse.Summary salvagedAndOpened(
       long session,
@@ -177,8 +176,7 @@ final class PurposeLead {
       List<GitHubPullRequestClient.FileDiff> files,
       String language) {
     var cuts = PurposeCuts.logged();
-    var screened =
-        UnconfirmedClaims.screen(CountStatements.screen(salvaged, cuts, language), cuts, language);
+    var screened = UnconfirmedClaims.screen(CountStatements.screen(salvaged, cuts, language), cuts);
     return cuts.emptied()
         ? replaced(session, screened, BY_A_SCREEN, files)
         : openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);

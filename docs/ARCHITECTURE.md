@@ -326,9 +326,9 @@ findings at low confidence and abstains on current digest requirements or indepe
 failure/security evidence. The issue floor runs after it, and the scan never passes through it.
 The summary call runs after that. Carried description gaps are merged into its result, prompt
 vocabulary is scrubbed from the response (`PromptLabelScrubber`) and the response is stored on the
-session. The purpose says what the change does: a sentence or closing clause that calls a claim of
-the description or a linked issue unconfirmed or not shown is cut (`UnconfirmedClaims`), since the
-Description vs. Implementation section and the findings report such a claim. When a screen or the
+session. A sentence or closing clause of the purpose that only says a claim is not shown or
+unconfirmed by the files listed is cut (`UnconfirmedClaims`, English only), since the Description
+vs. Implementation section and the findings report such a claim. When a screen or the
 summary check cuts the first sentence of the purpose, `PurposeLead`
 opens what is left with a sentence built from the changed files' areas, so the paragraph and the
 ribbon's excerpt of it do not start mid-thought.

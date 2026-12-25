@@ -23,10 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
-import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
-import java.text.Normalizer;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.logging.Level;
@@ -40,279 +41,102 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** What {@link UnconfirmedClaims} cuts from a purpose and what it leaves (#1703). */
 class UnconfirmedClaimsTest {
 
-  /** Sentences the summary call posted on ThrillhouseBot-test in rounds 19 to 21, then others. */
+  /** Sentences that are a claim and its hedge, the first two as rounds 20 and 21 posted them. */
   private static final String WHOLE =
       """
       The description's claim that the fridge monitor retries a failed probe read three times is not shown by the changed files' declared names; treat it as the author's stated intent only.
       Note that the description's claimed retry with exponential backoff is unconfirmed by the declared code, which only declares a send path on the sink.
-      Per the description, it is meant to send codes to riders by SMS, limit codes per rider, sweep expired codes, load dock inventory from a fleet API, and support a --dry-run flag — though much of that is unconfirmed by the implementation.
-      The author also claims a JSON audit file of denied scans, which the changed files' declared names do not show.
-      The author also claims every decision is written to an audit log; no changed file declares code that writes one.
-      The description additionally claims browser-side caching of reminders for five minutes on refresh; the changed code declares no such cache.
-      The description additionally claims failed alert deliveries are retried up to three times with exponential backoff, though no changed file declares anything that performs such retries.
-      The description also claims a structured JSON audit log of allocation decisions; no changed file declares any audit logging, so that remains unconfirmed.
-      The description also claims that payment lookups retry with backoff, which no changed file evidences.
-      The linked issue #282 also asks for a 10-minute dock lock after failed codentries, which no changed file declares.
-      The description's claimed three-attempt retry behavior with exponential backoff and jitter is unconfirmed by the declared code.
-      Based on the changed files, the description's claim that the monitor retries is not shown.
-      Judging by the changed files, the description's claim about the monitor is not confirmed.
-      From the changed files alone, the described retry cannot be confirmed.
-      In addition, the described retry is unconfirmed by the files listed.
-      However, the described retry is **unconfirmed** by the files listed.
-      The described retry is not borne out by the diff (see description gaps).
-      The description says it polls; those claims are unconfirmed.
-      The issue’s claim of a retry is not confirmed by the changed files, and the retry is only the author’s stated intent.
-      The retry is the author's stated intent only.
-      The author's claims about polling and once-per-excursion alerts by mail are not confirmed by the changed files.
-      The author's claimed three-attempt retry behavior with exponential backoff and jitter is unconfirmed by the declared code.
-      The issue's claim that every denied scan is appended to a log is unconfirmed.
-      The issue's claimed three-attempt retry behavior with exponential backoff and jitter is unconfirmed by the diff.
-      The description's claims of webhook retry and of delivery to every guest are not borne out by the changed files.
-      The described retries are not shown by the changed files.
-      The described retry is not shown in the changed files.
-      The described retry cannot be confirmed from the changed files.
-      The retry is not shown by the changed files.
-      The author states that it retries, which no changed file declares.
-      The description says it retries; no changed file declares it.
-      The description says reminders are sent before a booking; no changed file declares anything that sends them.
-      The description claims a retry, and no changed file declares it.
-      The description claims a retry, though that claim is unconfirmed.
-      The description claims a retry and a digest, so those claims remain unconfirmed.
-      The description claims a retry, but this cannot be confirmed.
-      The description claims a retry, but it is not shown by the changed files.
-      The description claims a retry, but much of that is unconfirmed.
-      Per the description, the service retries, but that is unconfirmed.
-      The description claims a retry, but the retry is not shown by the changed files' declared names, so treat it as the author's stated intent.
+      The description's claim that it retries is not shown by the changed files' declared names, so treat it as the author's stated intent only.
+      The PR description’s claims about polling are not confirmed by the listed files.
+      The pull request description's claim of a retry was not confirmed from the changed files.
+      The author's claimed `--dry-run` flag cannot be verified from the declared names.
+      The linked issue's claim that totals drift remains unverified by the list of changed files.
+      The described retry with jitter is unconfirmed by the files listed!
+      The described retries are not shown in the changed files
+      The claimed daily limit cannot be confirmed by the files listed.
+      The described retry is only the author's stated intent.
+      The described retries are the author's stated intent only.
+      However, the described retry is unconfirmed by the files listed.
+      Based on the changed files, the described retry is unconfirmed by the declared names.
+      From the changed files alone, the described retry cannot be confirmed by the declared names.
       """;
 
   /** A sentence and what is left of it, parted by "=>". */
   private static final String CLOSING =
       """
       The description says the service sends codes to riders by SMS and supports a --dry-run flag; the changed code shows a notification module and a command-line entry point, but the flag itself is unconfirmed by the files listed. => The description says the service sends codes to riders by SMS and supports a --dry-run flag; the changed code shows a notification module and a command-line entry point.
-      Per the author's description, the board shows upcoming reminders; the code layout bears out the feed-backed board structure, though several described behaviours are not evidenced in the diff (see description gaps). => Per the author's description, the board shows upcoming reminders; the code layout bears out the feed-backed board structure.
-      Adds a queue, but based on the files listed, the described retry is unconfirmed. => Adds a queue.
-      Adds a queue; in addition, the described retry is unconfirmed by the files listed. => Adds a queue.
-      As issue #12 asks, adds an SMS notifier and a CLI, but the described retry is unconfirmed. => As issue #12 asks, adds an SMS notifier and a CLI.
-      Per issue #12, adds a queue; the described retry is unconfirmed by the files listed. => Per issue #12, adds a queue.
-      As described in issue #12, adds a queue, but the described retry is unconfirmed. => As described in issue #12, adds a queue.
-      According to the description, this change adds a queue, but the described retry is unconfirmed. => According to the description, this change adds a queue.
-      The issue asks for a queue, which this change adds, but the described retry is unconfirmed. => The issue asks for a queue, which this change adds.
-      The issue asks for a queue, and this change adds it, but the described retry is unconfirmed. => The issue asks for a queue, and this change adds it.
-      Adds a queue, but the described retry is unconfirmed, and the described backoff is not shown by the changed files. => Adds a queue.
-      Adds a CLI (in memory) that polls, sorts, and sends rows (the described backoff is unconfirmed). => Adds a CLI (in memory) that polls, sorts, and sends rows.
-      Adds a queue but the described retry is unconfirmed => Adds a queue
-      Adds a queue -- but the described retry is unconfirmed. => Adds a queue.
-      Adds a queue – though the described retry is unconfirmed. => Adds a queue.
-      Adds **a queue**, but the described retry is **unconfirmed** by the files listed. => Adds **a queue**.
+      Adds a fridge monitor and a Dockerfile, even though the described retry is unconfirmed by the files listed. => Adds a fridge monitor and a Dockerfile.
+      Adds a queue and a worker; even though the described retry is unconfirmed by the files listed. => Adds a queue and a worker.
+      Adds a notifier, though the described limit is not confirmed by the changed files. => Adds a notifier.
+      Adds a queue, although the described retry is not shown in the changed files. => Adds a queue.
+      Adds a queue; however, the described retry is unconfirmed by the files listed. => Adds a queue.
+      Adds an SMS notifier; the described daily limit is not shown by the changed files. => Adds an SMS notifier.
       Adds a `queue, but` type, but the `--dry-run` flag is unconfirmed by the files listed! => Adds a `queue, but` type!
-      The author's stated intent is broad; this change adds a queue, although several claimed behaviors are unconfirmed. => The author's stated intent is broad; this change adds a queue.
-      As the description says, adds a queue, but the described retry is unconfirmed. => As the description says, adds a queue.
-      Per the description, adds a queue, but the described retry is unconfirmed. => Per the description, adds a queue.
-      The pull request holds a queue, but the described retry is unconfirmed. => The pull request holds a queue.
-      The changed files hold a queue, but the described retry is unconfirmed. => The changed files hold a queue.
-      Introduces a queue, but the described retry is unconfirmed. => Introduces a queue.
-      Implements a queue, but the described retry is unconfirmed. => Implements a queue.
-      Removes a queue, but the described retry is unconfirmed. => Removes a queue.
-      Replaces a queue, but the described retry is unconfirmed. => Replaces a queue.
-      Updates a queue, but the described retry is unconfirmed. => Updates a queue.
-      Fixes a queue, but the described retry is unconfirmed. => Fixes a queue.
-      Refactors a queue, but the described retry is unconfirmed. => Refactors a queue.
-      Moves a queue, but the described retry is unconfirmed. => Moves a queue.
+      Adds a queue ([docs](https://x.y)), but the described retry is unconfirmed by the files listed => Adds a queue ([docs](https://x.y))
+      Adds a queue; the described retry is not shown by the files listed; treat it as the author's stated intent only. => Adds a queue.
+      The description says the monitor retries; treat it as the author's stated intent only. => The description says the monitor retries.
+      Adds a queue, a worker, etc., but the described retry is unconfirmed by the files listed. => Adds a queue, a worker, etc.
+      As issue #12 asks, adds an SMS notifier and a CLI, but the described retry is unconfirmed by the files listed. => As issue #12 asks, adds an SMS notifier and a CLI.
+      The issue asks for a queue, and a new worker drains it, but the described retry is unconfirmed by the files listed. => The issue asks for a queue, and a new worker drains it.
+      The description says this is docs-only; no changed file declares code, but the described link check is unconfirmed by the files listed. => The description says this is docs-only; no changed file declares code.
       """;
 
-  /** What the review of the first version found cut or broken, and a hedge no rule reads. */
-  private static final String DOUBTFUL =
-      """
-      Since the change adds a queue, the described retry is unconfirmed by the files listed.
-      Although the change adds a queue, the described retry is unconfirmed.
-      Although the change adds a queue; the described retry is unconfirmed.
-      Adds a queue, a worker and docs; the described retry, the described backoff and the described digest are unconfirmed.
-      Adds a queue; the worker, but the described retry is unconfirmed.
-      Adds a queue; it is fast; the described retry is unconfirmed.
-      Adds a queue, a worker, and the described retry is unconfirmed by the files listed.
-      Adds a queue and (the described retry is unconfirmed).
-      Adds a queue, — but the described retry is unconfirmed.
-      Adds a queue, and (as noted) the described retry is unconfirmed.
-      Adds _a queue, but the described retry is unconfirmed_.
-      Adds __a queue, but the described retry is unconfirmed__.
-      Adds ~~a queue, but the described retry is unconfirmed~~.
-      Adds [a queue, but the described retry is unconfirmed](https://x.y).
-      Adds <b>a queue, but the described retry is unconfirmed</b>.
-      Adds 'a queue, but the described retry is unconfirmed'.
-      Adds rows (with a seed, but the described retry is unconfirmed).
-      **The described retry is unconfirmed by the files listed; it stays.
-      _The described retry is unconfirmed by the files listed.
-      The described retry is unconfirmed by the files listed, but the change adds a queue.
-      The described retry is unconfirmed by the files listed, so failures are resent by hand.
-      The described retry is unconfirmed by the files listed; the change adds a queue.
-      The description says it adds a queue, the diff adds the worker, but the retry is unconfirmed by the files listed.
-      The issue asks for a queue and the change adds one, but the described retry is unconfirmed.
-      The issue asks for a queue, and the worker now sends mail through it, but the described retry is unconfirmed.
-      The author's claims about polling are only partly borne out by the changed files.
-      As the issue asks, removes the singletons; the new code declares no static state.
-      The description says the change is documentation only; the changed files show no code changes.
-      As issue #4 asks, holds an order while the promised date is unconfirmed.
-      As issue #4 asks, holds an order; the promised date is unconfirmed.
-      The described parcel is unconfirmed and stays in the depot.
-      The issue asks for a screen that cuts a claim not shown by the changed files.
-      The issue asks for a linter that reports an import, which no changed file declares.
-      Adds a warning shown when, after the scan, the described claim is unconfirmed.
-      Adds a claim checker: a described behaviour is unconfirmed when no changed file declares it.
-      Adds a warning — the described claim is unconfirmed — to the summary.
-      Stops the summary from saying that, for example, the described retry is unconfirmed by the files listed.
-      As the issue asks, lists insurance claims, and those claims are unconfirmed.
-      As the issue asks, hides generated files, which are not shown in the diff.
-      As issue #9 asks, collapses lock files, so that the lock files are not shown by the code.
-      As the issue asks, the check fails unless a file is changed, and no changed file declares it.
-      That remains unconfirmed.
-      No changed file declares a queue; that remains unconfirmed.
-      Adds a queue - the described retry is unconfirmed by the files listed.
-      No changed file declares it.
-      Treat it as the author's stated intent only.
-      See the described retry.
-      """;
-
-  /** Ordinary purposes on confirmation, claims, issues, descriptions, visibility and listings. */
-  private static final String ORDINARY =
+  /** Sentences that name the evidence and stay: cutting them would lose or break a statement. */
+  private static final String KEPT =
       """
       Adds an SMS notifier and a command-line entry point.
       Marks unconfirmed bookings as expired after 15 minutes.
       The description says send now retries.
-      Shows a warning that is not shown by default.
-      Shows a banner for drafts, which are not shown by default.
-      The page lists bookings that are unconfirmed.
-      A booking is unconfirmed until the guest pays.
-      The booking is unconfirmed.
-      Sends a reminder when a booking cannot be confirmed.
-      Adds a retry for payments that cannot be confirmed.
-      Adds a confirmation page; an order is not confirmed until the bank answers.
-      Adds a queue, but orders are not confirmed until the bank answers.
-      The payment is not confirmed by the bank.
-      The email address is unconfirmed until the user clicks the link, as the issue asks.
-      Confirms a booking in one step, but the deposit is unconfirmed.
-      Adds a badge for guests whose email is unconfirmed.
-      The described retry can be confirmed by the changed files.
-      The described retry is shown by the changed files.
-      The described retry is no longer unconfirmed.
-      The description says rows expire, and this could be confirmed in the changed files.
-      Adds OAuth support; the token's claims are not verified.
-      Validates the ID token, whose claims are not confirmed by the server until the user signs in.
-      The claims in the request's body are not verified by the gateway.
-      The ticket's claims about roles are not verified by the gateway.
-      Adds a claims page for insurance; the claim is unconfirmed until a clerk signs it.
-      Adds a claims page for insurance, and the author's claims are not shown by default.
-      The description's claims table shows which claims are unconfirmed.
-      The issue's claim form is not confirmed by the adjuster.
-      The claimed voucher cannot be confirmed twice.
-      Releases the claimed seat, but the claimed seat is unconfirmed.
-      The description's claim is met.
-      The description's claim that drafts are not shown is met by the new filter.
-      The description's claim that drafts are not shown, as the issue asks, is met.
-      The description's claim that the queue works is met, and the booking is unconfirmed.
-      Adds the tool library waitlist from issue ThrillhouseBot-test#289 with a cap of 20.
-      Closes issue #12 by adding a queue.
-      The issue asks for a retry when a payment cannot be confirmed.
-      The issue asks to hold the seat, so that booking is unconfirmed.
-      The issue states that guests cancel a booking, but it is unconfirmed.
-      The issue asks for a cap, but the cap is not declared.
-      As issue #12 asks, the claims page shows new claims as pending while those claims are unconfirmed.
-      As the issue asks, flags a claim when it cannot be confirmed.
-      As the issue asks, adds a linter that reports a name which no changed file declares.
-      As the issue asks, warns on an undeclared name, since the changed files do not declare it.
-      As the issue asks, only the docs change; no changed file declares new behaviour.
-      Fixes issue #12; the changed files declare no new public API.
-      Implements issue #12 with the existing client, and the change declares no new dependency.
-      Drops the unsafe block the issue describes, and no changed file declares unsafe code.
-      The description says X is slow, and the change adds a cache.
-      The description lists three fixes, and the changed files show no other changes.
-      Per the description, this is a pure refactor; the changed files show no behaviour change.
-      The description field is not shown on mobile.
-      Adds a product card; the description is not shown on small screens.
-      Adds a product card, as the issue asks, but the title is not shown on small screens.
-      Reads the user's description, and the described image is not shown to guests.
-      Renders the item as described.
-      Adds a queue (see the docs).
-      Adds a parcel form where the described parcel is unconfirmed.
-      Collapsed hunks are not shown by the diff viewer, as issue #12 asks.
-      The diff viewer now hides renames, and those renames are not shown in the diff.
-      Renames are not shown in the list of changed files, as issue #12 asks.
-      Adds a panel for the changed files, but the panel is not shown on small screens.
-      The issue asks for a view of files that are not shown in the list of changed files.
-      Adds a lint rule; the names are not declared in the changed files.
-      Lists the changed files, the declared names and the diff.
-      Lists the files changed by a commit, and no changed file is skipped.
-      Hides the panel, although the toolbar is not shown either.
-      The listing is not shown to guests.
-      Adds a listing page, but sold items are not shown.
-      No changed file has tests, as the issue asks.
-      The author's stated intent is to speed up reads.
-      Speeds up reads, which is the author's stated intent.
-      Records the label as the author's claim only.
-      Reads the PR description as the author's stated intent only.
+      Fixes the summary when the issue is linked but the described behaviour is unconfirmed by the files listed.
+      Fixes the summary when the issue is linked, but the described behaviour is unconfirmed by the files listed.
+      Holds a seat where the card is valid, but the claimed seat is unconfirmed by the files listed.
+      Not only adds a queue, but the described retry is unconfirmed by the files listed.
+      Although the change adds a queue; the described retry is unconfirmed by the files listed.
+      The issue says the summary praises the change, although the described behaviour is unconfirmed by the changed files.
+      Adds a queue and, in addition; the described retry is unconfirmed by the files listed.
+      Adds a queue; however; the described retry is unconfirmed by the files listed.
+      Adds a queue, but; the described retry is unconfirmed by the files listed.
+      As the issue asks; the described retry is unconfirmed by the files listed.
+      Adds a queue. As of now, though the described retry is unconfirmed by the files listed.
+      Adds a queue and even though the described retry is unconfirmed by the files listed.
+      Adds a queue, a worker, and the described retry is unconfirmed by the files listed.
+      Adds a queue (the described retry is unconfirmed by the files listed).
+      Adds rows (with a seed, but the described retry is unconfirmed by the files listed.
+      Adds _a queue, but the described retry is unconfirmed by the files listed_.
+      Adds *a queue, but the described retry is* unconfirmed by the files listed.
+      **The described retry is unconfirmed by the files listed.**
+      The description's claim that it retries is met by `Retry`; the described jitter is unconfirmed by the files listed.
+      The description's claim that it retries is met and the described jitter is unconfirmed by the files listed.
+      The description's claim that it retries holds, but the flag is met.
+      The described retry landed and the backoff is unconfirmed by the files listed.
+      The described tool warns the version bump is not shown by the changed files.
+      The described job lists names that are not shown in the list of changed files.
+      The described retry is unconfirmed by the files listed, so failures are resent by hand.
+      The described retry is unconfirmed by the declared code, which only declares a sink but ships a CLI.
+      The described retry works. npm packages are unconfirmed by the files listed.
+      The retry is unconfirmed by the files listed.
+      Adds a linter for undeclared names; those names are not shown by the changed files.
+      Collapses lock files, but the names are not shown in the list of changed files.
+      The issue says a rider may claim a seat, but it is not shown in the changed files.
+      The issue asks to remove the retry helper, and no changed file declares it.
+      As the issue asks, removes the singletons; the new code declares no static state.
       Adds a prompt rule: treat the description as the author's stated intent only.
-      Treat it as a hint.
-      The summary no longer says that a claim is unconfirmed; the claim is listed as a gap.
-      A described behaviour that is not shown by the changed files is now left to the gaps section.
-      Shows "The described retry is unconfirmed by the files listed" as a banner.
-      Adds a queue and the message “but the described retry is unconfirmed by the files listed”.
+      Treat it as the author's stated intent only.
+      Adds a queue. Treat it as the author's stated intent only.
+      Shows "Adds a queue; the described retry is unconfirmed by the files listed" as a banner.
       Prints `the described retry is unconfirmed by the files listed` on start.
-      The tool warns the version bump is not shown by the changed files.
-      The tool warns a version bump is not shown by the changed files.
-      The described job hides orders that are unconfirmed.
-      The described job greets guests who are unconfirmed.
-      The described job greets guests whose seats are unconfirmed.
-      The described job stops when payment is unconfirmed.
-      The described job lists shops where stock is unconfirmed.
-      The described job stops if payment is unconfirmed.
-      The described job waits while payment is unconfirmed.
+      Adiciona uma fila, mas a nova tentativa descrita não é confirmada pelos arquivos listados.
+      A alegação da descrição de que o monitor tenta três vezes não é mostrada pelos arquivos alterados.
       """;
 
-  private static final String PORTUGUESE_WHOLE =
-      """
-      A alegação da descrição de que o monitor tenta três vezes não é mostrada pelos arquivos alterados; trate-a apenas como a intenção declarada do autor.
-      A descrição também promete um resumo semanal, que nenhum arquivo alterado declara.
-      A descrição promete um resumo semanal; nenhum arquivo alterado declara nada que o envie.
-      A descrição pede um limite, mas isso não pode ser confirmado.
-      Com base nos arquivos alterados, a nova tentativa descrita não está confirmada.
-      No entanto, a nova tentativa descrita não é confirmada pelos arquivos listados.
-      Além disso, o resumo descrito não está confirmado.
-      A descrição diz que o envio tenta de novo, mas isso não pode ser confirmado.
-      A issue pede um limite, que nenhum arquivo alterado declara.
-      A nova tentativa é apenas a intenção declarada do autor.
-      A descrição pede um resumo, e nenhum arquivo alterado declara algo que o envie.
-      A nova tentativa descrita não está confirmada, e a espera descrita não está confirmada (ver lacunas).
-      """;
+  /** What the summary call writes for a hedge that names no evidence, and one that does. */
+  private static final Pattern BARE_HEDGE =
+      Pattern.compile(
+          "(unconfirmed|not (?:shown|confirmed)|cannot be confirmed)"
+              + "(?: (?:by|in) the (?:diff|code|implementation))?+([^A-Za-z]*)$");
 
-  private static final String PORTUGUESE_CLOSING =
-      """
-      A descrição diz que o serviço envia SMS e aceita --dry-run; o código alterado mostra um módulo de notificação, mas a flag em si não é confirmada pelos arquivos listados. => A descrição diz que o serviço envia SMS e aceita --dry-run; o código alterado mostra um módulo de notificação.
-      Adiciona uma fila; no entanto, a nova tentativa descrita não está confirmada. => Adiciona uma fila.
-      Como a issue pede, adiciona uma fila, mas a nova tentativa descrita não está confirmada. => Como a issue pede, adiciona uma fila.
-      A mudança traz uma fila, mas a nova tentativa descrita não está confirmada. => A mudança traz uma fila.
-      Implementa uma fila, mas a nova tentativa descrita não está confirmada. => Implementa uma fila.
-      Remove uma fila, mas a nova tentativa descrita não está confirmada. => Remove uma fila.
-      Corrige uma fila, mas a nova tentativa descrita não está confirmada. => Corrige uma fila.
-      """;
-
-  private static final String PORTUGUESE_KEPT =
-      """
-      Embora o código adicione uma fila, a nova tentativa descrita não é confirmada pelos arquivos listados.
-      Marca reservas não confirmadas como expiradas após 15 minutos.
-      A reserva não está confirmada.
-      Mostra um aviso que não é mostrado por padrão.
-      A descrição diz que o envio agora tenta de novo.
-      Adiciona a lista de espera da issue #289.
-      Mostra a descrição do produto, que não aparece no celular.
-      A issue pede uma nova tentativa quando o pagamento não pode ser confirmado.
-      A alegação do autor não está confirmada.
-      Como a issue pede, segura a reserva enquanto essa reserva não está confirmada.
-      Envia um lembrete quando, após um dia, a data descrita não está confirmada.
-      Remove o cache como a issue pede; o código alterado não declara estado global.
-      A rotina avisa a versão não é confirmada pelos arquivos listados.
-      A rotina descrita oculta pedido que não está confirmado.
-      A rotina descrita para quando pagamento não está confirmado.
-      A rotina descrita para se pagamento não está confirmado.
-      """;
+  private static final Pattern LINK_WITHOUT_COMMA =
+      Pattern.compile("(?<![,;]) (even though|but|though|although) ");
 
   static Stream<String> whole() {
     return WHOLE.lines();
@@ -323,43 +147,45 @@ class UnconfirmedClaimsTest {
   }
 
   static Stream<String> kept() {
-    return Stream.of(DOUBTFUL, ORDINARY).flatMap(String::lines);
+    return Stream.concat(KEPT.lines(), cutByEarlierDrafts());
   }
 
-  static Stream<String> portugueseWhole() {
-    return PORTUGUESE_WHOLE.lines();
+  private static Stream<String> cutByEarlierDrafts() {
+    try (var in =
+        UnconfirmedClaimsTest.class.getResourceAsStream("/review/unconfirmed-claims-kept.txt")) {
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+          .lines()
+          .filter(line -> !line.startsWith("#"))
+          .map(line -> line.replace("\\n", "\n"));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
-  static Stream<String> portugueseClosing() {
-    return PORTUGUESE_CLOSING.lines();
-  }
-
-  static Stream<String> portugueseKept() {
-    return PORTUGUESE_KEPT.lines();
+  /** The kept sentences with "by the files listed" added to the hedge, a comma before it or not. */
+  static Stream<String> namingTheEvidence() {
+    return kept()
+        .map(sentence -> BARE_HEDGE.matcher(sentence).replaceFirst("$1 by the files listed$2"))
+        .flatMap(
+            sentence ->
+                Stream.of(sentence, LINK_WITHOUT_COMMA.matcher(sentence).replaceFirst(", $1 ")))
+        .distinct();
   }
 
   static Stream<String> everySentence() {
-    return Stream.of(
-            WHOLE,
-            CLOSING,
-            DOUBTFUL,
-            ORDINARY,
-            PORTUGUESE_WHOLE,
-            PORTUGUESE_CLOSING,
-            PORTUGUESE_KEPT)
-        .flatMap(String::lines)
-        .map(line -> line.split(" => ")[0]);
+    return Stream.concat(
+        Stream.concat(whole(), closing().map(line -> line.split(" => ")[0])), namingTheEvidence());
   }
 
   @ParameterizedTest
   @MethodSource("whole")
-  void aSentenceThatOnlyHedgesAClaimIsCutWhole(String sentence) {
+  void aSentenceThatIsAClaimAndItsHedgeIsCutWhole(String sentence) {
     assertEquals("Adds a queue.", left("Adds a queue. " + sentence));
   }
 
   @ParameterizedTest
   @MethodSource("closing")
-  void aClosingHedgeIsCutFromAStatementOnTheChange(String line) {
+  void aClosingHedgeIsCutAndWhatStandsBeforeItStays(String line) {
     var parts = line.split(" => ");
 
     assertEquals(parts[1], left(parts[0]));
@@ -367,51 +193,38 @@ class UnconfirmedClaimsTest {
 
   @ParameterizedTest
   @MethodSource("kept")
-  void everyOtherSentenceIsKeptWhole(String sentence) {
+  void everyOtherSentenceIsKeptAsWritten(String sentence) {
     var summary = answer(sentence);
 
-    assertSame(summary, screened(summary, ReviewLanguage.ENGLISH));
-    assertSame(summary, screened(summary, ReviewLanguage.PT_BR));
+    assertSame(summary, screened(summary));
   }
 
+  /** A sentence that names the evidence loses its closing clause at most, unless it is a claim. */
   @ParameterizedTest
-  @MethodSource("portugueseWhole")
-  void aPortugueseSentenceThatOnlyHedgesAClaimIsCutWhole(String sentence) {
-    assertPortuguese("Adiciona um cache. " + sentence, "Adiciona um cache.");
+  @MethodSource("namingTheEvidence")
+  void aSentenceWithAnotherStatementNeverGoesWhole(String sentence) {
+    var left = left(sentence);
+
+    assertTrue(
+        left.isEmpty() ? CLAIM_FIRST.matcher(sentence).find() : keepsItsStart(left, sentence));
   }
 
-  @ParameterizedTest
-  @MethodSource("portugueseClosing")
-  void aPortugueseClosingHedgeIsCut(String line) {
-    var parts = line.split(" => ");
+  private static final Pattern CLAIM_FIRST =
+      Pattern.compile(
+          "^(?:However, |(?:Based on|Judging by|From) the changed files(?: alone)?, )?"
+              + "[Tt]he (?:described|claimed|[A-Za-z ]+'s claim)");
 
-    assertPortuguese(parts[0], parts[1]);
-  }
-
-  @ParameterizedTest
-  @MethodSource("portugueseKept")
-  void everyOtherPortugueseSentenceIsKeptWhole(String sentence) {
-    assertPortuguese(sentence, sentence);
-  }
-
-  /**
-   * In a pt-BR review {@code left} stays, an accent composed or not; in an English one all does.
-   */
-  private static void assertPortuguese(String purpose, String left) {
-    for (var form : List.of(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
-      var summary = answer(Normalizer.normalize(purpose, form));
-
-      assertEquals(
-          Normalizer.normalize(left, form), screened(summary, ReviewLanguage.PT_BR).prPurpose());
-      assertSame(summary, screened(summary, ReviewLanguage.ENGLISH));
-    }
+  /** Whether {@code left} is {@code sentence}, or its start with the closing mark after it. */
+  private static boolean keepsItsStart(String left, String sentence) {
+    return OverviewScreen.sentences(left).stream()
+        .allMatch(s -> sentence.contains(s) || sentence.contains(s.replaceAll("[.!?]$", "")));
   }
 
   /** What no text ends with: a joining word, an introductory phrase, or an open mark. */
   private static final Pattern HALF =
       Pattern.compile(
-          "(?i)(?:[,;:—–(-]|(?:^|[\\s,;])(?:and|but|or|so|which|that|when|while|since|as|though"
-              + "|although|however|in addition|files|files listed|e|mas|que|no entanto))[.!?]?$");
+          "(?i)(?:[,;:—–(-]|(?:^|[\\s,;])(?:and|but|or|so|which|that|when|while|since|as|even|though"
+              + "|although|however|in addition|files|files listed))[.!?]?$");
 
   /** Whatever is left of any sentence of this test can be posted: nothing in it is half there. */
   @ParameterizedTest
@@ -419,25 +232,39 @@ class UnconfirmedClaimsTest {
   void whatIsLeftIsNeverHalfASentence(String sentence) {
     var purpose = "Adds a cache. " + sentence + " It adds docs.";
 
-    for (var language : List.of(ReviewLanguage.ENGLISH, ReviewLanguage.PT_BR)) {
-      var left = screened(answer(purpose), language).prPurpose();
-      if (left.equals(purpose)) {
-        continue;
-      }
-      assertTrue(left.startsWith("Adds a cache. ") && left.endsWith("It adds docs."), left);
-      assertTrue(
-          OverviewScreen.sentences(left).stream().noneMatch(s -> HALF.matcher(s).find()), left);
-      assertEquals(CodeSpans.selfContained(left), left);
-      for (var pair : List.of("()", "[]")) {
-        assertEquals(count(left, pair.charAt(0)), count(left, pair.charAt(1)), left);
-      }
-      assertEquals(0, count(left, '*') % 2, left);
-      assertEquals(0, count(left, '_') % 2, left);
+    var left = left(purpose);
+
+    if (left.equals(purpose)) {
+      return;
     }
+    assertTrue(left.startsWith("Adds a cache. ") && left.endsWith("It adds docs."), left);
+    assertTrue(keepsItsStart(left, purpose), left);
+    assertTrue(
+        OverviewScreen.sentences(left).stream().noneMatch(s -> HALF.matcher(s).find()), left);
+    assertEquals(CodeSpans.selfContained(left), left);
+    for (var pair : List.of("()", "[]")) {
+      assertEquals(count(left, pair.charAt(0)), count(left, pair.charAt(1)), left);
+    }
+    assertEquals(count(purpose, '*') % 2, count(left, '*') % 2, left);
+    assertEquals(count(purpose, '_') % 2, count(left, '_') % 2, left);
+    assertEquals(0, count(left, '"') % 2, left);
   }
 
   private static long count(String text, char mark) {
     return text.chars().filter(c -> c == mark).count();
+  }
+
+  /** "Treat it as …" speaks of the sentence before it, so it goes with that sentence only. */
+  @Test
+  void theInstructionThatFollowsACutClaimGoesWithIt() {
+    var treat = "Treat it as the author's stated intent only.";
+
+    assertEquals(
+        "Adds a queue. It adds docs.",
+        left(
+            "Adds a queue. The described retry is not shown by the changed files. "
+                + treat
+                + " It adds docs."));
   }
 
   /** A period inside a code span or a quote ends no sentence, and neither is read. */
@@ -445,13 +272,13 @@ class UnconfirmedClaimsTest {
   @ValueSource(
       strings = {
         "Prints `ok. The described retry is unconfirmed by the files listed.` on start.",
-        "Shows \"Hold on. The described retry is unconfirmed by the files listed.\" once.",
-        "Shows “Hold on. The described retry is unconfirmed by the files listed.” once."
+        "Shows \"Hold on. The described retry is unconfirmed by the files listed. Go.\" once.",
+        "Shows “Hold on. The described retry is unconfirmed by the files listed. Go.” once."
       })
   void codeAndQuotesAreNotRead(String purpose) {
     var summary = answer(purpose);
 
-    assertSame(summary, screened(summary, ReviewLanguage.ENGLISH));
+    assertSame(summary, screened(summary));
   }
 
   /** A purpose is a paragraph of a few sentences: one laid out as blocks is left as it is. */
@@ -460,13 +287,14 @@ class UnconfirmedClaimsTest {
       strings = {
         "- The described retry is unconfirmed by the files listed.",
         "Adds:\n1. The described retry is unconfirmed by the files listed.",
-        "# Purpose\nThe described retry is unconfirmed by the files listed.",
+        "# Purpose\nAdds a queue. The described retry is unconfirmed by the files listed.",
+        "| a |\n|---|\n\nAdds a queue. The described retry is unconfirmed by the files listed.",
         "Adds a page.\n```\nThe described retry is unconfirmed by the files listed.\n```"
       })
   void aPurposeLaidOutAsBlocksIsKept(String purpose) {
     var summary = answer(purpose);
 
-    assertSame(summary, screened(summary, ReviewLanguage.ENGLISH));
+    assertSame(summary, screened(summary));
   }
 
   @Test
@@ -487,16 +315,17 @@ class UnconfirmedClaimsTest {
     var cuts = PurposeCuts.quiet();
     var summary = answer("The described retry is unconfirmed by the files listed.");
 
-    assertEquals("", UnconfirmedClaims.screen(summary, cuts, "").prPurpose());
+    assertEquals("", UnconfirmedClaims.screen(summary, cuts).prPurpose());
     assertTrue(cuts.leadCut());
+    assertTrue(cuts.emptied());
   }
 
   @Test
   void nothingToReadIsReturnedAsItIs() {
-    assertNull(screened(null, ""));
+    assertNull(screened(null));
     for (var purpose : new String[] {null, "", " ", "...", " Adds a queue. \n"}) {
       var summary = answer(purpose);
-      assertSame(summary, screened(summary, ""));
+      assertSame(summary, screened(summary));
     }
   }
 
@@ -510,7 +339,7 @@ class UnconfirmedClaimsTest {
             .descriptionGaps(List.of(hedge))
             .build();
 
-    var screened = screened(summary, "");
+    var screened = screened(summary);
 
     assertEquals("Adds a queue.", screened.prPurpose());
     assertEquals(hedge, screened.overallAssessment());
@@ -524,10 +353,10 @@ class UnconfirmedClaimsTest {
       var cuts = PurposeCuts.logged();
       var summary =
           answer(
-              "Adds a queue, but the described retry is unconfirmed. The described backoff is"
-                  + " unconfirmed.");
+              "Adds a queue, but the described retry is unconfirmed by the files listed. The"
+                  + " described backoff is not shown by the changed files.");
 
-      assertEquals("Adds a queue.", UnconfirmedClaims.screen(summary, cuts, "").prPurpose());
+      assertEquals("Adds a queue.", UnconfirmedClaims.screen(summary, cuts).prPurpose());
 
       assertFalse(cuts.leadCut());
       assertEquals(
@@ -535,44 +364,55 @@ class UnconfirmedClaimsTest {
               "Claim screen cut purpose the closing clause of sentence 1 of 2: UnconfirmedClaims",
               "Claim screen cut purpose sentence 2 of 2: UnconfirmedClaims"),
           log.at(Level.INFO));
-      UnconfirmedClaims.screen(summary, PurposeCuts.quiet(), "");
+      UnconfirmedClaims.screen(summary, PurposeCuts.quiet());
       assertEquals(2, log.at(Level.INFO).size());
     }
   }
 
-  /** Purposes of 32,000 characters, each shaped to make a reader start over. */
+  /** Purposes of 128,000 characters, each shaped to make a reader start over. */
   @ParameterizedTest
   @ValueSource(
       strings = {
         ",",
+        ";",
+        "; ",
+        "x",
+        "x ",
         "but, ",
         "1.\n",
-        "the description's claim, one is unconfirmed now, ",
         "the description's claim that ",
-        "the described retry is unconfirmed, and ",
-        "the description says that, ",
+        "the description's claim that it retries is ",
+        "the described retry is unconfirmed by the files listed, but ",
+        ", but the described retry is unconfirmed by the files listed ",
         "; the described retry is unconfirmed (",
-        "which no changed file declares, ",
-        "; in addition, ",
-        "in addition, ",
+        "; treat it as the author's stated intent ",
+        "note that ",
+        "is unconfirmed by the declared code, which only declares ",
+        "though ",
+        "...",
         "!",
         "“",
         "\"",
-        "'",
-        "a\u0301"
+        "`",
+        "á"
       })
   void aVeryLongPurposeIsReadInTime(String part) {
-    var summary = answer("Adds a queue; " + part.repeat(32_000 / part.length()) + "and a worker.");
+    var repeated = part.repeat(128_000 / part.length());
 
-    assertTimeoutPreemptively(Duration.ofSeconds(2), () -> screened(summary, ReviewLanguage.PT_BR));
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(2),
+        () -> {
+          screened(answer("Adds a queue; " + repeated + "and a worker."));
+          screened(answer("The described " + repeated + "is unconfirmed by the files listed."));
+        });
   }
 
   private static String left(String purpose) {
-    return screened(answer(purpose), ReviewLanguage.ENGLISH).prPurpose();
+    return screened(answer(purpose)).prPurpose();
   }
 
-  private static ReviewResponse.Summary screened(ReviewResponse.Summary summary, String language) {
-    return UnconfirmedClaims.screen(summary, PurposeCuts.quiet(), language);
+  private static ReviewResponse.Summary screened(ReviewResponse.Summary summary) {
+    return UnconfirmedClaims.screen(summary, PurposeCuts.quiet());
   }
 
   private static ReviewResponse.Summary answer(String purpose) {

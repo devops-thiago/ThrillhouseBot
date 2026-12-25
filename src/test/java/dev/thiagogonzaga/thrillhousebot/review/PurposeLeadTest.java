@@ -756,20 +756,6 @@ class PurposeLeadTest {
             .prPurpose());
   }
 
-  /** #1703: the Portuguese sentences are cut in a pt-BR review only, as #1653 sets out. */
-  @Test
-  void aPortugueseHedgeIsCutOnlyInAPortugueseReview() {
-    var purpose =
-        "Adiciona um notificador por SMS, mas a flag em si não é confirmada pelos arquivos"
-            + " listados.";
-
-    var portuguese = summaryAfter(answer(purpose), context(JAVA_293, "pt-BR"), false);
-    var english = summaryAfter(answer(purpose), context(JAVA_293, ""), false);
-
-    assertEquals("Adiciona um notificador por SMS.", portuguese.prPurpose());
-    assertEquals(purpose, english.prPurpose());
-  }
-
   /** #1703: what the change does, a claim reported without a hedge, and every gap stay. */
   @ParameterizedTest
   @ValueSource(

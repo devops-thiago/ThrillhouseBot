@@ -437,7 +437,7 @@ final class PriorOverviewCarryover {
   /**
    * The previous round's summary ({@link #previousRoundSummary}) as this round may carry it: its
    * purpose and assessment without the sentences that state a count or a size ({@link
-   * CountStatements}, #1323), and its purpose without what says a claim is unconfirmed ({@link
+   * CountStatements}, #1323), and its purpose without what says how a claim was checked ({@link
    * UnconfirmedClaims}, #1703). A round stored before those screens ran wrote such sentences, and
    * they would be posted again on the head that round reviewed. A purpose whose first sentence goes
    * opens with a lead computed from the changed files ({@link PurposeLead}, #1626), so what is left
@@ -453,12 +453,11 @@ final class PriorOverviewCarryover {
    */
   private static ReviewResponse.Summary previousOverview(
       ReviewContextLoader.ReviewContext ctx, PurposeCuts cuts) {
-    var language = ctx.reviewLanguage();
     var screened =
         UnconfirmedClaims.screen(
-            CountStatements.screen(previousRoundSummary(ctx.priorAiResponses()), cuts, language),
-            cuts,
-            language);
+            CountStatements.screen(
+                previousRoundSummary(ctx.priorAiResponses()), cuts, ctx.reviewLanguage()),
+            cuts);
     // #1626: a lead a screen cut gives way to one computed from the changed files.
     return cuts.emptied()
         ? PurposeLead.withPurpose(
