@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,12 +32,16 @@ import java.util.stream.Stream;
 
 /**
  * When what the earlier rounds raised appeared on the pull request (#1897), by the times GitHub
- * gives: the bot's threads and its reviews. A round starts minutes before that, and its start is a
- * time of the bot's own clock, so a comment written while a round ran can be later than the start
- * and still know nothing of what the round raised.
+ * gives: the bot's summary, its threads and its reviews. A round starts minutes before that, and
+ * its start is a time of the bot's own clock, so a comment written while a round ran can be later
+ * than the start and still know nothing of what the round raised.
  *
  * <p>A thread appears with its review. The bot attaches threads to a pending review and submits it
  * at the end, and the time GitHub gives a comment is when it was attached.
+ *
+ * <p>The summary is posted before the review and lists what the round raised. Its time tells for
+ * the round that posted it alone: a later one edits it in place, and GitHub's {@code created_at}
+ * stays.
  */
 final class PostedOutput {
 
@@ -66,6 +71,9 @@ final class PostedOutput {
   private final Map<Long, GitHubReviewClient.ReviewResponse> reviews = new HashMap<>();
   private final List<Post> posts = new ArrayList<>();
 
+  /** When each summary comment of the bot's was first posted. */
+  private final List<Instant> summaries = new ArrayList<>();
+
   /** The heads of the output whose time could not be read; {@code null} for one with no head. */
   private final Set<String> untimed = new HashSet<>();
 
@@ -92,18 +100,24 @@ final class PostedOutput {
     }
     FindingLedger.markedRoots(ctx.inlineComments(), bot)
         .forEach((key, roots) -> roots.forEach(root -> output.addThread(key, root)));
-    for (var comment : ctx.conversationComments()) {
-      // A review GitHub refused is on the pull request as a comment, which names no commit.
-      if (comment.user() != null
-          && bot.matches(comment.user().login())
-          && comment.body() != null
-          && ReadBackMarkers.isRefusedReview(comment.body())) {
-        output.add(
-            null, ConversationComments.writtenAt(comment.id(), comment.createdAt()).orElse(null));
-      }
-    }
+    ctx.conversationComments().stream()
+        .filter(comment -> comment.user() != null && bot.matches(comment.user().login()))
+        .filter(comment -> comment.body() != null)
+        .forEach(output::addComment);
     output.posts.sort(Comparator.comparing(Post::at));
+    output.summaries.sort(Comparator.naturalOrder());
     return output;
+  }
+
+  /** Takes in a comment of the bot's on the conversation, if it shows what a round raised. */
+  private void addComment(GitHubCommentClient.IssueComment comment) {
+    var written = ConversationComments.writtenAt(comment.id(), comment.createdAt());
+    if (ReadBackMarkers.isRefusedReview(comment.body())) {
+      // A review GitHub refused is on the pull request as a comment, which names no commit.
+      add(null, written.orElse(null));
+    } else if (ReviewContextLoader.isBotSummaryComment(comment.body())) {
+      written.ifPresent(summaries::add);
+    }
   }
 
   /** Whether every review and inline comment was read, none cut off at the limit of a read. */
@@ -169,10 +183,13 @@ final class PostedOutput {
    * at {@code start}, appeared on the pull request.
    *
    * <ul>
+   *   <li>With the summary the round posted, when it posted a new one: that lists the finding, and
+   *       comes before the review. A thread that is not of the round's first output is not known to
+   *       be of the round, and tells for itself.
    *   <li>With its newest thread, when that was opened after the round started: an older thread is
    *       an earlier copy's. A thread is there once its review was submitted.
    *   <li>A finding with no thread of its own, with the first thing the round posted.
-   *   <li>With none of the two, the start is all there is, when every review and comment was read.
+   *   <li>With none of these, the start is all there is, when every review and comment was read.
    * </ul>
    *
    * <p>Where what would tell was not read, was cut off or has no readable time, the finding was
@@ -183,16 +200,33 @@ final class PostedOutput {
    * @param head {@code null} when not known, which any commit answers to
    */
   Appeared appeared(String key, String head, Instant start) {
+    var first = on(head, start).findFirst().orElse(null);
     var thread = newestThreads.get(key);
     if (thread != null && thread.opened().isAfter(start)) {
-      return shown(thread);
+      var shown = shown(thread);
+      // One posted later may be of a copy raised again by a review nothing else tells of.
+      var isOfTheRound = isKnown(head) && first != null && first.equals(shown.by());
+      return isOfTheRound ? orSummary(shown, start) : shown;
     }
-    var first = on(head, start).findFirst().orElse(null);
     if (isKnown(head) && first == null) {
-      return Appeared.at(start);
+      return orSummary(Appeared.at(start), start);
     }
     var by = earlier(first, nextStart(start));
-    return isKnown(head) && by.equals(first) ? Appeared.at(first) : new Appeared(start, by);
+    return orSummary(
+        isKnown(head) && by.equals(first) ? Appeared.at(first) : new Appeared(start, by), start);
+  }
+
+  /**
+   * {@code posted}, or the time of the summary comment that the round started at {@code start}
+   * posted before that.
+   */
+  private Appeared orSummary(Appeared posted, Instant start) {
+    var limit = earlier(posted.by(), nextStart(start));
+    return summaries.stream()
+        .filter(at -> at.isAfter(start) && (limit == null || at.isBefore(limit)))
+        .findFirst()
+        .map(Appeared::at)
+        .orElse(posted);
   }
 
   /** When the newest thread for the finding under {@code key} appeared; empty when it has none. */

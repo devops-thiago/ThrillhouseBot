@@ -225,6 +225,9 @@ class RandomRoundHistoryTest {
     /** Those of them the comment was written about: told open then, and not raised since. */
     private final Set<String> clearedSinceRaised = new HashSet<>();
 
+    /** Those cleared before the newest round's review, which had shown them by then or before. */
+    private final Set<String> clearedBeforeReview = new HashSet<>();
+
     /** Those a stored round closed for that on the file they were raised on, with its content. */
     private final Map<String, Integer> clearedOn = new HashMap<>();
 
@@ -290,6 +293,8 @@ class RandomRoundHistoryTest {
               : List.copyOf(shuffled.subList(0, 1 + random.nextInt(3)));
       script.append("seed ").append(seed).append(", losing ").append(lossesLeft);
       pr.checksRounds = false;
+      pr.postsSummary = chance(0.5);
+      script.append(pr.postsSummary ? ", with a summary" : "");
       showCode();
     }
 
@@ -610,9 +615,15 @@ class RandomRoundHistoryTest {
         if (told.contains(key(defect))) {
           clearedSinceRaised.add(key(defect));
         }
+        clearedBeforeReview.remove(key(defect));
         if (chance(0.3)) {
           script.append("while the round starts; ");
           pr.sayAsTheNextStarts(naming("resolved", defect));
+        } else if (pr.postsSummary && heads.size() == 1 && chance(0.5)) {
+          // The summary lists the finding already, though the review is not submitted.
+          script.append("before the review; ");
+          clearedBeforeReview.add(key(defect));
+          pr.sayBeforeItWasSubmitted(naming("resolved", defect));
         } else {
           say("resolved", defect);
         }
@@ -671,7 +682,7 @@ class RandomRoundHistoryTest {
       }
       var key = key(defect);
       script.append(", cleared ").append(name(defect)).append(" while it ran");
-      if (pr.postsOneByOne || chance(0.5)) {
+      if (pr.postsOneByOne || (pr.postsSummary && heads.size() == 1) || chance(0.5)) {
         pr.sayWhileItRan(naming("resolved", defect));
       } else {
         // The thread is attached to the round's review, which nobody can see yet.
@@ -683,6 +694,7 @@ class RandomRoundHistoryTest {
       }
       if (!isNew && told.contains(key)) {
         clearedSinceRaised.add(key);
+        clearedBeforeReview.add(key);
       }
       clearedFor
           .computeIfAbsent(key, k -> new HashSet<>())
@@ -895,12 +907,16 @@ class RandomRoundHistoryTest {
     /**
      * One a maintainer cleared by name on the conversation since it was last raised is counted no
      * more, however many rounds ago that was. A row that lost its round no longer tells when, and a
-     * round that could not read all there is waits for one that can.
+     * round that could not read all there is waits for one that can. Where a write was lost the row
+     * tells of the finding by its head, and the last output there can be later than the comment.
      */
     private void checkCleared(Set<String> raised, Set<String> counted) {
       var kept = new TreeSet<>(counted);
       kept.retainAll(clearedSinceRaised);
       kept.removeAll(raised);
+      if (losses > 0) {
+        kept.removeAll(clearedBeforeReview);
+      }
       assertEquals(Set.of(), kept, "counted though cleared");
     }
 

@@ -130,6 +130,9 @@ final class FollowUpRounds {
   /** Whether a round posts each thread on its own, and a review only for what gets none. */
   boolean postsOneByOne;
 
+  /** Whether the first round posts a summary before its review, which later rounds edit. */
+  boolean postsSummary;
+
   /** As many reviews as a listing holds, none of them the bot's. */
   private static final List<GitHubReviewClient.ReviewResponse> NEWER_REVIEWS =
       LongStream.range(0, ReviewListing.MAX_LISTED_REVIEWS)
@@ -557,6 +560,16 @@ final class FollowUpRounds {
   private void post(List<ReviewResponse.Finding> kept, String reviewed) {
     if (kept.isEmpty()) {
       return;
+    }
+    if (postsSummary && results.isEmpty()) {
+      var listed = kept.stream().map(f -> "- " + f.title()).collect(Collectors.joining("\n"));
+      conversation.add(
+          IssueComments.of(
+              nextId++,
+              PrSummaryGenerator.SUMMARY_MARKER + "\n" + listed,
+              BOT_USER,
+              "NONE",
+              beforeNextRound(5)));
     }
     if (refusesReview) {
       // Its threads go with it.

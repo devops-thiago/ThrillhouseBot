@@ -140,6 +140,51 @@ class PostedOutputTest {
     assertEquals(at("2026-01-01T12:07:00Z"), appeared());
   }
 
+  /** The bot's summary, first posted at {@code time}. */
+  private void summary(User user, String time) {
+    says(user, PrSummaryGenerator.SUMMARY_MARKER + "\nThe findings.", time);
+  }
+
+  @Test
+  void aFindingAppearedWithTheSummaryItsRoundPosted() {
+    summary(BOT_USER, "2026-01-01T12:03:00Z");
+    review("head", "2026-01-01T12:05:00Z");
+    assertEquals(at("2026-01-01T12:03:00Z"), appeared());
+
+    thread(RACE, "head", "2026-01-01T12:05:00Z");
+    assertEquals(at("2026-01-01T12:03:00Z"), appeared());
+
+    // The thread of a copy raised again, by a review nothing else tells of.
+    thread(RACE, "head", "2026-01-01T12:30:00Z");
+    assertEquals(at("2026-01-01T12:30:00Z"), appeared());
+  }
+
+  @Test
+  void aSummaryTellsWhereTheReviewsWereNotRead() {
+    summary(BOT_USER, "2026-01-01T12:03:00Z");
+    reviewsRead = false;
+    assertEquals(at("2026-01-01T12:03:00Z"), appeared());
+
+    // The round of a thread cannot be told then.
+    comments.add(comment(RACE, "head", "2026-01-01T12:05:00Z", 7L));
+    assertEquals(between(Instant.parse("2026-01-01T12:05:00Z"), null), appeared());
+  }
+
+  @Test
+  void aSummaryOfAnotherRoundOrAuthorSaysNothing() {
+    starts = List.of(START, Instant.parse("2026-01-01T13:00:00Z"));
+    summary(BOT_USER, "2026-01-01T11:00:00Z");
+    summary(MAINTAINER, "2026-01-01T12:01:00Z");
+    summary(BOT_USER, "2026-01-01T13:05:00Z");
+    assertEquals(Appeared.at(START), appeared());
+
+    review("head", "2026-01-01T12:05:00Z");
+    assertEquals(at("2026-01-01T12:05:00Z"), appeared());
+
+    summary(BOT_USER, "2026-01-01T12:06:00Z");
+    assertEquals(at("2026-01-01T12:05:00Z"), appeared());
+  }
+
   /** The thread there is belongs to an earlier copy, and this one appeared with the review. */
   @Test
   void aThreadFromBeforeTheRoundIsNotThisCopys() {

@@ -471,6 +471,10 @@ also posts a finding through the publisher and finds its thread from the stored 
     already there. One comment then closed the old copy in that round and the new one in the next.
     A thread is there when its review was submitted (`pull_request_review_id`, `submitted_at`), not
     at its own `created_at`: batched threads are attached to a pending review nobody else can see.
+    The summary is posted before the review and lists what the round raised, so the round that
+    created it counts from its `created_at`. A later round edits it in place, which that time does
+    not show, and counts from its review: a comment written in the seconds between the two has to be
+    written again.
   - **The start is used only when every review and inline comment was read, each of the bot's on that
     head has a readable time, and nothing the round posted is among them.** Otherwise the time is
     unknown, and bounded: the copy was there by the start of the next round, since a pull request's

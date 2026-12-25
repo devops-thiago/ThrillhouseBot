@@ -353,6 +353,31 @@ class OldResolvedDirectiveTest {
     assertEquals(ReviewState.APPROVE, raises().reviewState());
   }
 
+  /** The first review's summary lists what it raised, and is posted before the review. */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aCommentWrittenOnceTheSummaryListsTheFindingClosesIt(String confidence) {
+    var finding = race(confidence);
+    pr.postsSummary = true;
+    raises(finding);
+    pr.sayBeforeItWasSubmitted(naming("resolved", finding));
+
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+  }
+
+  /** A later round edits the summary in place, so its time says nothing of what that one raised. */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void theSummarysTimeDoesNotTellForALaterRound(String confidence) {
+    var finding = race(confidence);
+    pr.postsSummary = true;
+    clearedAndRaisedAgain(finding);
+    pr.sayBeforeItWasSubmitted(naming("resolved", finding));
+
+    assertCounts(raises(), finding);
+  }
+
   /** The finding is on the pull request, though the review that raised it has not ended. */
   @ParameterizedTest
   @ValueSource(strings = {"high", "low"})
