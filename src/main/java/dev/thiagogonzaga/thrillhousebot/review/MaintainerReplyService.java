@@ -822,6 +822,9 @@ public class MaintainerReplyService {
    * it cannot see them (#1652). Empty for anyone without write access.
    */
   private String findingsNamedIn(ReplyTask task) {
+    if (!FollowUpAnalyzer.LOCATOR_SHAPE.matcher(task.question()).find()) {
+      return "";
+    }
     var named =
         storedFindings(task)
             .map(rows -> DirectiveFeedback.openNamedIn(task.question(), botIdentity, rows))

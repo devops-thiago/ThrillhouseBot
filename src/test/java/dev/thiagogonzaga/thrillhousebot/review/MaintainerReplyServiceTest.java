@@ -2045,11 +2045,23 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void theModelIsGivenNoFindingForSomeoneWithoutWriteAccessOrWhenNoneCanBeRead() {
+  void aMentionThatNamesNoLineReadsNoStoredFinding() {
+    authorize();
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Because."));
+
+    service.handle(mentionTask("@thrillhousebot why? See https://example.com and src/A.java"));
+
+    verify(replyAssistant).reply(any(), any(), eq(""), any(), any());
+    verifyNoInteractions(findingStates);
+  }
+
+  @Test
+  void theModelIsGivenNoFindingWithoutWriteAccessOrWhenNoneIsNamedOrReadable() {
     var question = "@thrillhousebot is src/A.java:10 right?";
     authorize();
     when(findingStates.load(any(), anyInt()))
         .thenReturn(Map.of("a", storedFinding("src/A.java", 10, "Race", "open")))
+        .thenReturn(Map.of("b", storedFinding("src/B.java", 10, "Race", "open")))
         .thenThrow(new IllegalStateException("db down"));
     when(authorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "MEMBER"))
         .thenReturn(false);
@@ -2057,8 +2069,9 @@ class MaintainerReplyServiceTest {
 
     service.handle(mentionTask(question, "MEMBER"));
     service.handle(mentionTask(question, "MEMBER"));
+    service.handle(mentionTask(question, "MEMBER"));
 
-    verify(replyAssistant, times(2)).reply(any(), any(), eq(""), any(), any());
+    verify(replyAssistant, times(3)).reply(any(), any(), eq(""), any(), any());
   }
 
   @Test

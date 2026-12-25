@@ -901,7 +901,8 @@ also posts a finding through the publisher and finds its thread from the stored 
   `declined` items under a mention that stands alone is answered item by item like directives. Any
   other text of the author's beside that list, or an item that ends in a question mark, makes the
   comment a question for the model, which is given the open findings the comment names
-  (`MaintainerReplyService.findingsNamedIn`, only for an author with write access).
+  (`MaintainerReplyService.findingsNamedIn`, only for an author with write access, and read only
+  when the text has a colon before a digit).
   - The directives shown stand in fenced blocks, one each, so neither the reply nor a `>` quote of
     it is one (one pasted without its fence is, as intended). Each finding is shown once, under the
     first heading that fits it. Each is written so that pasting it names its finding: the locator is

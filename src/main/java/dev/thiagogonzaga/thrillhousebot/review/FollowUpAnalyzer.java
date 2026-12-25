@@ -2070,7 +2070,7 @@ public class FollowUpAnalyzer {
    * \S+:\d+} matches iff some colon has a non-space character before it and a digit after it, which
    * is what this states directly, with no quantifier to backtrack over.
    */
-  private static final Pattern LOCATOR_SHAPE = Pattern.compile("(?<=\\S):\\d");
+  static final Pattern LOCATOR_SHAPE = Pattern.compile("(?<=\\S):\\d");
 
   /**
    * How much horizontal space may sit either side of a range's separator before the text stops
