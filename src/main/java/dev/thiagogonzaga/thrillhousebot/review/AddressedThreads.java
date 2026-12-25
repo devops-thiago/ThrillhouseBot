@@ -291,29 +291,7 @@ final class AddressedThreads {
 
   /** The threads of what the round closed, then of what earlier closes left. */
   private List<Target> targets(Closes closes) {
-    var targets = new ArrayList<Target>();
-    var addressed = closes.statuses().stream().filter(AddressedThreads::isAddressed).toList();
-    if (!addressed.isEmpty()) {
-      var previous = closes.previousFindings();
-      var roots =
-          followUpAnalyzer.matchFindingThreads(
-              previous, closes.inlineComments().comments(), botIdentity);
-      for (var status : addressed) {
-        if (status.fromEarlierRound()) {
-          // An earlier round's status names no finding by id: it has only the thread the backstop
-          // located by the finding's marker and own content, when it carries one (#958).
-          var earlier = status.earlierRound();
-          if (!isSupersededWithoutDiff(status, earlier.finding(), closes.withoutDiff())) {
-            targets.add(target(status, earlier.finding(), earlier.threadRootId()));
-          }
-        } else if (status.id() >= 1 && status.id() <= previous.size()) {
-          var finding = previous.get(status.id() - 1);
-          if (!isSupersededWithoutDiff(status, finding, closes.withoutDiff())) {
-            targets.add(target(status, finding, roots.get(status.id())));
-          }
-        }
-      }
-    }
+    var targets = new ArrayList<>(closedNow(closes));
     for (var left : closes.left()) {
       if (left.rootIds().isEmpty()) {
         targets.add(Target.left(left.key(), null));
@@ -321,6 +299,40 @@ final class AddressedThreads {
       left.rootIds().forEach(rootId -> targets.add(Target.left(left.key(), rootId)));
     }
     return targets;
+  }
+
+  private List<Target> closedNow(Closes closes) {
+    var addressed = closes.statuses().stream().filter(AddressedThreads::isAddressed).toList();
+    if (addressed.isEmpty()) {
+      return List.of();
+    }
+    var previous = closes.previousFindings();
+    var roots =
+        followUpAnalyzer.matchFindingThreads(
+            previous, closes.inlineComments().comments(), botIdentity);
+    var targets = new ArrayList<Target>();
+    for (var status : addressed) {
+      if (status.fromEarlierRound()) {
+        // An earlier round's status names no finding by id: it has only the thread the backstop
+        // located by the finding's marker and own content, when it carries one (#958).
+        var earlier = status.earlierRound();
+        addTarget(targets, status, earlier.finding(), earlier.threadRootId(), closes);
+      } else if (status.id() >= 1 && status.id() <= previous.size()) {
+        addTarget(targets, status, previous.get(status.id() - 1), roots.get(status.id()), closes);
+      }
+    }
+    return targets;
+  }
+
+  private void addTarget(
+      List<Target> targets,
+      ReviewResult.PreviousFindingStatus status,
+      ReviewResponse.Finding finding,
+      Long rootId,
+      Closes closes) {
+    if (!isSupersededWithoutDiff(status, finding, closes.withoutDiff())) {
+      targets.add(target(status, finding, rootId));
+    }
   }
 
   /**
