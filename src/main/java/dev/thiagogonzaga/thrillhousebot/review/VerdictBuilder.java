@@ -561,7 +561,7 @@ public class VerdictBuilder {
         followUpAnalyzer.clearNamedInConversation(
             directiveRound,
             effectiveStatuses,
-            ctx.conversationComments(),
+            ConversationComments.of(ctx, botIdentity),
             ctx.inlineComments(),
             botIdentity,
             ctx.verifiedWriters());

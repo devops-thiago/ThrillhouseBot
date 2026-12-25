@@ -116,6 +116,15 @@ public class ReviewSessionPersistence {
   }
 
   /**
+   * When the session {@code sessionId} started, whether or not its response was stored; {@code
+   * null} when there is no such session.
+   */
+  @Transactional
+  public Instant findStartTime(long sessionId) {
+    return repository.findByIdOptional(sessionId).map(ReviewSession::getTimestamp).orElse(null);
+  }
+
+  /**
    * The sessions {@link #PRIOR_ROUNDS_QUERY} selects: what every list of prior rounds is read of.
    */
   private PanacheQuery<ReviewSession> priorRounds(

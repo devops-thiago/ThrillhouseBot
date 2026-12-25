@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -156,6 +157,16 @@ public class ReviewContextLoader {
    *     file, so nothing can place it ({@link UnrecordedFindings#unplaced}, #1437)
    * @param heldUntilPush whether {@code openFindingsUnread} is for such a finding with no file: the
    *     hold then lasts until the pull request is pushed to, not for this round alone
+   * @param raisedAgain when a review that was not stored raised a finding of {@code
+   *     priorAiResponses} again, by the finding's key, where a stored row tells of it ({@link
+   *     StoredRounds#raisedAgain}): the copy on the pull request is that review's
+   * @param priorRoundHeads the head each of {@code priorAiResponses} reviewed, in the same order;
+   *     {@code null} when not known
+   * @param raisedHeads the head an open finding was last raised on, by its key, where its stored
+   *     row may tell of a newer copy than {@code priorAiResponses} has ({@link
+   *     StoredRounds#raisedHeads})
+   * @param raisedBefore a time that copy was raised before, by its key, where the row does not name
+   *     the review that raised it ({@link StoredRounds#raisedBefore})
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -194,7 +205,11 @@ public class ReviewContextLoader {
       Long roundId,
       List<Long> priorRoundIds,
       boolean openFindingsUnread,
-      boolean heldUntilPush) {
+      boolean heldUntilPush,
+      Map<String, Instant> raisedAgain,
+      List<String> priorRoundHeads,
+      Map<String, String> raisedHeads,
+      Map<String, Instant> raisedBefore) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -208,6 +223,10 @@ public class ReviewContextLoader {
       priorRoundStarts = Collections.unmodifiableList(new ArrayList<>(priorRoundStarts));
       repoSettings = repoSettings == null ? RepoSettings.EMPTY : repoSettings;
       priorRoundIds = Collections.unmodifiableList(new ArrayList<>(priorRoundIds));
+      raisedAgain = Map.copyOf(raisedAgain);
+      priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
+      raisedHeads = Map.copyOf(raisedHeads);
+      raisedBefore = Map.copyOf(raisedBefore);
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -283,7 +302,11 @@ public class ReviewContextLoader {
           .roundId(roundId)
           .priorRoundIds(priorRoundIds)
           .openFindingsUnread(openFindingsUnread)
-          .heldUntilPush(heldUntilPush);
+          .heldUntilPush(heldUntilPush)
+          .raisedAgain(raisedAgain)
+          .priorRoundHeads(priorRoundHeads)
+          .raisedHeads(raisedHeads)
+          .raisedBefore(raisedBefore);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -321,6 +344,10 @@ public class ReviewContextLoader {
       private List<Instant> priorRoundStarts = List.of();
       private Long roundId;
       private List<Long> priorRoundIds = List.of();
+      private Map<String, Instant> raisedAgain = Map.of();
+      private List<String> priorRoundHeads = List.of();
+      private Map<String, String> raisedHeads = Map.of();
+      private Map<String, Instant> raisedBefore = Map.of();
       private boolean openFindingsUnread;
       private boolean heldUntilPush;
       private RepoSettings repoSettings = RepoSettings.EMPTY;
@@ -537,6 +564,26 @@ public class ReviewContextLoader {
         return this;
       }
 
+      public Builder raisedAgain(Map<String, Instant> raisedAgain) {
+        this.raisedAgain = Map.copyOf(raisedAgain);
+        return this;
+      }
+
+      public Builder priorRoundHeads(List<String> priorRoundHeads) {
+        this.priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
+        return this;
+      }
+
+      public Builder raisedHeads(Map<String, String> raisedHeads) {
+        this.raisedHeads = Map.copyOf(raisedHeads);
+        return this;
+      }
+
+      public Builder raisedBefore(Map<String, Instant> raisedBefore) {
+        this.raisedBefore = Map.copyOf(raisedBefore);
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -575,7 +622,11 @@ public class ReviewContextLoader {
             roundId,
             priorRoundIds,
             openFindingsUnread,
-            heldUntilPush);
+            heldUntilPush,
+            raisedAgain,
+            priorRoundHeads,
+            raisedHeads,
+            raisedBefore);
       }
     }
 
@@ -885,6 +936,10 @@ public class ReviewContextLoader {
                     req.commitSha()))
             .verifiedWriters(verifiedWriters)
             .priorRoundStarts(earlier.rounds().starts())
+            .priorRoundHeads(priorRoundHeads)
+            .raisedAgain(earlier.raisedAgain())
+            .raisedHeads(earlier.raisedHeads())
+            .raisedBefore(earlier.raisedBefore())
             .repoSettings(repoSettings)
             .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)
@@ -1233,8 +1288,10 @@ public class ReviewContextLoader {
    * request with no review yet lists as empty without failing, so a failure here is never the
    * ordinary first review: it is logged at warn with what the round loses, because the publisher
    * takes the approvals it dismisses from this one listing ({@code ApprovalWithdrawals.afterRound})
-   * and an empty one dismisses nothing. {@link ReviewListing} reads them: the newest ones when
-   * there are more than it lists, with the bot's own older approvals in front.
+   * and an empty one dismisses nothing. A review is also what tells when a finding with no thread
+   * appeared ({@link PostedOutput}), so a {@code resolved} comment that names one waits for a round
+   * that can read them (#1897). {@link ReviewListing} reads them: the newest ones when there are
+   * more than it lists, with the bot's own older approvals in front.
    */
   Optional<List<GitHubReviewClient.ReviewResponse>> fetchPriorReviews(
       String auth, String owner, String repo, int prNumber) {
@@ -1246,7 +1303,8 @@ public class ReviewContextLoader {
           e,
           "Could not list the reviews on %s/%s #%d, continuing as if it had none: the bot's earlier"
               + " approvals could not be checked, so a round that does not approve dismisses none"
-              + " of them, and a stranded pending review is not cleared",
+              + " of them, a stranded pending review is not cleared, and a resolved comment on the"
+              + " conversation may not close its finding until a review can list them",
           owner,
           repo,
           prNumber);

@@ -635,7 +635,8 @@ class FindingPipelineTest {
                     .changes(3)
                     .patch("")
                     .build()))
-        .conversationComments(conversationComments)
+        .conversationComments(Conversations.timed(conversationComments))
+        .priorRoundStarts(Conversations.starts())
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
@@ -2754,7 +2755,8 @@ class FindingPipelineTest {
         .diff(diff)
         .priorAiResponses(priorRounds)
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .conversationComments(conversation)
+        .conversationComments(Conversations.timed(conversation))
+        .priorRoundStarts(Conversations.starts())
         .carried(carried)
         .verifiedWriters(KnownWriters.ALL)
         .build();

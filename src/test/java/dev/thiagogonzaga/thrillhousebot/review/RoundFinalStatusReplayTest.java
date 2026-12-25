@@ -178,9 +178,11 @@ class RoundFinalStatusReplayTest {
         .firstVisibleReview(false)
         .hasContext(true)
         .previousAiResponseJson(jsons.get(0))
-        .inlineComments(threads(priorRounds))
+        .inlineComments(Conversations.shown(threads(priorRounds)))
+        .priorReviews(Conversations.reviews())
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .conversationComments(head.conversation())
+        .conversationComments(Conversations.timed(head.conversation()))
+        .priorRoundStarts(Conversations.starts())
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }

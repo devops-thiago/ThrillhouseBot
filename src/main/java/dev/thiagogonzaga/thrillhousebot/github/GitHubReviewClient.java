@@ -942,7 +942,9 @@ public interface GitHubReviewClient {
    * (#1066).
    *
    * <p>{@code createdAt} is when GitHub says the comment was posted. It tells a thread opened
-   * before a round closed its finding from one opened since (#1437); {@code null} orders nothing.
+   * before a round closed its finding from one opened since (#1437); {@code null} orders nothing. A
+   * comment attached to a pending review has the time it was attached, and nobody else can see it
+   * until that review, {@code pullRequestReviewId}, is submitted (#1897).
    */
   record PullRequestComment(
       long id,
@@ -956,7 +958,9 @@ public interface GitHubReviewClient {
       // The commit the comment was posted on (#1319); null when GitHub gives none.
       @JsonProperty("original_commit_id") String originalCommitId,
       // When it was posted, as ISO 8601 (#1879); null when GitHub gives none.
-      @JsonProperty("created_at") String createdAt) {
+      @JsonProperty("created_at") String createdAt,
+      // The review it belongs to (#1897): GitHub wraps a comment posted alone in one of its own.
+      @JsonProperty("pull_request_review_id") Long pullRequestReviewId) {
 
     /** The text comes in with its runs of combining marks cut ({@link CombiningMarks}). */
     public PullRequestComment {
@@ -966,10 +970,10 @@ public interface GitHubReviewClient {
     /**
      * Starts a comment with the id GitHub gave it and nothing else known: a thread's root comment
      * ({@code inReplyToId} unset), with no path, no text, no author, no author association, no line
-     * on either diff, no original commit and no creation time. The path and the text are adjacent
-     * strings, and the two lines adjacent {@code Integer}s, so each is set by name. A comment with
-     * no author association is read as not write-capable, the safe direction: it must not clear a
-     * hold or overrule a finding. The component names are GitHub's field names.
+     * on either diff, no original commit, no creation time and no review. The path and the text are
+     * adjacent strings, and the two lines adjacent {@code Integer}s, so each is set by name. A
+     * comment with no author association is read as not write-capable, the safe direction: it must
+     * not clear a hold or overrule a finding. The component names are GitHub's field names.
      */
     public static Builder builder(long id) {
       return new Builder(id);
@@ -989,7 +993,8 @@ public interface GitHubReviewClient {
           .line(line)
           .originalLine(originalLine)
           .originalCommitId(originalCommitId)
-          .createdAt(createdAt);
+          .createdAt(createdAt)
+          .pullRequestReviewId(pullRequestReviewId);
     }
 
     /**
@@ -1007,6 +1012,7 @@ public interface GitHubReviewClient {
       private Integer originalLine;
       private String originalCommitId;
       private String createdAt;
+      private Long pullRequestReviewId;
 
       private Builder(long id) {
         this.id = id;
@@ -1063,6 +1069,12 @@ public interface GitHubReviewClient {
         return this;
       }
 
+      /** The id of the review the comment belongs to. */
+      public Builder pullRequestReviewId(Long pullRequestReviewId) {
+        this.pullRequestReviewId = pullRequestReviewId;
+        return this;
+      }
+
       public PullRequestComment build() {
         return new PullRequestComment(
             id,
@@ -1074,7 +1086,8 @@ public interface GitHubReviewClient {
             line,
             originalLine,
             originalCommitId,
-            createdAt);
+            createdAt,
+            pullRequestReviewId);
       }
     }
   }
