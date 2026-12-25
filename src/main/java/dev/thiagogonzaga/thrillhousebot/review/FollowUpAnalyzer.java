@@ -1786,19 +1786,17 @@ public class FollowUpAnalyzer {
    *
    * @param word {@code resolved} or {@code declined}
    * @param read whether it is a directive; {@code false} for a line that opens with the word and
-   *     names a file, as a directive would, but not right after the mention, so no review reads it
+   *     goes on with a {@code path:line}, as a directive would, but not right after the mention
    * @param naming its own line(s) as {@link #namingText}
-   * @param others the other lines a {@code resolved} one names findings on: those up to the next
-   *     directive and, for the comment's first {@code resolved}, those above every directive. Empty
-   *     for any other, whose lines below are its reason
+   * @param others the lines below it up to the next directive: for {@code declined} its reason, for
+   *     {@code resolved} more lines it names findings on, which for the comment's first one are
+   *     also those above every directive
    */
   record DirectiveUse(String word, boolean read, String naming, String others) {}
 
   /**
-   * Every directive in {@code body}, and every line meant as one that no review reads as one: below
-   * a {@code declined} directive, where it is part of the reason, and in a comment with no
-   * directive, in a list under the mention ({@link #listUnderMention}). Empty when the comment
-   * holds neither.
+   * Every directive in {@code body}, or, in a comment with none, the lines meant as one that no
+   * review reads as one ({@link #listUnderMention}).
    */
   static List<DirectiveUse> directiveUses(String body, BotIdentity botIdentity) {
     var text = withoutMentionGuard(body);
@@ -1817,8 +1815,7 @@ public class FollowUpAnalyzer {
         uses.add(new DirectiveUse(CLEAR_WORD, true, naming, namingText(above + "\n" + below)));
         above = "";
       } else {
-        uses.add(new DirectiveUse(DECLINE_WORD, true, naming, ""));
-        unquoted(below).lines().map(FollowUpAnalyzer::unreadUse).forEach(uses::addAll);
+        uses.add(new DirectiveUse(DECLINE_WORD, true, naming, namingText(below)));
       }
     }
     return uses;
@@ -1868,7 +1865,7 @@ public class FollowUpAnalyzer {
   /** {@code line} when it is meant as a directive: its word, then at once a {@link Place}. */
   private static List<DirectiveUse> unreadUse(String line) {
     var item = UNREAD_DIRECTIVE.matcher(line.stripTrailing());
-    if (!item.matches() || line.stripTrailing().endsWith("?")) {
+    if (!item.matches()) {
       return List.of();
     }
     var named = namingText(item.group(2));

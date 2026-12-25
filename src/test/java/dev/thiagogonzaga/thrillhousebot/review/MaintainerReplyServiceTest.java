@@ -1884,7 +1884,8 @@ class MaintainerReplyServiceTest {
                 null),
             storedFinding("src/A.java", 10, " ", "open"));
 
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+    assertTrue(ack.contains("On record without a title"), ack);
+    assertFalse(ack.contains("The next review will"), ack);
   }
 
   @Test
@@ -1946,11 +1947,10 @@ class MaintainerReplyServiceTest {
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient, times(2))
         .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
-    assertEquals(form + "\n\n" + MaintainerReplyService.RECORD_UNREAD_NOTE, body.getValue().body());
-    assertEquals(
+    var unread =
         "The findings on record could not be read just now, so this reply cannot say which ones the"
-            + " comment names.",
-        MaintainerReplyService.RECORD_UNREAD_NOTE);
+            + " comment names.";
+    assertEquals(form + "\n\n" + unread, body.getValue().body());
     verifyNoInteractions(replyAssistant, prClient);
   }
 
@@ -1981,17 +1981,36 @@ class MaintainerReplyServiceTest {
             storedFinding("src/A.java", 10, "Missing null check", "open"));
 
     assertEquals(
-        MaintainerReplyService.declineDirectiveNoLocatorAck(BotIdentity.from(null))
-            + """
+        """
+        This comment names no open finding on record by both its `path:line` and title.
 
+        Without a `path:line`, so matched to no finding. The lines below a `declined` one are read as its reason:
 
-              Open on record and not named here:
+        - `declined the null check thing, it's by design`
 
-              ```
-              @thrillhousebot declined `src/A.java:10` — Missing null check
-              <why this is not a problem>
-              ```""",
+        Open on record and not named here:
+
+        ```
+        @thrillhousebot declined `src/A.java:10` — Missing null check
+        <why this is not a problem>
+        ```
+
+        Anything not matched stays open.""",
         ack);
+  }
+
+  @Test
+  void nothingIsPromisedForADeclineThatNamesNothing() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot declined:
+            - src/A.java:10 — SQL injection
+            """,
+            storedFinding("src/A.java", 10, "SQL injection", "open"));
+
+    assertFalse(ack.contains("The next review will"), ack);
+    assertTrue(ack.contains("Read as part of the reason above it"), ack);
   }
 
   @Test

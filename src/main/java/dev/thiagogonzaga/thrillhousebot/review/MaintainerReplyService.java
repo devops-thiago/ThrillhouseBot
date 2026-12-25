@@ -39,6 +39,7 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -794,25 +795,25 @@ public class MaintainerReplyService {
 
   /**
    * The acknowledgement that names what the comment matched among the stored findings (#1463), or
-   * {@code withoutRecord} when none are on record, when the comment names no place in the code,
-   * then with the open findings, or when they cannot be read, then with a word on that.
+   * {@code withoutRecord} when none are stored or they cannot be read, then with a word on that.
    */
   private String recordedAck(ReplyTask task, String withoutRecord) {
+    return storedFindings(task)
+        .map(
+            rows -> DirectiveFeedback.ack(task.question(), botIdentity, rows).orElse(withoutRecord))
+        .orElseGet(() -> withoutRecord + "\n\n" + RECORD_UNREAD_NOTE);
+  }
+
+  /** The pull request's stored findings, or empty when they cannot be read. */
+  private Optional<Collection<FindingLedger.Row>> storedFindings(ReplyTask task) {
     try {
-      var rows =
-          findingStates
-              .load(new RepoScope(task.installationId(), task.repositoryId()), task.prNumber())
-              .values();
-      return DirectiveFeedback.ack(task.question(), botIdentity, rows)
-          .orElseGet(
-              () ->
-                  DirectiveFeedback.withOpenFindings(
-                      withoutRecord, task.question(), botIdentity, rows));
+      var scope = new RepoScope(task.installationId(), task.repositoryId());
+      return Optional.of(findingStates.load(scope, task.prNumber()).values());
     } catch (RuntimeException e) {
       Log.warnf(
-          "Could not read the finding states of %s/%s #%d for a directive acknowledgement: %s",
+          "Could not read the finding states of %s/%s #%d for a reply: %s",
           task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.toString()));
-      return withoutRecord + "\n\n" + RECORD_UNREAD_NOTE;
+      return Optional.empty();
     }
   }
 

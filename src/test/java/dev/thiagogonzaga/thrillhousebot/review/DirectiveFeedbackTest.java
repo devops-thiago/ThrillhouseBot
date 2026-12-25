@@ -25,7 +25,10 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Random;
 import java.util.regex.Pattern;
@@ -728,19 +731,28 @@ class DirectiveFeedbackTest {
             .isEmpty());
   }
 
+  // Rows stand for something even when they lack what a directive names a finding by.
   @Test
-  void ignoresNonOpenFindingsWithMissingFileBlankTitleOrBlankStatus() {
-    var rows =
-        List.of(
+  void aRowWithNoFileTitleOrStatusIsNotTakenForAnOpenFinding() {
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by a `resolved` directive, but no longer open on record:
+
+        - `src/B.java:3` — Race (not open)
+
+        On record without a title, so this reply cannot tell whether the comment names it:
+
+        - `src/A.java:10`""",
+        ack(
+            """
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            @thrillhousebot resolved `src/B.java:3` — Race
+            """,
             row(null, 10, "SQL injection", FindingLedger.RESOLVED),
             row("src/A.java", 10, null, FindingLedger.RESOLVED),
-            row("src/A.java", 10, "   ", FindingLedger.JUSTIFIED),
-            row("src/A.java", 10, "SQL injection", null),
-            row("src/A.java", 10, "SQL injection", "   "));
-
-    assertTrue(
-        DirectiveFeedback.ack("@thrillhousebot resolved `src/A.java:10` — SQL injection", BOT, rows)
-            .isEmpty());
+            row("src/B.java", 3, "Race", " ")));
   }
 
   @Test
@@ -1139,7 +1151,7 @@ class DirectiveFeedbackTest {
 
         - `src/A.java:3` — Race
 
-        Without a `path:line`, so matched to no finding:
+        Without a `path:line`, so matched to no finding. The lines below a `declined` one are read as its reason:
 
         - `declined the null check thing`
 
@@ -1152,27 +1164,6 @@ class DirectiveFeedbackTest {
             Fine too.
             """,
             openRow("src/A.java", 3, "Race")));
-  }
-
-  @Test
-  void aCommentThatNamesNoPlaceIsLeftToTheFixedAnswer() {
-    var rows = List.of(openRow("src/A.java", 3, "Race"));
-    assertTrue(DirectiveFeedback.ack("@thrillhousebot resolved the race", BOT, rows).isEmpty());
-    assertEquals(
-        """
-        Fixed answer.
-
-        Open on record and not named here:
-
-        ```
-        @thrillhousebot resolved `src/A.java:3` — Race
-        ```""",
-        DirectiveFeedback.withOpenFindings(
-            "Fixed answer.", "@thrillhousebot resolved the race", BOT, rows));
-    assertEquals(
-        "Fixed answer.",
-        DirectiveFeedback.withOpenFindings(
-            "Fixed answer.", "@thrillhousebot resolved the race", BOT, List.of()));
   }
 
   // A resolved comment is read as a whole: the title may stand on another line, and a place further
@@ -1678,7 +1669,11 @@ class DirectiveFeedbackTest {
         """
         This comment names no open finding on record by both its `path:line` and title.
 
-        The line number runs on, as in a range, so not matched. With the line alone:
+        The line number runs on, as in a range, so no finding is matched at:
+
+        - `src/A.java:10`
+
+        With the line alone:
 
         ```
         @thrillhousebot resolved `src/A.java:10` — SQL injection
@@ -1837,5 +1832,451 @@ class DirectiveFeedbackTest {
             """,
             openRow("src/A.java", 3, "Race"),
             row("src/Old.java", 1, "Stale", FindingLedger.RESOLVED)));
+  }
+
+  private static final String NO_MATCH =
+      "This comment names no open finding on record by both its `path:line` and title.";
+
+  // Nothing is declined, so nothing may be promised, whatever the reason mentions.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot declined the null check thing\nIt is guarded in src/B.java:20.",
+        "@thrillhousebot declined\n\nIt is guarded in the caller, see the log at 10:30",
+        "@thrillhousebot resolved the leak fixed at 10:30",
+        "@thrillhousebot resolved the null check thing"
+      })
+  void aDirectiveThatNamesNoPlaceIsToldThatItMatchedNothing(String body) {
+    var ack =
+        ack(body, openRow("src/A.java", 10, "SQL injection"), openRow("src/B.java", 20, "Race"));
+
+    assertTrue(ack.startsWith(NO_MATCH), ack);
+    assertFalse(ack.contains("next review will"), ack);
+    assertTrue(ack.contains("so matched to no finding"), ack);
+    assertEquals(
+        body.contains("declined"),
+        ack.contains("The lines below a `declined` one are read as its reason:"),
+        ack);
+    assertEquals(2, directivesIn(ack).size(), ack);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"declined:", "declined these two:"})
+  void aListUnderADeclineThatNamesNothingIsSaidToBeItsReason(String head) {
+    var ack =
+        ack(
+            "@thrillhousebot "
+                + head
+                + """
+
+                - src/A.java:10 — SQL injection
+                - src/B.java:20 — false positive
+                """,
+            openRow("src/A.java", 10, "SQL injection"),
+            openRow("src/B.java", 20, "Race"));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Read as part of the reason above it, since the line does not start with the mention. With the mention, and the reason below a `declined` line:
+
+        ```
+        @thrillhousebot declined `src/A.java:10` — SQL injection
+        <why this is not a problem>
+        ```
+
+        ```
+        @thrillhousebot declined `src/B.java:20` — Race
+        <why this is not a problem>
+        ```
+
+        Without a `path:line`, so matched to no finding. The lines below a `declined` one are read as its reason:
+
+        - `%s`
+
+        Anything not matched stays open."""
+            .formatted(head.equals("declined:") ? "declined" : head),
+        ack);
+  }
+
+  // The first item is the directive's own line, the second is its reason.
+  @Test
+  void aSecondItemUnderADeclineIsSaidToBePartOfTheReason() {
+    var rows =
+        new FindingLedger.Row[] {
+          openRow("src/A.java", 10, "SQL injection"),
+          openRow("src/B.java", 20, "Race"),
+          row("src/C.java", 30, "Leak", FindingLedger.RESOLVED)
+        };
+    for (var body :
+        List.of(
+            """
+            @thrillhousebot declined
+            - src/A.java:10 — SQL injection
+            - src/B.java:20 — Race
+            - src/C.java:30 — Leak
+            - src/Z.java:1 is where it is guarded
+            """,
+            """
+            @thrillhousebot declined
+
+            src/A.java:10 — SQL injection
+            escaped by the driver
+            src/B.java:20 — Race
+            one thread, as in src/C.java:30
+            src/C.java:30 — Leak
+            """)) {
+      assertEquals(
+          """
+          The next review will record these as declined, checking each reason against the reviewed code:
+
+          - `src/A.java:10` — SQL injection
+
+          Read as part of the reason above it, since the line does not start with the mention. With the mention, and the reason below a `declined` line:
+
+          ```
+          @thrillhousebot declined `src/B.java:20` — Race
+          <why this is not a problem>
+          ```
+
+          On record at that `path:line`, but no longer open:
+
+          - `src/C.java:30` — Leak (fixed or cleared)
+
+          Anything not matched stays open.""",
+          ack(body, rows));
+    }
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "resolved,open",
+    "declined,open",
+    "resolved,resolved",
+    "declined,resolved",
+    "declined,''"
+  })
+  void aFindingWithoutATitleDoesNotHideWhatTheCommentMatched(String word, String status) {
+    for (var title : Arrays.asList(null, "", " ")) {
+      var ack =
+          ack(
+              """
+              @thrillhousebot %s src/A.java:10 — SQL injection
+              @thrillhousebot %s src/N.java:5 — Entries are kept
+              """
+                  .formatted(word, word),
+              openRow("src/A.java", 10, "SQL injection"),
+              row("src/N.java", 5, title, status));
+      assertTrue(ack.startsWith("The next review will"), ack);
+      assertTrue(ack.contains("- `src/A.java:10` — SQL injection"), ack);
+      assertTrue(ack.contains("On record without a title"), ack);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "src/C.java:30 - 2 call sites miss the check",
+        "src/C.java:30-35 — Null check missing",
+        "src/C.java:30 - 35 — Null check missing"
+      })
+  void aClosedFindingAtTheFirstLineOfARangeIsNotSaidToBeMissing(String naming) {
+    var closed = row("src/C.java", 30, "Null check missing", FindingLedger.RESOLVED);
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        The line number runs on, as in a range, so no finding is matched at:
+
+        - `src/C.java:30`
+
+        On record at that `path:line`, but no longer open:
+
+        - `src/C.java:30` — Null check missing (fixed or cleared)""",
+        ack("@thrillhousebot resolved " + naming, closed));
+  }
+
+  @Test
+  void aRangeAtAFindingAnotherDirectiveMatchedIsNotSaidToBeMissing() {
+    var ack =
+        ack(
+            """
+            @thrillhousebot resolved src/A.java:10 — SQL injection
+            @thrillhousebot resolved src/A.java:10-12 — Leak
+            """,
+            openRow("src/A.java", 10, "SQL injection"));
+    assertTrue(ack.contains("so no finding is matched at:\n\n- `src/A.java:10`\n"), ack);
+    assertFalse(ack.contains("none at"), ack);
+  }
+
+  @Test
+  void aFileOfTheSameNameInAnotherDirectoryIsAnotherFile() {
+    var root = openRow("README.md", 10, "Wrong flag name");
+    var nothing =
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        No finding is on record at:
+
+        - `docs/README.md:%d`
+
+        Open on record and not named here:
+
+        ```
+        @thrillhousebot resolved `README.md:10` — Wrong flag name
+        ```
+
+        Anything not matched stays open.""";
+    assertEquals(
+        nothing.formatted(5), ack("@thrillhousebot resolved docs/README.md:5 — Dead link", root));
+    assertEquals(
+        nothing.formatted(10), ack("@thrillhousebot resolved docs/README.md:10 — Dead link", root));
+
+    var both =
+        ack(
+            "@thrillhousebot resolved docs/README.md:10 — wrong",
+            root,
+            openRow("docs/README.md", 10, "Dead link"));
+    assertEquals(
+        List.of("@thrillhousebot resolved `docs/README.md:10` — Dead link"), directivesIn(both));
+
+    // A directory named like the side of a diff: the finding of the whole path is the one meant.
+    var side =
+        ack(
+            "@thrillhousebot resolved a/README.md:10 — wrong",
+            root,
+            openRow("a/README.md", 10, "Dead link"));
+    assertEquals(
+        List.of("@thrillhousebot resolved `a/README.md:10` — Dead link"), directivesIn(side));
+
+    // The review finds README.md:10 and its title in this line, so the reply must say so.
+    assertTrue(
+        ack("@thrillhousebot resolved docs/README.md:10 — Wrong flag name", root)
+            .startsWith("The next review will close these"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        "./",
+        "/",
+        "a/",
+        "b/",
+        "https://github.com/o/r/blob/main/",
+      })
+  void aPrefixOfThePathIsTheSameFile(String prefix) {
+    var ack =
+        ack(
+            "@thrillhousebot resolved " + prefix + "docs/README.md:10 — wrong",
+            openRow("docs/README.md", 10, "Dead link"),
+            openRow("README.md", 10, "Wrong flag name"));
+    assertEquals(
+        List.of("@thrillhousebot resolved `docs/README.md:10` — Dead link"), directivesIn(ack));
+  }
+
+  /** One directive line of a generated comment: its text and, from the rows, its one answer. */
+  private record Said(String word, String naming, String kind, String shown) {}
+
+  /**
+   * Whole comments against a small model of the truth. Each line is a directive for one place, so
+   * what its answer is follows from the rows alone, and what is matched from the review's own
+   * reading.
+   */
+  @Test
+  void theReplyToAGeneratedCommentSaysOfEachDirectiveWhatIsTrue() {
+    var random = new Random(1919);
+    var files = List.of("src/A.java", "README.md", "docs/README.md", "b|c.ts");
+    var titles = List.of("SQL injection", "Race", "2 call sites", "Use `x`", " ");
+    var statuses = List.of("open", "open", "resolved", "justified", "superseded", "replaced");
+    for (var round = 0; round < 6_000; round++) {
+      var rows = new LinkedHashMap<String, FindingLedger.Row>();
+      for (var i = 0; i < random.nextInt(6); i++) {
+        var file = files.get(random.nextInt(files.size()));
+        var line = 10 + random.nextInt(3);
+        var title = titles.get(random.nextInt(titles.size()));
+        rows.put(
+            file + line + title,
+            row(file, line, title, statuses.get(random.nextInt(statuses.size()))));
+      }
+      var body = new StringBuilder();
+      var said = new ArrayList<Said>();
+      for (var i = 0; i <= random.nextInt(4); i++) {
+        var word = random.nextBoolean() ? "resolved" : "declined";
+        var one = said(random, word, files, titles, rows.values());
+        said.add(one);
+        body.append("@thrillhousebot ").append(word).append(' ').append(one.naming()).append('\n');
+        if ("declined".equals(word) && random.nextBoolean()) {
+          body.append("It is guarded in src/A.java:10 since 10:30.\n");
+        }
+      }
+      assertTrueOf(body.toString(), said, rows.values());
+    }
+  }
+
+  private static Said said(
+      Random random,
+      String word,
+      List<String> files,
+      List<String> titles,
+      Collection<FindingLedger.Row> rows) {
+    var file = files.get(random.nextInt(files.size()));
+    var line = 10 + random.nextInt(4);
+    var title = titles.get(random.nextInt(titles.size()));
+    var place = file + ":" + line;
+    if (random.nextInt(8) == 0) {
+      return new Said(word, "the null check", "so matched to no finding", word + " the null check");
+    }
+    var there = rows.stream().filter(r -> locatorOf(r).equals(place)).toList();
+    var ranged = random.nextInt(6) == 0;
+    var naming = place + (ranged ? "-20" : "") + " — " + title;
+    var acted =
+        rows.stream()
+            .filter(r -> FindingLedger.OPEN.equals(r.status().value()))
+            .filter(r -> !r.subject().title().isBlank())
+            .filter(r -> namesByTheReview(word, naming, r.subject()))
+            .findFirst();
+    if (acted.isPresent()) {
+      return new Said(word, naming, "The next review will", locatorOf(acted.get()));
+    }
+    if (there.isEmpty()) {
+      var known = rows.stream().anyMatch(r -> r.subject().file().equals(file));
+      return new Said(
+          word,
+          naming,
+          known ? "but none at:" : "No finding is on record at:",
+          place + (ranged ? "-20" : ""));
+    }
+    if (there.stream().allMatch(r -> r.subject().title().isBlank())) {
+      return new Said(word, naming, "On record without a title", place);
+    }
+    if (ranged) {
+      return new Said(word, naming, "The line number runs on", place);
+    }
+    // The title decides what is said of the place, which assertTrueOf reads from the review.
+    return new Said(word, naming, null, place);
+  }
+
+  private static boolean namesByTheReview(
+      String word, String naming, FindingLedger.Subject subject) {
+    var alone =
+        FollowUpAnalyzer.ConversationDirectives.of("@thrillhousebot " + word + " " + naming, BOT);
+    return alone.clears(subject.file(), subject.line(), subject.title())
+        || alone.declines(subject.file(), subject.line(), subject.title());
+  }
+
+  private static String locatorOf(FindingLedger.Row row) {
+    return row.subject().file() + ":" + row.subject().line();
+  }
+
+  /** The items under the headings of {@code ack} that hold {@code heading}, blocks included. */
+  private static String under(String ack, String heading) {
+    var parts = ack.split("\n\n(?=[A-Z0-9][^\n]*[:.](?:\n|$))");
+    return Arrays.stream(parts)
+        .filter(part -> part.lines().findFirst().orElse("").contains(heading))
+        .collect(Collectors.joining("\n"));
+  }
+
+  private static void assertTrueOf(
+      String body, List<Said> said, Collection<FindingLedger.Row> rows) {
+    var reply = DirectiveFeedback.ack(body, BOT, rows);
+    if (rows.isEmpty()) {
+      assertTrue(reply.isEmpty(), body);
+      return;
+    }
+    var ack = reply.orElseThrow();
+    var context = body + "\n" + rows + "\n\n" + ack;
+    assertFalse(ack.contains("every previous finding"), context);
+    var directives = FollowUpAnalyzer.ConversationDirectives.of(body, BOT);
+    for (var row : rows) {
+      var subject = row.subject();
+      var item =
+          "- "
+              + MarkdownSafe.codeSpan(locatorOf(row))
+              + " — "
+              + MarkdownSafe.inline(subject.title());
+      var titled = !subject.title().isBlank();
+      var open = FindingLedger.OPEN.equals(row.status().value());
+      var clears = titled && directives.clears(subject.file(), subject.line(), subject.title());
+      var declines = titled && directives.declines(subject.file(), subject.line(), subject.title());
+      assertEquals(open && clears, holds(under(ack, "will close these"), item), context);
+      assertEquals(open && declines, holds(under(ack, "record these as declined"), item), context);
+      if (titled && ack.contains(item + " (")) {
+        assertFalse(open, context);
+      }
+      var place = "- " + MarkdownSafe.codeSpan(locatorOf(row));
+      assertFalse(holds(under(ack, "No finding is on record at:"), place), context);
+      assertFalse(holds(under(ack, "but none at:"), place), context);
+      for (var block : directivesIn(under(ack, "Open in the same file:"))) {
+        var file = FollowUpAnalyzer.firstPlaceIn(MarkdownProse.withCodeSpans(block)).orElseThrow();
+        assertTrue(
+            said.stream()
+                .anyMatch(
+                    one ->
+                        "but none at:".equals(one.kind())
+                            && one.shown().split(":")[0].equals(file.locator().split(":")[0])),
+            context);
+      }
+    }
+    for (var one : said) {
+      if (one.kind() != null) {
+        assertTrue(under(ack, one.kind()).contains(MarkdownSafe.codeSpan(one.shown())), context);
+      } else {
+        assertAnsweredAt(one, rows, ack, context);
+      }
+    }
+    assertNothingTwice(ack);
+  }
+
+  private static boolean holds(String part, String item) {
+    return part.lines().anyMatch(line -> line.equals(item) || line.startsWith(item + " ("));
+  }
+
+  /** What a directive whose place holds a titled finding is told: exactly what the rows say. */
+  private static void assertAnsweredAt(
+      Said one, Collection<FindingLedger.Row> rows, String ack, String context) {
+    var name = MarkdownSafe.codeSpan(one.shown());
+    var there = rows.stream().filter(row -> locatorOf(row).equals(one.shown())).toList();
+    var title = one.naming().substring(one.naming().indexOf(" — ") + 3);
+    var named =
+        there.stream()
+            .filter(row -> !title.isBlank() && row.subject().title().equals(title))
+            .findFirst();
+    if (named.isPresent()) {
+      var open = FindingLedger.OPEN.equals(named.get().status().value());
+      var item = "- " + name + " — " + MarkdownSafe.inline(title);
+      assertTrue(
+          open
+              ? holds(under(ack, "The next review will"), item)
+              : holds(under(ack, "no longer open on record:"), item),
+          context);
+    } else if (there.stream()
+        .noneMatch(
+            row -> "open".equals(row.status().value()) && !row.subject().title().isBlank())) {
+      assertTrue(under(ack, "no longer open").contains(name), context);
+    } else {
+      assertTrue(
+          under(ack, "Named by `path:line` but not by title").contains(name)
+              || under(ack, "That title is not on record at:").contains(name)
+              || under(ack, "The next review will").contains(name),
+          context);
+    }
+  }
+
+  // In a resolved comment, which is read whole, a place in a sentence may still name a finding.
+  @Test
+  void aPlaceInASentenceOfAResolvedCommentIsAnsweredWhenAnOpenFindingIsThere() {
+    var ack =
+        ack(
+            """
+            @thrillhousebot resolved src/A.java:3 — Race
+            This also covers src/B.java:5, but not src/C.java:7-9.
+            """,
+            openRow("src/A.java", 3, "Race"),
+            openRow("src/B.java", 5, "Leak"),
+            openRow("src/C.java", 7, "Overflow"));
+    assertEquals(List.of("@thrillhousebot resolved `src/B.java:5` — Leak"), directivesIn(ack), ack);
+    assertFalse(ack.contains("src/C.java"), ack);
   }
 }
