@@ -1014,7 +1014,8 @@ or nothing on record. For what did not match it shows directives to paste, in co
 
 `REVIEW_CONVERSATIONAL_REPLIES_ENABLED` (default on) controls these replies. A thread reply sends
 the model the finding, its diff hunk and the thread. A mention in the PR conversation sends the
-diff, filtered by the ignore globs.
+diff, filtered by the ignore globs, and, when its author has write access, the open findings it
+names by `path:line`.
 
 ## Fix pull requests
 
