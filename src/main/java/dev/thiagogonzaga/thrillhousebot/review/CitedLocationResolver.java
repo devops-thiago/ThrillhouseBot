@@ -615,6 +615,22 @@ public class CitedLocationResolver {
       String repo,
       String path,
       String ref) {
+    return readText(prClient, auth, owner, repo, path, ref)
+        .filter(text -> !text.isEmpty())
+        .map(CitedLocationResolver::splitLines);
+  }
+
+  /**
+   * The text of {@code path} at {@code ref}, read as {@link #readLines} reads it, except that an
+   * empty file answers its empty text: only a file that could not be read answers empty.
+   */
+  static Optional<String> readText(
+      GitHubPullRequestClient prClient,
+      String auth,
+      String owner,
+      String repo,
+      String path,
+      String ref) {
     try {
       var file = prClient.getFileContent(auth, ACCEPT, owner, repo, path, ref);
       if (file == null || file.content() == null || file.size() > MAX_FILE_BYTES) {
@@ -622,20 +638,26 @@ public class CitedLocationResolver {
       }
       // GitHub wraps base64 content in newlines — only the MIME decoder tolerates them.
       var text = new String(Base64.getMimeDecoder().decode(file.content()), StandardCharsets.UTF_8);
-      if (text.isEmpty()) {
-        return Optional.empty();
-      }
-      // A file ending in a newline has no extra last line; keeping the split's trailing empty
-      // element would overstate the line count the "line N does not exist" note reports.
-      var lines = new ArrayList<>(List.of(text.split("\n", -1)));
-      if (lines.size() > 1 && lines.get(lines.size() - 1).isEmpty()) {
-        lines.remove(lines.size() - 1);
-      }
-      return Optional.of(List.copyOf(lines));
+      // Content left out of an answer that gives the file a size is not an empty file.
+      return text.isEmpty() && file.size() > 0 ? Optional.empty() : Optional.of(text);
     } catch (RuntimeException e) {
       Log.debugf(e, "Could not read %s from %s/%s at %s", path, owner, repo, ref);
       return Optional.empty();
     }
+  }
+
+  /** The lines of a file's {@code text}; none for an empty one. */
+  static List<String> splitLines(String text) {
+    if (text.isEmpty()) {
+      return List.of();
+    }
+    // A file ending in a newline has no extra last line; keeping the split's trailing empty
+    // element would overstate the line count the "line N does not exist" note reports.
+    var lines = new ArrayList<>(List.of(text.split("\n", -1)));
+    if (lines.size() > 1 && lines.get(lines.size() - 1).isEmpty()) {
+      lines.remove(lines.size() - 1);
+    }
+    return List.copyOf(lines);
   }
 
   /**

@@ -386,10 +386,10 @@ class ContentStatusTest {
             .build();
     var replaced = diff(REPLACED, FileChange.CHANGED);
 
-    assertFalse(FollowUpAnalyzer.replacementLanded(shortFix, replaced, Map.of()));
-    assertFalse(FollowUpAnalyzer.replacementLanded(noFile, replaced, Map.of()));
-    assertFalse(FollowUpAnalyzer.replacementLanded(GUARD, replaced, Map.of(FILE, "")));
-    assertTrue(FollowUpAnalyzer.replacementLanded(GUARD, replaced, Map.of()));
+    assertFalse(FollowUpAnalyzer.replacementLanded(shortFix, in(replaced, FILE)));
+    assertFalse(FollowUpAnalyzer.replacementLanded(noFile, in(replaced, null)));
+    assertFalse(FollowUpAnalyzer.replacementLanded(GUARD, in(replaced, "src/Moved.java")));
+    assertTrue(FollowUpAnalyzer.replacementLanded(GUARD, in(replaced, FILE)));
     assertFalse(replaced.addsEveryLine("src/Missing.java", List.of("other();")));
     assertFalse(replaced.addsEveryLine(FILE, List.of()));
   }
@@ -738,5 +738,9 @@ class ContentStatusTest {
             .build();
     assertTrue(DefectIdentity.classesConflict(race.title(), leak.title()));
     assertFalse(FollowUpAnalyzer.isSameFinding(race, leak));
+  }
+
+  private static DiffLineResolver.Place in(DiffLineResolver diff, String path) {
+    return diff.placeNow(0, path, Map.of());
   }
 }

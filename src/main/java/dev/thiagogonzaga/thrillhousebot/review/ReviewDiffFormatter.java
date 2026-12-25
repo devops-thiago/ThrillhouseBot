@@ -603,6 +603,19 @@ public class ReviewDiffFormatter {
   }
 
   /**
+   * The files of {@code files} that GitHub lists without a patch and that are still in the pull
+   * request: a text diff too large to display, a file it treats as binary, or a rename that shows
+   * no change. What such a file holds is read at the head commit ({@link DiffLineResolver}).
+   */
+  static Set<String> withoutPatch(List<GitHubPullRequestClient.FileDiff> files) {
+    return files.stream()
+        .filter(file -> file.patch() == null || file.patch().isBlank())
+        .filter(file -> file.filename() != null && !"removed".equalsIgnoreCase(file.status()))
+        .map(GitHubPullRequestClient.FileDiff::filename)
+        .collect(Collectors.toSet());
+  }
+
+  /**
    * The non-blank patch text of each reviewable file, keyed by filename — the map a {@link
    * DiffLineResolver} parses to map AI-reported line numbers back onto the diff. Ignored files are
    * dropped, so the resolver never anchors a comment to a file outside review scope.

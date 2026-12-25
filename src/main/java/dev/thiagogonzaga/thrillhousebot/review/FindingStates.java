@@ -25,7 +25,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -115,7 +114,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
               FindingLedger.underStoredKeys(
                   stored,
                   FindingLedger.statuses(result.previousStatuses(), ctx.previousFindingsList())),
-              headBlobs(ctx.files()),
+              HeadListing.of(ctx.files()).listed(),
               ctx.lineResolver(),
               FindingLedger.threads(ctx.inlineComments(), botIdentity, req.commitSha()));
       var update =
@@ -165,7 +164,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
   /**
    * Which files changed since each earlier round, read from {@code req}'s pull request's stored
    * rows first and from {@code fallback} where they do not know ({@link StoredRoundChanges}). Rows
-   * that cannot be read leave {@code fallback} alone to answer.
+   * that cannot be read leave it to {@code fallback} and to the listing.
    *
    * @param roundHeads each prior round's head, newest first; empty when the heads cannot be told
    * @param files the pull request's files at this head, with their blob SHAs
@@ -175,9 +174,14 @@ public class FindingStates implements PanacheRepository<FindingState> {
       List<String> roundHeads,
       List<GitHubPullRequestClient.FileDiff> files,
       DiffLineResolver.RoundChanges fallback) {
+    return new StoredRoundChanges(
+        storedRows(req).values(), roundHeads, HeadListing.of(files), fallback);
+  }
+
+  /** The pull request's rows by finding key; none when they cannot be read. */
+  private Map<String, FindingLedger.Row> storedRows(ReviewOrchestrator.ReviewRequest req) {
     try {
-      return new StoredRoundChanges(
-          load(req.scope(), req.prNumber()).values(), roundHeads, headBlobs(files), fallback);
+      return load(req.scope(), req.prNumber());
     } catch (RuntimeException e) {
       Log.warnf(
           "Could not read the stored findings of %s/%s #%d; deciding without them: %s",
@@ -185,19 +189,8 @@ public class FindingStates implements PanacheRepository<FindingState> {
           LogSafe.oneLine(req.repo()),
           req.prNumber(),
           LogSafe.oneLine(e.toString()));
-      return fallback;
+      return Map.of();
     }
-  }
-
-  /** Each changed file's blob SHA at the head, where GitHub gives one. */
-  static Map<String, String> headBlobs(List<GitHubPullRequestClient.FileDiff> files) {
-    var blobs = new HashMap<String, String>();
-    for (var file : files) {
-      if (file.filename() != null && file.sha() != null) {
-        blobs.put(file.filename(), file.sha());
-      }
-    }
-    return blobs;
   }
 
   /** Writes what {@link #prepare} worked out. */

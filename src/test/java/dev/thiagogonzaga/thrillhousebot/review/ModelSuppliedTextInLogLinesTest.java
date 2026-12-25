@@ -502,7 +502,8 @@ class ModelSuppliedTextInLogLinesTest {
                     List.of(),
                     List.of(clearing),
                     BotIdentity.of("thrillhousebot"),
-                    KnownWriters.ALL));
+                    KnownWriters.ALL,
+                    new DiffLineResolver(Map.of())));
 
     assertRecordCannotBeForged(captured, "app.js");
   }

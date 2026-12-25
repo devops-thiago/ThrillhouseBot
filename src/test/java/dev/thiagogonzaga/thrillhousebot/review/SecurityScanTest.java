@@ -38,11 +38,15 @@ import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * #60: merging the deterministic security scan into a review — the findings it raises, the model
@@ -863,7 +867,8 @@ class SecurityScanTest {
           53,
           Map.of(
               14,
-              "    // Used when HOLDS_CATALOG_TOKEN is not set, so local runs can reach the catalog.",
+              "    // Used when HOLDS_CATALOG_TOKEN is not set, so local runs can reach the"
+                  + " catalog.",
               15,
               "    private const string CatalogApiToken = \"" + value + "\";",
               25,
@@ -905,9 +910,9 @@ class SecurityScanTest {
             .title("Documented default of 'none' for HOLDS_CATALOG_TOKEN contradicts the code")
             .description(
                 "The configuration table states the default is none, but CatalogClient.cs line 25"
-                    + " falls back to a constant when the variable is unset: 'options.CatalogToken ??"
-                    + " CatalogApiToken'. An operator who leaves the key unset is silently sending a"
-                    + " hardcoded token to the catalog.")
+                    + " falls back to a constant when the variable is unset: 'options.CatalogToken"
+                    + " ?? CatalogApiToken'. An operator who leaves the key unset is silently"
+                    + " sending a hardcoded token to the catalog.")
             .build();
     var merged = merge(scan(true, false), response(useSite, docRow), List.of(csharpCatalog(value)));
     assertOnlyTheScansFinding(merged, value);
@@ -1221,7 +1226,8 @@ class SecurityScanTest {
             "connect(env[\"DB_PASSWORD\"] ?: dbPassword, apiToken)",
             "connect(env[\"DB_PASSWORD\"] ?: otherValue, apiToken)",
             "connect(env.getOrDefault(\"DB_PASSWORD\", dbPassword), apiToken)",
-            "connect(Environment.GetEnvironmentVariable(\"DB_PASSWORD\") ?? dbPassword, apiToken)")) {
+            "connect(Environment.GetEnvironmentVariable(\"DB_PASSWORD\") ?? dbPassword,"
+                + " apiToken)")) {
       for (var file :
           List.of(
               added("Config.kt", "val apiToken = \"" + value + "\"", use),
@@ -2532,6 +2538,277 @@ class SecurityScanTest {
   }
 
   @Test
+  void aPriorOnAFileTheScanDidNotReadIsNotClosedByAnotherFileOfThatPathSuffix() {
+    var s = scan(false, true);
+    var raised =
+        s.merge(
+                response(),
+                s.scan(List.of(added("deploy/pod.yaml", "  hostNetwork: true"))),
+                List.of(),
+                Set.of())
+            .findings();
+    var listedWithoutPatch = FileDiff.builder("deploy/pod.yaml").status("modified").build();
+
+    var merged =
+        s.merge(
+            response(),
+            s.scan(List.of(listedWithoutPatch, added("eu/deploy/pod.yaml", "  hostPID: false"))),
+            raised,
+            Set.of());
+
+    assertEquals(List.of(), merged.previousFindingsStatus());
+  }
+
+  /**
+   * The statuses of a round after {@code deploy/pod.yaml} was raised on and then renamed to {@code
+   * k8s/main.yaml}, listed as {@code listing} sets it, beside a scanned file whose path ends as the
+   * old one does.
+   */
+  private static ReviewResponse afterRename(
+      java.util.function.UnaryOperator<FileDiff.Builder> listing) {
+    var s = scan(false, true);
+    var raised =
+        s.merge(
+            response(),
+            context(List.of(added("deploy/pod.yaml", "  hostNetwork: true")), List.of()),
+            BOT);
+    assertEquals(1, raised.findings().size());
+    var renamed =
+        listing
+            .apply(
+                FileDiff.builder("k8s/main.yaml")
+                    .status("renamed")
+                    .previousFilename("deploy/pod.yaml"))
+            .build();
+    var files = List.of(renamed, added("eu/deploy/pod.yaml", "  hostPID: false"));
+    var ctx =
+        ReviewContextLoader.ReviewContext.builder(
+                files,
+                () ->
+                    new DiffLineResolver(
+                        Map.of(),
+                        List.of(),
+                        DiffLineResolver.HeadFiles.NONE,
+                        podIsNow("k8s/main.yaml", DiffLineResolver.FileChange.CHANGED)))
+            .reviewableFiles(
+                files.stream().filter(f -> !ReviewDiffFormatter.isPureRename(f)).toList())
+            .priorAiResponses(List.of(raised))
+            .hasContext(true)
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .build()
+            .withVerifiedWriters(KnownWriters.ALL);
+    return s.merge(response(), ctx, BOT);
+  }
+
+  /**
+   * Round one raises on {@code deploy/pod.yaml}, round two something else, and the file is {@code
+   * k8s/main.yaml} by round three: in the pull request's listing, or only between its heads.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anOlderRoundsFindingOnARenamedFileIsNotRaisedAgain(boolean inTheListing) {
+    var s = scan(false, true);
+    var line = "  hostNetwork: true";
+    var roundOne =
+        s.merge(response(), s.scan(List.of(added("deploy/pod.yaml", line))), List.of(), Set.of());
+    var raised = roundOne.findings().getFirst();
+    var roundTwo =
+        ReviewResponse.builder()
+            .findings(List.of(modelFinding("src/main.rs", 3, "Poller never started", "unwired")))
+            .build();
+    var thread =
+        GitHubReviewClient.PullRequestComment.builder(100L)
+            .path(raised.file())
+            .body(
+                new SuggestionFormatter()
+                    .formatReviewComment(Finding.fromAiResponse(raised), true, 1))
+            .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+            .build();
+    var moved = added("k8s/main.yaml", line).toBuilder();
+    if (inTheListing) {
+      moved.status("renamed").previousFilename("deploy/pod.yaml");
+    }
+    var file = moved.build();
+    var changes = podIsNow(file.filename(), DiffLineResolver.FileChange.CHANGED);
+    var ctx =
+        context(List.of(file), List.of(roundTwo, roundOne), List.of(thread)).toBuilder()
+            .lineResolverSupplier(
+                () ->
+                    new DiffLineResolver(
+                        Map.of(file.filename(), file.patch()),
+                        List.of(file.filename()),
+                        DiffLineResolver.HeadFiles.NONE,
+                        changes))
+            .build();
+
+    assertEquals(List.of(), s.merge(response(), ctx, BOT).findings());
+
+    // The round right after the one that raised it tracks it by its number.
+    var next = ctx.toBuilder().priorAiResponses(List.of(roundOne)).build();
+    var merged = s.merge(response(), next, BOT);
+    assertEquals(List.of(), merged.findings());
+    assertEquals(
+        List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", stillDetectedNote())),
+        merged.previousFindingsStatus());
+  }
+
+  /** {@code deploy/pod.yaml} of every round is {@code now}; every other file is where it was. */
+  private static DiffLineResolver.RoundChanges podIsNow(
+      String now, DiffLineResolver.FileChange change) {
+    return new DiffLineResolver.RoundChanges() {
+      @Override
+      public DiffLineResolver.FileChange since(int round, String path) {
+        return change;
+      }
+
+      @Override
+      public DiffLineResolver.Whereabouts whereabouts(int round, String path) {
+        return new DiffLineResolver.Whereabouts(
+            change, "deploy/pod.yaml".equals(path) ? now : path, null, true);
+      }
+    };
+  }
+
+  /**
+   * The base branch's {@code deploy/pod.yaml} moved to {@code k8s/base.yaml} before the finding was
+   * raised, on another file at that name. When the heads cannot be compared the listing's rename
+   * does not say where that one is.
+   */
+  @Test
+  void aRenameInTheListingAloneClosesNoScanFinding() {
+    var s = scan(false, true);
+    var line = "  hostNetwork: true";
+    var raised =
+        s.merge(response(), s.scan(List.of(added("deploy/pod.yaml", line))), List.of(), Set.of());
+    var other =
+        added("k8s/base.yaml", "  hostNetwork: false").toBuilder()
+            .status("renamed")
+            .previousFilename("deploy/pod.yaml")
+            .build();
+
+    var merged = s.merge(response(), context(List.of(other), List.of(raised)), BOT);
+
+    assertEquals(List.of(), merged.previousFindingsStatus());
+  }
+
+  /** {@code files}, of which {@code moved} is what {@code deploy/pod.yaml} was in every round. */
+  private static ReviewContextLoader.ReviewContext afterMove(
+      List<FileDiff> files, String moved, List<ReviewResponse> rounds) {
+    var patches = new HashMap<String, String>();
+    files.forEach(file -> patches.put(file.filename(), file.patch()));
+    var changes = podIsNow(moved, DiffLineResolver.FileChange.UNCHANGED);
+    return context(files, rounds).toBuilder()
+        .lineResolverSupplier(
+            () ->
+                new DiffLineResolver(
+                    patches,
+                    patches.keySet(),
+                    path ->
+                        Optional.of(
+                            patches.get(path).lines().skip(1).map(l -> l.substring(1)).toList()),
+                    changes))
+        .build();
+  }
+
+  @Test
+  void aDeclineCoversTheFileItWasGivenOnUnderTheNameItHasNow() {
+    var s = scan(false, true);
+    var line = "  hostNetwork: true";
+    var raised =
+        s.merge(response(), s.scan(List.of(added("deploy/pod.yaml", line))), List.of(), Set.of());
+    var declined =
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "declined")))
+            .build();
+    var moved = added("k8s/main.yaml", line);
+    var another = added("deploy/pod.yaml", line);
+
+    // The round right after the decline, and one a round later.
+    for (var rounds : List.of(List.of(declined, raised), List.of(response(), declined, raised))) {
+      assertEquals(
+          List.of(),
+          s.merge(response(), afterMove(List.of(moved), "k8s/main.yaml", rounds), BOT).findings());
+      assertEquals(
+          List.of("deploy/pod.yaml"),
+          s
+              .merge(response(), afterMove(List.of(moved, another), "k8s/main.yaml", rounds), BOT)
+              .findings()
+              .stream()
+              .map(ReviewResponse.Finding::file)
+              .toList(),
+          "another file at the old name was never declined");
+    }
+  }
+
+  @Test
+  void aCarriedSecretFindingIsNotReadInAnotherFileAtItsOldName() {
+    var s = scan(false, false);
+    // The other file holds the very line the finding quotes.
+    var standIn = added("deploy/pod.yaml", "API_TOKEN=changeme");
+    var finding =
+        modelFinding("deploy/pod.yaml", 1, "Hardcoded API token", "A token is written out.")
+            .toBuilder()
+            .suggestionOld("API_TOKEN=changeme")
+            .build();
+    var files = List.of(standIn, added("k8s/main.yaml", "API_TOKEN=q8Lm2vRt9Z"));
+
+    var closes = new HashMap<String, Boolean>();
+    for (var now : Arrays.asList("deploy/pod.yaml", "k8s/main.yaml", null)) {
+      closes.put(
+          now,
+          s.reportsCarriedStandInSecret(
+              finding, 0, afterMove(files, now, List.of()).lineResolver()));
+    }
+
+    assertEquals(true, closes.get("deploy/pod.yaml"));
+    assertEquals(false, closes.get("k8s/main.yaml"));
+    assertEquals(false, closes.get(null), "it stands under other names");
+  }
+
+  @Test
+  void aPriorWithNoFileIsLeftAloneByTheScan() {
+    var s = scan(false, true);
+    var noFile =
+        modelFinding("x", 1, "The change has no tests", "d").toBuilder().file(null).build();
+    var previous = ReviewResponse.builder().findings(List.of(noFile)).build();
+
+    var merged =
+        s.merge(
+            response(),
+            context(List.of(added("pod.yaml", "  hostPID: false")), List.of(previous)),
+            BOT);
+
+    assertEquals(List.of(), merged.previousFindingsStatus());
+    assertEquals(List.of(), merged.findings());
+  }
+
+  @Test
+  void aPriorOnARenamedFileIsClosedOnlyWhenThatFileWasScanned() {
+    assertEquals(
+        List.of(),
+        afterRename(file -> file.additions(9000).changes(9000)).previousFindingsStatus(),
+        "its diff is too large to display");
+    assertEquals(
+        List.of(), afterRename(file -> file).previousFindingsStatus(), "listed without a change");
+
+    var clean =
+        afterRename(
+            file -> file.additions(1).changes(1).patch("@@ -0,0 +1,1 @@\n+  hostNetwork: false"));
+    assertEquals(
+        List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", noLongerDetectedNote())),
+        clean.previousFindingsStatus());
+
+    var still =
+        afterRename(
+            file -> file.additions(1).changes(1).patch("@@ -0,0 +1,1 @@\n+  hostNetwork: true"));
+    assertEquals(
+        List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", stillDetectedNote())),
+        still.previousFindingsStatus());
+    assertEquals(List.of(), still.findings(), "it is not raised a second time");
+  }
+
+  @Test
   void anIacPriorIsTrackedOnlyByItsOwnAnchor() {
     var s = scan(false, true);
     var files = List.of(added("pod.yaml", "  hostNetwork: true", "  hostPID: true"));
@@ -3350,7 +3627,8 @@ class SecurityScanTest {
         .title("Comment claims serial-board access that no daemon source performs")
         .description("Nothing opens /dev/ttyUSB0, so the comment justifying `USER root` is false.")
         .suggestionOld(
-            "# The locker controller board is driven over /dev/ttyUSB0, which needs root.\nUSER root")
+            "# The locker controller board is driven over /dev/ttyUSB0, which needs root.\n"
+                + "USER root")
         .suggestionNew(suggestionNew)
         .build();
   }

@@ -2400,7 +2400,7 @@ class VerdictBuilderTest {
   }
 
   @Test
-  void renameTargetsFiltersMixedInputsAndDistinguishesPureFromContentRenames() {
+  void renameTargetsFiltersMixedInputsAndNamesTheNewPathOfEveryRename() {
     var targets =
         VerdictBuilder.renameTargets(
             java.util.Arrays.asList(
@@ -2431,7 +2431,8 @@ class VerdictBuilderTest {
                     .previousFilename("old/Edited.java")
                     .build()));
 
-    assertEquals(Map.of("old/Pure.java", "", "old/Edited.java", "new/Edited.java"), targets);
+    assertEquals(
+        Map.of("old/Pure.java", "new/Pure.java", "old/Edited.java", "new/Edited.java"), targets);
   }
 
   @Test

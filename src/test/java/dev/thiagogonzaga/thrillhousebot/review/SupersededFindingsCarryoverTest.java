@@ -383,6 +383,75 @@ class SupersededFindingsCarryoverTest {
     assertTrue(kept.isEmpty());
   }
 
+  @Test
+  void aFindingOnAFileListedWithoutAPatchIsKeptUnlessTheHeadFileLacksItsCode() {
+    var head = Map.of("Held.java", List.of("code();"), "Fixed.java", List.of("other();"));
+    var files = List.of("Held.java", "Fixed.java", "Unread.java");
+    var resolver =
+        new DiffLineResolver(
+            Map.of(),
+            files,
+            files,
+            path -> Optional.ofNullable(head.get(path)),
+            DiffLineResolver.RoundChanges.NONE);
+    var carried =
+        new SupersededFindingsCarryover.Carried(
+            files.stream().map(file -> verifiedEarlier(quoting(file, "code();"))).toList());
+
+    var kept = SupersededFindingsCarryover.stillInDiff(carried, resolver, Map.of(), List.of());
+
+    assertEquals(
+        List.of("Held.java", "Unread.java"),
+        kept.stream().map(placed -> placed.finding().file()).toList());
+
+    var beforeTheRename =
+        new SupersededFindingsCarryover.Carried(
+            List.of(verifiedEarlier(quoting("Before.java", "code();"))));
+    var moved =
+        VerdictBuilder.renameTargets(
+            List.of(
+                GitHubPullRequestClient.FileDiff.builder("Held.java")
+                    .status("renamed")
+                    .previousFilename("Before.java")
+                    .build()));
+    assertEquals(
+        List.of("Held.java"),
+        SupersededFindingsCarryover.stillInDiff(beforeTheRename, resolver, moved, List.of())
+            .stream()
+            .map(placed -> placed.finding().file())
+            .toList(),
+        "a rename listed without changes");
+  }
+
+  @Test
+  void aCarriedFindingFollowsTheContentItWasVerifiedAgainst() {
+    var resolver =
+        new DiffLineResolver(
+            Map.of("New.java", lines("code();"), "Renamed.java", lines("other();")));
+    var carried =
+        new SupersededFindingsCarryover.Carried(
+            List.of(verifiedRecord(quoting("Old.java", "code();"), "sha-1", SUPERSEDED)));
+    var files =
+        List.of(
+            GitHubPullRequestClient.FileDiff.builder("Renamed.java")
+                .status("renamed")
+                .previousFilename("Old.java")
+                .sha("sha-2")
+                .build(),
+            GitHubPullRequestClient.FileDiff.builder("New.java")
+                .status("added")
+                .sha("sha-1")
+                .build());
+
+    var kept =
+        SupersededFindingsCarryover.stillInDiff(
+            carried, resolver, VerdictBuilder.renameTargets(files), files);
+
+    assertEquals(
+        List.of("New.java"), kept.stream().map(placed -> placed.finding().file()).toList());
+    assertTrue(kept.getFirst().unchanged());
+  }
+
   private static String lines(String... lines) {
     return "@@ -0,0 +1," + lines.length + " @@\n+" + String.join("\n+", lines);
   }
@@ -1279,8 +1348,9 @@ class SupersededFindingsCarryoverTest {
   private static final String STANDS =
       "posted as the earlier review left it, its file being unchanged since";
   private static final String UNCONFIRMED =
-      "listed at low confidence and without a suggested fix: no review call read"
-          + " its code, and its file changed or could not be compared, or a claim like it was rejected since it was verified";
+      "listed at low confidence and without a suggested fix: no review call read its code, and its"
+          + " file changed or could not be compared, or a claim like it was rejected since it was"
+          + " verified";
   private static final String REGRADED =
       "posted with a grade a later step of this review set, no review call having read its code";
   private static final String LEFT_OUT =

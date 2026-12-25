@@ -80,9 +80,6 @@ public class FollowUpAnalyzer {
       "The head commit is the one the round that raised this finding reviewed, so its code cannot"
           + " have left the diff — still open.";
 
-  private static final String PURE_RENAME_UNRESOLVED_NOTE =
-      "The finding's file was renamed without content changes, so the finding remains unresolved.";
-
   /** What separates the words of a title: anything that is not a letter or a digit. */
   private static final Pattern NOT_A_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
 
@@ -1042,7 +1039,9 @@ public class FollowUpAnalyzer {
       Fixes fixes) {
     for (var round = 0; round < priorRounds.size(); round++) {
       for (var prior : priorRounds.get(round)) {
-        if (!isRepeat(finding, prior) || leftByFix(finding, prior, round, fixes)) {
+        if (!readsAsRepeat(finding, prior)
+            || !isOnFileOf(finding, prior, round, fixes.lineResolver())
+            || leftByFix(finding, prior, round, fixes)) {
           continue;
         }
         // Marker indices are only meaningful within their own round; across rounds the same index
@@ -1136,7 +1135,7 @@ public class FollowUpAnalyzer {
       var position = round;
       var answering = writtenAfter(conversationComments, priorRoundStarts.get(round));
       Predicate<ReviewResponse.Finding> repeated =
-          prior -> isRepeat(finding, prior) && conversationMayName(prior, shared);
+          prior -> readsAsRepeat(finding, prior) && conversationMayName(prior, shared);
       var cleared =
           Stream.concat(
                   priorRounds.get(round).findings().stream()
@@ -1150,6 +1149,7 @@ public class FollowUpAnalyzer {
                               namedByClearDirective(
                                   prior, conversationComments, botIdentity, writers)))
               // The file comparisons come last: they are the checks that can call GitHub.
+              .filter(prior -> isOnFileOf(finding, prior, position, lineResolver))
               .filter(prior -> unchangedSince(position, prior, lineResolver))
               .filter(prior -> !NamedFiles.changedSince(position, prior, lineResolver))
               .findFirst();
@@ -1309,14 +1309,20 @@ public class FollowUpAnalyzer {
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      VerifiedWriters writers,
+      DiffLineResolver lineResolver) {
     if (response.findings().isEmpty() || (priorRounds != null && priorRounds.isEmpty())) {
       return response;
     }
     var dispositioned =
         distinct(
             dispositionedFindings(
-                priorRounds, inlineComments, conversationComments, botIdentity, writers));
+                priorRounds,
+                inlineComments,
+                conversationComments,
+                botIdentity,
+                writers,
+                lineResolver));
     if (dispositioned.isEmpty()) {
       return response;
     }
@@ -1350,28 +1356,29 @@ public class FollowUpAnalyzer {
 
   /**
    * Every prior finding a maintainer answered on its thread, or cleared or declined from the PR
-   * conversation. Rounds carry no nulls ({@code ReviewContext} copies its list), so none is
-   * filtered here.
+   * conversation, each on the name its file has now. Rounds carry no nulls ({@code ReviewContext}
+   * copies its list), so none is filtered here.
    */
   private static List<ReviewResponse.Finding> dispositionedFindings(
       List<ReviewResponse> priorRounds,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       List<GitHubCommentClient.IssueComment> conversationComments,
       BotIdentity botIdentity,
-      VerifiedWriters writers) {
+      VerifiedWriters writers,
+      DiffLineResolver lineResolver) {
     if (priorRounds == null) {
       return List.of();
     }
     var dispositioned = new ArrayList<ReviewResponse.Finding>();
     var directives = maintainerDeclines(conversationComments, botIdentity, writers);
     var shared = sharedAcrossRounds(priorRounds);
-    for (var round : priorRounds) {
-      for (var prior : round.findings()) {
+    for (var round = 0; round < priorRounds.size(); round++) {
+      for (var prior : priorRounds.get(round).findings()) {
         if (answeredRootComment(prior, inlineComments, botIdentity, writers) != null
             || (conversationMayName(prior, shared)
                 && dispositionedInConversation(
                     prior, conversationComments, directives, botIdentity, writers))) {
-          dispositioned.add(prior);
+          dispositioned.add(underKnownName(prior, round, lineResolver));
         }
       }
     }
@@ -3071,7 +3078,10 @@ public class FollowUpAnalyzer {
           && hasVanished(status, previous, lineResolver, renameTargets, previousRound)) {
         rewritten.add(
             vanishedStatus(
-                status.id(), previous.get(status.id() - 1), lineResolver, renameTargets));
+                status.id(),
+                previous.get(status.id() - 1),
+                lineResolver.placeNow(
+                    previousRound, previous.get(status.id() - 1).file(), renameTargets)));
       } else {
         rewritten.add(status);
       }
@@ -3085,11 +3095,8 @@ public class FollowUpAnalyzer {
    * else {@code superseded}.
    */
   private static ReviewResponse.PreviousFindingStatus vanishedStatus(
-      int id,
-      ReviewResponse.Finding finding,
-      DiffLineResolver lineResolver,
-      Map<String, String> renameTargets) {
-    if (replacementLanded(finding, lineResolver, renameTargets)) {
+      int id, ReviewResponse.Finding finding, DiffLineResolver.Place place) {
+    if (replacementLanded(finding, place)) {
       Log.infof(
           "Resolving previous finding #%d — its targeted code left the diff and its suggested"
               + " replacement is in the file",
@@ -3104,9 +3111,8 @@ public class FollowUpAnalyzer {
 
   /**
    * Adds deterministic statuses when the model omits a prior finding entirely. Vanished findings
-   * become superseded; findings moved by a content-identical pure rename remain unresolved because
-   * their flagged code is unchanged. This keeps the regenerated summary and approval gate in sync
-   * even when {@code previous_findings_status} is empty.
+   * become superseded. This keeps the regenerated summary and approval gate in sync even when
+   * {@code previous_findings_status} is empty.
    */
   public List<ReviewResponse.PreviousFindingStatus> addUnreportedVanished(
       List<ReviewResponse.Finding> previous,
@@ -3159,17 +3165,11 @@ public class FollowUpAnalyzer {
       if (reportedIds.contains(id) || settledIds.contains(id) || finding.file() == null) {
         continue;
       }
-      var currentPath = renameTargets.getOrDefault(finding.file(), finding.file());
-      if (currentPath.isBlank()) {
-        // A content-identical rename is deliberately absent from the reviewable diff. The anchor
-        // therefore cannot be resolved at either path, but the unchanged finding must keep holding
-        // approval when the model silently omits it.
-        result.add(
-            new ReviewResponse.PreviousFindingStatus(
-                id, STATUS_UNRESOLVED, PURE_RENAME_UNRESOLVED_NOTE));
-      } else if (!unchangedSince(previousRound, finding, lineResolver)
-          && !lineResolver.isFindingStillPresent(finding, currentPath)) {
-        result.add(vanishedStatus(id, finding, lineResolver, renameTargets));
+      if (!unchangedSince(previousRound, finding, lineResolver)) {
+        var place = lineResolver.placeNow(previousRound, finding.file(), renameTargets);
+        if (!place.mayHold(finding)) {
+          result.add(vanishedStatus(id, finding, place));
+        }
       }
     }
     return result;
@@ -3220,11 +3220,7 @@ public class FollowUpAnalyzer {
     if (finding.file() == null || unchangedSince(previousRound, finding, lineResolver)) {
       return false;
     }
-    var currentPath = renameTargets.getOrDefault(finding.file(), finding.file());
-    if (currentPath.isBlank()) {
-      return false;
-    }
-    return !lineResolver.isFindingStillPresent(finding, currentPath);
+    return !lineResolver.placeNow(previousRound, finding.file(), renameTargets).mayHold(finding);
   }
 
   /**
@@ -4080,6 +4076,11 @@ public class FollowUpAnalyzer {
   static final String HELD_NOTE =
       "Flagged in an earlier round and still present; not addressed in this revision.";
 
+  /** {@link #HELD_NOTE} for a finding whose file could not be read to tell ({@link #heldNote}). */
+  static final String HELD_UNREAD_NOTE =
+      "Flagged in an earlier round; GitHub returned no diff for its file and the file could not be"
+          + " read as text, so it stays open.";
+
   /**
    * The backstop over every earlier round, as the verdict path runs it: each still-present prior
    * finding no round accounted for, as an {@code unresolved} hold, and each one a maintainer
@@ -4489,7 +4490,8 @@ public class FollowUpAnalyzer {
   /**
    * {@link #openEarlierRoundFindings(List, DiffLineResolver, Map, List, BotIdentity)}, less those
    * that would not account for a finding of this round that repeats them ({@link #isAccountedFor}):
-   * what the security scan does not raise again.
+   * what the security scan does not raise again. Each is on the name its file has now, the one the
+   * scan reads it under.
    *
    * @param statuses this round's statuses, screened
    * @param standIns as {@link #withoutOpenThreadDuplicates(ReviewResponse,
@@ -4513,8 +4515,15 @@ public class FollowUpAnalyzer {
             in.renameTargets(),
             new ReplyThreads(in.inlineComments(), botIdentity, in.writers()))
         .filter(prior -> isAccountedFor(prior.finding(), List.of(prior), history))
-        .map(OpenFinding::finding)
+        .map(prior -> underKnownName(prior.finding(), prior.priorRound(), in.lineResolver()))
         .toList();
+  }
+
+  /**
+   * {@code finding} on {@code path}, its file's name now; the same instance when that is its own.
+   */
+  static ReviewResponse.Finding onPath(ReviewResponse.Finding finding, String path) {
+    return Objects.equals(path, finding.file()) ? finding : finding.toBuilder().file(path).build();
   }
 
   private static Stream<OpenFinding> openEarlierRounds(
@@ -4556,61 +4565,71 @@ public class FollowUpAnalyzer {
    *
    * @param priorAiResponses every completed prior round's parsed response, newest first
    */
-  public static List<ReviewResponse.Finding> justifiedPriorFindings(
-      List<ReviewResponse> priorAiResponses) {
-    return justifiedPriorFindings(priorAiResponses, status -> true);
-  }
-
-  /** {@link #justifiedPriorFindings(List)} by the statuses {@code which} takes alone. */
-  private static List<ReviewResponse.Finding> justifiedPriorFindings(
-      List<ReviewResponse> priorAiResponses,
-      Predicate<ReviewResponse.PreviousFindingStatus> which) {
-    var justified = new ArrayList<ReviewResponse.Finding>();
-    var reportedRound = List.<ReviewResponse.Finding>of();
-    for (var round : toChronological(priorAiResponses)) {
-      for (var status : round.previousFindingsStatus()) {
-        var id = status.id();
-        if (STATUS_JUSTIFIED.equalsIgnoreCase(status.status())
-            && which.test(status)
-            && id >= 1
-            && id <= reportedRound.size()) {
-          justified.add(reportedRound.get(id - 1));
-        }
-      }
-      if (!round.findings().isEmpty()) {
-        reportedRound = round.findings();
-      }
-    }
-    return justified;
+  static List<ReviewResponse.Finding> justifiedPriorFindings(
+      ReviewContextLoader.ReviewContext ctx) {
+    return justified(toChronological(ctx.priorAiResponses()), 0, status -> true)
+        .map(prior -> underKnownName(prior.finding(), prior.priorRound(), ctx.lineResolver()))
+        .toList();
   }
 
   /**
-   * The findings the newest prior round recorded justified: {@link #justifiedPriorFindings} limited
-   * to the statuses that round wrote. A decline older than that round has been reviewed past at
-   * least once, so nothing ties it to the head this review sees (#982).
+   * The findings the newest prior round recorded justified, each on the name its file has now:
+   * {@link #justifiedPriorFindings} limited to the statuses that round wrote. A decline older than
+   * that round has been reviewed past at least once, so nothing ties it to the head this review
+   * sees (#982).
    */
-  public static List<ReviewResponse.Finding> justifiedByLatestRound(
-      List<ReviewResponse> priorAiResponses) {
-    var chrono = toChronological(priorAiResponses);
-    if (chrono.isEmpty()) {
-      return List.of();
-    }
-    var reportedRound = List.<ReviewResponse.Finding>of();
-    for (var round : chrono.subList(0, chrono.size() - 1)) {
+  static List<ReviewResponse.Finding> justifiedByLatestRound(
+      ReviewContextLoader.ReviewContext ctx) {
+    var chrono = toChronological(ctx.priorAiResponses());
+    return justified(chrono, chrono.size() - 1, status -> true)
+        .map(prior -> underKnownName(prior.finding(), prior.priorRound(), ctx.lineResolver()))
+        .toList();
+  }
+
+  /**
+   * The findings the statuses {@code which} takes, of the rounds from {@code first} on, mark
+   * justified, each with the round that raised it.
+   *
+   * @param chrono the prior rounds, oldest first
+   */
+  private static Stream<OpenFinding> justified(
+      List<ReviewResponse> chrono,
+      int first,
+      Predicate<ReviewResponse.PreviousFindingStatus> which) {
+    var justified = new ArrayList<OpenFinding>();
+    var reported = -1;
+    for (var r = 0; r < chrono.size(); r++) {
+      var round = chrono.get(r);
+      var raised =
+          reported < 0 ? List.<ReviewResponse.Finding>of() : chrono.get(reported).findings();
+      for (var status : round.previousFindingsStatus()) {
+        var id = status.id();
+        if (r >= first
+            && STATUS_JUSTIFIED.equalsIgnoreCase(status.status())
+            && which.test(status)
+            && id >= 1
+            && id <= raised.size()) {
+          justified.add(
+              new OpenFinding(raised.get(id - 1), id, reported, chrono.size() - 1 - reported));
+        }
+      }
       if (!round.findings().isEmpty()) {
-        reportedRound = round.findings();
+        reported = r;
       }
     }
-    var justified = new ArrayList<ReviewResponse.Finding>();
-    for (var status : chrono.getLast().previousFindingsStatus()) {
-      var id = status.id();
-      if (STATUS_JUSTIFIED.equalsIgnoreCase(status.status())
-          && id >= 1
-          && id <= reportedRound.size()) {
-        justified.add(reportedRound.get(id - 1));
-      }
-    }
-    return justified;
+    return justified.stream();
+  }
+
+  /**
+   * {@code finding}, which the prior round at {@code round} (newest first) raised, on the name its
+   * file has now, or on its own where only the pull request's renames would say ({@link
+   * DiffLineResolver#placeNow}). The scan closes a finding by the file it is on, and a finding is
+   * left out as one raised or declined before by the file that one is on, so neither goes by a file
+   * it is not known to be on.
+   */
+  static ReviewResponse.Finding underKnownName(
+      ReviewResponse.Finding finding, int round, DiffLineResolver lineResolver) {
+    return onPath(finding, lineResolver.placeNow(round, finding.file(), Map.of()).path());
   }
 
   /**
@@ -4671,6 +4690,33 @@ public class FollowUpAnalyzer {
               && (Math.abs(finding.line() - prior.line()) <= REPEAT_WINDOW
                   || DefectIdentity.sameDefect(finding, prior));
     };
+  }
+
+  /**
+   * Whether {@code finding} reads as {@code prior}, a finding of an earlier round, raised again,
+   * were the two on one file ({@link #isRepeat}). Whether they are is for {@link #isOnFileOf} to
+   * say, which can take a call to GitHub.
+   */
+  private static boolean readsAsRepeat(
+      ReviewResponse.Finding finding, ReviewResponse.Finding prior) {
+    return finding.file() != null
+        && prior.file() != null
+        && isRepeat(finding, onPath(prior, finding.file()));
+  }
+
+  /**
+   * Whether {@code finding} is on the file of {@code prior}, which the prior round at {@code round}
+   * (newest first) raised, by the name that has now ({@link #underKnownName}). Under the old name
+   * another file may stand since, with a finding of its own. One raised again under its own file,
+   * line and title counts as on it all the same, since the rounds know the two by one key.
+   */
+  private static boolean isOnFileOf(
+      ReviewResponse.Finding finding,
+      ReviewResponse.Finding prior,
+      int round,
+      DiffLineResolver lineResolver) {
+    return sameKey(finding, prior)
+        || FilePaths.same(finding.file(), underKnownName(prior, round, lineResolver).file());
   }
 
   /**
@@ -4855,10 +4901,12 @@ public class FollowUpAnalyzer {
     for (var finding : response.findings()) {
       var repeated =
           Stream.concat(
-                  threaded.stream().filter(prior -> duplicatesOpenThread(finding, prior.finding())),
+                  threaded.stream().filter(prior -> history.duplicatesOpenThread(finding, prior)),
                   isListedOnly(finding)
                       ? Stream.concat(listed.stream(), threaded.stream())
-                          .filter(prior -> restatesListed(finding, prior.finding()))
+                          .filter(
+                              prior ->
+                                  history.matches(FollowUpAnalyzer::restatesListed, finding, prior))
                       : Stream.empty())
               .filter(prior -> isStillOpen(prior, in.lineResolver(), in.renameTargets()))
               .toList();
@@ -4967,7 +5015,7 @@ public class FollowUpAnalyzer {
                     .filter(
                         one ->
                             repeated.contains(one)
-                                || DefectIdentity.sameDefect(raised, one.finding())),
+                                || history.matches(DefectIdentity::sameDefect, raised, one)),
                 repeated.stream())
             .distinct()
             .toList();
@@ -4982,7 +5030,9 @@ public class FollowUpAnalyzer {
         one ->
             reached(List.of(one), copies, replaces).stream()
                 .anyMatch(copy -> answers.test(copy, one));
-    return copies.stream().filter(one -> sameKey(raised, one.finding())).anyMatch(answeredSince)
+    return copies.stream()
+            .filter(one -> history.matches(FollowUpAnalyzer::sameKey, raised, one))
+            .anyMatch(answeredSince)
         || copies.stream()
             .allMatch(
                 one ->
@@ -5030,6 +5080,36 @@ public class FollowUpAnalyzer {
           new HashSet<>(stored),
           factsIn(chrono, in),
           new PostedThreads(in.inlineComments(), in.botIdentity()));
+    }
+
+    /**
+     * Whether {@code finding} would be a second thread for {@code prior}'s defect ({@link
+     * FollowUpAnalyzer#duplicatesOpenThread}), on the file {@code prior}'s became.
+     */
+    boolean duplicatesOpenThread(ReviewResponse.Finding finding, OpenFinding prior) {
+      return finding.file() != null
+          && FollowUpAnalyzer.duplicatesOpenThread(finding, onPath(prior.finding(), finding.file()))
+          && isOnFileOf(finding, prior.finding(), prior.priorRound(), in.lineResolver());
+    }
+
+    /**
+     * Whether {@code test} holds for {@code finding} and {@code prior}, which may be on two files,
+     * under the name {@code prior}'s file had or under the one it has now.
+     */
+    boolean matches(
+        BiPredicate<ReviewResponse.Finding, ReviewResponse.Finding> test,
+        ReviewResponse.Finding finding,
+        OpenFinding prior) {
+      if (test.test(finding, prior.finding())) {
+        return true;
+      }
+      var now = underCurrentName(prior);
+      return now != prior.finding() && test.test(finding, now);
+    }
+
+    /** The finding on the name its file has now. */
+    ReviewResponse.Finding underCurrentName(OpenFinding copy) {
+      return underKnownName(copy.finding(), copy.priorRound(), in.lineResolver());
     }
 
     /**
@@ -5099,7 +5179,7 @@ public class FollowUpAnalyzer {
       var finding = copy.finding();
       var raised = Finding.fromAiResponse(repeats.getFirst());
       if (raised.postsInline()
-          && !sameKey(repeats.getFirst(), finding)
+          && !matches(FollowUpAnalyzer::sameKey, repeats.getFirst(), copy)
           && raised.risk().compareTo(Finding.fromAiResponse(finding).risk()) < 0) {
         return false;
       }
@@ -5180,7 +5260,7 @@ public class FollowUpAnalyzer {
      */
     private boolean isRecordedJustified(
         ReviewResponse.Finding copy, Predicate<ReviewResponse.PreviousFindingStatus> which) {
-      return justifiedPriorFindings(chrono.reversed(), which).stream().anyMatch(one -> one == copy);
+      return justified(chrono, 0, which).anyMatch(one -> one.finding() == copy);
     }
 
     /**
@@ -5909,12 +5989,30 @@ public class FollowUpAnalyzer {
       logStandInClose(member.finding());
       return closed(member, STATUS_RESOLVED, SecurityScan.STAND_IN_NOTE, in);
     }
-    return hold(member, HELD_NOTE);
+    return hold(member, heldNote(member, in));
+  }
+
+  /**
+   * What a hold says of the finding's code: that it is still present, or that its file has no diff
+   * and could not be read ({@link DiffLineResolver#isPresenceUnknown}).
+   */
+  private static String heldNote(OpenFinding member, BackstopInputs in) {
+    var finding = member.finding();
+    return !unchangedSince(member.priorRound(), finding, in.lineResolver())
+            && placeOf(member, in).isUnread(finding)
+        ? HELD_UNREAD_NOTE
+        : HELD_NOTE;
   }
 
   /** {@link #suggestedFixLanded} for an open finding no maintainer answered. */
   private static boolean fixLanded(OpenFinding member, BackstopInputs in) {
-    return suggestedFixLanded(member.finding(), in.lineResolver(), in.renameTargets());
+    return suggestedFixLanded(member.finding(), placeOf(member, in));
+  }
+
+  /** Where the file of {@code member} is now ({@link DiffLineResolver#placeNow}). */
+  private static DiffLineResolver.Place placeOf(OpenFinding member, BackstopInputs in) {
+    return in.lineResolver()
+        .placeNow(member.priorRound(), member.finding().file(), in.renameTargets());
   }
 
   /** Whether the stand-in rule closes an open finding no maintainer answered (#1631). */
@@ -5944,7 +6042,7 @@ public class FollowUpAnalyzer {
    * superseded}.
    */
   private static HeldPrevious vanishedEntry(OpenFinding member, BackstopInputs in) {
-    return replacementLanded(member.finding(), in.lineResolver(), in.renameTargets())
+    return replacementLanded(member.finding(), placeOf(member, in))
         ? closed(member, STATUS_RESOLVED, REPLACEMENT_LANDED_NOTE, in)
         : closed(member, STATUS_SUPERSEDED, SUPERSEDED_NOTE, in);
   }
@@ -6042,24 +6140,16 @@ public class FollowUpAnalyzer {
    * in the file says nothing about this one. At least one must hold {@link #MIN_FIX_LINE_CHARS}
    * non-whitespace characters. A false close is worse than a missed one, so a finding with no
    * suggestion or no flagged code to locate, a suggestion that only removes or reorders lines, one
-   * made only of short lines, and a file renamed with no content change all stay held.
+   * made only of short lines, and one on a file with no patch to read all stay held.
+   *
+   * @param place where the finding's file is now
    */
-  static boolean suggestedFixLanded(
-      ReviewResponse.Finding finding,
-      DiffLineResolver lineResolver,
-      Map<String, String> renameTargets) {
+  static boolean suggestedFixLanded(ReviewResponse.Finding finding, DiffLineResolver.Place place) {
     var fixLines = fixLines(finding);
     if (fixLines.isEmpty()) {
       return false;
     }
-    var path = renameTargets.getOrDefault(finding.file(), finding.file());
-    return !path.isBlank()
-        && lineResolver.addsEveryLineNear(
-            path,
-            finding.suggestionOld(),
-            finding.line(),
-            fixLines,
-            strippedLines(finding.suggestionNew()).size());
+    return place.addsNear(finding, fixLines, strippedLines(finding.suggestionNew()).size());
   }
 
   /**
@@ -6068,17 +6158,15 @@ public class FollowUpAnalyzer {
    * added line of its file, anywhere in it, since there is no flagged code left to measure the
    * distance from. Held to the same bar as {@link #suggestedFixLanded}: one line of at least {@link
    * #MIN_FIX_LINE_CHARS} non-whitespace characters, and a file the pull request still changes.
+   *
+   * @param place where the finding's file is now
    */
-  static boolean replacementLanded(
-      ReviewResponse.Finding finding,
-      DiffLineResolver lineResolver,
-      Map<String, String> renameTargets) {
+  static boolean replacementLanded(ReviewResponse.Finding finding, DiffLineResolver.Place place) {
     var fixLines = fixLines(finding);
     if (fixLines.isEmpty() || finding.file() == null) {
       return false;
     }
-    var path = renameTargets.getOrDefault(finding.file(), finding.file());
-    return !path.isBlank() && lineResolver.addsEveryLine(path, fixLines);
+    return place.adds(fixLines);
   }
 
   /**
@@ -6520,10 +6608,8 @@ public class FollowUpAnalyzer {
   }
 
   /**
-   * Whether a finding's flagged code is still in the current diff, resolving a renamed-and-edited
-   * file to its rename target as {@link #hasVanished} does. A content-identical pure rename (blank
-   * target) leaves the anchor resolvable at neither path but the finding unchanged, so it counts as
-   * present — the same way {@link #addUnreportedVanished} keeps it {@code unresolved}.
+   * Whether the flagged code of a finding the prior round at {@code round} (newest first) raised is
+   * still in the current diff, in the file its own became ({@link DiffLineResolver#placeNow}).
    *
    * <p>The {@code file() == null} guard is defensive: {@link #backstopEntry} only passes open
    * findings, and {@link #addOpenFindings} admits a finding to the open set only when {@link
@@ -6532,17 +6618,12 @@ public class FollowUpAnalyzer {
    * pinned directly by a unit test rather than left as an unreachable branch.
    */
   static boolean isStillPresent(
+      int round,
       ReviewResponse.Finding finding,
       DiffLineResolver lineResolver,
       Map<String, String> renameTargets) {
-    if (finding.file() == null) {
-      return false;
-    }
-    var currentPath = renameTargets.getOrDefault(finding.file(), finding.file());
-    if (currentPath.isBlank()) {
-      return true;
-    }
-    return lineResolver.isFindingStillPresent(finding, currentPath);
+    return finding.file() != null
+        && lineResolver.placeNow(round, finding.file(), renameTargets).mayHold(finding);
   }
 
   /**
@@ -6554,7 +6635,7 @@ public class FollowUpAnalyzer {
   private static boolean isStillOpen(
       OpenFinding open, DiffLineResolver lineResolver, Map<String, String> renameTargets) {
     return unchangedSince(open.priorRound(), open.finding(), lineResolver)
-        || isStillPresent(open.finding(), lineResolver, renameTargets);
+        || isStillPresent(open.priorRound(), open.finding(), lineResolver, renameTargets);
   }
 
   /**

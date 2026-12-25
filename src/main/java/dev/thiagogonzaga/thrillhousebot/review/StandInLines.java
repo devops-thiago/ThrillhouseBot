@@ -1191,9 +1191,9 @@ final class StandInLines {
    * Whether the line {@code finding}, carried from the prior round at {@code round} (newest first),
    * cites is still the line it was raised on (#1631). Never when it was raised on the lines the
    * pull request removes ({@link #raisedOnRemovedLines}): the line it cites holds what replaced
-   * them. Otherwise when its file is unchanged since that round ({@link
-   * DiffLineResolver#fileChangeSince}), or when its {@code suggestion_old} stands exactly once in
-   * the file, read whole as the copy check reads it ({@link StandInFile#whole}), on a run that
+   * them. Otherwise when its file is unchanged where it was since that round ({@link
+   * DiffLineResolver#isUnchangedInPlace}), or when its {@code suggestion_old} stands exactly once
+   * in the file, read whole as the copy check reads it ({@link StandInFile#whole}), on a run that
    * holds the line ({@link DiffLineResolver#quotedOnceOn}). On a file that changed, or whose change
    * is not known, the line may now hold other code: a quote that stands elsewhere says the
    * finding's code moved off it, and one that stands twice, or a file not read whole or past what
@@ -1203,7 +1203,7 @@ final class StandInLines {
     if (raisedOnRemovedLines(finding, resolver)) {
       return false;
     }
-    if (resolver.fileChangeSince(round, finding.file()) == DiffLineResolver.FileChange.UNCHANGED) {
+    if (resolver.isUnchangedInPlace(round, finding.file())) {
       return true;
     }
     var shown = file.whole();

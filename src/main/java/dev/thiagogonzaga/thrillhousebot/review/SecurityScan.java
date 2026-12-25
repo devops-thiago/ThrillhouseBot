@@ -577,7 +577,7 @@ public class SecurityScan {
     return merge(
         response,
         scanOnce(ctx.reviewableFiles()),
-        ctx.previousFindingsList(),
+        previousUnderCurrentNames(ctx),
         FollowUpAnalyzer.settledPreviousIds(ctx.priorAiResponses()),
         FollowUpAnalyzer.openEarlierRoundFindings(
             ctx,
@@ -586,9 +586,21 @@ public class SecurityScan {
             botIdentity,
             (finding, round) -> reportsCarriedStandInSecret(finding, round, ctx.lineResolver())),
         new Declines(
-            FollowUpAnalyzer.justifiedPriorFindings(ctx.priorAiResponses()),
-            FollowUpAnalyzer.justifiedByLatestRound(ctx.priorAiResponses()),
+            FollowUpAnalyzer.justifiedPriorFindings(ctx),
+            FollowUpAnalyzer.justifiedByLatestRound(ctx),
             ctx.previousRoundHeadUnchanged()));
+  }
+
+  /**
+   * The effective previous round's findings, in their order, each on the name its file has now: the
+   * one this scan reads it under.
+   */
+  private static List<ReviewResponse.Finding> previousUnderCurrentNames(
+      ReviewContextLoader.ReviewContext ctx) {
+    var round = FollowUpAnalyzer.effectivePreviousRoundIndex(ctx.priorAiResponses());
+    return ctx.previousFindingsList().stream()
+        .map(finding -> FollowUpAnalyzer.underKnownName(finding, round, ctx.lineResolver()))
+        .toList();
   }
 
   ReviewResponse merge(
@@ -867,7 +879,7 @@ public class SecurityScan {
    */
   boolean reportsCarriedStandInSecret(
       ReviewResponse.Finding finding, int round, DiffLineResolver lineResolver) {
-    if (!mayReportASecret(finding)) {
+    if (!mayReportASecret(finding) || hasMoved(finding, round, lineResolver)) {
       return false;
     }
     var lines = StandInLines.of(finding, lineResolver);
@@ -875,6 +887,18 @@ public class SecurityScan {
         && !lines.readsUnfollowedSource()
         && lines.citedAsRaised(finding, round, lineResolver)
         && lines.copiedVariablesDeclaredInView();
+  }
+
+  /**
+   * Whether what the finding was raised on stands under another name now: what is at the old one,
+   * if anything, is something else, so the finding is held.
+   */
+  private static boolean hasMoved(
+      ReviewResponse.Finding finding, int round, DiffLineResolver lineResolver) {
+    var file = finding.file();
+    return !Objects.equals(file, lineResolver.placeNow(round, file, Map.of()).path())
+        || (lineResolver.fileChangeSince(round, file) == DiffLineResolver.FileChange.UNCHANGED
+            && !lineResolver.isUnchangedInPlace(round, file));
   }
 
   /**
@@ -1451,19 +1475,20 @@ public class SecurityScan {
 
   /**
    * The open scan priors this scan provably no longer sees: raised by a rule whose half is on, in a
-   * file the scan read, and not repeated by any detection.
+   * file the scan read, and not repeated by any detection. The scan names a file as GitHub lists
+   * it, so only that path is the file: another whose path ends the same says nothing of it.
    */
   private Set<Integer> clearedPriorIds(
       Map<Integer, ReviewResponse.Finding> scanPriors,
       Set<Integer> trackedIds,
       List<String> scannedFiles) {
     var cleared = new HashSet<Integer>();
-    var scanned = PathIndex.of(scannedFiles, file -> file, file -> "");
+    var scanned = new HashSet<>(scannedFiles);
     for (var entry : scanPriors.entrySet()) {
       var prior = entry.getValue();
       if (halfEnabled(SecurityRule.fromTitle(prior.title()))
           && !trackedIds.contains(entry.getKey())
-          && !scanned.candidates(prior.file(), "").isEmpty()) {
+          && scanned.contains(prior.file())) {
         cleared.add(entry.getKey());
       }
     }

@@ -1215,7 +1215,8 @@ public class FindingPipeline {
         ctx.inlineComments(),
         ctx.conversationComments(),
         botIdentity,
-        ctx.verifiedWriters());
+        ctx.verifiedWriters(),
+        lineResolver);
   }
 
   /**

@@ -28,14 +28,16 @@ import java.util.concurrent.atomic.AtomicInteger;
  * runs past them is still in the file.
  *
  * <p>Files are read the way {@link CitedLocationResolver} reads them ({@link
- * CitedLocationResolver#readLines}), each at most once per review and at most {@link #MAX_FILES}
- * files, counted apart from the verifier's evidence reads so neither can use up the other's. The
- * stand-in screen reads through {@link #withOwnBudget}, a view with a count of its own over the
- * same files read (#1631), so it cannot use up presence's reads either, and a file either reads is
- * fetched once. {@link DiffLineResolver} only asks for a file the pull request changes, by the path
- * GitHub lists it under, never a path a model wrote. A file past a reader's cap or unreadable
- * answers empty, and presence is then what the patch shows; a file refused for the cap is not kept
- * as unread, so the other reader can still read it.
+ * CitedLocationResolver#readText}; an empty file answers no line, which is not a file that could
+ * not be read), each at most once per review and at most {@link #MAX_FILES} files, counted apart
+ * from the verifier's evidence reads so neither can use up the other's. The stand-in screen reads
+ * through {@link #withOwnBudget}, a view with a count of its own over the same files read (#1631),
+ * so it cannot use up presence's reads either, and a file either reads is fetched once. {@link
+ * DiffLineResolver} only asks for a file GitHub lists, by the path it lists it under: one the pull
+ * request changes, or the name a comparison of two of its heads gives a file that moved out of it.
+ * It never asks for a path a model wrote. A file past a reader's cap or unreadable answers empty,
+ * and presence is then what the patch shows, or unknown for a file GitHub lists without a patch; a
+ * file refused for the cap is not kept as unread, so the other reader can still read it.
  */
 final class HeadFileLines implements DiffLineResolver.HeadFiles {
 
@@ -52,7 +54,8 @@ final class HeadFileLines implements DiffLineResolver.HeadFiles {
       Map<String, Optional<List<String>>> contents) {
 
     Optional<List<String>> read(String path) {
-      return CitedLocationResolver.readLines(prClient, auth, owner, repo, path, ref);
+      return CitedLocationResolver.readText(prClient, auth, owner, repo, path, ref)
+          .map(CitedLocationResolver::splitLines);
     }
   }
 

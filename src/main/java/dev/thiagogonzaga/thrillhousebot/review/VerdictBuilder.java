@@ -1301,7 +1301,8 @@ public class VerdictBuilder {
   }
 
   /**
-   * Maps a prior path to its current rename target; blank means a content-identical pure rename.
+   * Maps a renamed file's prior path to the one it has now, whether the listing shows a change or
+   * not: a file GitHub takes for binary is listed with none however it was edited.
    */
   static Map<String, String> renameTargets(List<GitHubPullRequestClient.FileDiff> files) {
     var targets = new HashMap<String, String>();
@@ -1310,8 +1311,7 @@ public class VerdictBuilder {
           && "renamed".equalsIgnoreCase(file.status())
           && file.previousFilename() != null
           && !file.previousFilename().isBlank()) {
-        targets.putIfAbsent(
-            file.previousFilename(), ReviewDiffFormatter.isPureRename(file) ? "" : file.filename());
+        targets.putIfAbsent(file.previousFilename(), file.filename());
       }
     }
     return targets;

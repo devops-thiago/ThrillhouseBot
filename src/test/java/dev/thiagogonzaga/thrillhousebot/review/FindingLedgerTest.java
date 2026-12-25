@@ -121,6 +121,46 @@ class FindingLedgerTest {
   }
 
   @Test
+  void aQuoteNobodyCouldLookForIsStoredWithNoAnchor() {
+    var file = "src/Unread.java";
+    var unread =
+        new DiffLineResolver(
+            Map.of(),
+            List.of(file),
+            List.of(file),
+            DiffLineResolver.HeadFiles.NONE,
+            DiffLineResolver.RoundChanges.NONE);
+    var quoted = new FindingLedger.Subject(file, 3, "high", "high", "Races", "count++;");
+    var unquoted = new FindingLedger.Subject(file, 3, "high", "high", "Races", null);
+
+    assertEquals(Optional.empty(), FindingLedger.raisedAnchor(quoted, unread));
+    assertEquals(
+        Optional.of(new RaisedAnchor(Side.RIGHT, true)),
+        FindingLedger.raisedAnchor(unquoted, unread));
+  }
+
+  @Test
+  void aFindingRaisedAgainWhereNobodyCouldLookKeepsHowTheSameQuoteWasAnchored() {
+    var left = new RaisedAnchor(Side.LEFT, true);
+    var now = new RaisedAnchor(Side.RIGHT, false);
+    var before = rowQuoting("close();", left);
+
+    assertEquals(left, before.raisedAgain(rowQuoting("close();", null)).anchor());
+    assertNull(before.raisedAgain(rowQuoting("other();", null)).anchor(), "another quote");
+    assertEquals(now, before.raisedAgain(rowQuoting("close();", now)).anchor());
+  }
+
+  private static FindingLedger.Row rowQuoting(String quote, RaisedAnchor anchor) {
+    return new FindingLedger.Row(
+        "k",
+        new FindingLedger.Subject("src/A.java", 3, "high", "high", "Races", quote),
+        anchor,
+        "blob",
+        new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_1, 1L),
+        FindingLedger.Thread.NONE);
+  }
+
+  @Test
   void aFindingWithNoFileOrQuoteIsStoredWithoutAnAnchorMatchOrBlob() {
     var noFile = new Finding(null, null, 0, "Somewhere", "d", null, null);
 

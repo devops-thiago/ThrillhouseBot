@@ -412,7 +412,7 @@ The scan also tracks its own findings across rounds:
 - A detection that matches a scan finding still open from an earlier round is not raised again,
   unless this round closes that finding.
   The scan reports that finding `unresolved` while it still matches and `resolved` once it does
-  not.
+  not. A file it did not read, such as one listed without a patch, closes nothing.
 - A detection that matches a scan finding a maintainer declined (a round recorded it `justified`)
   is not raised again while the content is the same: same file, title and anchor, and for a secret
   the same line, compared through a short HMAC, keyed from `GITHUB_PRIVATE_KEY`, kept in a
@@ -452,7 +452,15 @@ again.
    finding was raised on. Only the bot writes that status. The model may answer `resolved`,
    `justified` or `unresolved` for a previous finding; any other value is read as `unresolved`
    before it is weighed or stored. A `superseded` the model wrote in a round stored by an earlier
-   release does not close the finding either: the code is checked again.
+   release does not close the finding either: the code is checked again. A changed file GitHub lists
+   without a patch (its diff is too large to display, or GitHub takes it for binary) has no diff to
+   leave, so the file at the head commit decides (`HeadFileLines`), under its new name when it was
+   renamed, in the pull request's listing or only since the round that raised the finding: the
+   finding is superseded when its code is not in that file, and stays open when it is, when the
+   finding quotes no code, or when the file cannot be read as text. A renamed file whose blob SHA is
+   the one the finding was raised on is unchanged and is not read. A `resolved` from the model on
+   such a file is held to the same check. A file the pull request removes still takes its findings
+   with it.
 3. A maintainer's decline is checked against the code (`REVIEW_DECLINE_RECHECK_ENABLED`, on by
    default). When the only write-access reply on a thread rests on a premise the reviewed code
    contradicts, the finding goes back to `unresolved` for one more round. A second reply always

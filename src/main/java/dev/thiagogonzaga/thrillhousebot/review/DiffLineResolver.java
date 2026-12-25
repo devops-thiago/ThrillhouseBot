@@ -126,7 +126,30 @@ public final class DiffLineResolver {
     default Optional<Set<Integer>> addedLinesSince(int round, String path) {
       return Optional.empty();
     }
+
+    /**
+     * Where the file at {@code path}, at the head the prior round at {@code round} reviewed, is
+     * now, and whether it changed since. What only knows the change names no path but that of a
+     * file that did not.
+     */
+    default Whereabouts whereabouts(int round, String path) {
+      var change = since(round, path);
+      return new Whereabouts(change, change == FileChange.UNCHANGED ? path : null, null, true);
+    }
   }
+
+  /**
+   * Where a file an earlier round reviewed is at the review's head.
+   *
+   * @param change whether its content changed since
+   * @param path the name it has now; {@code null} when nothing says: the heads could not be
+   *     compared, the comparison lists the file as removed, or several files hold its content
+   * @param blobSha its blob SHA now, as the comparison gives it; {@code null} when it gives none
+   * @param linesCounted whether the comparison may count a changed line. {@code false} for a file
+   *     it lists as renamed with none: that one was only moved, or GitHub takes it for binary and
+   *     lists it so whatever changed in it
+   */
+  public record Whereabouts(FileChange change, String path, String blobSha, boolean linesCounted) {}
 
   /**
    * How a finding was anchored in the round that raised it (#1318, #1319).
@@ -141,6 +164,10 @@ public final class DiffLineResolver {
 
   private final Map<String, FileSide> byFile;
   private final Set<String> changedFiles;
+
+  /** The changed files GitHub lists without a patch: only the head file tells what they hold. */
+  private final Set<String> withoutPatch;
+
   private final HeadFiles headFiles;
 
   /** The head files the stand-in screen reads, counted apart from presence's (#1631). */
@@ -185,9 +212,28 @@ public final class DiffLineResolver {
       Collection<String> changedFiles,
       HeadFiles headFiles,
       RoundChanges roundChanges) {
+    this(patchesByFile, changedFiles, Set.of(), headFiles, roundChanges);
+  }
+
+  /**
+   * A resolver that also knows which changed files GitHub lists without a patch, {@code
+   * withoutPatch}: a text diff too large to display, or a file it treats as binary. Whether a
+   * finding's code is in one of them is read from the file at the head, and a file that cannot be
+   * read there, or is not text, leaves it unknown ({@link #isPresenceUnknown}). A file the pull
+   * request removes is not one of them.
+   */
+  public DiffLineResolver(
+      Map<String, String> patchesByFile,
+      Collection<String> changedFiles,
+      Collection<String> withoutPatch,
+      HeadFiles headFiles,
+      RoundChanges roundChanges) {
     CONSTRUCTION_COUNT.incrementAndGet();
     this.changedFiles = new HashSet<>(changedFiles);
     this.changedFiles.addAll(patchesByFile.keySet());
+    this.changedFiles.addAll(withoutPatch);
+    this.withoutPatch = new HashSet<>(withoutPatch);
+    this.withoutPatch.removeAll(patchesByFile.keySet());
     this.headFiles = headFiles;
     this.screenHeadFiles = headFiles.withOwnBudget();
     this.roundChanges = roundChanges;
@@ -210,17 +256,104 @@ public final class DiffLineResolver {
   }
 
   /**
+   * Where a finding is looked for now: this diff, under the name the finding's file has. For a file
+   * the pull request does not list, the diff is one that knows no more than that file at the head.
+   */
+  public final class Place {
+
+    private final String path;
+
+    private Place(String path) {
+      this.path = path;
+    }
+
+    /** The name the file has now; {@code null} for a finding with no file. */
+    String path() {
+      return path;
+    }
+
+    /** Whether the finding's code is there, or may be ({@link #isFindingStillPresent}). */
+    boolean mayHold(ReviewResponse.Finding finding) {
+      return isFindingStillPresent(finding, path);
+    }
+
+    /** Whether the head file cannot tell if it is ({@link #isPresenceUnknown}). */
+    boolean isUnread(ReviewResponse.Finding finding) {
+      return isPresenceUnknown(finding, path);
+    }
+
+    /** Whether no patch shows what changed in the file. */
+    boolean isWithoutPatch() {
+      return DiffLineResolver.this.isWithoutPatch(path);
+    }
+
+    /** {@link #addsEveryLineNear} in the file, around where {@code finding} quotes it. */
+    boolean addsNear(ReviewResponse.Finding finding, Collection<String> lines, int margin) {
+      return addsEveryLineNear(path, finding.suggestionOld(), finding.line(), lines, margin);
+    }
+
+    /** {@link #addsEveryLine} in the file. */
+    boolean adds(Collection<String> lines) {
+      return addsEveryLine(path, lines);
+    }
+  }
+
+  /**
+   * Where the file {@code file}, as the prior round at {@code round} (newest first) had it, is now
+   * ({@link RoundChanges#whereabouts}): where its content stands, else where the comparison with
+   * that round's head says it went. Only when neither tells is it asked of {@code renameTargets},
+   * the pull request's own renames. Those are from the base branch, not from the round: the file
+   * they say had that name once may be another, which moved away before this one was added.
+   *
+   * <p>A file moved to a name the pull request does not list is read at the head alone when the
+   * comparison counts no line of it: moved back to where the base branch has it, it may hold the
+   * code still. One edited on the way out of the pull request leaves it like any other file.
+   */
+  public Place placeNow(int round, String file, Map<String, String> renameTargets) {
+    if (file == null) {
+      return new Place(null);
+    }
+    var now = roundChanges.whereabouts(round, file);
+    var path = now.path() == null ? renameTargets.getOrDefault(file, file) : now.path();
+    return now.linesCounted() || changedFiles.contains(path)
+        ? new Place(path)
+        : new DiffLineResolver(Map.of(), List.of(), Set.of(path), headFiles, roundChanges)
+        .new Place(path);
+  }
+
+  /**
+   * Whether {@code file} still holds, under that very name, what it held at the head the prior
+   * round at {@code round} (newest first) reviewed. A file that only moved is unchanged, and yet
+   * what is at its old name now is another.
+   */
+  public boolean isUnchangedInPlace(int round, String file) {
+    if (file == null) {
+      return false;
+    }
+    var now = roundChanges.whereabouts(round, file);
+    return now.change() == FileChange.UNCHANGED && file.equals(now.path());
+  }
+
+  /**
    * Whether a prior finding's flagged code is still present at {@code currentPath} (its file, or
    * the file it was renamed to), on the side its quote was on in the round that raised it (#1319).
    * A finding whose quote was not present even in that round is not read as gone now only because
    * it still is not, while its file is still one the pull request changes: its absence says nothing
-   * about a fix (#1318). A file that left the pull request takes the finding with it. With nothing
-   * stored about the finding, this is {@link #isFindingPresent(String, String)}.
+   * about a fix (#1318). Nor is one whose presence is unknown ({@link #isPresenceUnknown}). A file
+   * that left the pull request takes the finding with it. With nothing stored about the finding,
+   * this is {@link #mayHoldCode}.
    */
   public boolean isFindingStillPresent(ReviewResponse.Finding finding, String currentPath) {
     var raised = raisedAnchor(finding);
     var side = raised.map(RaisedAnchor::side).orElse(Side.RIGHT);
     if (isFindingPresent(currentPath, finding.suggestionOld(), side)) {
+      return true;
+    }
+    if (isPresenceUnknown(currentPath, finding.suggestionOld(), side)) {
+      Log.infof(
+          "GitHub lists %s without a patch and its text at the head could not be read; holding a"
+              + " finding on it open",
+          LogSafe.oneLine(currentPath));
       return true;
     }
     if (raised.isPresent() && !raised.get().matched() && isChangedFile(currentPath)) {
@@ -231,6 +364,63 @@ public final class DiffLineResolver {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Whether the head file cannot tell if the code {@code anchor} quotes is still at {@code file}:
+   * GitHub lists the file without a patch, the code is not found in it, and the file at the head
+   * could not be read or is not text, so not finding the code there says nothing. The callers that
+   * would close or leave behind a finding hold it then; one that asks whether the code was seen
+   * asks {@link #isFindingPresent} instead.
+   */
+  public boolean isPresenceUnknown(String file, String anchor, Side side) {
+    return !isFindingPresent(file, anchor, side)
+        && namedWithoutPatch(file)
+            .anyMatch(key -> headFiles.lines(key).filter(DiffLineResolver::isText).isEmpty());
+  }
+
+  /**
+   * {@link #isPresenceUnknown(String, String, Side)} for a prior finding at {@code currentPath}, on
+   * the side its quote was on in the round that raised it.
+   */
+  public boolean isPresenceUnknown(ReviewResponse.Finding finding, String currentPath) {
+    var side = raisedAnchor(finding).map(RaisedAnchor::side).orElse(Side.RIGHT);
+    return isPresenceUnknown(currentPath, finding.suggestionOld(), side);
+  }
+
+  /**
+   * Whether the head may hold the code {@code anchor} quotes at {@code file}: it is found there, or
+   * its presence is unknown.
+   */
+  public boolean mayHoldCode(String file, String anchor) {
+    return isFindingPresent(file, anchor) || isPresenceUnknown(file, anchor, Side.RIGHT);
+  }
+
+  /** Whether {@code file} names a changed file GitHub lists without a patch. */
+  public boolean isWithoutPatch(String file) {
+    return namedWithoutPatch(file).findAny().isPresent();
+  }
+
+  /**
+   * The files listed without a patch that {@code file} names, in path order: itself when it is one,
+   * none when it is a file with a patch, else every one it is a variant of.
+   */
+  private Stream<String> namedWithoutPatch(String file) {
+    if (file == null || byFile.containsKey(file)) {
+      return Stream.empty();
+    }
+    return withoutPatch.contains(file)
+        ? Stream.of(file)
+        : withoutPatch.stream().filter(key -> FilePaths.same(file, key)).sorted();
+  }
+
+  /**
+   * Whether {@code lines} are the text of a file. A file GitHub treats as binary is read as if it
+   * were text: a character no text holds, or one that stands for bytes that are not UTF-8, says the
+   * lines are not what the file shows.
+   */
+  private static boolean isText(List<String> lines) {
+    return lines.stream().noneMatch(line -> line.indexOf('\0') >= 0 || line.indexOf('\uFFFD') >= 0);
   }
 
   /**
@@ -271,7 +461,9 @@ public final class DiffLineResolver {
    * past them (#1318: a quote starting one line before its hunk) is then looked for in the whole
    * head file, read through {@link HeadFiles} for a file the pull request changes, with up to
    * {@link CitedLocationResolver#MAX_BLANK_GAP} blank lines between two quoted lines. An unreadable
-   * head file adds nothing, so presence is then what the patch shows.
+   * head file adds nothing, so presence is then what the patch shows. A file GitHub lists without a
+   * patch has only the head file: the anchor there is present, and one not found in a file that
+   * could not be read is {@linkplain #isPresenceUnknown unknown}, which this does not call present.
    *
    * <p>On the {@link Side#LEFT left side} (a finding about code the pull request removes), the
    * finding stands while its lines are still removed: a run of base-side lines of one hunk holding
@@ -292,22 +484,96 @@ public final class DiffLineResolver {
    * <p>When the finding has no anchor (a suggestion-less finding, or one whose suggestion was
    * stripped), it falls back to checking whether the file has any changes in the diff. This leans
    * toward holding (returning true) for the backstop, avoiding the drift-fragile under-blocking
-   * behavior of a raw line check.
+   * behavior of a raw line check. A file listed without a patch has changes the diff does not show,
+   * so the finding is held there too.
    */
   public boolean isFindingPresent(String file, String anchor, Side side) {
     if (file == null) {
       return false;
     }
-    var matchers = anchorMatchers(anchor);
-    List<Predicate<String>> anchorLines = List.copyOf(matchers);
-    if (anchorLines.isEmpty()) {
-      return presentInFileOrVariant(file, FileSide::hasLines, patch -> true);
+    var quote = Quote.of(anchor);
+    if (quote.lines().isEmpty()) {
+      return isWithoutPatch(file)
+          || presentInFileOrVariant(file, FileSide::hasLines, patch -> true);
     }
     boolean found =
-        side == Side.LEFT
-            ? isRemovalPresent(file, anchorLines)
-            : isRightSidePresent(file, anchorLines);
-    return found || gaveUp(file, matchers);
+        side == Side.LEFT ? isRemovalPresent(file, quote) : isRightSidePresent(file, quote);
+    return found || gaveUp(file, quote);
+  }
+
+  /**
+   * A quote as the search reads it.
+   *
+   * @param lines its lines, ended at a line feed, as the lines of a patch are
+   * @param atEveryBreak its lines, ended at a carriage return alone too; the same list when it
+   *     holds none within a line
+   */
+  private record Quote(
+      List<RedactedAnchor.LineMatcher> lines, List<RedactedAnchor.LineMatcher> atEveryBreak) {
+
+    static Quote of(String anchor) {
+      var lines = anchorMatchers(anchor);
+      return new Quote(
+          lines,
+          anchor == null || anchor.indexOf('\r') < 0
+              ? lines
+              : anchorMatchers(anchor.replace('\r', '\n')));
+    }
+
+    /**
+     * Whether {@code fileLines}, read at the head, hold the quote: with both ended at a line feed,
+     * as the diff the quote was taken from may show it, or with both ended at a carriage return
+     * alone too, as one written line by line needs in a file that ends its lines so.
+     */
+    boolean isIn(List<String> fileLines) {
+      if (holdsRun(fileLines, List.copyOf(lines))) {
+        return true;
+      }
+      var broken = atEveryLineBreak(fileLines);
+      // With no such break in either, that was this search already.
+      return (broken != fileLines || atEveryBreak != lines)
+          && holdsRun(broken, List.copyOf(atEveryBreak));
+    }
+
+    /**
+     * {@code fileLines} split again where a carriage return alone ends a line, or the same list
+     * when none does. The reader counts line feeds alone, as the numbers of a diff do; looking for
+     * a quote needs no number.
+     */
+    private static List<String> atEveryLineBreak(List<String> fileLines) {
+      if (fileLines.stream()
+          .noneMatch(
+              line -> {
+                var at = line.indexOf('\r');
+                return at >= 0 && at < line.length() - 1;
+              })) {
+        return fileLines;
+      }
+      return fileLines.stream()
+          .map(line -> line.endsWith("\r") ? line.substring(0, line.length() - 1) : line)
+          .flatMap(
+              line -> line.indexOf('\r') < 0 ? Stream.of(line) : Stream.of(line.split("\r", -1)))
+          .toList();
+    }
+
+    /**
+     * Whether {@code fileLines} hold the anchor as a run in order, stepping over at most {@link
+     * CitedLocationResolver#MAX_BLANK_GAP} blank lines between two of its lines (its own blank
+     * lines were dropped), the matching {@link CitedLocationResolver} reads a whole file with.
+     */
+    private static boolean holdsRun(List<String> fileLines, List<Predicate<String>> anchorLines) {
+      for (int start = 0; start < fileLines.size(); start++) {
+        if (runEndAt(fileLines, start, anchorLines) >= 0) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    boolean gaveUp() {
+      return Stream.concat(lines.stream(), atEveryBreak.stream())
+          .anyMatch(RedactedAnchor.LineMatcher::gaveUp);
+    }
   }
 
   /**
@@ -315,8 +581,8 @@ public final class DiffLineResolver {
    * RedactedAnchor.LineMatcher#gaveUp}). No line was found, but one of those may be the anchor's,
    * so the finding is not shown to be gone and reads as present: the holding direction.
    */
-  private static boolean gaveUp(String file, List<RedactedAnchor.LineMatcher> anchorLines) {
-    boolean gaveUp = anchorLines.stream().anyMatch(RedactedAnchor.LineMatcher::gaveUp);
+  private static boolean gaveUp(String file, Quote quote) {
+    boolean gaveUp = quote.gaveUp();
     if (gaveUp) {
       Log.infof(
           "A finding's redacted anchor on %s could not be read against every line; it is held as"
@@ -326,12 +592,13 @@ public final class DiffLineResolver {
     return gaveUp;
   }
 
-  private boolean isRightSidePresent(String file, List<Predicate<String>> anchorLines) {
+  private boolean isRightSidePresent(String file, Quote quote) {
+    List<Predicate<String>> anchorLines = List.copyOf(quote.lines());
     if (presentInFileOrVariant(
         file, FileSide::hasRightText, patch -> !patch.rightRuns(anchorLines).isEmpty())) {
       return true;
     }
-    boolean inHeadFile = headFileLines(file).anyMatch(lines -> holdsRun(lines, anchorLines));
+    boolean inHeadFile = headFileLines(file).anyMatch(quote::isIn);
     if (inHeadFile) {
       Log.infof(
           "A finding's anchor on %s is outside the patch's context but in the head file; it is"
@@ -341,56 +608,46 @@ public final class DiffLineResolver {
     return inHeadFile;
   }
 
-  private boolean isRemovalPresent(String file, List<Predicate<String>> anchorLines) {
+  private boolean isRemovalPresent(String file, Quote quote) {
+    List<Predicate<String>> anchorLines = List.copyOf(quote.lines());
     return presentInFileOrVariant(
             file, FileSide::hasLeftText, patch -> !patch.removedRuns(anchorLines).isEmpty())
-        || headFileLines(file).anyMatch(lines -> !holdsRun(lines, anchorLines));
+        || headFileLines(file).anyMatch(lines -> !quote.isIn(lines));
   }
 
   /**
    * The lines at the head commit of each changed file {@code file} names, read lazily and only for
-   * a file whose patch leaves it in place; none for a removed file, a path no patch resolves, or a
-   * file that cannot be read. An exact path names that file. A shortened path names every changed
-   * file it is a variant of, in path order, as the patch check scans every variant (#1361): a
-   * deletion-only patch is not a candidate, and when two files match, the anchor may be in either.
+   * a file whose patch leaves it in place or that is listed without one; none for a removed file, a
+   * path no patch resolves, or a file that cannot be read. An exact path names that file. A
+   * shortened path names every changed file it is a variant of, in path order, as the patch check
+   * scans every variant (#1361): a deletion-only patch is not a candidate, and when two files
+   * match, the anchor may be in either.
    */
   private Stream<List<String>> headFileLines(String file) {
-    var keys =
-        byFile.containsKey(file)
-            ? Stream.of(file)
-            : byFile.entrySet().stream()
-                .filter(
-                    entry ->
-                        entry.getValue().hasRightText() && FilePaths.same(file, entry.getKey()))
-                .map(Map.Entry::getKey)
-                .sorted();
-    return keys.filter(key -> byFile.get(key).hasLines())
+    return Stream.concat(namedWithPatch(file), namedWithoutPatch(file))
         .map(headFiles::lines)
         .flatMap(Optional::stream);
   }
 
-  /**
-   * Whether {@code fileLines} hold the anchor as a run in order, stepping over at most {@link
-   * CitedLocationResolver#MAX_BLANK_GAP} blank lines between two of its lines (its own blank lines
-   * were dropped), the matching {@link CitedLocationResolver} reads a whole file with.
-   */
-  private static boolean holdsRun(List<String> fileLines, List<Predicate<String>> anchorLines) {
-    for (int start = 0; start < fileLines.size(); start++) {
-      if (runStartsAt(fileLines, start, anchorLines)) {
-        return true;
-      }
+  /** The files with a patch that {@code file} names and whose patch leaves them in place. */
+  private Stream<String> namedWithPatch(String file) {
+    if (withoutPatch.contains(file)) {
+      return Stream.empty();
     }
-    return false;
-  }
-
-  private static boolean runStartsAt(
-      List<String> fileLines, int start, List<Predicate<String>> anchorLines) {
-    return runEndAt(fileLines, start, anchorLines) >= 0;
+    var exact = byFile.get(file);
+    if (exact != null) {
+      return exact.hasLines() ? Stream.of(file) : Stream.empty();
+    }
+    return byFile.entrySet().stream()
+        .filter(entry -> entry.getValue().hasRightText() && FilePaths.same(file, entry.getKey()))
+        .map(Map.Entry::getKey)
+        .sorted();
   }
 
   /**
    * The index of the last line of the run of {@code anchorLines} that starts at {@code start} in
-   * {@code fileLines}, matched as {@link #holdsRun} matches; {@code -1} when none starts there.
+   * {@code fileLines}, matched as {@link Quote#holdsRun} matches; {@code -1} when none starts
+   * there.
    */
   private static int runEndAt(
       List<String> fileLines, int start, List<Predicate<String>> anchorLines) {
@@ -415,9 +672,9 @@ public final class DiffLineResolver {
   /**
    * Whether {@code quote} (a finding's {@code suggestion_old}) stands exactly once in {@code
    * fileLines}, every line of a file in order, and that run holds line {@code line}, the lines
-   * matched as {@link #holdsRun} matches a head file (#1631). False for a blank quote, at a second
-   * run, and when a line was given up ({@link RedactedAnchor.LineMatcher#gaveUp}): where else the
-   * quote stands is then not known.
+   * matched as {@link Quote#holdsRun} matches a head file (#1631). False for a blank quote, at a
+   * second run, and when a line was given up ({@link RedactedAnchor.LineMatcher#gaveUp}): where
+   * else the quote stands is then not known.
    */
   static boolean quotedOnceOn(String quote, List<String> fileLines, int line) {
     return onlyRun(quote, fileLines).filter(run -> run.holds(line)).isPresent();
@@ -704,9 +961,15 @@ public final class DiffLineResolver {
    * and leans toward "present in any candidate". That lean is the safe direction for the approve
    * backstop, which prefers a finding kept open (and clearable by a reply on its thread) over
    * silently approving over a still-open finding.
+   *
+   * <p>A path that is, exactly, a file listed without a patch has no entry here, and a file that
+   * merely shares its suffix says nothing about it.
    */
   private boolean presentInFileOrVariant(
       String file, Predicate<FileSide> nonEmpty, Predicate<FileSide> predicate) {
+    if (withoutPatch.contains(file)) {
+      return false;
+    }
     FileSide exact = byFile.get(file);
     if (exact != null && nonEmpty.test(exact)) {
       return predicate.test(exact);
@@ -726,16 +989,16 @@ public final class DiffLineResolver {
   /**
    * Resolves {@code file} to the diff key of its entry: the exact key when that entry is non-empty
    * by {@code nonEmpty}, else the unique non-empty {@link FilePaths#same} variant. Returns {@code
-   * null} on absence or genuine ambiguity (two suffix-colliding keys), so a comment, a range or a
-   * line text is never bound to the wrong file; the caller treats {@code null} as "no resolvable
-   * line", the safe direction.
+   * null} on absence, for a file listed without a patch, or on genuine ambiguity (two
+   * suffix-colliding keys), so a comment, a range or a line text is never bound to the wrong file;
+   * the caller treats {@code null} as "no resolvable line", the safe direction.
    */
   private String resolveKey(String file, Predicate<FileSide> nonEmpty) {
     FileSide exact = byFile.get(file);
     if (exact != null && nonEmpty.test(exact)) {
       return file;
     }
-    return uniqueVariant(file, nonEmpty);
+    return withoutPatch.contains(file) ? null : uniqueVariant(file, nonEmpty);
   }
 
   /** The one other diff key that is a {@link FilePaths#same} variant of {@code file}, or null. */

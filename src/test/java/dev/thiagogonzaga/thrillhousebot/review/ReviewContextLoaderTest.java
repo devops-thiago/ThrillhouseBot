@@ -2534,6 +2534,50 @@ class ReviewContextLoaderTest {
     }
 
     @Test
+    void lineResolverReadsTheFilesListedWithoutAPatchAtTheReviewedHead() {
+      stubLoad(
+          List.of(
+              GitHubPullRequestClient.FileDiff.builder("binary.java").status("modified").build(),
+              GitHubPullRequestClient.FileDiff.builder("moved.java")
+                  .status("renamed")
+                  .previousFilename("was.java")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("gone.java")
+                  .status("removed")
+                  .deletions(9000)
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("gen/moved.java")
+                  .status("renamed")
+                  .previousFilename("moved-from.java")
+                  .build(),
+              GitHubPullRequestClient.FileDiff.builder("gen/skipped.java")
+                  .status("modified")
+                  .additions(9000)
+                  .build()),
+          List.of());
+      when(repoSettingsResolver.resolve("owner", "repo", "main", 99L))
+          .thenReturn(new RepoSettings(List.of("gen/**"), List.of(), ".github/thrillhousebot.yml"));
+      var encoded =
+          java.util.Base64.getEncoder()
+              .encodeToString("flagged();\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      when(prClient.getFileContent(any(), any(), eq("owner"), eq("repo"), any(), any()))
+          .thenReturn(new GitHubPullRequestClient.FileContent("f", "f", encoded, "base64", 11));
+      var session =
+          ReviewSession.create(
+              TestScopes.scope("owner/repo"), "owner/repo", 1, "Title", "headsha1");
+      session.id = 1L;
+
+      var resolver = loader.load("auth", request(), session).lineResolver();
+
+      assertTrue(resolver.isFindingPresent("binary.java", "flagged();"));
+      assertTrue(resolver.isFindingPresent("moved.java", "flagged();"));
+      assertTrue(resolver.isFindingPresent("gen/moved.java", "flagged();"));
+      assertFalse(resolver.mayHoldCode("gone.java", "flagged();"));
+      assertFalse(resolver.mayHoldCode("gen/skipped.java", "flagged();"));
+      verify(prClient, times(3)).getFileContent(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void lineResolverIsNotBuiltWhenNeverAccessed() {
       stubLoad(
           List.of(

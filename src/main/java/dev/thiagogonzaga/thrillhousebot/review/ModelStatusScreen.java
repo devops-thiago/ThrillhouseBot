@@ -51,8 +51,10 @@ import java.util.Map;
  *       of the two heads), it stands when the flagged code is no longer in the diff ({@link
  *       FollowUpAnalyzer#isStillPresent}) or its suggested fix landed beside it ({@link
  *       FollowUpAnalyzer#suggestedFixLanded}), the rule #1322 set, or when a file it names changed
- *       ({@link NamedFiles}) or the PR text dropped what it quotes, as above. A finding with no
- *       file cannot be placed, so its {@code resolved} is held.
+ *       ({@link NamedFiles}) or the PR text dropped what it quotes, as above. The same is asked of
+ *       a changed file GitHub lists without a patch, since no review call was given its change:
+ *       held, it is under {@link #NO_DIFF_HELD_NOTE}. A finding with no file cannot be placed, so
+ *       its {@code resolved} is held.
  * </ol>
  *
  * <p>The ids are the listing's ({@link PriorListing}): the effective previous round's findings,
@@ -78,6 +80,14 @@ final class ModelStatusScreen {
   static final String DESCRIPTION_HELD_NOTE =
       "reported resolved, but the PR description still holds the passage this finding quotes.";
 
+  /**
+   * The note a {@code resolved} on a finding whose file GitHub lists without a patch is held {@code
+   * unresolved} under: no review call was given what changed there.
+   */
+  static final String NO_DIFF_HELD_NOTE =
+      "reported resolved, but GitHub returned no diff for the finding's file, and nothing else shows"
+          + " that the code it flagged is gone.";
+
   private static final String STATUS_RESOLVED = "resolved";
   private static final String STATUS_UNRESOLVED = "unresolved";
 
@@ -89,7 +99,7 @@ final class ModelStatusScreen {
   /**
    * @param previous the findings the prompt listed by number, in order, raised by rounds not known
    * @param lineResolver the current diff
-   * @param renameTargets each renamed file's new path, blank for a content-identical rename
+   * @param renameTargets each renamed file's new path
    */
   ModelStatusScreen(
       List<ReviewResponse.Finding> previous,
@@ -103,7 +113,7 @@ final class ModelStatusScreen {
    *
    * @param listing the findings the prompt listed by number, each with the round that raised it
    * @param lineResolver the current diff, and the files changed since each prior round
-   * @param renameTargets each renamed file's new path, blank for a content-identical rename
+   * @param renameTargets each renamed file's new path
    */
   ModelStatusScreen(
       PriorListing listing, DiffLineResolver lineResolver, Map<String, String> renameTargets) {
@@ -113,7 +123,7 @@ final class ModelStatusScreen {
   /**
    * @param listing the findings the prompt listed by number, each with the round that raised it
    * @param lineResolver the current diff, and the files changed since each prior round
-   * @param renameTargets each renamed file's new path, blank for a content-identical rename
+   * @param renameTargets each renamed file's new path
    * @param prText the PR title and description the review call was given, unfenced; {@code null}
    *     when not known
    */
@@ -189,7 +199,7 @@ final class ModelStatusScreen {
       }
       var finding = previous.get(status.id() - 1);
       var round = listing.rounds().get(status.id() - 1);
-      screened.add(contradicted(status, finding, round) ? held(status, finding) : status);
+      screened.add(contradicted(status, finding, round) ? held(status, finding, round) : status);
     }
     return List.copyOf(screened);
   }
@@ -240,24 +250,38 @@ final class ModelStatusScreen {
       return true;
     }
     return switch (lineResolver.fileChangeSince(round, finding.file())) {
-      case CHANGED -> false;
+      case CHANGED -> placeOf(finding, round).isWithoutPatch() && isUnsupported(finding, round);
       case UNCHANGED ->
           !NamedFiles.changedSince(round, finding, lineResolver)
               && !DescriptionClaims.withdrawn(finding, prText);
-      case UNKNOWN ->
-          FollowUpAnalyzer.isStillPresent(finding, lineResolver, renameTargets)
-              && !FollowUpAnalyzer.suggestedFixLanded(finding, lineResolver, renameTargets)
-              && !NamedFiles.changedSince(round, finding, lineResolver)
-              && !DescriptionClaims.withdrawn(finding, prText);
+      case UNKNOWN -> isUnsupported(finding, round);
     };
   }
 
   /**
+   * Whether nothing but the model's word says the finding is fixed: its code may still be there,
+   * its suggested fix did not land, no file it names changed and the PR text holds what it quotes.
+   */
+  private boolean isUnsupported(ReviewResponse.Finding finding, int round) {
+    var place = placeOf(finding, round);
+    return place.mayHold(finding)
+        && !FollowUpAnalyzer.suggestedFixLanded(finding, place)
+        && !NamedFiles.changedSince(round, finding, place.path(), lineResolver)
+        && !DescriptionClaims.withdrawn(finding, prText);
+  }
+
+  /** Where the finding's file is now, under the name it has ({@link DiffLineResolver#placeNow}). */
+  private DiffLineResolver.Place placeOf(ReviewResponse.Finding finding, int round) {
+    return lineResolver.placeNow(round, finding.file(), renameTargets);
+  }
+
+  /**
    * {@code status} held {@code unresolved}: under {@link #DESCRIPTION_HELD_NOTE} while the PR text
-   * still holds a passage the finding quotes from it, otherwise under {@link #CONTRADICTED_NOTE}.
+   * still holds a passage the finding quotes from it, under {@link #NO_DIFF_HELD_NOTE} when GitHub
+   * lists its file without a patch, otherwise under {@link #CONTRADICTED_NOTE}.
    */
   private ReviewResponse.PreviousFindingStatus held(
-      ReviewResponse.PreviousFindingStatus status, ReviewResponse.Finding finding) {
+      ReviewResponse.PreviousFindingStatus status, ReviewResponse.Finding finding, int round) {
     if (DescriptionClaims.stillHeld(finding, prText)) {
       Log.infof(
           "Holding previous finding #%d '%s' (%s:%d) unresolved: the model reported it resolved,"
@@ -272,13 +296,16 @@ final class ModelStatusScreen {
     Log.infof(
         "Holding previous finding #%d '%s' (%s:%d) unresolved: the model reported it resolved,"
             + " but the content check contradicts it (its file is unchanged since the round that"
-            + " raised it, or its flagged code is still in the diff and its suggested fix did not"
-            + " land)",
+            + " raised it, or its flagged code is not known to be gone and its suggested fix did"
+            + " not land)",
         status.id(),
         LogSafe.oneLine(finding.title()),
         LogSafe.oneLine(finding.file()),
         finding.line());
     return new ReviewResponse.PreviousFindingStatus(
-        status.id(), STATUS_UNRESOLVED, CONTRADICTED_NOTE, status.key());
+        status.id(),
+        STATUS_UNRESOLVED,
+        placeOf(finding, round).isWithoutPatch() ? NO_DIFF_HELD_NOTE : CONTRADICTED_NOTE,
+        status.key());
   }
 }

@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
@@ -38,16 +39,18 @@ import org.junit.jupiter.api.Test;
 /**
  * Random review histories with lost writes (#1437): findings raised, closed and raised again at the
  * same line or another, on new heads, heads reviewed twice and heads a force-push brings back, with
- * code that leaves the diff and comes back, maintainers who answer on a thread or on the
- * conversation, findings with no file, and up to two failures on the way (a round's rows or its
- * response not written, both when it is killed once it has posted, a thread not resolved, the rows
- * not read, a row a reply did not close). Whatever the order:
+ * code that leaves the diff and comes back, files listed without a patch, files that move, trade
+ * names or leave another file at theirs, a new file at the name one moved from, force-pushes,
+ * maintainers who answer on a thread or on the conversation, findings with no file, and up to two
+ * failures on the way (a round's rows or its response not written, both when it is killed once it
+ * has posted, a thread not resolved, the rows not read, a row a reply did not close). Whatever the
+ * order:
  *
  * <ul>
  *   <li>a finding the pull request was told is open is counted until a round closes it with a
  *       status, and no round approves over it;
- *   <li>a round closes one only when the model said resolved in that round, a maintainer answered
- *       it or its file changed since it was raised;
+ *   <li>a round closes one only when a maintainer answered it or its file changed since it was
+ *       raised, by its name changing alone never;
  *   <li>one a maintainer answered on its thread is not posted again, nor one a maintainer cleared
  *       on the conversation while its file is as it was raised and closed on and the comment
  *       stands; and one a stored round closed is not counted again unless it is raised again;
@@ -59,6 +62,8 @@ import org.junit.jupiter.api.Test;
  *       the close by a round nothing stored knows of;
  *   <li>no round approves over a finding with no file whose round was not stored, until a push
  *       after a review held for it;
+ *   <li>none closes one as gone from the diff while its code is in its file; on a file listed
+ *       without a patch that holds it, or cannot be read, only a maintainer closes it;
  *   <li>a row is open exactly while its finding is counted ({@link FollowUpRounds} checks it after
  *       every round that writes its rows).
  * </ul>
@@ -77,6 +82,11 @@ class RandomRoundHistoryTest {
   private static final String FILE = "src/Orders.java";
   private static final String POOL = "src/Pool.java";
   private static final String CLIENT = "src/Client.java";
+  private static final List<String> FILES = List.of(FILE, POOL, CLIENT);
+
+  /** What the diff shows of a file no defect is on. */
+  private static final String OTHER_CODE = "@@ -0,0 +1,1 @@\n+package other;";
+
   private static final String COUNTER = "The order counter is never reset";
 
   private static final List<ReviewResponse.Finding> DEFECTS =
@@ -173,6 +183,12 @@ class RandomRoundHistoryTest {
      */
     private final Map<String, Integer> knownRaisedOn = new HashMap<>();
 
+    /**
+     * Those whose rows were not written by the round that raised them: a later one writes a row
+     * that names no head, so no comparison can tell what their file was renamed to since.
+     */
+    private final Set<String> raisedAtNoKnownHead = new HashSet<>();
+
     /** The findings the stored rounds hold open. */
     private final Set<String> storedOpen = new HashSet<>();
 
@@ -187,8 +203,50 @@ class RandomRoundHistoryTest {
     private final Map<String, Set<ReviewResponse.Finding>> goneAt = new HashMap<>();
     private int pushes;
 
-    /** What the model called resolved in the round being run. */
-    private final Set<String> modelResolved = new HashSet<>();
+    /** The files listed without a patch, and whether each can be read at that head. */
+    private Map<String, Boolean> withoutPatch = Map.of();
+
+    private final Map<String, Map<String, Boolean>> withoutPatchAt = new HashMap<>();
+
+    /** The name of each file that moved, at the head under review and at every one reviewed. */
+    private Map<String, String> names = Map.of();
+
+    private final Map<String, Map<String, String>> namesAt = new HashMap<>();
+
+    /** How often each file was written anew, at the head under review and at every one reviewed. */
+    private Map<String, Integer> written = Map.of();
+
+    private final Map<String, Map<String, Integer>> writtenAt = new HashMap<>();
+
+    /** The names another file has since the one first called so moved, at each head likewise. */
+    private Set<String> taken = Set.of();
+
+    private final Map<String, Set<String>> takenAt = new HashMap<>();
+
+    /** The line of history of the head under review and of every one reviewed. */
+    private int line;
+
+    private final Map<String, Integer> lineAt = new HashMap<>();
+
+    /** What tells where the file of a finding went since the stored round that raised it. */
+    private final Map<String, Raise> raises = new HashMap<>();
+
+    /**
+     * One raise of a finding.
+     *
+     * @param blobKept whether the round's response and row were both written, so that the row tells
+     *     what its file held
+     */
+    private record Raise(int content, int written, int line, boolean blobKept) {}
+
+    /** A raise after which nothing says which of two copies the stored rounds know. */
+    private static final Raise LOST = new Raise(-1, -1, -1, false);
+
+    /** The files that ever moved. */
+    private final Set<String> everMoved = new HashSet<>();
+
+    /** Draws how a push leaves its file listed and what moves, apart from {@link #random}. */
+    private final Random listing;
 
     /** The findings a comment still on the conversation clears. */
     private final Set<String> cleared = new HashSet<>();
@@ -250,6 +308,17 @@ class RandomRoundHistoryTest {
 
     History(long seed) {
       random = new Random(seed);
+      listing = new Random(~seed);
+      pr.headFiles = path -> headFile(pr.idOf(path));
+      for (var file : FILES) {
+        if (listing.nextBoolean()) {
+          pr.inBase.add(file);
+        } else if (listing.nextBoolean()) {
+          var other = pr.movedAwayBefore(file, file.replace("src/", "kept/"));
+          pr.patches.put(other, OTHER_CODE);
+        }
+        pr.push(file);
+      }
       // Most histories lose two writes and turn on few findings: that is where an order is lost.
       lossesLeft = Math.min(2, random.nextInt(5));
       var shuffled = new ArrayList<>(DEFECTS);
@@ -275,6 +344,9 @@ class RandomRoundHistoryTest {
 
     /** The patches of the head under review: each defect's code, unless it left the diff. */
     private void showCode() {
+      pr.tooLarge.clear();
+      pr.binary.clear();
+      (listing.nextBoolean() ? pr.tooLarge : pr.binary).addAll(withoutPatch.keySet());
       for (var file : List.of(FILE, POOL, CLIENT)) {
         var patch = new StringBuilder("@@ -0,0 +1,1 @@\n+package orders;\n");
         DEFECTS.stream()
@@ -290,6 +362,22 @@ class RandomRoundHistoryTest {
                         .append('\n'));
         pr.patches.put(file, patch.toString().stripTrailing());
       }
+    }
+
+    /** The code of {@code file} at the head under review, for one listed without a patch. */
+    private Optional<List<String>> headFile(String file) {
+      return Boolean.TRUE.equals(withoutPatch.get(file))
+          ? Optional.of(
+              DEFECTS.stream()
+                  .filter(defect -> file.equals(defect.file()) && !isGone(defect))
+                  .map(ReviewResponse.Finding::suggestionOld)
+                  .toList())
+          : Optional.empty();
+    }
+
+    /** Whether the code of {@code finding} left its file. */
+    private boolean isGone(ReviewResponse.Finding finding) {
+      return gone.stream().anyMatch(left -> key(left).equals(key(finding)));
     }
 
     void run() {
@@ -314,22 +402,17 @@ class RandomRoundHistoryTest {
       var raised =
           defects.stream()
               .filter(defect -> !gone.contains(defect) && chance(0.4))
+              // Raised on a file that moved, it would be another finding: its file is in its key.
+              .filter(defect -> defect.file() == null || !names.containsKey(defect.file()))
               .map(defect -> defect.toBuilder().build())
               .toList();
       maintainerAnswers();
       var fixes = random.nextDouble();
-      modelResolved.clear();
       pr.answer =
           statuses ->
               statuses.stream()
                   .filter(status -> !chance(0.1))
-                  .map(
-                      status ->
-                          withStatus(
-                              status,
-                              chance(fixes) && modelResolved.add(status.key())
-                                  ? "resolved"
-                                  : "unresolved"))
+                  .map(status -> withStatus(status, chance(fixes) ? "resolved" : "unresolved"))
                   .toList();
       if (chance(0.1)) {
         // The rows of a database the round was not kept in yet.
@@ -353,6 +436,11 @@ class RandomRoundHistoryTest {
 
       heads.add(pr.lastHead);
       contentAt.put(pr.lastHead, content);
+      withoutPatchAt.put(pr.lastHead, withoutPatch);
+      namesAt.put(pr.lastHead, names);
+      writtenAt.put(pr.lastHead, written);
+      takenAt.put(pr.lastHead, taken);
+      lineAt.put(pr.lastHead, line);
       goneAt.put(pr.lastHead, gone);
       script
           .append("raises ")
@@ -395,6 +483,7 @@ class RandomRoundHistoryTest {
                 .toList();
         assertTrue(
             repeats.stream().map(FollowUpRounds::key).anyMatch(counted::contains)
+                || repeats.stream().anyMatch(this::movesUncounted)
                 || repeats.stream().map(FollowUpRounds::key).anyMatch(replacedNow::contains)
                 || replacedBy.getOrDefault(key(finding), Set.of()).stream()
                     .anyMatch(this::isAnswered)
@@ -406,6 +495,15 @@ class RandomRoundHistoryTest {
                         .toList()),
             "drops " + finding.title() + ":" + finding.line() + " and counts nothing for it");
       }
+    }
+
+    /**
+     * Whether the file is listed with no line counted and had another name once. The comparison of
+     * two heads that name it differently counts none either, so this test, which knows its content
+     * by version, does not judge what a clear covers there.
+     */
+    private boolean movesUncounted(ReviewResponse.Finding finding) {
+      return pr.binary.contains(finding.file()) && everMoved.contains(finding.file());
     }
 
     /** Whether a maintainer answered {@code parts}, the findings one repeats: each stored one. */
@@ -464,6 +562,63 @@ class RandomRoundHistoryTest {
       } else if (move < 0.902) {
         push(aFile());
       }
+      if (heads.isEmpty()) {
+        return;
+      }
+      if (listing.nextDouble() < 0.2) {
+        moveAFile();
+      }
+      if (listing.nextDouble() < 0.05) {
+        tradeNames();
+      }
+      if (listing.nextDouble() < 0.08) {
+        pr.forcePush();
+        line = ++pushes;
+        script.append("force-push; ");
+      }
+    }
+
+    /**
+     * Moves a file and changes nothing in it: to a new name, or back to the one it had first. One
+     * in four moves leaves another file at the old name.
+     */
+    private void moveAFile() {
+      var file = FILES.get(listing.nextInt(3));
+      var old = names.getOrDefault(file, file);
+      var back = names.containsKey(file) && !taken.contains(file) && listing.nextBoolean();
+      // Not a path the old one is the end of: those two would read as one file.
+      var name = back ? file : file.replace("src/", "moved" + ++pushes + "/");
+      pr.move(old, name);
+      rename(file, name);
+      if (old.equals(file) && listing.nextInt(4) == 0) {
+        pr.patches.put(pr.create(old), OTHER_CODE);
+        taken = new HashSet<>(taken);
+        taken.add(old);
+        script.append("leaves another at ").append(old).append("; ");
+      }
+    }
+
+    /** Two files that have their first names trade them. */
+    private void tradeNames() {
+      if (names.containsKey(FILE) || names.containsKey(POOL)) {
+        return;
+      }
+      pr.swap(FILE, POOL);
+      rename(FILE, POOL);
+      rename(POOL, FILE);
+      taken = new HashSet<>(taken);
+      taken.addAll(List.of(FILE, POOL));
+    }
+
+    private void rename(String file, String name) {
+      everMoved.add(file);
+      names = new HashMap<>(names);
+      if (file.equals(name)) {
+        names.remove(file);
+      } else {
+        names.put(file, name);
+      }
+      script.append("moves ").append(file).append(" to ").append(name).append("; ");
     }
 
     /** The file a push changes: any of the three when one finding reports two defects. */
@@ -479,12 +634,24 @@ class RandomRoundHistoryTest {
       script.append("on ").append(head).append("; ");
       content = contentAt.get(head);
       gone = goneAt.get(head);
+      withoutPatch = withoutPatchAt.get(head);
+      names = namesAt.get(head);
+      written = writtenAt.get(head);
+      taken = takenAt.get(head);
+      line = lineAt.get(head);
       showCode();
     }
 
     /** A push to {@code file}, which may take the code of some of its defects out of the diff. */
     private void push(String file) {
-      pr.push(file);
+      if (listing.nextInt(8) == 0) {
+        pr.rewrite(names.getOrDefault(file, file));
+        written = new HashMap<>(written);
+        written.merge(file, 1, Integer::sum);
+        script.append("writes anew by ");
+      } else {
+        pr.push(names.getOrDefault(file, file));
+      }
       content = new HashMap<>(content);
       content.put(file, ++pushes);
       var left = new HashSet<>(gone);
@@ -497,6 +664,12 @@ class RandomRoundHistoryTest {
         }
       }
       gone = left;
+      withoutPatch = new HashMap<>(withoutPatch);
+      withoutPatch.remove(file);
+      if (listing.nextDouble() < 0.2) {
+        withoutPatch.put(file, listing.nextBoolean());
+        script.append("no patch, readable ").append(withoutPatch).append("; ");
+      }
       showCode();
       script.append("push ").append(file).append(", without ");
       script.append(gone.stream().map(History::name).toList()).append("; ");
@@ -609,7 +782,8 @@ class RandomRoundHistoryTest {
         if (FollowUpAnalyzer.REPLACED_NOTE.equals(status.note())) {
           replaced.add(key(finding));
         } else if (!"unresolved".equals(status.status())) {
-          assertTrue(mayClose(finding), "closes " + key(finding) + " as " + status);
+          assertTrue(
+              mayClose(finding, status.status()), "closes " + key(finding) + " as " + status);
           closed.add(key(finding));
           if (FindingLedger.JUSTIFIED.equals(status.status())) {
             declined.add(key(finding));
@@ -678,6 +852,14 @@ class RandomRoundHistoryTest {
       return Finding.fromAiResponse(finding).postsInline();
     }
 
+    private String fileOf(String key) {
+      return defects.stream()
+          .filter(defect -> key.equals(key(defect)))
+          .map(ReviewResponse.Finding::file)
+          .findFirst()
+          .orElseThrow();
+    }
+
     /** The content, at the head under review, of the file the finding under {@code key} is on. */
     private Integer contentOf(String key) {
       return defects.stream()
@@ -687,14 +869,45 @@ class RandomRoundHistoryTest {
           .orElseThrow();
     }
 
+    /**
+     * Whether something tells where the moved file of {@code finding} is now: its blob, when it
+     * holds what it did and the row that says so was written and read, or the comparison, when the
+     * head is on the line of the one it was raised at, git takes the file for the same and no other
+     * has its old name.
+     */
+    private boolean isTraced(ReviewResponse.Finding finding) {
+      var file = finding.file();
+      var raise = raises.get(key(finding));
+      if (raise == null || raisedAtNoKnownHead.contains(key(finding))) {
+        return false;
+      }
+      return (raise.blobKept()
+              && !pr.losesReads
+              && raise.content() == content.getOrDefault(file, 0))
+          || (raise.line() == line
+              && raise.written() == written.getOrDefault(file, 0)
+              && !taken.contains(file));
+    }
+
     /** Whether something shows that {@code finding} may be closed in this round. */
-    private boolean mayClose(ReviewResponse.Finding finding) {
+    private boolean mayClose(ReviewResponse.Finding finding, String status) {
       var key = key(finding);
-      return modelResolved.contains(key)
-          || cleared.contains(key)
-          || refused.contains(key)
-          || answered.contains(key)
-          || !raisedOn.getOrDefault(key, 0).equals(content.getOrDefault(finding.file(), 0));
+      if (cleared.contains(key) || refused.contains(key) || answered.contains(key)) {
+        return true;
+      }
+      if (names.containsKey(finding.file()) && !isTraced(finding)) {
+        return true;
+      }
+      var readable = withoutPatch.get(finding.file());
+      if (Boolean.FALSE.equals(readable)
+          || (!isGone(finding)
+              && (readable != null || ClosedFindingNames.SUPERSEDED.equals(status)))) {
+        return false;
+      }
+      // While no write was lost the model's word closes nothing on a file that is as it was. After
+      // one the stored rounds may know an older copy of the finding, which its file changed since.
+      return !raisedOn.getOrDefault(key, 0).equals(content.getOrDefault(finding.file(), 0))
+          || (losses > 0 && !ClosedFindingNames.SUPERSEDED.equals(status));
     }
 
     /**
@@ -714,8 +927,12 @@ class RandomRoundHistoryTest {
         var again = "posts " + finding.title() + ":" + finding.line() + " again after its ";
         assertFalse(
             !lost.contains(Loss.READ) && knownAnswered.contains(key), again + "answered thread");
-        assertNotEquals(
-            content.getOrDefault(finding.file(), 0), clearedOn.get(key), again + "clear");
+        var raise = raises.getOrDefault(key, LOST);
+        if (raise.blobKept() && (losses == 0 || (line == 0 && everMoved.isEmpty()))) {
+          // Else nothing tells that the file is as it was cleared.
+          assertNotEquals(
+              content.getOrDefault(finding.file(), 0), clearedOn.get(key), again + "clear");
+        }
       }
     }
 
@@ -751,6 +968,20 @@ class RandomRoundHistoryTest {
             .forEach(key -> clearedOn.put(key, contentOf(key)));
         storedOpen.removeAll(
             closed.stream().filter(key -> !weighedAnew.contains(key)).collect(Collectors.toSet()));
+      }
+      for (var key : raised) {
+        var file = fileOf(key);
+        var raise =
+            new Raise(
+                contentOf(key),
+                written.getOrDefault(file, 0),
+                line,
+                !lost.contains(Loss.ROWS) && !lost.contains(Loss.RESPONSE));
+        raises.merge(key, raise, (known, now) -> known.equals(now) || now.blobKept() ? now : LOST);
+      }
+      raisedAtNoKnownHead.removeAll(raised);
+      if (lost.contains(Loss.ROWS)) {
+        raisedAtNoKnownHead.addAll(raised);
       }
       for (var key : raised) {
         if (!lost.contains(Loss.RESPONSE)) {

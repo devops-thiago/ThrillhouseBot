@@ -37,8 +37,18 @@ final class NamedFiles {
    */
   static boolean changedSince(
       int round, ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
+    return changedSince(round, finding, finding.file(), lineResolver);
+  }
+
+  /**
+   * {@link #changedSince(int, ReviewResponse.Finding, DiffLineResolver)} for a finding whose own
+   * file is called {@code own} now: under that name it is no other file.
+   */
+  static boolean changedSince(
+      int round, ReviewResponse.Finding finding, String own, DiffLineResolver lineResolver) {
     for (var path : named(text(finding), lineResolver.changedFiles())) {
       if (!path.equals(finding.file())
+          && !path.equals(own)
           && lineResolver.fileChangeSince(round, path) == DiffLineResolver.FileChange.CHANGED) {
         return true;
       }

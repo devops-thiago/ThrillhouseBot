@@ -58,6 +58,22 @@ class HeadFileLinesTest {
   }
 
   @Test
+  void anEmptyFileWasReadAndHoldsNoLine() {
+    when(prClient.getFileContent(any(), any(), any(), any(), any(), any()))
+        .thenReturn(new GitHubPullRequestClient.FileContent("A.java", "A.java", "", "base64", 0));
+
+    assertEquals(Optional.of(List.of()), headFiles.lines("src/A.java"));
+  }
+
+  @Test
+  void aFileListedWithASizeAndNoContentWasNotRead() {
+    when(prClient.getFileContent(any(), any(), any(), any(), any(), any()))
+        .thenReturn(new GitHubPullRequestClient.FileContent("A.java", "A.java", "", "none", 10));
+
+    assertEquals(Optional.empty(), headFiles.lines("src/A.java"));
+  }
+
+  @Test
   void anUnreadableFileAnswersEmpty() {
     when(prClient.getFileContent(any(), any(), any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("boom"));
