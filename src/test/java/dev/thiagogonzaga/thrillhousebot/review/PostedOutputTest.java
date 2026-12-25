@@ -389,6 +389,9 @@ class PostedOutputTest {
     raisedHeads = Map.of(KEY, "elsewhere");
 
     assertEquals(List.of("after"), counting(RACE));
+
+    review("elsewhere", "2026-01-01T15:00:00Z");
+    assertEquals(List.of("after"), counting(RACE), "that one is another review's");
   }
 
   /**
