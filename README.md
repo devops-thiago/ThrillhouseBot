@@ -1357,10 +1357,11 @@ flagged code, with at least one real line of code among them; otherwise it
 stays open until a reply or a directive closes it.
 
 A finding whose code left the diff, whose suggested fix landed, or that a
-maintainer cleared is closed once. Its review thread is resolved, the review body
-names it under the round's closed findings, and the round records the close so
-later rounds neither name it nor count it again. A clear wins over the code
-leaving the diff, so the thread still gets the reply that records the clear.
+maintainer cleared is closed once, whichever review raised it. Its review thread
+is resolved, the review body names it under the round's closed findings, and the
+round records the close so later rounds neither name it nor count it again. A
+clear wins over the code leaving the diff, so the thread still gets the reply
+that records the clear.
 None of these re-post the summary.
 
 Set it to `false` to make a maintainer's reply final.

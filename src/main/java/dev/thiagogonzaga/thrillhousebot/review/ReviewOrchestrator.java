@@ -656,7 +656,8 @@ public class ReviewOrchestrator {
                           previousFindings,
                           inlineCommentsRead,
                           result.previousStatuses(),
-                          findingRound.update().threads()))));
+                          findingRound.update().threads(),
+                          AddressedThreads.withoutDiff(ctx.files())))));
       runPostResultStep(
           doneReq,
           "hide outdated bot output",
