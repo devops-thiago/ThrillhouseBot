@@ -884,6 +884,29 @@ class PrReviewPromptsContentTest {
   }
 
   @Test
+  void summaryPromptKeepsTheVerdictOnAClaimOutOfThePurpose() {
+    var sys = PromptVocabulary.oneLine(PrReviewPrompts.SUMMARY_SYSTEM);
+    assertContains(
+        sys,
+        "pr_purpose never states that a claim is unconfirmed or not shown: that is a description"
+            + " gap's wording",
+        "the verdict on a claim belongs in description_gaps (#1703)");
+    assertContains(
+        sys,
+        "never says how the summary was checked",
+        "the purpose is about the change, not about its checking (#1703)");
+    assertContains(
+        sys,
+        "never names its inputs (\"the list of changed files\", \"declared names\", \"the author's"
+            + " stated intent\")",
+        "the instructions' names for the inputs stay out of the posted text (#1703)");
+    assertContains(
+        sys,
+        "(\"the description says send now retries\")",
+        "a claim about a changed function is still reported in the purpose (#1063)");
+  }
+
+  @Test
   void summaryPromptDoesNotGapAClaimAboutAChangedExistingFunction() {
     // Lines added inside an existing function declare nothing, so the declared names alone would
     // turn behaviour implemented there into a false description gap (#1063 review).
