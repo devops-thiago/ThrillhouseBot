@@ -1430,7 +1430,7 @@ The bot replies at once, and answers each directive in the comment:
 |---|---|
 | An open finding, by `path:line` and title | Says what the next review will do with it |
 | The `path:line` of an open finding, with another title | Shows the directive to paste, with the title on record and, for `declined`, a line for the reason. When the comment already matched the finding at that line, it says that the title is not on record there |
-| A range of lines, such as `Widget.java:42-45` | Says that a range is not matched, and shows the directive with the one line, or the finding's status when it is no longer open |
+| A range of lines, such as `Widget.java:42-45` | Says that a range is not matched. When the first line has a finding, shows the directive with that line alone; otherwise the directives for the open findings in the file. A finding in the range that is no longer open is listed with its status |
 | A finding that is no longer open | Says so, with its status: fixed or cleared, declined, its code left the diff, or raised again as another finding |
 | A file on record, but no finding at that line | Says so, and shows the directives for the open findings in that file |
 | Nothing on record, or no `path:line` | Says so. For `declined`, it adds that the lines below the directive are its reason |
@@ -1438,18 +1438,26 @@ The bot replies at once, and answers each directive in the comment:
 When a directive names nothing that is open, the reply also shows the directives
 for the other open findings, or points to the summary comment when there are more
 than five. The directives it shows are in code blocks, so a *Quote reply* of it
-clears nothing. The line for the reason, pasted as shown, counts as no reason. When the bot could not read its stored findings, the reply says that
-instead of what matched.
+clears nothing. The line for the reason, pasted as shown, counts as no reason.
+When the bot could not read its stored findings, the reply says that instead of
+what matched.
 
 Each directive starts with the mention. A comment that is only a mention and a
 list of `resolved` or `declined` items, each with a `path:line`, holds no
 directive, so the reply shows the form and the directives for the findings the
 items name. With any other text beside the list, or an item that ends in a
 question mark, the comment is a question and gets a generated answer, for which
-the bot is given the open findings the comment names by `path:line`. A line below
-a `declined` directive that opens with the `path:line` of an open finding is part
-of the reason, and the reply says so and shows the directive. Other text around a
-directive is not commented on.
+the bot is given the open findings the comment names by `path:line`.
+
+When the line of a `resolved` directive has no `path:line`, the first line of its
+text that gives one is answered as if it were that line. Of the other lines around
+a directive, the reply answers only these:
+
+- One that opens with the `path:line` of an open finding the comment did not
+  match: the reply shows the directive for that finding. Below a `declined`
+  directive, it says that the line was read as part of the reason.
+- In a `resolved` comment, one that names a finding no longer open by `path:line`
+  and title: the reply lists it with its status.
 
 A title also matches as the summary comment's source holds it (`&#96;` for a backtick,
 `&lt;` for `<`, `\|` for `|`), so text copied through the API names its finding.
