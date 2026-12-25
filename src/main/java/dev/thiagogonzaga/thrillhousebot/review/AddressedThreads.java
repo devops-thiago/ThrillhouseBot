@@ -303,7 +303,9 @@ final class AddressedThreads {
           // An earlier round's status names no finding by id: it has only the thread the backstop
           // located by the finding's marker and own content, when it carries one (#958).
           var earlier = status.earlierRound();
-          targets.add(target(status, earlier.finding(), earlier.threadRootId()));
+          if (!isSupersededWithoutDiff(status, earlier.finding(), closes.withoutDiff())) {
+            targets.add(target(status, earlier.finding(), earlier.threadRootId()));
+          }
         } else if (status.id() >= 1 && status.id() <= previous.size()) {
           var finding = previous.get(status.id() - 1);
           if (!isSupersededWithoutDiff(status, finding, closes.withoutDiff())) {

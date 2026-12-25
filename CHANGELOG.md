@@ -127,8 +127,8 @@ Check these before you upgrade an existing installation:
   removed the code of a finding from the most recent review with findings, the next review closed it
   as superseded but left its thread open and logged nothing. Only findings of older reviews had
   their thread resolved. Both do now, and a thread that could not be resolved is tried again by the
-  next review. On a file GitHub lists without a diff such a thread stays open, as before, since the
-  diff does not show whether the code is gone. The thread of an older review's finding declined on the pull request conversation is
+  next review. On a file GitHub lists without a diff such a thread stays open, whichever review
+  raised the finding, since the diff does not show whether the code is gone. The thread of an older review's finding declined on the pull request conversation is
   resolved too. The log now names a closed finding that has no thread, by its file, line and status.
   Threads of superseded findings left open before the upgrade stay open: resolve them by hand, or
   with `/resolve`, which resolves every open finding thread of the bot.

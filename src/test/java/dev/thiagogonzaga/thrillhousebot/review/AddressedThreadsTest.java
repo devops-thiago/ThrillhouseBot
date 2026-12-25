@@ -138,19 +138,23 @@ class AddressedThreadsTest {
   private static final List<ReviewResult.PreviousFindingStatus> FIRST_SUPERSEDED =
       List.of(new ReviewResult.PreviousFindingStatus(1, "superseded", "left the diff"));
 
+  /** The first one the effective previous round's own finding, the second an older round's. */
+  private static final List<ReviewResult.PreviousFindingStatus> BOTH_SUPERSEDED =
+      List.of(
+          FIRST_SUPERSEDED.getFirst(),
+          new ReviewResult.PreviousFindingStatus(
+              FollowUpAnalyzer.EARLIER_ROUND_ID,
+              "superseded",
+              "left the diff",
+              new ReviewResult.EarlierRound(SECOND, 200L)));
+
   /** The effective previous round's own finding, as an older round's always was (#1761). */
   @Test
   void aFindingWhoseCodeLeftTheDiffHasItsThreadResolvedWhicheverRoundRaisedIt() {
     openThreads();
     when(service.resolve(any(), any())).thenReturn(true);
-    var older =
-        new ReviewResult.PreviousFindingStatus(
-            FollowUpAnalyzer.EARLIER_ROUND_ID,
-            "superseded",
-            "left the diff",
-            new ReviewResult.EarlierRound(SECOND, 200L));
 
-    resolve(POSTED, List.of(FIRST_SUPERSEDED.getFirst(), older));
+    resolve(POSTED, BOTH_SUPERSEDED);
 
     verify(service).resolve(AUTH, "T1");
     verify(service).resolve(AUTH, "T2");
@@ -162,12 +166,12 @@ class AddressedThreadsTest {
 
   /** That its code is not in the diff says nothing where there is none, so the thread stays. */
   @Test
-  void aSupersededFindingsThreadStaysOpenOnAFileWithoutADiff() {
+  void aSupersededFindingsThreadStaysOpenOnAFileWithoutADiffWhicheverRoundRaisedIt() {
     openThreads();
     when(service.resolve(any(), any())).thenReturn(true);
     withoutDiff = AddressedThreads.withoutDiff(List.of(file("src/A.java", "modified").build()));
 
-    assertEquals(AddressedThreads.Outcome.NONE, resolve(POSTED, FIRST_SUPERSEDED));
+    assertEquals(AddressedThreads.Outcome.NONE, resolve(POSTED, BOTH_SUPERSEDED));
     verify(service, never()).resolve(any(), any());
 
     resolve(POSTED, BOTH_RESOLVED);
