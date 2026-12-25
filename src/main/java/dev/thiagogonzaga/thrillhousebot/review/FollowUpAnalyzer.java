@@ -5929,7 +5929,12 @@ public class FollowUpAnalyzer {
             in.botIdentity());
     return STATUS_UNRESOLVED.equals(status.status())
         ? hold(target, status.note())
-        : settled(target, STATUS_JUSTIFIED, status.note(), null);
+        : settled(
+            target,
+            STATUS_JUSTIFIED,
+            status.note(),
+            markerRootComment(
+                target.finding(), target.id(), in.inlineComments(), in.botIdentity()));
   }
 
   /**

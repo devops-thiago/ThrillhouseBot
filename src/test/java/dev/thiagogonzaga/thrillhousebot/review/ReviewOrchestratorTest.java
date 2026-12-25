@@ -10176,7 +10176,11 @@ class ReviewOrchestratorTest {
 
     private AddressedThreads.Closes closes(List<ReviewResult.PreviousFindingStatus> statuses) {
       return new AddressedThreads.Closes(
-          PREVIOUS, new InlineComments(List.of(rootComment()), true), statuses, List.of());
+          PREVIOUS,
+          new InlineComments(List.of(rootComment()), true),
+          statuses,
+          List.of(),
+          Set.of());
     }
 
     private ReviewOrchestrator.ReviewRequest request() {
@@ -10318,7 +10322,8 @@ class ReviewOrchestratorTest {
       reviewPublisher.resolveAddressedThreads(
           AUTH,
           request(),
-          new AddressedThreads.Closes(PREVIOUS, InlineComments.NONE, resolved, List.of()));
+          new AddressedThreads.Closes(
+              PREVIOUS, InlineComments.NONE, resolved, List.of(), Set.of()));
 
       verifyNoInteractions(reviewThreadService);
     }

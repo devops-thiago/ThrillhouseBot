@@ -89,14 +89,19 @@ final class FollowUpRounds {
   /** The closed findings whose thread GitHub leaves open this round, by key. */
   Set<String> unresolvedThreads = Set.of();
 
+  /** The review threads of the pull request, which each round resolves as the publisher does. */
+  final InMemoryReviewThreads threads = new InMemoryReviewThreads(comments);
+
+  private final AddressedThreads addressed = new AddressedThreads(threads, analyzer, BOT);
+
   /** The threads the newest round was handed from earlier closes. */
   List<AddressedThreads.Left> lastThreads = List.of();
 
   /** The root comments of the threads the newest round was handed for {@code finding}. */
   Set<Long> handedOn(ReviewResponse.Finding finding) {
     return lastThreads.stream()
-        .filter(threads -> key(finding).equals(threads.key()))
-        .flatMap(threads -> threads.rootIds().stream())
+        .filter(closeLeft -> key(finding).equals(closeLeft.key()))
+        .flatMap(closeLeft -> closeLeft.rootIds().stream())
         .collect(Collectors.toSet());
   }
 
@@ -512,7 +517,19 @@ final class FollowUpRounds {
     var prepared = states.prepare(request(reviewed), ctx, result);
     lastThreads = prepared.update().threads();
     lastMoved = prepared.moved(result);
-    var pending = prepared.afterThreads(unresolvedThreads);
+    threads.unconfirmed = unresolvedThreads;
+    var tried =
+        addressed.resolve(
+            "auth",
+            request(reviewed),
+            new AddressedThreads.Closes(
+                ctx.previousFindingsList(),
+                ctx.inlineCommentsRead(),
+                result.previousStatuses(),
+                lastThreads,
+                Set.of()),
+            root -> {});
+    var pending = prepared.afterThreads(tried.unresolvedKeys());
     if (states.losesWrites) {
       assertThrows(IllegalStateException.class, () -> states.save(pending));
       return;
@@ -692,6 +709,11 @@ final class FollowUpRounds {
         .filter(c -> c.inReplyToId() == null && c.body().contains("key=" + key(finding)))
         .map(GitHubReviewClient.PullRequestComment::id)
         .toList();
+  }
+
+  /** The root comments of the threads of {@code finding} that are still open. */
+  Set<Long> openThreadsOf(ReviewResponse.Finding finding) {
+    return threads.openAmong(threadsOf(finding));
   }
 
   /** A maintainer's comment on the pull request conversation. */
