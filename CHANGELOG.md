@@ -115,8 +115,8 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
-- **A partial follow-up review says that approval is held** (#1813): when a follow-up found nothing,
-  nothing was open and CI was green, but part of the diff was not reviewed, the review body was only
+- **A partial review that finds nothing says that approval is held** (#1813): when a review found
+  nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens
   with the sentence the check run carries, which says that approval is held because the review is
   partial, and the banner under it names the files and the reason. The verdict line of the summary

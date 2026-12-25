@@ -679,15 +679,13 @@ public record ReviewResult(
   }
 
   /**
-   * True when a diff not reviewed in full was the only thing between a follow-up round and APPROVE
+   * True when a diff not reviewed in full was the only thing between this verdict and APPROVE
    * (#1813): no finding, nothing open, no check to name and every earlier round readable. The round
-   * then states the hold with {@link #partialReviewHold()}. A first review posts its summary beside
-   * the verdict, which says so, and is not counted.
+   * then states the hold with {@link #partialReviewHold()}.
    */
   public boolean heldOnCoverageOnly() {
     return reviewState() == ReviewState.COMMENT
         && truncated()
-        && !isFirstReview
         && !ciHoldsApproval()
         && !hasIssues()
         && unresolvedPreviousCount() == 0

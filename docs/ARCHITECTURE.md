@@ -724,8 +724,9 @@ head and is logged.
 
 A follow-up round with no new findings but earlier findings still open says how many remain
 unresolved instead of calling the PR clean, and lists them: one row per finding counted, by
-`path:line` and title, linked to its thread or marked as having none (`OpenFindingNames`). One held
-only because part of the diff was not reviewed says that in the check run's sentence. With the
+`path:line` and title, linked to its thread or marked as having none (`OpenFindingNames`). A
+round, first or later, held only because part of the diff was not reviewed says that in the check
+run's sentence. With the
 delta section on, a review that raises findings lists the open ones too. Findings are posted as individual inline comments, with
 a committable suggestion where the range resolves. A comment GitHub refuses is retried without the
 suggestion, then as a file-level comment. Low-confidence medium and low findings go to the

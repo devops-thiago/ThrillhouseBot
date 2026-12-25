@@ -56,6 +56,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -2253,17 +2254,18 @@ class ReviewOrchestratorTest {
       }
     }
 
+    private static final List<GitHubPullRequestClient.FileDiff> A_FILE_WITHOUT_A_DIFF =
+        List.of(
+            GitHubPullRequestClient.FileDiff.builder("src/FindingPipelineTest.java")
+                .status("modified")
+                .additions(900)
+                .changes(900)
+                .build());
+
     /** #1813, the third review of #1812: a file with no diff content, CI green, nothing found. */
     @Test
     void aSecondRoundHeldForAFileWithoutADiffSaysSoInItsReviewBody() throws Exception {
       var earlier = mapper.writeValueAsString(ReviewResponse.builder().build());
-      var files =
-          List.of(
-              GitHubPullRequestClient.FileDiff.builder("src/FindingPipelineTest.java")
-                  .status("modified")
-                  .additions(900)
-                  .changes(900)
-                  .build());
       when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
           .thenReturn(
               List.of(
@@ -2272,8 +2274,34 @@ class ReviewOrchestratorTest {
                       PrSummaryGenerator.SUMMARY_MARKER + "\nround one",
                       new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
 
-      roundOnTheLinkedPullRequest("a3851900", List.of(earlier), List.of(), files);
+      roundOnTheLinkedPullRequest("a3851900", List.of(earlier), List.of(), A_FILE_WITHOUT_A_DIFF);
 
+      assertTheReviewBodySaysWhatTheCheckRunSays();
+    }
+
+    /** #1813: a first review with nothing found posts its summary and this body beside it. */
+    @ParameterizedTest
+    @EnumSource(BlockingStrictness.class)
+    void aFirstReviewHeldForAFileWithoutADiffSaysSoOnEverySurface(BlockingStrictness mode)
+        throws Exception {
+      when(reviewConfig.blockingStrictness()).thenReturn(mode.name().toLowerCase(Locale.ROOT));
+      verdictBuilder =
+          new VerdictBuilder(new PrSummaryGenerator(false), followUpAnalyzer, BOT_ID, mode);
+      orchestrator = newOrchestrator();
+
+      roundOnTheLinkedPullRequest("a3851900", List.of(), List.of(), A_FILE_WITHOUT_A_DIFF);
+
+      assertTheReviewBodySaysWhatTheCheckRunSays();
+      var summary = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient)
+          .createComment(
+              anyString(), anyString(), anyString(), anyString(), anyInt(), summary.capture());
+      var posted = summary.getValue().body();
+      assertTrue(posted.contains("`First review`"), posted);
+      assertTrue(posted.contains("> **Comment** · partial review\n"), posted);
+    }
+
+    private void assertTheReviewBodySaysWhatTheCheckRunSays() {
       var checkRun = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
       verify(checkRunClient, atLeastOnce())
           .updateCheckRun(

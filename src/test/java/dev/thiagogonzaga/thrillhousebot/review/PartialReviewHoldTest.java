@@ -46,11 +46,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 /**
- * #1813: a follow-up round with no new finding, nothing open and CI green, held only because part
- * of the diff was not reviewed, says so in its review body in the check run's own sentence.
+ * #1813: a round with no new finding, nothing open and CI green, held only because part of the diff
+ * was not reviewed, says so in its review body in the check run's own sentence.
  */
 class PartialReviewHoldTest {
 
@@ -286,6 +287,20 @@ class PartialReviewHoldTest {
     assertTrue(unmarked(body).startsWith(CheckSummaries.of(result) + "\n\n"), body);
   }
 
+  /** The first review of a pull request says it too, whether its summary was posted or not. */
+  @ParameterizedTest(name = "summary posted: {0}")
+  @ValueSource(booleans = {true, false})
+  void aFirstReviewThatFoundNothingSaysIt(boolean summaryPosted) {
+    var result = partial(b -> b.firstReview(true));
+
+    var body = body(request(result).summaryPosted(summaryPosted).build());
+
+    assertEquals(
+        CheckSummaries.of(result) + ReviewResult.truncationDisclosure(1, ONE_WITHOUT_A_DIFF),
+        unmarked(body));
+    assertTrue(FollowUpAnalyzer.isSelfAuthoredStatusBody(body), body);
+  }
+
   /** The delta's own coverage line never said that approval is held for it. */
   @Test
   void aRoundThatClosedTheLastFindingSaysItAboveItsCounts() {
@@ -408,7 +423,21 @@ class PartialReviewHoldTest {
     var unreadable = "ThrillhouseBot found no issues in this PR, but the CI status could not be";
     var open = List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "still"));
     return Stream.of(
-        other("a first review", comment, b -> b.firstReview(true), oldBanner()),
+        other(
+            "a first review and checks",
+            comment,
+            b -> b.firstReview(true).offendingCiChecks(PENDING),
+            pending),
+        other(
+            "a first review and unreadable CI",
+            comment,
+            b -> b.firstReview(true).ciUnreadable(true),
+            unreadable),
+        other(
+            "a first review and an unreadable round",
+            unread,
+            b -> b.firstReview(true),
+            oldBanner()),
         other("pending checks", comment, b -> b.offendingCiChecks(PENDING), pending),
         other("unreadable CI", comment, b -> b.ciUnreadable(true), unreadable),
         other("an unreadable round", unread, b -> {}, oldBanner()),
@@ -448,8 +477,9 @@ class PartialReviewHoldTest {
         body);
   }
 
-  @Test
-  void aPartialRoundWithFindingsReadsAsBefore() {
+  @ParameterizedTest(name = "first review: {0}")
+  @ValueSource(booleans = {true, false})
+  void aPartialRoundWithFindingsReadsAsBefore(boolean firstReview) {
     var finding =
         new Finding(
             RiskLevel.MEDIUM, Confidence.HIGH, "src/New.java", 1, "Race", "It races", null, null);
@@ -457,7 +487,7 @@ class PartialReviewHoldTest {
         partial(
             List.of(finding),
             ReviewResult.Verdict.of(ReviewState.COMMENT),
-            b -> b.mediumCount(1).highestRisk(RiskLevel.MEDIUM));
+            b -> b.firstReview(firstReview).mediumCount(1).highestRisk(RiskLevel.MEDIUM));
 
     var body = unmarked(body(request(result).build()));
 
@@ -470,10 +500,10 @@ class PartialReviewHoldTest {
   void theVerdictLineOfTheSummaryNamesTheHold() {
     var held = partial(b -> {});
     var first = partial(b -> b.firstReview(true));
-    var onCi = partial(b -> b.offendingCiChecks(PENDING));
+    var onCi = partial(b -> b.firstReview(true).offendingCiChecks(PENDING));
 
     assertEquals("**Comment** · partial review", SummaryRibbon.verdict(held, held, 0));
-    assertEquals("**Comment**", SummaryRibbon.verdict(first, first, 0));
+    assertEquals("**Comment** · partial review", SummaryRibbon.verdict(first, first, 0));
     assertEquals("**Comment**", SummaryRibbon.verdict(onCi, onCi, 0));
   }
 }
