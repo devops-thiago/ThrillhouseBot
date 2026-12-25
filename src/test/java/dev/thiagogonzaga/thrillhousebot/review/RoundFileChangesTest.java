@@ -32,6 +32,7 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.CompareResponse;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
+import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Whereabouts;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -134,21 +135,33 @@ class RoundFileChangesTest {
                     .status("copied")
                     .previousFilename("src/Source.java")
                     .build(),
+                FileDiff.builder("src/Gone.java").status("removed").deletions(3).changes(3).build(),
                 FileDiff.builder("src/NoPrevious.java").status("renamed").build()),
             "ahead"));
     var changes = changes(ROUND, HEAD, null, " ");
 
     assertEquals(
-        Optional.of(new DiffLineResolver.Renamed("src/New.java", "s1", true)),
-        changes.renamedSince(0, "src/Old.java"));
+        new Whereabouts(FileChange.CHANGED, "src/New.java", "s1", true),
+        changes.whereabouts(0, "src/Old.java"));
     assertEquals(
-        Optional.of(new DiffLineResolver.Renamed("src/Moved.java", null, false)),
-        changes.renamedSince(0, "src/Was.java"));
-    for (var path : List.of("src/New.java", "src/Source.java", "src/Other.java")) {
-      assertEquals(Optional.empty(), changes.renamedSince(0, path), path);
-    }
-    for (var round : List.of(-1, 1, 2, 3, 4)) {
-      assertEquals(Optional.empty(), changes.renamedSince(round, "src/Old.java"), "at " + round);
+        new Whereabouts(FileChange.UNCHANGED, "src/Moved.java", null, false),
+        changes.whereabouts(0, "src/Was.java"));
+    assertEquals(
+        new Whereabouts(FileChange.CHANGED, null, null, true),
+        changes.whereabouts(0, "src/Gone.java"),
+        "removed, and nothing says where to");
+    assertEquals(
+        new Whereabouts(FileChange.UNCHANGED, "src/Other.java", null, true),
+        changes.whereabouts(0, "src/Other.java"));
+    assertEquals(
+        new Whereabouts(FileChange.UNCHANGED, "src/Old.java", null, true),
+        changes.whereabouts(1, "src/Old.java"),
+        "the head itself");
+    for (var round : List.of(-1, 2, 3, 4)) {
+      assertEquals(
+          new Whereabouts(FileChange.UNKNOWN, null, null, true),
+          changes.whereabouts(round, "src/Old.java"),
+          "at " + round);
     }
   }
 

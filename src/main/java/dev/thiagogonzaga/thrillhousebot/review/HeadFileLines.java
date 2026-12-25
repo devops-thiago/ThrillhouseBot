@@ -33,10 +33,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * from the verifier's evidence reads so neither can use up the other's. The stand-in screen reads
  * through {@link #withOwnBudget}, a view with a count of its own over the same files read (#1631),
  * so it cannot use up presence's reads either, and a file either reads is fetched once. {@link
- * DiffLineResolver} only asks for a file the pull request changes, by the path GitHub lists it
- * under, never a path a model wrote. A file past a reader's cap or unreadable answers empty, and
- * presence is then what the patch shows, or unknown for a file GitHub lists without a patch; a file
- * refused for the cap is not kept as unread, so the other reader can still read it.
+ * DiffLineResolver} only asks for a file GitHub lists, by the path it lists it under: one the pull
+ * request changes, or the name a comparison of two of its heads gives a file that moved out of it.
+ * It never asks for a path a model wrote. A file past a reader's cap or unreadable answers empty,
+ * and presence is then what the patch shows, or unknown for a file GitHub lists without a patch; a
+ * file refused for the cap is not kept as unread, so the other reader can still read it.
  */
 final class HeadFileLines implements DiffLineResolver.HeadFiles {
 

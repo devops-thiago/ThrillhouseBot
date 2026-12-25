@@ -17,9 +17,11 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.RaisedAnchor;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Side;
+import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Whereabouts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.Arrays;
 import java.util.List;
@@ -55,7 +57,7 @@ class StoredRoundChangesTest {
         new StoredRoundChanges(
             List.of(row("k1", FILE, HEAD_1, "blob-1", null), row("k2", OTHER, HEAD_1, "b-1", null)),
             List.of(HEAD_2, HEAD_1),
-            Map.of(FILE, "BLOB-1", OTHER, "b-2"),
+            atHead(Map.of(FILE, "BLOB-1", OTHER, "b-2")),
             FALLBACK);
 
     assertEquals(FileChange.UNCHANGED, changes.since(1, FILE), "the SHA case does not matter");
@@ -80,7 +82,7 @@ class StoredRoundChangesTest {
         new StoredRoundChanges(
             List.of(row("k1", FILE, HEAD_1, "blob-1", null), row("k2", OTHER, HEAD_1, "b-1", null)),
             List.of(HEAD_2, HEAD_1),
-            Map.of(FILE, "blob-1", OTHER, "b-2"),
+            atHead(Map.of(FILE, "blob-1", OTHER, "b-2")),
             fallback);
 
     assertEquals(Optional.of(Set.of()), changes.addedLinesSince(1, FILE));
@@ -101,7 +103,7 @@ class StoredRoundChangesTest {
                 row("k3", null, HEAD_1, "b", null),
                 row("k4", "src/C.java", HEAD_1, null, null)),
             Arrays.asList(null, HEAD_1),
-            Map.of(OTHER, "b"),
+            atHead(Map.of(OTHER, "b")),
             FALLBACK);
 
     assertEquals(FileChange.CHANGED, changes.since(1, FILE), "the file left this head's listing");
@@ -120,12 +122,16 @@ class StoredRoundChangesTest {
         new StoredRoundChanges(
             List.of(row("k1", FILE, HEAD_1, "b", left), row("k2", FILE, HEAD_1, "b", null)),
             List.of(),
-            Map.of(),
+            atHead(Map.of()),
             DiffLineResolver.RoundChanges.NONE);
 
     assertEquals(Optional.of(left), changes.raisedAnchor("k1"));
     assertEquals(Optional.empty(), changes.raisedAnchor("k2"));
     assertEquals(Optional.empty(), DiffLineResolver.RoundChanges.NONE.raisedAnchor("k1"));
+  }
+
+  private static HeadListing atHead(Map<String, String> blobs) {
+    return new HeadListing(blobs, Map.of(), Set.of());
   }
 
   @Test
@@ -156,39 +162,7 @@ class StoredRoundChangesTest {
                 .sha("sha-c")
                 .build());
 
-    assertEquals(Map.of(FILE, "sha-a"), FindingStates.headBlobs(files));
-  }
-
-  @Test
-  void aRenamedFilesBlobIsKnownUnderItsOldNameToo() {
-    var files =
-        List.of(
-            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(
-                    "b/New.java")
-                .status("renamed")
-                .previousFilename(FILE)
-                .sha("sha-a")
-                .build(),
-            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(
-                    "b/Copy.java")
-                .status("renamed")
-                .previousFilename(OTHER)
-                .sha("sha-b")
-                .build(),
-            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(OTHER)
-                .status("modified")
-                .sha("sha-c")
-                .build(),
-            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(
-                    "b/Unknown.java")
-                .status("renamed")
-                .previousFilename("a/Unknown.java")
-                .build());
-
-    assertEquals(
-        Map.of("b/New.java", "sha-a", FILE, "sha-a", "b/Copy.java", "sha-b", OTHER, "sha-c"),
-        FindingStates.headBlobsByEveryName(files),
-        "a file listed under the old name is that name's own");
+    assertEquals(new HeadListing(Map.of(FILE, "sha-a"), Map.of(), Set.of()), HeadListing.of(files));
   }
 
   @Test
@@ -210,35 +184,117 @@ class StoredRoundChangesTest {
     assertEquals(FileChange.UNCHANGED, changes.since(0, FILE));
   }
 
+  /** The comparison as it answers for {@link #FILE}. */
+  private static DiffLineResolver.RoundChanges comparing(Whereabouts file) {
+    return new DiffLineResolver.RoundChanges() {
+      @Override
+      public FileChange since(int round, String path) {
+        return whereabouts(round, path).change();
+      }
+
+      @Override
+      public Whereabouts whereabouts(int round, String path) {
+        assertEquals(FILE, path);
+        return file;
+      }
+    };
+  }
+
+  /** Where {@link #FILE}, raised on as {@code sha-a}, is by {@code head} and {@code comparison}. */
+  private static Whereabouts now(HeadListing head, DiffLineResolver.RoundChanges comparison) {
+    return new StoredRoundChanges(
+            List.of(row("k", FILE, HEAD_1, "sha-a", null)), List.of(HEAD_1), head, comparison)
+        .whereabouts(0, FILE);
+  }
+
+  private static final DiffLineResolver.RoundChanges NOT_ASKED =
+      (round, path) -> {
+        throw new AssertionError("compares the heads");
+      };
+
   @Test
-  void aFileOnlyTheComparisonShowsAsRenamedIsReadByTheBlobItGives() {
-    for (var now : Arrays.asList("SHA-A", "sha-b", null)) {
-      var renamed = new DiffLineResolver.Renamed("b/New.java", now, false);
-      var comparison =
-          new DiffLineResolver.RoundChanges() {
-            @Override
-            public FileChange since(int round, String path) {
-              return FileChange.UNKNOWN;
-            }
+  void theContentAFindingWasRaisedOnIsFoundByItsBlobAlone() {
+    var here = new Whereabouts(FileChange.UNCHANGED, FILE, "sha-a", true);
+    assertEquals(here, now(atHead(Map.of(FILE, "SHA-A", "b/Copy.java", "sha-a")), NOT_ASKED));
+    assertEquals(
+        new Whereabouts(FileChange.UNCHANGED, "b/New.java", "sha-a", true),
+        now(atHead(Map.of(FILE, "sha-b", "b/New.java", "sha-a")), NOT_ASKED),
+        "another file is at its old name");
+    assertEquals(
+        new Whereabouts(FileChange.UNCHANGED, null, "sha-a", true),
+        now(atHead(Map.of("b/New.java", "sha-a", "b/Copy.java", "sha-a")), NOT_ASKED),
+        "under two names, neither is said to be it");
+    assertEquals(
+        here,
+        now(new HeadListing(Map.of(), Map.of(FILE, "sha-a"), Set.of()), NOT_ASKED),
+        "raised on the file as the pull request removes it");
+  }
 
-            @Override
-            public Optional<DiffLineResolver.Renamed> renamedSince(int round, String path) {
-              return FILE.equals(path) ? Optional.of(renamed) : Optional.empty();
-            }
-          };
-      var changes =
-          new StoredRoundChanges(
-              List.of(row("k", FILE, HEAD_1, "sha-a", null)),
-              List.of(HEAD_1),
-              Map.of("b/New.java", "sha-a"),
-              comparison);
+  @Test
+  void aBlobThatStandsNowhereLeavesItToTheComparison() {
+    var elsewhere = atHead(Map.of("b/New.java", "sha-b"));
+    var inPlace = atHead(Map.of(FILE, "sha-b"));
+    var unknown = new Whereabouts(FileChange.UNKNOWN, null, null, true);
+    var moved = new Whereabouts(FileChange.UNCHANGED, "b/New.java", "sha-b", false);
 
-      var expected =
-          Map.of("SHA-A", FileChange.UNCHANGED, "sha-b", FileChange.CHANGED)
-              .getOrDefault(String.valueOf(now), FileChange.UNKNOWN);
-      assertEquals(expected, changes.since(0, FILE), "now " + now);
-      assertEquals(Optional.of(renamed), changes.renamedSince(0, FILE));
-    }
+    assertEquals(
+        new Whereabouts(FileChange.CHANGED, "b/New.java", "sha-b", false),
+        now(elsewhere, comparing(moved)),
+        "listed as only moved, and not what it was");
+    var same = new Whereabouts(FileChange.UNCHANGED, "b/Out.java", "SHA-A", false);
+    assertEquals(same, now(elsewhere, comparing(same)), "moved out of the listing");
+    var noSha = new Whereabouts(FileChange.UNCHANGED, "b/Out.java", null, false);
+    assertEquals(noSha, now(inPlace, comparing(noSha)), "another file is at its old name");
+    assertEquals(unknown, now(elsewhere, comparing(unknown)));
+    assertEquals(
+        new Whereabouts(FileChange.CHANGED, null, null, true), now(inPlace, comparing(unknown)));
+    var untouched = new Whereabouts(FileChange.UNCHANGED, FILE, null, true);
+    assertEquals(untouched, now(elsewhere, comparing(untouched)), "no longer listed");
+    assertEquals(
+        new Whereabouts(FileChange.CHANGED, FILE, null, true), now(inPlace, comparing(untouched)));
+  }
+
+  @Test
+  void aFileThePullRequestListsAsOnlyMovedIsHeldWhenNothingCanBeCompared() {
+    var listed =
+        HeadListing.of(
+            List.of(
+                FileDiff.builder("b/New.java").status("renamed").previousFilename(FILE).build(),
+                FileDiff.builder("b/NoPrevious.java").status("renamed").build()));
+    var nothing = DiffLineResolver.RoundChanges.NONE;
+    var changes = new StoredRoundChanges(List.of(), List.of(HEAD_1), listed, nothing);
+
+    assertEquals(Set.of(FILE), listed.onlyMoved());
+    assertEquals(
+        new Whereabouts(FileChange.UNCHANGED, null, null, true), changes.whereabouts(0, FILE));
+    assertEquals(nothing.whereabouts(0, OTHER), changes.whereabouts(0, OTHER));
+    assertEquals(
+        nothing.whereabouts(0, FILE), now(listed, nothing), "its blob shows that it changed");
+  }
+
+  @Test
+  void theLinesOfAFileThatMovedAreTheComparisons() {
+    var changes =
+        new StoredRoundChanges(
+            List.of(row("k", FILE, HEAD_1, "sha-a", null)),
+            List.of(HEAD_1),
+            atHead(Map.of("b/New.java", "sha-a", FILE, "sha-b")),
+            FALLBACK);
+
+    assertEquals(FALLBACK.addedLinesSince(0, FILE), changes.addedLinesSince(0, FILE));
+    assertEquals(FALLBACK.addedLinesSince(0, null), changes.addedLinesSince(0, null));
+  }
+
+  @Test
+  void aRemovedFilesShaIsNotTheHeads() {
+    var files =
+        List.of(
+            FileDiff.builder(FILE).status("removed").sha("sha-base").build(),
+            FileDiff.builder("b/New.java").status("added").sha("sha-new").build());
+    var blobs = HeadListing.of(files);
+
+    assertEquals(Map.of("b/New.java", "sha-new"), blobs.atHead());
+    assertEquals(Map.of(FILE, "sha-base", "b/New.java", "sha-new"), blobs.listed());
   }
 
   @Test
@@ -248,7 +304,9 @@ class StoredRoundChangesTest {
         new FindingStates(
             dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]")));
 
-    assertSame(FALLBACK, states.roundChanges(request(), List.of(), List.of(), FALLBACK));
+    var changes = states.roundChanges(request(), List.of(HEAD_1), List.of(), FALLBACK);
+
+    assertEquals(FALLBACK.whereabouts(0, FILE), changes.whereabouts(0, FILE));
   }
 
   private static ReviewOrchestrator.ReviewRequest request() {
@@ -287,7 +345,8 @@ class StoredRoundChangesTest {
         Map.of(FILE, PATCH),
         List.of(FILE),
         DiffLineResolver.HeadFiles.NONE,
-        new StoredRoundChanges(rows, List.of(), Map.of(), DiffLineResolver.RoundChanges.NONE));
+        new StoredRoundChanges(
+            rows, List.of(), atHead(Map.of()), DiffLineResolver.RoundChanges.NONE));
   }
 
   private static String keyOf(ReviewResponse.Finding finding) {

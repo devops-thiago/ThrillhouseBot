@@ -38,6 +38,7 @@ import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -866,7 +867,8 @@ class SecurityScanTest {
           53,
           Map.of(
               14,
-              "    // Used when HOLDS_CATALOG_TOKEN is not set, so local runs can reach the catalog.",
+              "    // Used when HOLDS_CATALOG_TOKEN is not set, so local runs can reach the"
+                  + " catalog.",
               15,
               "    private const string CatalogApiToken = \"" + value + "\";",
               25,
@@ -908,9 +910,9 @@ class SecurityScanTest {
             .title("Documented default of 'none' for HOLDS_CATALOG_TOKEN contradicts the code")
             .description(
                 "The configuration table states the default is none, but CatalogClient.cs line 25"
-                    + " falls back to a constant when the variable is unset: 'options.CatalogToken ??"
-                    + " CatalogApiToken'. An operator who leaves the key unset is silently sending a"
-                    + " hardcoded token to the catalog.")
+                    + " falls back to a constant when the variable is unset: 'options.CatalogToken"
+                    + " ?? CatalogApiToken'. An operator who leaves the key unset is silently"
+                    + " sending a hardcoded token to the catalog.")
             .build();
     var merged = merge(scan(true, false), response(useSite, docRow), List.of(csharpCatalog(value)));
     assertOnlyTheScansFinding(merged, value);
@@ -1224,7 +1226,8 @@ class SecurityScanTest {
             "connect(env[\"DB_PASSWORD\"] ?: dbPassword, apiToken)",
             "connect(env[\"DB_PASSWORD\"] ?: otherValue, apiToken)",
             "connect(env.getOrDefault(\"DB_PASSWORD\", dbPassword), apiToken)",
-            "connect(Environment.GetEnvironmentVariable(\"DB_PASSWORD\") ?? dbPassword, apiToken)")) {
+            "connect(Environment.GetEnvironmentVariable(\"DB_PASSWORD\") ?? dbPassword,"
+                + " apiToken)")) {
       for (var file :
           List.of(
               added("Config.kt", "val apiToken = \"" + value + "\"", use),
@@ -2034,10 +2037,11 @@ class SecurityScanTest {
             .title("Security scan: final image stage runs as root")
             .description(
                 """
-            Earlier wording.
+                Earlier wording.
 
-            _Raised by the deterministic security scan: a pattern match on the added lines, not \
-            model output, so it is not put to the second-pass verifier._""")
+                _Raised by the deterministic security scan: a pattern match on the added lines, not \
+                model output, so it is not put to the second-pass verifier._\
+                """)
             .suggestionOld("USER root")
             .build();
     var files = List.of(added("Dockerfile", "FROM rust:1.80", "USER root"));
@@ -2579,7 +2583,14 @@ class SecurityScanTest {
             .build();
     var files = List.of(renamed, added("eu/deploy/pod.yaml", "  hostPID: false"));
     var ctx =
-        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+        ReviewContextLoader.ReviewContext.builder(
+                files,
+                () ->
+                    new DiffLineResolver(
+                        Map.of(),
+                        List.of(),
+                        DiffLineResolver.HeadFiles.NONE,
+                        podIsNow("k8s/main.yaml", DiffLineResolver.FileChange.CHANGED)))
             .reviewableFiles(
                 files.stream().filter(f -> !ReviewDiffFormatter.isPureRename(f)).toList())
             .priorAiResponses(List.of(raised))
@@ -2619,20 +2630,7 @@ class SecurityScanTest {
       moved.status("renamed").previousFilename("deploy/pod.yaml");
     }
     var file = moved.build();
-    var changes =
-        new DiffLineResolver.RoundChanges() {
-          @Override
-          public DiffLineResolver.FileChange since(int round, String path) {
-            return DiffLineResolver.FileChange.UNKNOWN;
-          }
-
-          @Override
-          public Optional<DiffLineResolver.Renamed> renamedSince(int round, String path) {
-            return "deploy/pod.yaml".equals(path)
-                ? Optional.of(new DiffLineResolver.Renamed(file.filename(), "blob", false))
-                : Optional.empty();
-          }
-        };
+    var changes = podIsNow(file.filename(), DiffLineResolver.FileChange.CHANGED);
     var ctx =
         context(List.of(file), List.of(roundTwo, roundOne), List.of(thread)).toBuilder()
             .lineResolverSupplier(
@@ -2653,6 +2651,120 @@ class SecurityScanTest {
     assertEquals(
         List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", stillDetectedNote())),
         merged.previousFindingsStatus());
+  }
+
+  /** {@code deploy/pod.yaml} of every round is {@code now}; every other file is where it was. */
+  private static DiffLineResolver.RoundChanges podIsNow(
+      String now, DiffLineResolver.FileChange change) {
+    return new DiffLineResolver.RoundChanges() {
+      @Override
+      public DiffLineResolver.FileChange since(int round, String path) {
+        return change;
+      }
+
+      @Override
+      public DiffLineResolver.Whereabouts whereabouts(int round, String path) {
+        return new DiffLineResolver.Whereabouts(
+            change, "deploy/pod.yaml".equals(path) ? now : path, null, true);
+      }
+    };
+  }
+
+  /**
+   * The base branch's {@code deploy/pod.yaml} moved to {@code k8s/base.yaml} before the finding was
+   * raised, on another file at that name. When the heads cannot be compared the listing's rename
+   * does not say where that one is.
+   */
+  @Test
+  void aRenameInTheListingAloneClosesNoScanFinding() {
+    var s = scan(false, true);
+    var line = "  hostNetwork: true";
+    var raised =
+        s.merge(response(), s.scan(List.of(added("deploy/pod.yaml", line))), List.of(), Set.of());
+    var other =
+        added("k8s/base.yaml", "  hostNetwork: false").toBuilder()
+            .status("renamed")
+            .previousFilename("deploy/pod.yaml")
+            .build();
+
+    var merged = s.merge(response(), context(List.of(other), List.of(raised)), BOT);
+
+    assertEquals(List.of(), merged.previousFindingsStatus());
+  }
+
+  /** {@code files}, of which {@code moved} is what {@code deploy/pod.yaml} was in every round. */
+  private static ReviewContextLoader.ReviewContext afterMove(
+      List<FileDiff> files, String moved, List<ReviewResponse> rounds) {
+    var patches = new HashMap<String, String>();
+    files.forEach(file -> patches.put(file.filename(), file.patch()));
+    var changes = podIsNow(moved, DiffLineResolver.FileChange.UNCHANGED);
+    return context(files, rounds).toBuilder()
+        .lineResolverSupplier(
+            () ->
+                new DiffLineResolver(
+                    patches,
+                    patches.keySet(),
+                    path ->
+                        Optional.of(
+                            patches.get(path).lines().skip(1).map(l -> l.substring(1)).toList()),
+                    changes))
+        .build();
+  }
+
+  @Test
+  void aDeclineCoversTheFileItWasGivenOnUnderTheNameItHasNow() {
+    var s = scan(false, true);
+    var line = "  hostNetwork: true";
+    var raised =
+        s.merge(response(), s.scan(List.of(added("deploy/pod.yaml", line))), List.of(), Set.of());
+    var declined =
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "justified", "declined")))
+            .build();
+    var moved = added("k8s/main.yaml", line);
+    var another = added("deploy/pod.yaml", line);
+
+    // The round right after the decline, and one a round later.
+    for (var rounds : List.of(List.of(declined, raised), List.of(response(), declined, raised))) {
+      assertEquals(
+          List.of(),
+          s.merge(response(), afterMove(List.of(moved), "k8s/main.yaml", rounds), BOT).findings());
+      assertEquals(
+          List.of("deploy/pod.yaml"),
+          s
+              .merge(response(), afterMove(List.of(moved, another), "k8s/main.yaml", rounds), BOT)
+              .findings()
+              .stream()
+              .map(ReviewResponse.Finding::file)
+              .toList(),
+          "another file at the old name was never declined");
+    }
+  }
+
+  @Test
+  void aCarriedSecretFindingIsNotReadInAnotherFileAtItsOldName() {
+    var s = scan(false, false);
+    // The other file holds the very line the finding quotes.
+    var standIn = added("deploy/pod.yaml", "API_TOKEN=changeme");
+    var finding =
+        modelFinding("deploy/pod.yaml", 1, "Hardcoded API token", "A token is written out.")
+            .toBuilder()
+            .suggestionOld("API_TOKEN=changeme")
+            .build();
+    var files = List.of(standIn, added("k8s/main.yaml", "API_TOKEN=q8Lm2vRt9Z"));
+
+    var closes = new HashMap<String, Boolean>();
+    for (var now : Arrays.asList("deploy/pod.yaml", "k8s/main.yaml", null)) {
+      closes.put(
+          now,
+          s.reportsCarriedStandInSecret(
+              finding, 0, afterMove(files, now, List.of()).lineResolver()));
+    }
+
+    assertEquals(true, closes.get("deploy/pod.yaml"));
+    assertEquals(false, closes.get("k8s/main.yaml"));
+    assertEquals(false, closes.get(null), "it stands under other names");
   }
 
   @Test
@@ -3516,7 +3628,8 @@ class SecurityScanTest {
         .title("Comment claims serial-board access that no daemon source performs")
         .description("Nothing opens /dev/ttyUSB0, so the comment justifying `USER root` is false.")
         .suggestionOld(
-            "# The locker controller board is driven over /dev/ttyUSB0, which needs root.\nUSER root")
+            "# The locker controller board is driven over /dev/ttyUSB0, which needs root.\n"
+                + "USER root")
         .suggestionNew(suggestionNew)
         .build();
   }

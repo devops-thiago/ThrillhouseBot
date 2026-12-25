@@ -201,7 +201,10 @@ class Pr1315ReplayTest {
     return rows == null
         ? changes(heads, head)
         : new StoredRoundChanges(
-            rows.values(), heads, blobs(head, patches), DiffLineResolver.RoundChanges.NONE);
+            rows.values(),
+            heads,
+            new HeadListing(blobs(head, patches), Map.of(), Set.of()),
+            DiffLineResolver.RoundChanges.NONE);
   }
 
   /** Writes a round's rows as the orchestrator does once the round is posted. */

@@ -16,8 +16,10 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -34,8 +36,30 @@ class InMemoryFindingStates extends FindingStates {
     super(botIdentity);
   }
 
+  /** Whether the database refuses the next reads by the review's loader. */
+  boolean losesReads;
+
+  @Override
+  public DiffLineResolver.RoundChanges roundChanges(
+      ReviewOrchestrator.ReviewRequest req,
+      List<String> roundHeads,
+      List<GitHubPullRequestClient.FileDiff> files,
+      DiffLineResolver.RoundChanges fallback) {
+    refusesLoads = losesReads;
+    try {
+      return super.roundChanges(req, roundHeads, files, fallback);
+    } finally {
+      refusesLoads = false;
+    }
+  }
+
+  private boolean refusesLoads;
+
   @Override
   public Map<String, FindingLedger.Row> load(RepoScope scope, int prNumber) {
+    if (refusesLoads) {
+      throw new IllegalStateException("database down");
+    }
     return new LinkedHashMap<>(rows);
   }
 

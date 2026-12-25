@@ -128,23 +128,28 @@ public final class DiffLineResolver {
     }
 
     /**
-     * What the file at {@code path}, at the head the prior round at {@code round} reviewed, was
-     * renamed to since; empty when it was not, or when that is not known.
+     * Where the file at {@code path}, at the head the prior round at {@code round} reviewed, is
+     * now, and whether it changed since. What only knows the change names no path but that of a
+     * file that did not.
      */
-    default Optional<Renamed> renamedSince(int round, String path) {
-      return Optional.empty();
+    default Whereabouts whereabouts(int round, String path) {
+      var change = since(round, path);
+      return new Whereabouts(change, change == FileChange.UNCHANGED ? path : null, null, true);
     }
   }
 
   /**
-   * A file a comparison of two heads lists as renamed.
+   * Where a file an earlier round reviewed is at the review's head.
    *
-   * @param path the name it has now
-   * @param blobSha its blob SHA now; {@code null} when GitHub gives none
-   * @param linesCounted whether the listing counts a changed line: with none the file was only
-   *     moved, or GitHub takes it for binary and lists it so whatever changed in it
+   * @param change whether its content changed since
+   * @param path the name it has now; {@code null} when nothing says: the heads could not be
+   *     compared, the comparison lists the file as removed, or several files hold its content
+   * @param blobSha its blob SHA now, as the comparison gives it; {@code null} when it gives none
+   * @param linesCounted whether the comparison may count a changed line. {@code false} for a file
+   *     it lists as renamed with none: that one was only moved, or GitHub takes it for binary and
+   *     lists it so whatever changed in it
    */
-  public record Renamed(String path, String blobSha, boolean linesCounted) {}
+  public record Whereabouts(FileChange change, String path, String blobSha, boolean linesCounted) {}
 
   /**
    * How a finding was anchored in the round that raised it (#1318, #1319).
@@ -294,33 +299,39 @@ public final class DiffLineResolver {
   }
 
   /**
-   * Where the file {@code file}, as the prior round at {@code round} (newest first) had it, is now:
-   * under the new name {@code renameTargets} give it, the pull request's own renames, else under
-   * its name when the pull request changes that, else under the name the comparison of the two
-   * heads says it was renamed to. Only that comparison shows the move of a file the pull request
-   * adds, or a second move of one, which the pull request lists as added or under its first name.
+   * Where the file {@code file}, as the prior round at {@code round} (newest first) had it, is now
+   * ({@link RoundChanges#whereabouts}): where its content stands, else where the comparison with
+   * that round's head says it went. Only when neither tells is it asked of {@code renameTargets},
+   * the pull request's own renames. Those are from the base branch, not from the round: the file
+   * they say had that name once may be another, which moved away before this one was added.
    *
    * <p>A file moved to a name the pull request does not list is read at the head alone when the
-   * listing counts no line of it: moved back to where the base branch has it, it may hold the code
-   * still. One edited on the way out of the pull request leaves it like any other file.
+   * comparison counts no line of it: moved back to where the base branch has it, it may hold the
+   * code still. One edited on the way out of the pull request leaves it like any other file.
    */
   public Place placeNow(int round, String file, Map<String, String> renameTargets) {
-    var listed = file == null ? null : renameTargets.get(file);
-    if (listed != null) {
-      return new Place(listed);
+    if (file == null) {
+      return new Place(null);
     }
-    if (file == null || changedFiles.contains(file)) {
-      return new Place(file);
-    }
-    var renamed = roundChanges.renamedSince(round, file);
-    if (renamed.isEmpty()) {
-      return new Place(file);
-    }
-    var path = renamed.get().path();
-    return renamed.get().linesCounted() || changedFiles.contains(path)
+    var now = roundChanges.whereabouts(round, file);
+    var path = now.path() == null ? renameTargets.getOrDefault(file, file) : now.path();
+    return now.linesCounted() || changedFiles.contains(path)
         ? new Place(path)
         : new DiffLineResolver(Map.of(), List.of(), Set.of(path), headFiles, roundChanges)
         .new Place(path);
+  }
+
+  /**
+   * Whether {@code file} still holds, under that very name, what it held at the head the prior
+   * round at {@code round} (newest first) reviewed. A file that only moved is unchanged, and yet
+   * what is at its old name now is another.
+   */
+  public boolean isUnchangedInPlace(int round, String file) {
+    if (file == null) {
+      return false;
+    }
+    var now = roundChanges.whereabouts(round, file);
+    return now.change() == FileChange.UNCHANGED && file.equals(now.path());
   }
 
   /**

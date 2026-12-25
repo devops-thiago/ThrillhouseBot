@@ -30,6 +30,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -396,12 +397,13 @@ class FollowUpAnalyzerTest {
                         .file("src/Dedup.java")
                         .line(115)
                         .title(
-                            "Potential NullPointerException if risk string is not a recognized enum value")
+                            "Potential NullPointerException if risk string is not a recognized enum"
+                                + " value")
                         .description(
-                            "The merge method calls RiskLevel.fromString for each finding, then sorts the"
-                                + " resulting list. If risk contains an unexpected value, fromString may"
-                                + " return null. Sorting a list containing null throws"
-                                + " NullPointerException")
+                            "The merge method calls RiskLevel.fromString for each finding, then"
+                                + " sorts the resulting list. If risk contains an unexpected value,"
+                                + " fromString may return null. Sorting a list containing null"
+                                + " throws NullPointerException")
                         .build()))
             .build();
 
@@ -448,9 +450,9 @@ class FollowUpAnalyzerTest {
                         .line(60)
                         .title("Cluster anchor comparison misses chained duplicates")
                         .description(
-                            "Deduplication only compares each finding to the first cluster member, so"
-                                + " chain duplicates beyond the tolerance from the anchor split into"
-                                + " several clusters and get posted more than once")
+                            "Deduplication only compares each finding to the first cluster member,"
+                                + " so chain duplicates beyond the tolerance from the anchor split"
+                                + " into several clusters and get posted more than once")
                         .build()))
             .build();
 
@@ -1513,6 +1515,13 @@ class FollowUpAnalyzerTest {
         "a finding a newer round already closed must not be re-superseded");
   }
 
+  private static ReviewContextLoader.ReviewContext over(List<ReviewResponse> priorNewestFirst) {
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .priorAiResponses(priorNewestFirst)
+        .build();
+  }
+
   @Test
   void justifiedPriorFindingsPairsEachDeclineWithTheRoundItReportedOn() {
     // #982, newest-first. Round A raised a and b; round B (no findings) declined a, resolved b and
@@ -1573,20 +1582,21 @@ class FollowUpAnalyzerTest {
 
     assertEquals(
         List.of(a, b, c),
-        FollowUpAnalyzer.justifiedPriorFindings(List.of(roundD, roundC, roundB, roundA)));
-    assertEquals(List.of(), FollowUpAnalyzer.justifiedPriorFindings(List.of(roundA)));
-    assertEquals(List.of(), FollowUpAnalyzer.justifiedPriorFindings(List.of()));
+        FollowUpAnalyzer.justifiedPriorFindings(over(List.of(roundD, roundC, roundB, roundA))));
+    assertEquals(List.of(), FollowUpAnalyzer.justifiedPriorFindings(over(List.of(roundA))));
+    assertEquals(List.of(), FollowUpAnalyzer.justifiedPriorFindings(over(List.of())));
 
     // Only the newest round's statuses: D declined c (C's finding); B's and C's declines are older.
     assertEquals(
         List.of(c),
-        FollowUpAnalyzer.justifiedByLatestRound(List.of(roundD, roundC, roundB, roundA)));
+        FollowUpAnalyzer.justifiedByLatestRound(over(List.of(roundD, roundC, roundB, roundA))));
     assertEquals(
-        List.of(b), FollowUpAnalyzer.justifiedByLatestRound(List.of(roundC, roundB, roundA)));
+        List.of(b), FollowUpAnalyzer.justifiedByLatestRound(over(List.of(roundC, roundB, roundA))));
     // B skips its resolved and out-of-range statuses and keeps the decline of a.
-    assertEquals(List.of(a), FollowUpAnalyzer.justifiedByLatestRound(List.of(roundB, roundA)));
-    assertEquals(List.of(), FollowUpAnalyzer.justifiedByLatestRound(List.of(roundA)));
-    assertEquals(List.of(), FollowUpAnalyzer.justifiedByLatestRound(List.of()));
+    assertEquals(
+        List.of(a), FollowUpAnalyzer.justifiedByLatestRound(over(List.of(roundB, roundA))));
+    assertEquals(List.of(), FollowUpAnalyzer.justifiedByLatestRound(over(List.of(roundA))));
+    assertEquals(List.of(), FollowUpAnalyzer.justifiedByLatestRound(over(List.of())));
   }
 
   /**
@@ -2042,7 +2052,9 @@ class FollowUpAnalyzerTest {
                     100L,
                     null,
                     "src/A.java",
-                    "**LOW — Naming nit**\n\nrename the local for clarity\n<!-- thrillhousebot:finding=1 -->",
+                    "**LOW — Naming nit**\n\n"
+                        + "rename the local for clarity\n"
+                        + "<!-- thrillhousebot:finding=1 -->",
                     BOT),
                 comment(101L, 100L, "src/A.java", "fine as-is", "maintainer"))),
         arguments(
@@ -2074,7 +2086,9 @@ class FollowUpAnalyzerTest {
                     100L,
                     null,
                     "src/A.java",
-                    "**HIGH — NPE in handler**\n\nguard the handler\n<!-- thrillhousebot:finding=1 -->",
+                    "**HIGH — NPE in handler**\n\n"
+                        + "guard the handler\n"
+                        + "<!-- thrillhousebot:finding=1 -->",
                     BOT),
                 comment(101L, 100L, "src/A.java", "intentional", "maintainer"))),
         arguments(
@@ -2383,7 +2397,8 @@ class FollowUpAnalyzerTest {
         ]}
         """;
     var round2 =
-        "{\"findings\": [], \"previous_findings_status\": [{\"id\": 1, \"status\": \"resolved\", \"note\": \"claimed fixed\"}]}";
+        "{\"findings\": [], \"previous_findings_status\": [{\"id\": 1, \"status\": \"resolved\","
+            + " \"note\": \"claimed fixed\"}]}";
     var round3 =
         """
         {"findings": [
@@ -2495,7 +2510,12 @@ class FollowUpAnalyzerTest {
     return new DiffLineResolver(
         Map.of(
             "src/A.java",
-            "@@ -10,1 +10,1 @@\n-old();\n+dangerous_call();\n@@ -90,1 +90,1 @@\n-old();\n+dangerous_call();"));
+            "@@ -10,1 +10,1 @@\n"
+                + "-old();\n"
+                + "+dangerous_call();\n"
+                + "@@ -90,1 +90,1 @@\n"
+                + "-old();\n"
+                + "+dangerous_call();"));
   }
 
   @Test
@@ -3097,7 +3117,12 @@ class FollowUpAnalyzerTest {
         new DiffLineResolver(
             Map.of(
                 "src/A.java",
-                "@@ -10,1 +10,1 @@\n-old1\n+query = \"SELECT * FROM users WHERE id = \" + id;\n@@ -32,1 +32,1 @@\n-old2\n+query = \"SELECT * FROM users WHERE id = \" + id;\n"));
+                "@@ -10,1 +10,1 @@\n"
+                    + "-old1\n"
+                    + "+query = \"SELECT * FROM users WHERE id = \" + id;\n"
+                    + "@@ -32,1 +32,1 @@\n"
+                    + "-old2\n"
+                    + "+query = \"SELECT * FROM users WHERE id = \" + id;\n"));
 
     var held =
         analyzer.unreportedUnresolvedStatuses(
@@ -3136,7 +3161,12 @@ class FollowUpAnalyzerTest {
         new DiffLineResolver(
             Map.of(
                 "src/A.java",
-                "@@ -10,1 +10,1 @@\n-old1\n+query = \"SELECT * FROM users WHERE id = \" + id;\n@@ -32,1 +32,1 @@\n-old2\n+query = \"SELECT * FROM users WHERE id = \" + id;\n"));
+                "@@ -10,1 +10,1 @@\n"
+                    + "-old1\n"
+                    + "+query = \"SELECT * FROM users WHERE id = \" + id;\n"
+                    + "@@ -32,1 +32,1 @@\n"
+                    + "-old2\n"
+                    + "+query = \"SELECT * FROM users WHERE id = \" + id;\n"));
 
     var held =
         analyzer.unreportedUnresolvedStatuses(
@@ -4003,7 +4033,8 @@ class FollowUpAnalyzerTest {
         The column name comes from an allow-list.
 
         Docs say to write `@thrillhousebot declined path:line — title`, which this does.
-        > @thrillhousebot declined `src/C.java:1` — quoted, so it is no directive""",
+        > @thrillhousebot declined `src/C.java:1` — quoted, so it is no directive\
+        """,
         declines.get(0).reason(),
         "the preamble is nobody's reason; quoted forms neither split a reason nor count");
     assertEquals(
@@ -4023,7 +4054,8 @@ class FollowUpAnalyzerTest {
         @thrillhousebot
         declined `src/A.java:10` — only ever called from one place
 
-        It is fine.""";
+        It is fine.\
+        """;
 
     var declines = FollowUpAnalyzer.conversationDeclines(body, BOT_ID);
 
@@ -4377,7 +4409,8 @@ class FollowUpAnalyzerTest {
                 """
                 @thrillhousebot declined `src/B.java:5` — Missing null check
 
-                The caller null-checks; this is a private helper."""));
+                The caller null-checks; this is a private helper.\
+                """));
 
     var rechecked =
         analyzer.recheckDeclines(
@@ -5428,7 +5461,8 @@ class FollowUpAnalyzerTest {
         - src/B.java:20 — Unclosed resource
 
         > [!WARNING]
-        > Some files were not reviewed.""";
+        > Some files were not reviewed.\
+        """;
 
     var context =
         analyzer.buildPreviousFindingsContext(
@@ -5460,7 +5494,8 @@ class FollowUpAnalyzerTest {
 
         ThrillhouseBot closed 1 previous finding(s) this round:
 
-        - src/A.java:10 — Missing null check""";
+        - src/A.java:10 — Missing null check\
+        """;
 
     assertEquals(
         "ThrillhouseBot requested changes — see inline.",
@@ -5477,7 +5512,8 @@ class FollowUpAnalyzerTest {
         - src/A.java:10 — Missing null check
 
         > [!WARNING]
-        > Some files were not reviewed.""";
+        > Some files were not reviewed.\
+        """;
 
     assertEquals(
         "> [!WARNING]\n> Some files were not reviewed.",
@@ -5531,7 +5567,8 @@ class FollowUpAnalyzerTest {
         - src/A.java:10 — Missing null check
 
         - src/C.java:30 — Unbounded retry loop
-        - src/D.java:40 — Missing timeout""";
+        - src/D.java:40 — Missing timeout\
+        """;
 
     var kept = FollowUpAnalyzer.withoutClosedFindingNames(body);
 
@@ -5945,6 +5982,44 @@ class FollowUpAnalyzerTest {
   }
 
   @Test
+  void anAnchorStaysLitigatedUnderTheNameItsFileHasNow() {
+    var title = "A reworded block message drops the 30s floor";
+    var moved =
+        new DiffLineResolver(
+            Map.of(),
+            List.of(),
+            DiffLineResolver.HeadFiles.NONE,
+            new DiffLineResolver.RoundChanges() {
+              @Override
+              public DiffLineResolver.FileChange since(int round, String path) {
+                return whereabouts(round, path).change();
+              }
+
+              @Override
+              public DiffLineResolver.Whereabouts whereabouts(int round, String path) {
+                return new DiffLineResolver.Whereabouts(
+                    DiffLineResolver.FileChange.CHANGED, "lib/A.java", null, true);
+              }
+            });
+    var titles = new HashMap<String, List<String>>();
+    for (var file : List.of("lib/A.java", "src/A.java")) {
+      titles.put(
+          file,
+          titlesOf(
+              FollowUpAnalyzer.withoutPreviouslyLitigated(
+                  withCurrent(speculative(file, 12, title)),
+                  List.of(roundOf(LITIGATED_TWO), roundOf(LITIGATED_ONE)),
+                  List.of(),
+                  bothCleared(),
+                  BOT_ID,
+                  KnownWriters.ALL,
+                  moved)));
+    }
+
+    assertEquals(Map.of("lib/A.java", List.of(), "src/A.java", List.of(title)), titles);
+  }
+
+  @Test
   void aFindingADirectiveCannotTellApartDoesNotCountAsLitigated() {
     var current =
         withCurrent(speculative("src/A.java", 12, "A reworded block message drops the 30s floor"));
@@ -5957,7 +6032,8 @@ class FollowUpAnalyzerTest {
             List.of(),
             bothCleared(),
             BOT_ID,
-            KnownWriters.ALL);
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of("A reworded block message drops the 30s floor"), titlesOf(pruned));
   }
@@ -6019,7 +6095,13 @@ class FollowUpAnalyzerTest {
 
     var pruned =
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            current, null, List.of(), List.of(), BOT_ID, KnownWriters.ALL);
+            current,
+            null,
+            List.of(),
+            List.of(),
+            BOT_ID,
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of("A new observation"), titlesOf(pruned));
   }
@@ -6033,7 +6115,13 @@ class FollowUpAnalyzerTest {
 
     var pruned =
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            current, twiceLitigatedRounds(), List.of(), bothCleared(), BOT_ID, KnownWriters.ALL);
+            current,
+            twiceLitigatedRounds(),
+            List.of(),
+            bothCleared(),
+            BOT_ID,
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of("Unrelated, on an anchor nobody litigated"), titlesOf(pruned));
     assertEquals(
@@ -6067,7 +6155,8 @@ class FollowUpAnalyzerTest {
             List.of(),
             List.of(declinesLitigated(LITIGATED_ONE, 901L), declinesLitigated(LITIGATED_TWO, 902L)),
             BOT_ID,
-            KnownWriters.ALL);
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of(), titlesOf(pruned));
   }
@@ -6089,7 +6178,8 @@ class FollowUpAnalyzerTest {
             replies,
             List.of(),
             BOT_ID,
-            KnownWriters.ALL);
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of(), titlesOf(pruned));
   }
@@ -6113,7 +6203,8 @@ class FollowUpAnalyzerTest {
             List.of(),
             bothCleared(),
             BOT_ID,
-            KnownWriters.ALL);
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of("The floor is dropped outright"), titlesOf(pruned));
   }
@@ -6128,7 +6219,8 @@ class FollowUpAnalyzerTest {
             List.of(),
             List.of(clears(LITIGATED_ONE, 901L)),
             BOT_ID,
-            KnownWriters.ALL);
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of("A second hypothesis on the same lines"), titlesOf(pruned));
   }
@@ -6145,7 +6237,8 @@ class FollowUpAnalyzerTest {
             List.of(),
             List.of(clears(LITIGATED_ONE, 901L), clears(repeated, 902L)),
             BOT_ID,
-            KnownWriters.ALL);
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(List.of("A second hypothesis on the same lines"), titlesOf(pruned));
   }
@@ -6161,7 +6254,8 @@ class FollowUpAnalyzerTest {
             List.of(),
             bothCleared(),
             BOT_ID,
-            KnownWriters.ALL);
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of()));
 
     assertEquals(
         List.of("Same lines, another file", "Same file, far from the litigated lines"),
@@ -6175,7 +6269,13 @@ class FollowUpAnalyzerTest {
     assertSame(
         untouched,
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            untouched, twiceLitigatedRounds(), List.of(), List.of(), BOT_ID, KnownWriters.ALL),
+            untouched,
+            twiceLitigatedRounds(),
+            List.of(),
+            List.of(),
+            BOT_ID,
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of())),
         "no maintainer acted, so nothing has been litigated");
   }
 
@@ -6185,13 +6285,25 @@ class FollowUpAnalyzerTest {
     assertSame(
         empty,
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            empty, twiceLitigatedRounds(), List.of(), bothCleared(), BOT_ID, KnownWriters.ALL));
+            empty,
+            twiceLitigatedRounds(),
+            List.of(),
+            bothCleared(),
+            BOT_ID,
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of())));
 
     var firstRound = withCurrent(speculative("src/A.java", 12, "A first hypothesis"));
     assertSame(
         firstRound,
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            firstRound, List.of(), List.of(), bothCleared(), BOT_ID, KnownWriters.ALL));
+            firstRound,
+            List.of(),
+            List.of(),
+            bothCleared(),
+            BOT_ID,
+            KnownWriters.ALL,
+            new DiffLineResolver(Map.of())));
   }
 
   private static ReviewResponse.Finding openFinding(int line, String title, String description) {
@@ -6390,7 +6502,8 @@ class FollowUpAnalyzerTest {
                      type Counter struct {
                     +// Counter is shared by every net/http goroutine serving /reconcile.
                     +counter.bump();
-                    -// removed: called from multiple threads"""));
+                    -// removed: called from multiple threads\
+                    """));
 
     assertTrue(entry.holdsOpen());
     var note = entry.status().note();
@@ -6415,7 +6528,8 @@ class FollowUpAnalyzerTest {
             """
             +// rejects concurrent requests — one worker per shard
             +// not shared by every goroutine, guarded by the mutex
-            +counter.bump();""");
+            +counter.bump();\
+            """);
 
     assertTrue(note.contains("no review has weighed"), note);
     assertFalse(note.contains("says this path runs concurrently"), note);
@@ -6514,34 +6628,39 @@ class FollowUpAnalyzerTest {
         heldNote(
             """
             diff --git a/other/src/A.java b/other/src/A.java
-            +// Pool is shared by every request goroutine.""");
+            +// Pool is shared by every request goroutine.\
+            """);
     assertTrue(suffix.contains("no review has weighed"), suffix);
 
     var malformed =
         heldNote(
             """
             diff --git src/A.java src/A.java
-            +// Pool is shared by every request goroutine.""");
+            +// Pool is shared by every request goroutine.\
+            """);
     assertTrue(malformed.contains("no review has weighed"), malformed);
     var noNewPath =
         heldNote(
             """
             diff --git a/src/A.java
-            +// Pool is shared by every request goroutine.""");
+            +// Pool is shared by every request goroutine.\
+            """);
     assertTrue(noNewPath.contains("no review has weighed"), noNewPath);
 
     var renamedTo =
         heldNote(
             """
             diff --git a/src/Old.java b/src/A.java
-            +// Counter is shared by every request goroutine.""");
+            +// Counter is shared by every request goroutine.\
+            """);
     assertTrue(renamedTo.contains("says this path runs concurrently"), renamedTo);
 
     var renamedFrom =
         heldNote(
             """
             diff --git a/src/A.java b/src/Counter.java
-            +// Counter is shared by every request goroutine.""");
+            +// Counter is shared by every request goroutine.\
+            """);
     assertTrue(renamedFrom.contains("says this path runs concurrently"), renamedFrom);
   }
 
@@ -6554,7 +6673,8 @@ class FollowUpAnalyzerTest {
             ### src/Other.java (modified, +1 -0)
             +// Pool is shared by every request goroutine.
             diff --git a/src/A.java b/src/A.java
-            +counter.bump();""");
+            +counter.bump();\
+            """);
     assertTrue(otherFile.contains("no review has weighed"), otherFile);
 
     var ownFile =
@@ -6563,7 +6683,8 @@ class FollowUpAnalyzerTest {
             diff --git a/src/Other.java b/src/Other.java
             +counter.reset();
             ### src/A.java (modified, +1 -0)
-            +// Counter is shared by every request goroutine.""");
+            +// Counter is shared by every request goroutine.\
+            """);
     assertTrue(ownFile.contains("says this path runs concurrently"), ownFile);
   }
 
@@ -6676,7 +6797,8 @@ class FollowUpAnalyzerTest {
             """
             +// The tracker is shared by every
             +// request goroutine in the server.
-            +tracker.bump();""");
+            +tracker.bump();\
+            """);
     assertTrue(wrapped.contains("says this path runs concurrently"), wrapped);
     assertTrue(
         wrapped.contains("shared by every request goroutine in the server."), "joined: " + wrapped);
@@ -6687,7 +6809,8 @@ class FollowUpAnalyzerTest {
             +/**
             + * The tracker is called from multiple
             + * threads at once.
-            + */""");
+            + */\
+            """);
     assertTrue(javadoc.contains("called from multiple threads at once"), javadoc);
 
     var wrappedDenial =
@@ -6695,7 +6818,8 @@ class FollowUpAnalyzerTest {
             """
             +// The tracker is not
             +// shared by every request goroutine.
-            +tracker.bump();""");
+            +tracker.bump();\
+            """);
     assertTrue(wrappedDenial.contains("no review has weighed"), wrappedDenial);
 
     var codeBetween =
@@ -6703,7 +6827,8 @@ class FollowUpAnalyzerTest {
             """
             +// The tracker is shared by every
             +tracker.bump();
-            +// request goroutine in the server.""");
+            +// request goroutine in the server.\
+            """);
     assertTrue(codeBetween.contains("no review has weighed"), codeBetween);
 
     // A code line that only starts like a comment marker splits the run as any code line does.
@@ -8698,7 +8823,10 @@ class FollowUpAnalyzerTest {
         "\n\n- ordinary finding\n- **Previous findings resolved:** 0",
         "\n\n- **New findings this round:** 1\n- ordinary finding",
         "\n\n- **New findings this round:** 1\n- **Previous findings resolved:** 0",
-        "\n\n- **New findings this round:** 1\n- **Previous findings resolved:** 0\n- ordinary finding",
+        "\n\n"
+            + "- **New findings this round:** 1\n"
+            + "- **Previous findings resolved:** 0\n"
+            + "- ordinary finding",
         "\n\n- **New findings this round:** \n- **Previous findings resolved:** 0",
         "\n\n- **New findings this round:** x\n- **Previous findings resolved:** 0"
       })

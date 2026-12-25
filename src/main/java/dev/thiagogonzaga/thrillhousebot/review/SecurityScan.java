@@ -574,21 +574,20 @@ public class SecurityScan {
     if (!enabled()) {
       return response;
     }
-    var renameTargets = VerdictBuilder.renameTargets(ctx.files());
     return merge(
         response,
         scanOnce(ctx.reviewableFiles()),
-        previousUnderCurrentNames(ctx, renameTargets),
+        previousUnderCurrentNames(ctx),
         FollowUpAnalyzer.settledPreviousIds(ctx.priorAiResponses()),
         FollowUpAnalyzer.openEarlierRoundFindings(
             ctx,
             response.previousFindingsStatus(),
-            renameTargets,
+            VerdictBuilder.renameTargets(ctx.files()),
             botIdentity,
             (finding, round) -> reportsCarriedStandInSecret(finding, round, ctx.lineResolver())),
         new Declines(
-            FollowUpAnalyzer.justifiedPriorFindings(ctx.priorAiResponses()),
-            FollowUpAnalyzer.justifiedByLatestRound(ctx.priorAiResponses()),
+            FollowUpAnalyzer.justifiedPriorFindings(ctx),
+            FollowUpAnalyzer.justifiedByLatestRound(ctx),
             ctx.previousRoundHeadUnchanged()));
   }
 
@@ -597,14 +596,10 @@ public class SecurityScan {
    * one this scan reads it under.
    */
   private static List<ReviewResponse.Finding> previousUnderCurrentNames(
-      ReviewContextLoader.ReviewContext ctx, Map<String, String> renameTargets) {
+      ReviewContextLoader.ReviewContext ctx) {
     var round = FollowUpAnalyzer.effectivePreviousRoundIndex(ctx.priorAiResponses());
     return ctx.previousFindingsList().stream()
-        .map(
-            finding ->
-                FollowUpAnalyzer.onPath(
-                    finding,
-                    ctx.lineResolver().placeNow(round, finding.file(), renameTargets).path()))
+        .map(finding -> FollowUpAnalyzer.underKnownName(finding, round, ctx.lineResolver()))
         .toList();
   }
 
@@ -884,7 +879,7 @@ public class SecurityScan {
    */
   boolean reportsCarriedStandInSecret(
       ReviewResponse.Finding finding, int round, DiffLineResolver lineResolver) {
-    if (!mayReportASecret(finding)) {
+    if (!mayReportASecret(finding) || hasMoved(finding, round, lineResolver)) {
       return false;
     }
     var lines = StandInLines.of(finding, lineResolver);
@@ -892,6 +887,18 @@ public class SecurityScan {
         && !lines.readsUnfollowedSource()
         && lines.citedAsRaised(finding, round, lineResolver)
         && lines.copiedVariablesDeclaredInView();
+  }
+
+  /**
+   * Whether what the finding was raised on stands under another name now: what is at the old one,
+   * if anything, is something else, so the finding is held.
+   */
+  private static boolean hasMoved(
+      ReviewResponse.Finding finding, int round, DiffLineResolver lineResolver) {
+    var file = finding.file();
+    return !Objects.equals(file, lineResolver.placeNow(round, file, Map.of()).path())
+        || (lineResolver.fileChangeSince(round, file) == DiffLineResolver.FileChange.UNCHANGED
+            && !lineResolver.isUnchangedInPlace(round, file));
   }
 
   /**

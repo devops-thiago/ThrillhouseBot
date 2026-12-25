@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
+import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.Whereabouts;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,12 +26,12 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Which files changed since each earlier round, read from the stored finding rows first (#1319): a
- * row keeps its file's blob SHA at the head of the round that raised it, and the pull request's
- * file listing gives the blob SHA at this head, so the same SHA means the same content without a
- * call to GitHub. For a file this head's listing does not name, the comparison of the two heads
- * ({@code fallback}, {@link RoundFileChanges}) gives the SHA under its new name when it was
- * renamed. Where neither tells, the answer is {@code fallback}'s.
+ * Which files changed since each earlier round, and where each is now, read from the stored finding
+ * rows first (#1319): a row keeps its file's blob SHA at the head of the round that raised it, and
+ * the pull request's listing gives the blob SHAs at this head. The same SHA is the same content, at
+ * its old name or at the one other name that holds it, without a call to GitHub and after a
+ * force-push too. Where the SHA stands nowhere, or no row knows the file at that round, the
+ * comparison of the two heads tells ({@code comparison}, {@link RoundFileChanges}).
  *
  * <p>The rows also say how each finding was anchored in the round that raised it ({@link
  * #raisedAnchor}), whatever the rounds' heads are.
@@ -40,25 +41,25 @@ final class StoredRoundChanges implements DiffLineResolver.RoundChanges {
   private final Map<String, String> blobsAtRaise = new HashMap<>();
   private final Map<String, DiffLineResolver.RaisedAnchor> anchors = new HashMap<>();
   private final List<String> roundHeads;
-  private final Map<String, String> headBlobs;
-  private final DiffLineResolver.RoundChanges fallback;
+  private final HeadListing headListing;
+  private final DiffLineResolver.RoundChanges comparison;
 
   /**
    * @param rows the pull request's stored rows
    * @param roundHeads each prior round's head, newest first; empty when the rounds' heads cannot be
    *     told apart from their responses
-   * @param headBlobs each changed file's blob SHA at this head
-   * @param fallback what answers where the rows do not
+   * @param headListing what the pull request's listing says of this head's files
+   * @param comparison what answers where the rows do not
    */
   StoredRoundChanges(
       Iterable<FindingLedger.Row> rows,
       List<String> roundHeads,
-      Map<String, String> headBlobs,
-      DiffLineResolver.RoundChanges fallback) {
+      HeadListing headListing,
+      DiffLineResolver.RoundChanges comparison) {
     // A round with no recorded head holds a null here, so no List.copyOf.
     this.roundHeads = new ArrayList<>(roundHeads);
-    this.headBlobs = new HashMap<>(headBlobs);
-    this.fallback = fallback;
+    this.headListing = headListing;
+    this.comparison = comparison;
     for (var row : rows) {
       var raisedHead = row.status().raisedHead();
       var file = row.subject().file();
@@ -73,40 +74,53 @@ final class StoredRoundChanges implements DiffLineResolver.RoundChanges {
 
   @Override
   public FileChange since(int round, String path) {
-    var head = round >= 0 && round < roundHeads.size() ? roundHeads.get(round) : null;
-    var then = head == null || path == null ? null : blobsAtRaise.get(at(head, path));
-    var now = then == null ? null : blobNow(round, path);
-    if (now == null) {
-      return fallback.since(round, path);
-    }
-    return then.equalsIgnoreCase(now) ? FileChange.UNCHANGED : FileChange.CHANGED;
-  }
-
-  /**
-   * The blob SHA now of the file {@code path} was at the round's head: the one this head lists, or,
-   * for a name it no longer lists, the one the comparison gives with the file's new name.
-   */
-  private String blobNow(int round, String path) {
-    var listed = headBlobs.get(path);
-    return listed != null
-        ? listed
-        : fallback.renamedSince(round, path).map(DiffLineResolver.Renamed::blobSha).orElse(null);
+    return whereabouts(round, path).change();
   }
 
   @Override
-  public Optional<DiffLineResolver.Renamed> renamedSince(int round, String path) {
-    return fallback.renamedSince(round, path);
+  public Whereabouts whereabouts(int round, String path) {
+    var head = round >= 0 && round < roundHeads.size() ? roundHeads.get(round) : null;
+    var then = head == null || path == null ? null : blobsAtRaise.get(at(head, path));
+    if (then == null) {
+      var compared = comparison.whereabouts(round, path);
+      // Where nothing says what became of it, the pull request does, and shows no edit.
+      return path != null && compared.path() == null && headListing.onlyMoved().contains(path)
+          ? new Whereabouts(FileChange.UNCHANGED, null, null, true)
+          : compared;
+    }
+    return headListing
+        .standing(then, path)
+        .map(standing -> new Whereabouts(FileChange.UNCHANGED, standing.path(), then, true))
+        .orElseGet(() -> asCompared(then, path, comparison.whereabouts(round, path)));
   }
 
   /**
-   * No line of a file the blobs show unchanged was added since the round. For any other file the
-   * blobs cannot say which lines changed, so the answer is {@code fallback}'s.
+   * {@code compared} for the file at {@code path} whose content then, {@code then}, no file of this
+   * head's listing holds. Under its own name the listing shows it changed when it lists that at
+   * all. Renamed with no line counted, it changed unless the comparison gives the same SHA.
+   */
+  private Whereabouts asCompared(String then, String path, Whereabouts compared) {
+    var moved = compared.path() != null && !compared.path().equals(path);
+    var changed =
+        moved
+            ? compared.blobSha() != null && !then.equalsIgnoreCase(compared.blobSha())
+            : headListing.atHead().containsKey(path);
+    return changed
+        ? new Whereabouts(
+            FileChange.CHANGED, compared.path(), compared.blobSha(), compared.linesCounted())
+        : compared;
+  }
+
+  /**
+   * No line of a file the blobs show unchanged where it was is added since the round. For any other
+   * the blobs cannot say which lines changed, so the answer is the comparison's.
    */
   @Override
   public Optional<Set<Integer>> addedLinesSince(int round, String path) {
-    return since(round, path) == FileChange.UNCHANGED
+    var now = whereabouts(round, path);
+    return now.change() == FileChange.UNCHANGED && path != null && path.equals(now.path())
         ? Optional.of(Set.of())
-        : fallback.addedLinesSince(round, path);
+        : comparison.addedLinesSince(round, path);
   }
 
   @Override
