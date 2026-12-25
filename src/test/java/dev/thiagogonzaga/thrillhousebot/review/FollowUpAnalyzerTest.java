@@ -4033,8 +4033,7 @@ class FollowUpAnalyzerTest {
         The column name comes from an allow-list.
 
         Docs say to write `@thrillhousebot declined path:line — title`, which this does.
-        > @thrillhousebot declined `src/C.java:1` — quoted, so it is no directive\
-        """,
+        > @thrillhousebot declined `src/C.java:1` — quoted, so it is no directive""",
         declines.get(0).reason(),
         "the preamble is nobody's reason; quoted forms neither split a reason nor count");
     assertEquals(
@@ -4054,8 +4053,7 @@ class FollowUpAnalyzerTest {
         @thrillhousebot
         declined `src/A.java:10` — only ever called from one place
 
-        It is fine.\
-        """;
+        It is fine.""";
 
     var declines = FollowUpAnalyzer.conversationDeclines(body, BOT_ID);
 
@@ -4409,8 +4407,7 @@ class FollowUpAnalyzerTest {
                 """
                 @thrillhousebot declined `src/B.java:5` — Missing null check
 
-                The caller null-checks; this is a private helper.\
-                """));
+                The caller null-checks; this is a private helper."""));
 
     var rechecked =
         analyzer.recheckDeclines(
@@ -5461,8 +5458,7 @@ class FollowUpAnalyzerTest {
         - src/B.java:20 — Unclosed resource
 
         > [!WARNING]
-        > Some files were not reviewed.\
-        """;
+        > Some files were not reviewed.""";
 
     var context =
         analyzer.buildPreviousFindingsContext(
@@ -5494,8 +5490,7 @@ class FollowUpAnalyzerTest {
 
         ThrillhouseBot closed 1 previous finding(s) this round:
 
-        - src/A.java:10 — Missing null check\
-        """;
+        - src/A.java:10 — Missing null check""";
 
     assertEquals(
         "ThrillhouseBot requested changes — see inline.",
@@ -5512,8 +5507,7 @@ class FollowUpAnalyzerTest {
         - src/A.java:10 — Missing null check
 
         > [!WARNING]
-        > Some files were not reviewed.\
-        """;
+        > Some files were not reviewed.""";
 
     assertEquals(
         "> [!WARNING]\n> Some files were not reviewed.",
@@ -5567,8 +5561,7 @@ class FollowUpAnalyzerTest {
         - src/A.java:10 — Missing null check
 
         - src/C.java:30 — Unbounded retry loop
-        - src/D.java:40 — Missing timeout\
-        """;
+        - src/D.java:40 — Missing timeout""";
 
     var kept = FollowUpAnalyzer.withoutClosedFindingNames(body);
 
@@ -6502,8 +6495,7 @@ class FollowUpAnalyzerTest {
                      type Counter struct {
                     +// Counter is shared by every net/http goroutine serving /reconcile.
                     +counter.bump();
-                    -// removed: called from multiple threads\
-                    """));
+                    -// removed: called from multiple threads"""));
 
     assertTrue(entry.holdsOpen());
     var note = entry.status().note();
@@ -6528,8 +6520,7 @@ class FollowUpAnalyzerTest {
             """
             +// rejects concurrent requests — one worker per shard
             +// not shared by every goroutine, guarded by the mutex
-            +counter.bump();\
-            """);
+            +counter.bump();""");
 
     assertTrue(note.contains("no review has weighed"), note);
     assertFalse(note.contains("says this path runs concurrently"), note);
@@ -6628,39 +6619,34 @@ class FollowUpAnalyzerTest {
         heldNote(
             """
             diff --git a/other/src/A.java b/other/src/A.java
-            +// Pool is shared by every request goroutine.\
-            """);
+            +// Pool is shared by every request goroutine.""");
     assertTrue(suffix.contains("no review has weighed"), suffix);
 
     var malformed =
         heldNote(
             """
             diff --git src/A.java src/A.java
-            +// Pool is shared by every request goroutine.\
-            """);
+            +// Pool is shared by every request goroutine.""");
     assertTrue(malformed.contains("no review has weighed"), malformed);
     var noNewPath =
         heldNote(
             """
             diff --git a/src/A.java
-            +// Pool is shared by every request goroutine.\
-            """);
+            +// Pool is shared by every request goroutine.""");
     assertTrue(noNewPath.contains("no review has weighed"), noNewPath);
 
     var renamedTo =
         heldNote(
             """
             diff --git a/src/Old.java b/src/A.java
-            +// Counter is shared by every request goroutine.\
-            """);
+            +// Counter is shared by every request goroutine.""");
     assertTrue(renamedTo.contains("says this path runs concurrently"), renamedTo);
 
     var renamedFrom =
         heldNote(
             """
             diff --git a/src/A.java b/src/Counter.java
-            +// Counter is shared by every request goroutine.\
-            """);
+            +// Counter is shared by every request goroutine.""");
     assertTrue(renamedFrom.contains("says this path runs concurrently"), renamedFrom);
   }
 
@@ -6673,8 +6659,7 @@ class FollowUpAnalyzerTest {
             ### src/Other.java (modified, +1 -0)
             +// Pool is shared by every request goroutine.
             diff --git a/src/A.java b/src/A.java
-            +counter.bump();\
-            """);
+            +counter.bump();""");
     assertTrue(otherFile.contains("no review has weighed"), otherFile);
 
     var ownFile =
@@ -6683,8 +6668,7 @@ class FollowUpAnalyzerTest {
             diff --git a/src/Other.java b/src/Other.java
             +counter.reset();
             ### src/A.java (modified, +1 -0)
-            +// Counter is shared by every request goroutine.\
-            """);
+            +// Counter is shared by every request goroutine.""");
     assertTrue(ownFile.contains("says this path runs concurrently"), ownFile);
   }
 
@@ -6797,8 +6781,7 @@ class FollowUpAnalyzerTest {
             """
             +// The tracker is shared by every
             +// request goroutine in the server.
-            +tracker.bump();\
-            """);
+            +tracker.bump();""");
     assertTrue(wrapped.contains("says this path runs concurrently"), wrapped);
     assertTrue(
         wrapped.contains("shared by every request goroutine in the server."), "joined: " + wrapped);
@@ -6809,8 +6792,7 @@ class FollowUpAnalyzerTest {
             +/**
             + * The tracker is called from multiple
             + * threads at once.
-            + */\
-            """);
+            + */""");
     assertTrue(javadoc.contains("called from multiple threads at once"), javadoc);
 
     var wrappedDenial =
@@ -6818,8 +6800,7 @@ class FollowUpAnalyzerTest {
             """
             +// The tracker is not
             +// shared by every request goroutine.
-            +tracker.bump();\
-            """);
+            +tracker.bump();""");
     assertTrue(wrappedDenial.contains("no review has weighed"), wrappedDenial);
 
     var codeBetween =
@@ -6827,8 +6808,7 @@ class FollowUpAnalyzerTest {
             """
             +// The tracker is shared by every
             +tracker.bump();
-            +// request goroutine in the server.\
-            """);
+            +// request goroutine in the server.""");
     assertTrue(codeBetween.contains("no review has weighed"), codeBetween);
 
     // A code line that only starts like a comment marker splits the run as any code line does.

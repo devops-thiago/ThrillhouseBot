@@ -5024,10 +5024,7 @@ public class FollowUpAnalyzer {
     }
     BiPredicate<OpenFinding, OpenFinding> answers =
         (copy, one) ->
-            (copy.equals(one)
-                    || DefectIdentity.sameDefect(copy.finding(), one.finding())
-                    || history.matches(
-                        DefectIdentity::sameDefect, history.underCurrentName(one), copy))
+            (copy.equals(one) || DefectIdentity.sameDefect(copy.finding(), one.finding()))
                 && history.isAnswered(copy, List.of(raised, one.finding()));
     Predicate<OpenFinding> answeredSince =
         one ->

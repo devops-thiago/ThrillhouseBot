@@ -118,7 +118,7 @@ final class StoredRoundChanges implements DiffLineResolver.RoundChanges {
   @Override
   public Optional<Set<Integer>> addedLinesSince(int round, String path) {
     var now = whereabouts(round, path);
-    return now.change() == FileChange.UNCHANGED && path != null && path.equals(now.path())
+    return now.change() == FileChange.UNCHANGED && now.path() != null && now.path().equals(path)
         ? Optional.of(Set.of())
         : comparison.addedLinesSince(round, path);
   }

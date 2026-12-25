@@ -274,15 +274,31 @@ class StoredRoundChangesTest {
 
   @Test
   void theLinesOfAFileThatMovedAreTheComparisons() {
-    var changes =
-        new StoredRoundChanges(
-            List.of(row("k", FILE, HEAD_1, "sha-a", null)),
-            List.of(HEAD_1),
-            atHead(Map.of("b/New.java", "sha-a", FILE, "sha-b")),
-            FALLBACK);
+    var comparison =
+        new DiffLineResolver.RoundChanges() {
+          @Override
+          public FileChange since(int round, String path) {
+            return FileChange.CHANGED;
+          }
 
-    assertEquals(FALLBACK.addedLinesSince(0, FILE), changes.addedLinesSince(0, FILE));
-    assertEquals(FALLBACK.addedLinesSince(0, null), changes.addedLinesSince(0, null));
+          @Override
+          public Optional<Set<Integer>> addedLinesSince(int round, String path) {
+            return Optional.of(Set.of(7));
+          }
+        };
+    var moved = Map.of("b/New.java", "sha-a", FILE, "sha-b");
+    var copied = Map.of("b/New.java", "sha-a", "b/Copy.java", "sha-a", FILE, "sha-b");
+
+    for (var head : List.of(moved, copied)) {
+      var changes =
+          new StoredRoundChanges(
+              List.of(row("k", FILE, HEAD_1, "sha-a", null)),
+              List.of(HEAD_1),
+              atHead(head),
+              comparison);
+      assertEquals(FileChange.UNCHANGED, changes.since(0, FILE));
+      assertEquals(Optional.of(Set.of(7)), changes.addedLinesSince(0, FILE), "what is there now");
+    }
   }
 
   @Test

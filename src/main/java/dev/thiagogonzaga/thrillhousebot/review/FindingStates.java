@@ -330,8 +330,7 @@ public class FindingStates implements PanacheRepository<FindingState> {
             select s.installationId, s.repositoryId, s.repository, s.prNumber from FindingState s
             where s.prClosedAt is null
             group by s.installationId, s.repositoryId, s.repository, s.prNumber
-            having max(s.updatedAt) < :idleSince order by max(s.updatedAt)\
-            """,
+            having max(s.updatedAt) < :idleSince order by max(s.updatedAt)""",
             Object[].class)
         .setParameter("idleSince", idleSince)
         .setMaxResults(limit)

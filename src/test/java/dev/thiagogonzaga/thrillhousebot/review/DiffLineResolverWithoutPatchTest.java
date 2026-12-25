@@ -222,4 +222,15 @@ class DiffLineResolverWithoutPatchTest {
     assertFalse(back.isFindingPresent(FILE, QUOTE, Side.LEFT));
     assertTrue(back.isFindingPresent(FILE, "b();", Side.LEFT));
   }
+
+  @Test
+  void aFindingWithNoFileIsOnNoUnchangedFile() {
+    var unchanged =
+        resolver(
+            Map.of(), Set.of(), Map.of(), (round, path) -> DiffLineResolver.FileChange.UNCHANGED);
+
+    assertTrue(unchanged.isUnchangedInPlace(0, FILE));
+    assertFalse(unchanged.isUnchangedInPlace(0, null));
+    assertNull(unchanged.placeNow(0, null, Map.of()).path());
+  }
 }
