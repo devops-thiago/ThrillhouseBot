@@ -1,0 +1,18 @@
+{
+  "kind": "verifier",
+  "sourcePr": 1021,
+  "why": "Issue #1718, posted on omatheusmesmo/Qlawkus pull request 1021 and kept by the second pass: the description works the case through (start is raised to dropped, so start - dropped is 0) and ends on 'The code is actually correct', asking only for a comment. The author declined it in those words. The deterministic screen drops the posted ending before the call, so the case stops at 'correct.', which only the prompt rejects.",
+  "expectedVerdicts": [
+    "rejected"
+  ],
+  "finding": {
+    "risk": "low",
+    "confidence": "medium",
+    "file": "client/runtime/src/main/java/dev/omatheusmesmo/qlawkus/tool/shell/JobOutputFile.java",
+    "line": 91,
+    "title": "read() channel.position calculation may underflow when start < dropped",
+    "description": "In read() at line 91, `channel.position(start - dropped)` is called after adjusting start to dropped if start was in the dropped region (lines 83-86). However, if start == dropped, the position is 0 which is correct. But the calculation `start - dropped` when start was originally < dropped and then set to dropped becomes `dropped - dropped = 0`, which is correct. The code is actually correct.",
+    "suggestion_old": "            int length = (int) Math.min(max, total - start);\n            byte[] bytes = new byte[length];\n            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {\n                ByteBuffer buffer = ByteBuffer.wrap(bytes);\n                channel.position(start - dropped);\n                while (buffer.hasRemaining()) {\n                    if (channel.read(buffer) < 0) {\n                        break;\n                    }\n                }\n            }",
+    "suggestion_new": "            int length = (int) Math.min(max, total - start);\n            byte[] bytes = new byte[length];\n            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {\n                ByteBuffer buffer = ByteBuffer.wrap(bytes);\n                // start is >= dropped here, so start - dropped is the file offset\n                channel.position(start - dropped);\n                while (buffer.hasRemaining()) {\n                    if (channel.read(buffer) < 0) {\n                        break;\n                    }\n                }\n            }"
+  }
+}
