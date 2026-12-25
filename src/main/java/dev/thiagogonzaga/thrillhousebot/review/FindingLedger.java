@@ -304,10 +304,9 @@ final class FindingLedger {
                 Thread.NONE));
       } else if (!row.status().value().equals(status)) {
         moved = true;
-        // Opened again and not raised: the close it undoes still says what the raise came before.
-        var setBy =
-            OPEN.equals(status) && row.status().closedByRound() ? row.status().round() : round.id();
-        changed.put(entry.getKey(), row.withStatus(status, setAt(status, round), setBy));
+        changed.put(
+            entry.getKey(),
+            row.withStatus(status, setAt(status, round), setBy(row.status(), status, round)));
       } else if (row.status().unfinished()) {
         // Only a reply's close is new to the pull request here, and that one is a resolved.
         moved |= RESOLVED.equals(status);
@@ -335,6 +334,15 @@ final class FindingLedger {
    */
   private static String setAt(String status, Round round) {
     return OPEN.equals(status) ? null : round.head();
+  }
+
+  /**
+   * The review the row names once {@code round} moved it from {@code before} to {@code status}. A
+   * finding opened again and not raised keeps the one whose close is undone, which still says what
+   * the raise came before.
+   */
+  private static Long setBy(Status before, String status, Round round) {
+    return OPEN.equals(status) && before.closedByRound() ? before.round() : round.id();
   }
 
   private static Row raisedRow(String key, Subject subject, Round round) {

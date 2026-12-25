@@ -240,17 +240,17 @@ final class StoredRounds {
    * stored round closed is handed on by its row instead ({@link #leaveToRow}).
    */
   Map<String, String> raisedHeads(Collection<FindingLedger.Row> rows) {
-    var heads = new HashMap<String, String>();
+    var raisedOn = new HashMap<String, String>();
     for (var row : rows) {
       var status = row.status();
       var unnamed = status.round() == null || status.onlyListed();
       if (isAfterCopy(row)
           && status.raisedHead() != null
           && (isRaisedAgain(row) || (unnamed && !closes.containsKey(row.key())))) {
-        heads.put(row.key(), status.raisedHead());
+        raisedOn.put(row.key(), status.raisedHead());
       }
     }
-    return heads;
+    return raisedOn;
   }
 
   /**
