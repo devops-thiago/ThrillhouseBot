@@ -101,8 +101,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             List.of(ReviewResponse.builder().findings(List.of(naming)).build()),
-            List.of(roundStarts.get(1)),
-            cleared,
+            Conversations.of(cleared, List.of(roundStarts.get(1))),
             new DiffLineResolver(
                 Map.of(),
                 List.of(FILE, "deploy.env"),
@@ -127,8 +126,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             raisedAgainAfterTheClear,
-            List.of(roundStarts.get(0)),
-            cleared,
+            Conversations.of(cleared, List.of(roundStarts.get(0))),
             resolver((round, path) -> DiffLineResolver.FileChange.UNCHANGED),
             BOT,
             KnownWriters.ALL);
@@ -147,8 +145,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             ReviewResponse.builder().findings(List.of(reRaised)).build(),
             priorRounds,
-            Arrays.asList(null, null),
-            cleared,
+            Conversations.of(cleared, Arrays.asList(null, null)),
             resolver(unchangedSinceTheOlderRound()),
             BOT,
             KnownWriters.ALL);
@@ -196,8 +193,7 @@ class ConversationClearedDuplicateTest {
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             priorRounds,
-            roundStarts,
-            List.of(),
+            Conversations.of(List.of(), roundStarts),
             resolver(DiffLineResolver.RoundChanges.NONE),
             BOT,
             KnownWriters.ALL));
@@ -216,8 +212,7 @@ class ConversationClearedDuplicateTest {
     return FollowUpAnalyzer.withoutConversationCleared(
         ReviewResponse.builder().findings(List.of(finding)).build(),
         priorRounds,
-        roundStarts,
-        comments,
+        Conversations.of(comments, roundStarts),
         resolver(changes),
         BOT,
         KnownWriters.ALL);

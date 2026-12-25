@@ -183,6 +183,14 @@ This release needs no new GitHub App permission or webhook event.
   in new words when an older finding on that defect was closed without an answer. `@thrillhousebot
   resolved` holds until a file of either changes. A plain reply on a thread that is closed by now
   holds only when a review recorded it as a decline.
+- **An old `@thrillhousebot resolved` comment no longer closes a finding raised again after it**
+  (#1897): a finding cleared on the pull request conversation can come back once its file changed.
+  It was posted again, and the review after that closed it by the old comment and could approve with
+  the defect still there. A `resolved` comment now closes only what was on the pull request when it
+  was written, so a finding that came back stays open until it is fixed or cleared by a new comment.
+  That includes one posted after the comment by a review that was already running. Editing the old
+  comment is not enough, since its date stays. A `declined` comment still covers the same finding
+  when it is raised again later.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
   (#1881): `GET /api/dashboard/feedback?repository=<owner/repo>` answered 500 as soon as the
   repository had one stored reaction or reply, because the native image could not read the fields of

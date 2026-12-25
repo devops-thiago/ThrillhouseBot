@@ -25,7 +25,8 @@ import java.util.List;
  *
  * @param responses what each round answered, with its final statuses
  * @param heads the head each round reviewed
- * @param starts when each round started
+ * @param starts when each round started; {@code null} for a finding only a row holds and whose
+ *     round is not known
  * @param ids the review session each round ran as, which is the order they ran in
  */
 record PriorRounds(
@@ -41,7 +42,7 @@ record PriorRounds(
     return new PriorRounds(
         unrecorded.before(responses, UnrecordedFindings.Round::response),
         unrecorded.before(heads, UnrecordedFindings.Round::head),
-        unrecorded.before(starts, round -> Instant.EPOCH),
+        unrecorded.before(starts, UnrecordedFindings.Round::start),
         unrecorded.before(ids, UnrecordedFindings.Round::id));
   }
 }

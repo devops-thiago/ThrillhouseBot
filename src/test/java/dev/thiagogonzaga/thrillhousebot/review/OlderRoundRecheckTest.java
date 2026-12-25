@@ -182,9 +182,11 @@ class OlderRoundRecheckTest {
         .firstVisibleReview(false)
         .hasContext(true)
         .previousAiResponseJson(jsons.get(0))
-        .inlineComments(threads(priorRounds))
+        .inlineComments(Conversations.shown(threads(priorRounds)))
+        .priorReviews(Conversations.reviews())
         .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
-        .conversationComments(conversation)
+        .conversationComments(Conversations.timed(conversation))
+        .priorRoundStarts(Conversations.starts())
         .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }

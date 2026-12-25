@@ -16,11 +16,13 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 
 /**
  * The findings the stored rows hold and the stored rounds do not count (#1437): the round that
@@ -52,8 +54,11 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
    *
    * @param head the head its findings were raised at; {@code null} when not known
    * @param id the round that last set their rows; {@code null} when not known
+   * @param start when the round that raised them started, from which on it is looked for when that
+   *     copy appeared on the pull request: a {@code resolved} directive on the conversation has to
+   *     be written since then ({@link ConversationComments#since}). {@code null} when not known
    */
-  record Round(String head, Long id, ReviewResponse response) {
+  record Round(String head, Long id, Instant start, ReviewResponse response) {
 
     /**
      * The same findings as ones the round raised, for what reads a round's answer rather than the
@@ -69,9 +74,13 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
    * The findings of {@code rows} that {@code stored} leaves to the row to tell.
    *
    * @param head the head under review
+   * @param startOf when a review session started, by its id; {@code null} for one that is gone
    */
   static UnrecordedFindings of(
-      Collection<FindingLedger.Row> rows, StoredRounds stored, String head) {
+      Collection<FindingLedger.Row> rows,
+      StoredRounds stored,
+      String head,
+      LongFunction<Instant> startOf) {
     var left =
         rows.stream()
             .filter(stored::leaveToRow)
@@ -85,6 +94,7 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
                     new Round(
                         row.status().raisedHead(),
                         row.status().round(),
+                        raisedAt(row, startOf),
                         ReviewResponse.builder()
                             .unrecordedFindings(List.of(stored.finding(row)))
                             .build()))
@@ -97,6 +107,21 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
     var news =
         left.stream().filter(row -> !stored.hasRead(row)).map(FindingLedger.Row::key).toList();
     return new UnrecordedFindings(rounds, unplaced, news);
+  }
+
+  /**
+   * When the round that raised the finding of the open {@code row} started; {@code null} when not
+   * known. A closed row names the round that closed the finding, and an open one may name the first
+   * that listed it: what the bot posted on the head it was raised on then tells ({@link
+   * ConversationComments#since}).
+   */
+  private static Instant raisedAt(FindingLedger.Row row, LongFunction<Instant> startOf) {
+    var status = row.status();
+    return status.round() != null
+            && FindingLedger.OPEN.equals(status.value())
+            && !status.onlyListed()
+        ? startOf.apply(status.round())
+        : null;
   }
 
   /** {@code entry} of each of these rounds, then {@code stored}, the stored rounds' own entries. */
