@@ -593,8 +593,9 @@ public class SupersededFindingsCarryover {
       Map<String, String> renameTargets,
       List<GitHubPullRequestClient.FileDiff> files) {
     var placed = new ArrayList<Placed>();
+    var headListing = HeadListing.of(files);
     for (var verified : carried.verified()) {
-      var finding = onCurrentPath(verified.finding(), renameTargets).carriedAs(verified.id());
+      var finding = onCurrentPath(verified, headListing, renameTargets).carriedAs(verified.id());
       if (lineResolver.mayHoldCode(finding.file(), finding.suggestionOld())
           || lineResolver
               .locateRemovedQuote(finding.file(), finding.suggestionOld(), finding.line())
@@ -825,21 +826,21 @@ public class SupersededFindingsCarryover {
     return response.withFindings(findings);
   }
 
+  /**
+   * The finding on the name its file has now: the one its content stands at, else the pull
+   * request's own rename of it. {@link DiffLineResolver#placeNow} is not asked: it goes by the
+   * stored rounds, and the run that verified the finding is none of them, so there is no comparison
+   * with its head.
+   */
   private static ReviewResponse.Finding onCurrentPath(
-      ReviewResponse.Finding finding, Map<String, String> renameTargets) {
-    var path = renameTargets.getOrDefault(finding.file(), finding.file());
-    if (path.equals(finding.file())) {
-      return finding;
-    }
-    return finding.with(
-        finding.risk(),
-        finding.confidence(),
-        path,
-        finding.line(),
-        finding.title(),
-        finding.description(),
-        finding.suggestionOld(),
-        finding.suggestionNew());
+      Verified verified, HeadListing headListing, Map<String, String> renameTargets) {
+    var finding = verified.finding();
+    var path =
+        headListing
+            .standing(verified.fileSha(), finding.file())
+            .map(HeadListing.Standing::path)
+            .orElseGet(() -> renameTargets.getOrDefault(finding.file(), finding.file()));
+    return FollowUpAnalyzer.onPath(finding, path);
   }
 
   /**
@@ -898,7 +899,8 @@ public class SupersededFindingsCarryover {
               + " its file changed or could not be compared, or a claim like it was rejected since"
               + " it was verified",
           Outcome.REGRADED,
-          "posted with a grade a later step of this review set, no review call having read its code",
+          "posted with a grade a later step of this review set, no review call having read its"
+              + " code",
           Outcome.LEFT_OUT,
           "left out, because this review raised the same defect itself, its checks rejected it or"
               + " it was already answered on the pull request",
