@@ -1974,11 +1974,12 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   check, the repair call (a repaired answer may come back translated into English), the
   generators and the reply call write English, and so does the bot's fixed text (#1256–#1259).
   A screen that reads that prose must read each supported language or be listed as English-only
-  in the README's `review.language` entry: `LinkedIssueCitations` and `CountStatements` read
-  Portuguese too when the setting is `pt-BR` (#1653), a decomposed accent matching the precomposed
+  in the README's `review.language` entry: `LinkedIssueCitations`, `CountStatements` and
+  `PurposeConformity` read Portuguese too when the setting is `pt-BR` (#1653), a decomposed accent matching the precomposed
   letter (the citation patterns compile with `CANON_EQ`; the count screen keeps a combining mark
-  on the token and folds it off before the lists; the language gate composes the mark onto the
-  letter before the marker lists), and read an English review exactly as
+  on the token and folds it off before the lists; `PurposeConformity` composes a Portuguese
+  purpose once where it starts reading, #1815; the language gate composes the mark onto the letter
+  before the marker lists), and read an English review exactly as
   before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
   `OverviewScreen`, `InventedArtifacts`, `PromptLabelScrubber` and `DescriptionClaims` (its
   `DescriptionGapScreen.namesPrText` and `prTextQuotes` cues) read English only: a finding about
