@@ -1763,13 +1763,21 @@ public class FollowUpAnalyzer {
     return spans;
   }
 
-  /** The lines between directive {@code i} and the next one. */
+  /**
+   * The line that stands for the reason in the directives the bot shows ({@link
+   * DirectiveFeedback}). Pasted as it is, it gives none, so the decline counts as a bare one.
+   */
+  static final String REASON_PLACEHOLDER = "<why this is not a problem>";
+
+  /** The lines between directive {@code i} and the next one, a {@link #REASON_PLACEHOLDER} out. */
   private static String linesBelow(List<String> lines, List<DirectiveSpan> spans, int i) {
     var afterLast = spans.get(i).lastLine() + 1;
     // Two directives on one line share it: the second opens where the first's line ends.
     var next =
         i + 1 < spans.size() ? Math.max(afterLast, spans.get(i + 1).firstLine()) : lines.size();
-    return String.join("\n", lines.subList(afterLast, next));
+    return lines.subList(afterLast, next).stream()
+        .filter(line -> !REASON_PLACEHOLDER.equals(line.strip()))
+        .collect(Collectors.joining("\n"));
   }
 
   /**

@@ -60,8 +60,6 @@ final class DirectiveFeedback {
   private static final String DECLINED = FollowUpAnalyzer.DECLINE_WORD;
   private static final List<String> WORDS = List.of(RESOLVED, DECLINED);
 
-  private static final String REASON_PLACEHOLDER = "<why this is not a problem>";
-
   private static final String COPY_HINT =
       " Copy the `path:line` and title from the summary comment or from the finding's own thread.";
 
@@ -537,7 +535,7 @@ final class DirectiveFeedback {
             + " — "
             + titleToPaste(subject.title());
     return MarkdownSafe.fencedBlock(
-        DECLINED.equals(word) ? line + "\n" + REASON_PLACEHOLDER : line);
+        DECLINED.equals(word) ? line + "\n" + FollowUpAnalyzer.REASON_PLACEHOLDER : line);
   }
 
   /**

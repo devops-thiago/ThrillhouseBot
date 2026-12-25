@@ -893,7 +893,9 @@ also posts a finding through the publisher and finds its thread from the stored 
   - The directives shown stand in fenced blocks, one each, so neither the reply nor a quote of it
     is one. Each is written so that pasting it names its finding: the locator is a `codeSpan`, and
     the title is as stored when `proseLine` leaves it unchanged, else `inline`. A title or path cut
-    to its column is never shown as one, because the review looks for the whole title.
+    to its column is never shown as one, because the review looks for the whole title. The line for
+    the reason, pasted as shown, is no reason (`FollowUpAnalyzer.REASON_PLACEHOLDER`): the decline
+    counts as a bare one and is not remembered as a learning.
   - Rows that cannot be read are not "nothing on record": the reply is the one that needs no rows,
     with a word on it. Someone without write access gets the same refusal as before, and no row is
     read for them.
