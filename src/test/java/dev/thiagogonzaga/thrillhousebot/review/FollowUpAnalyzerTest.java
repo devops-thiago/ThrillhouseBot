@@ -30,6 +30,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1652,14 +1653,15 @@ class FollowUpAnalyzerTest {
         FollowUpAnalyzer.withoutConversationCleared(
             raised,
             List.of(closing),
-            List.of(Instant.EPOCH),
-            List.of(
-                IssueComments.of(
-                    1,
-                    "@thrillhousebot resolved No tests",
-                    maintainer,
-                    "OWNER",
-                    "2026-01-01T00:00:00Z")),
+            Conversations.of(
+                List.of(
+                    IssueComments.of(
+                        1,
+                        "@thrillhousebot resolved No tests",
+                        maintainer,
+                        "OWNER",
+                        "2026-01-01T00:00:00Z")),
+                List.of(Instant.EPOCH)),
             new DiffLineResolver(Map.of()),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             KnownWriters.ALL));
@@ -4555,7 +4557,7 @@ class FollowUpAnalyzerTest {
         analyzer.parsePreviousResponses(List.of(roundJson)),
         List.of(),
         List.of(),
-        conversation,
+        Conversations.afterEveryRound(conversation),
         resolver,
         BOT_ID,
         KnownWriters.ALL);
@@ -4743,22 +4745,6 @@ class FollowUpAnalyzerTest {
       String name, GitHubCommentClient.IssueComment comment) {
     assertEquals(
         List.of(1, 2), heldIds(backstopWith(List.of(comment))), name + " must not clear a hold");
-  }
-
-  @Test
-  void backstopShouldIgnoreAnAbsentConversationEntry() {
-    // Defensive: a null element cannot survive the ReviewContext copy, but the analyzer is called
-    // directly by other paths and must never dereference one.
-    var conversation = new ArrayList<GitHubCommentClient.IssueComment>();
-    conversation.add(null);
-    conversation.add(maintainerSays(CLEARS_FINDING_ONE));
-
-    assertEquals(List.of(2), heldIds(backstopWith(conversation)));
-  }
-
-  @Test
-  void backstopShouldTreatAnAbsentConversationAsNoClear() {
-    assertEquals(List.of(1, 2), heldIds(backstopWith(null)));
   }
 
   static Stream<Arguments> contentAnchorCases() {
@@ -4975,7 +4961,7 @@ class FollowUpAnalyzerTest {
             analyzer.parsePreviousResponses(List.of(FINDING_AT_LINE_ONE)),
             List.of(),
             List.of(),
-            List.of(maintainerSays(body)),
+            Conversations.afterEveryRound(List.of(maintainerSays(body))),
             resolver,
             BOT_ID,
             KnownWriters.ALL);
@@ -4998,7 +4984,7 @@ class FollowUpAnalyzerTest {
         analyzer.parsePreviousResponses(List.of(DIGIT_TITLED_FINDING_AT_LINE_ONE)),
         List.of(),
         List.of(),
-        List.of(maintainerSays(body)),
+        Conversations.afterEveryRound(List.of(maintainerSays(body))),
         resolver,
         BOT_ID,
         KnownWriters.ALL);
@@ -5081,7 +5067,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             bothUnresolved(),
-            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            Conversations.afterEveryRound(List.of(maintainerSays(CLEARS_FINDING_ONE))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -5105,7 +5091,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             statuses,
-            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            Conversations.afterEveryRound(List.of(maintainerSays(CLEARS_FINDING_ONE))),
             BOT_ID,
             KnownWriters.ALL),
         "only an in-range unresolved status may be rewritten by a conversation clear");
@@ -5118,27 +5104,37 @@ class FollowUpAnalyzerTest {
 
     assertEquals(
         List.of(),
-        analyzer.clearNamedInConversation(null, null, conversation, BOT_ID, KnownWriters.ALL));
+        analyzer.clearNamedInConversation(
+            null, null, Conversations.afterEveryRound(conversation), BOT_ID, KnownWriters.ALL));
     assertEquals(
         List.of(),
         analyzer.clearNamedInConversation(
-            previousFindings(), List.of(), conversation, BOT_ID, KnownWriters.ALL));
+            previousFindings(),
+            List.of(),
+            Conversations.afterEveryRound(conversation),
+            BOT_ID,
+            KnownWriters.ALL));
     assertSame(
         statuses,
-        analyzer.clearNamedInConversation(null, statuses, conversation, BOT_ID, KnownWriters.ALL),
+        analyzer.clearNamedInConversation(
+            null, statuses, Conversations.afterEveryRound(conversation), BOT_ID, KnownWriters.ALL),
         "no prior round means no finding to name");
     assertSame(
         statuses,
         analyzer.clearNamedInConversation(
-            List.of(), statuses, conversation, BOT_ID, KnownWriters.ALL));
+            List.of(),
+            statuses,
+            Conversations.afterEveryRound(conversation),
+            BOT_ID,
+            KnownWriters.ALL));
     assertSame(
         statuses,
         analyzer.clearNamedInConversation(
-            previousFindings(), statuses, null, BOT_ID, KnownWriters.ALL));
+            previousFindings(), statuses, Conversations.silent(), BOT_ID, KnownWriters.ALL));
     assertSame(
         statuses,
         analyzer.clearNamedInConversation(
-            previousFindings(), statuses, List.of(), BOT_ID, KnownWriters.ALL));
+            previousFindings(), statuses, Conversations.silent(), BOT_ID, KnownWriters.ALL));
   }
 
   @Test
@@ -5153,7 +5149,8 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             analyzer.parseResponse(json).findings(),
             statuses,
-            List.of(maintainerSays("@thrillhousebot resolved null:10 — SQL injection")),
+            Conversations.afterEveryRound(
+                List.of(maintainerSays("@thrillhousebot resolved null:10 — SQL injection"))),
             BOT_ID,
             KnownWriters.ALL),
         "a finding that cannot be placed in a file cannot be named by a locator");
@@ -5617,7 +5614,7 @@ class FollowUpAnalyzerTest {
         analyzer.parsePreviousResponses(List.of(sharedTitleJson(paths))),
         List.of(),
         List.of(),
-        List.of(maintainerSays(body)),
+        Conversations.afterEveryRound(List.of(maintainerSays(body))),
         resolver,
         BOT_ID,
         KnownWriters.ALL);
@@ -5638,7 +5635,7 @@ class FollowUpAnalyzerTest {
         rounds,
         List.of(),
         new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-        List.of(maintainerSays(decline)),
+        Conversations.afterEveryRound(List.of(maintainerSays(decline))),
         new DiffLineResolver(
             Map.of(HIDDEN_PATH, patch(10), SHOWN_PATH, patch(10), OTHER_PATH, patch(10))),
         Map.of(),
@@ -5713,7 +5710,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             FollowUpAnalyzer.PreviousRound.over(rounds),
             unresolved,
-            conversation,
+            Conversations.afterEveryRound(conversation),
             List.of(),
             BOT_ID,
             KnownWriters.ALL));
@@ -5736,7 +5733,7 @@ class FollowUpAnalyzerTest {
             rounds,
             List.of(new ReviewResponse.PreviousFindingStatus(1, "resolved", "fixed")),
             List.of(),
-            conversation,
+            Conversations.afterEveryRound(conversation),
             resolver,
             BOT_ID,
             KnownWriters.ALL);
@@ -5747,7 +5744,7 @@ class FollowUpAnalyzerTest {
   @Test
   void previousRoundOverNoRoundsHasNothingToHold() {
     assertEquals(
-        new FollowUpAnalyzer.PreviousRound(List.of(), Set.of()),
+        new FollowUpAnalyzer.PreviousRound(List.of(), Set.of(), -1),
         FollowUpAnalyzer.PreviousRound.over(null));
     var round = analyzer.parseResponse(sharedTitleJson(SHOWN_PATH));
     var withAbsent = new ArrayList<ReviewResponse>();
@@ -5823,7 +5820,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previous,
             bothUnresolved(),
-            List.of(maintainerSays(NAMES_SHOWN)),
+            Conversations.afterEveryRound(List.of(maintainerSays(NAMES_SHOWN))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -5834,7 +5831,7 @@ class FollowUpAnalyzerTest {
             .clearNamedInConversation(
                 List.of(previous.getFirst()),
                 List.of(bothUnresolved().getFirst()),
-                List.of(maintainerSays(NAMES_SHOWN)),
+                Conversations.afterEveryRound(List.of(maintainerSays(NAMES_SHOWN))),
                 BOT_ID,
                 KnownWriters.ALL)
             .stream()
@@ -5933,8 +5930,7 @@ class FollowUpAnalyzerTest {
             FollowUpAnalyzer.withoutConversationCleared(
                 roundOf(shown),
                 List.of(roundOf(hidden, shown)),
-                starts,
-                cleared,
+                Conversations.of(cleared, starts),
                 unchanged,
                 BOT_ID,
                 KnownWriters.ALL)));
@@ -5944,8 +5940,7 @@ class FollowUpAnalyzerTest {
             FollowUpAnalyzer.withoutConversationCleared(
                 roundOf(shown),
                 List.of(roundOf(shown)),
-                starts,
-                cleared,
+                Conversations.of(cleared, starts),
                 unchanged,
                 BOT_ID,
                 KnownWriters.ALL)));
@@ -5962,7 +5957,7 @@ class FollowUpAnalyzerTest {
             current,
             List.of(roundOf(LITIGATED_TWO, twin), roundOf(LITIGATED_ONE)),
             List.of(),
-            bothCleared(),
+            Conversations.afterEveryRound(bothCleared()),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -6026,7 +6021,7 @@ class FollowUpAnalyzerTest {
 
     var pruned =
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            current, null, List.of(), List.of(), BOT_ID, KnownWriters.ALL);
+            current, null, List.of(), Conversations.silent(), BOT_ID, KnownWriters.ALL);
 
     assertEquals(List.of("A new observation"), titlesOf(pruned));
   }
@@ -6040,7 +6035,12 @@ class FollowUpAnalyzerTest {
 
     var pruned =
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            current, twiceLitigatedRounds(), List.of(), bothCleared(), BOT_ID, KnownWriters.ALL);
+            current,
+            twiceLitigatedRounds(),
+            List.of(),
+            Conversations.afterEveryRound(bothCleared()),
+            BOT_ID,
+            KnownWriters.ALL);
 
     assertEquals(List.of("Unrelated, on an anchor nobody litigated"), titlesOf(pruned));
     assertEquals(
@@ -6048,6 +6048,25 @@ class FollowUpAnalyzerTest {
         pruned.previousFindingsStatus(),
         "previous-findings accounting is untouched");
     assertEquals(1, pruned.summary().totalFindings(), "the summary counts are recounted");
+  }
+
+  /** A clear answers the copies raised before it alone (#1897), so these litigate no anchor. */
+  @Test
+  void clearsFromBeforeTheFindingsWereRaisedDoNotLitigateTheirAnchor() {
+    var current = withCurrent(speculative("src/A.java", 12, "A third hypothesis on the lines"));
+    var conversation = Conversations.afterEveryRound(bothCleared());
+    var raisedSince = Collections.nCopies(2, Instant.parse("2026-07-01T00:00:00Z"));
+
+    var pruned =
+        FollowUpAnalyzer.withoutPreviouslyLitigated(
+            current,
+            twiceLitigatedRounds(),
+            List.of(),
+            Conversations.of(conversation.all(), raisedSince),
+            BOT_ID,
+            KnownWriters.ALL);
+
+    assertSame(current, pruned);
   }
 
   private static GitHubCommentClient.IssueComment declinesLitigated(
@@ -6072,7 +6091,10 @@ class FollowUpAnalyzerTest {
             withCurrent(speculative("src/A.java", 12, "A third hypothesis on the same lines")),
             twiceLitigatedRounds(),
             List.of(),
-            List.of(declinesLitigated(LITIGATED_ONE, 901L), declinesLitigated(LITIGATED_TWO, 902L)),
+            Conversations.afterEveryRound(
+                List.of(
+                    declinesLitigated(LITIGATED_ONE, 901L),
+                    declinesLitigated(LITIGATED_TWO, 902L))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -6094,7 +6116,7 @@ class FollowUpAnalyzerTest {
             withCurrent(speculative("src/A.java", 12, "A third hypothesis on the same lines")),
             twiceLitigatedRounds(),
             replies,
-            List.of(),
+            Conversations.silent(),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -6118,7 +6140,7 @@ class FollowUpAnalyzerTest {
             withCurrent(confident),
             twiceLitigatedRounds(),
             List.of(),
-            bothCleared(),
+            Conversations.afterEveryRound(bothCleared()),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -6133,7 +6155,7 @@ class FollowUpAnalyzerTest {
             withCurrent(speculative("src/A.java", 12, "A second hypothesis on the same lines")),
             twiceLitigatedRounds(),
             List.of(),
-            List.of(clears(LITIGATED_ONE, 901L)),
+            Conversations.afterEveryRound(List.of(clears(LITIGATED_ONE, 901L))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -6150,7 +6172,8 @@ class FollowUpAnalyzerTest {
             withCurrent(speculative("src/A.java", 12, "A second hypothesis on the same lines")),
             List.of(roundOf(repeated), roundOf(LITIGATED_ONE)),
             List.of(),
-            List.of(clears(LITIGATED_ONE, 901L), clears(repeated, 902L)),
+            Conversations.afterEveryRound(
+                List.of(clears(LITIGATED_ONE, 901L), clears(repeated, 902L))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -6166,7 +6189,7 @@ class FollowUpAnalyzerTest {
                 speculative("src/A.java", 40, "Same file, far from the litigated lines")),
             twiceLitigatedRounds(),
             List.of(),
-            bothCleared(),
+            Conversations.afterEveryRound(bothCleared()),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -6182,7 +6205,12 @@ class FollowUpAnalyzerTest {
     assertSame(
         untouched,
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            untouched, twiceLitigatedRounds(), List.of(), List.of(), BOT_ID, KnownWriters.ALL),
+            untouched,
+            twiceLitigatedRounds(),
+            List.of(),
+            Conversations.silent(),
+            BOT_ID,
+            KnownWriters.ALL),
         "no maintainer acted, so nothing has been litigated");
   }
 
@@ -6192,13 +6220,23 @@ class FollowUpAnalyzerTest {
     assertSame(
         empty,
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            empty, twiceLitigatedRounds(), List.of(), bothCleared(), BOT_ID, KnownWriters.ALL));
+            empty,
+            twiceLitigatedRounds(),
+            List.of(),
+            Conversations.afterEveryRound(bothCleared()),
+            BOT_ID,
+            KnownWriters.ALL));
 
     var firstRound = withCurrent(speculative("src/A.java", 12, "A first hypothesis"));
     assertSame(
         firstRound,
         FollowUpAnalyzer.withoutPreviouslyLitigated(
-            firstRound, List.of(), List.of(), bothCleared(), BOT_ID, KnownWriters.ALL));
+            firstRound,
+            List.of(),
+            List.of(),
+            Conversations.afterEveryRound(bothCleared()),
+            BOT_ID,
+            KnownWriters.ALL));
   }
 
   private static ReviewResponse.Finding openFinding(int line, String title, String description) {
@@ -6285,7 +6323,7 @@ class FollowUpAnalyzerTest {
             prior,
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-            List.of(),
+            Conversations.silent(),
             resolver,
             Map.of(),
             null);
@@ -6340,7 +6378,7 @@ class FollowUpAnalyzerTest {
         backstop.parsePreviousResponses(List.of(RACE_ROUND_JSON)),
         List.of(),
         new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
-        List.of(),
+        Conversations.silent(),
         resolver,
         Map.of(),
         code);
@@ -7002,7 +7040,7 @@ class FollowUpAnalyzerTest {
             analyzer.parsePreviousResponses(List.of(RACE_ROUND_JSON)),
             List.of(),
             earlierRaceThread(RACE_WRONG_DECLINE),
-            List.of(),
+            Conversations.silent(),
             resolver,
             BOT_ID,
             KnownWriters.ALL);
@@ -7038,7 +7076,7 @@ class FollowUpAnalyzerTest {
             analyzer.parsePreviousResponses(List.of(json)),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
-            List.of(),
+            Conversations.silent(),
             resolver,
             Map.of(),
             () -> {
@@ -7246,7 +7284,7 @@ class FollowUpAnalyzerTest {
                 List.of(roundTwo, roundOne),
                 List.of(),
                 new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
-                List.of(),
+                Conversations.silent(),
                 resolver,
                 Map.of(),
                 () -> "+counter.bump();")
@@ -7312,7 +7350,7 @@ class FollowUpAnalyzerTest {
                 List.of(roundTwo, roundOne),
                 List.of(),
                 new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
-                List.of(),
+                Conversations.silent(),
                 resolver,
                 Map.of(),
                 () -> "+counter.bump();")
@@ -7362,7 +7400,7 @@ class FollowUpAnalyzerTest {
         analyzer.parsePreviousResponses(List.of(PREVIOUS_JSON)),
         List.of(),
         new FollowUpAnalyzer.ReplyThreads(threads, BOT_ID, KnownWriters.ALL),
-        conversation,
+        Conversations.afterEveryRound(conversation),
         new DiffLineResolver(patches),
         Map.of(),
         () -> "+unrelated();");
@@ -7458,7 +7496,7 @@ class FollowUpAnalyzerTest {
             analyzer.parsePreviousResponses(List.of(roundThree, roundTwo, roundOne)),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(SQL_THREAD), BOT_ID, KnownWriters.ALL),
-            List.of(),
+            Conversations.silent(),
             new DiffLineResolver(Map.of("src/B.java", patch(5), "src/C.java", patch(1))),
             Map.of(),
             () -> "+unrelated();");
@@ -7495,7 +7533,7 @@ class FollowUpAnalyzerTest {
             List.of(roundTwo, roundOne),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(SQL_THREAD), BOT_ID, KnownWriters.ALL),
-            List.of(),
+            Conversations.silent(),
             new DiffLineResolver(Map.of("src/B.java", patch(5), "src/C.java", patch(1))),
             Map.of(),
             () -> "+unrelated();");
@@ -7546,7 +7584,7 @@ class FollowUpAnalyzerTest {
                 new ReviewResponse.PreviousFindingStatus(0, "superseded", "no id"),
                 new ReviewResponse.PreviousFindingStatus(9, "superseded", "out of range")),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-            List.of(),
+            Conversations.silent(),
             new DiffLineResolver(Map.of("src/B.java", patch(5))),
             Map.of(),
             () -> "+unrelated();");
@@ -7747,7 +7785,7 @@ class FollowUpAnalyzerTest {
           analyzer.clearNamedInConversation(
               previousFindings(),
               bothUnresolved(),
-              List.of(),
+              Conversations.silent(),
               List.of(
                   removedLineRoot,
                   comment(400L, 300L, "src/A.java", "@thrillhousebot resolved " + naming, "m")),
@@ -7760,7 +7798,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             bothUnresolved(),
-            List.of(),
+            Conversations.silent(),
             List.of(
                 removedLineRoot,
                 comment(400L, 300L, "src/A.java", "@thrillhousebot resolved src/A.java:77", "m")),
@@ -7785,7 +7823,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             bothUnresolved(),
-            List.of(),
+            Conversations.silent(),
             List.of(
                 newFileRoot,
                 comment(400L, 300L, "src/A.java", "@thrillhousebot resolved src/A.java:12", "m")),
@@ -7805,7 +7843,12 @@ class FollowUpAnalyzerTest {
 
     var rewritten =
         analyzer.clearNamedInConversation(
-            previousFindings(), bothUnresolved(), List.of(), threads, BOT_ID, KnownWriters.ALL);
+            previousFindings(),
+            bothUnresolved(),
+            Conversations.silent(),
+            threads,
+            BOT_ID,
+            KnownWriters.ALL);
 
     assertEquals(
         new ReviewResponse.PreviousFindingStatus(
@@ -7830,7 +7873,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             findingOneReportedTwice("unresolved"),
-            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            Conversations.afterEveryRound(List.of(maintainerSays(CLEARS_FINDING_ONE))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -7854,7 +7897,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             findingOneReportedTwice("unresolved"),
-            List.of(),
+            Conversations.silent(),
             threads,
             BOT_ID,
             KnownWriters.ALL);
@@ -7877,7 +7920,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             findingOneReportedTwice("resolved"),
-            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            Conversations.afterEveryRound(List.of(maintainerSays(CLEARS_FINDING_ONE))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -7896,7 +7939,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             findingOneReportedTwice("justified"),
-            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            Conversations.afterEveryRound(List.of(maintainerSays(CLEARS_FINDING_ONE))),
             BOT_ID,
             KnownWriters.ALL);
 
@@ -7923,7 +7966,7 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             previousFindings(),
             statuses,
-            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            Conversations.afterEveryRound(List.of(maintainerSays(CLEARS_FINDING_ONE))),
             BOT_ID,
             KnownWriters.ALL));
   }
@@ -7964,7 +8007,7 @@ class FollowUpAnalyzerTest {
             List.of(ReviewResponse.builder().findings(RACE_PREVIOUS).build()),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-            declinesRace(ASYNC_AFTER_ACK),
+            Conversations.afterEveryRound(declinesRace(ASYNC_AFTER_ACK)),
             new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
             Map.of(),
             () -> DISPATCHING_DIFF);
@@ -7986,7 +8029,7 @@ class FollowUpAnalyzerTest {
                 List.of(ReviewResponse.builder().findings(RACE_PREVIOUS).build()),
                 null,
                 new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-                declinesRace(ASYNC_AFTER_ACK),
+                Conversations.afterEveryRound(declinesRace(ASYNC_AFTER_ACK)),
                 new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
                 Map.of(),
                 () -> DISPATCHING_DIFF);
@@ -8037,7 +8080,7 @@ class FollowUpAnalyzerTest {
                 ReviewResponse.builder().findings(RACE_PREVIOUS).build()),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-            declinesRace(ASYNC_AFTER_ACK),
+            Conversations.afterEveryRound(declinesRace(ASYNC_AFTER_ACK)),
             new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
             Map.of(),
             () -> DISPATCHING_DIFF);
@@ -8060,7 +8103,7 @@ class FollowUpAnalyzerTest {
                     "Accepted risk: GitHub retries the webhook and the insert fails loudly."),
                 BOT_ID,
                 KnownWriters.ALL),
-            List.of(),
+            Conversations.silent(),
             new DiffLineResolver(Map.of(PAUSE_FILE, patch(60))),
             Map.of(),
             () -> DISPATCHING_DIFF);
@@ -8444,7 +8487,7 @@ class FollowUpAnalyzerTest {
         List.of(roundTwo, roundOne),
         List.of(),
         new FollowUpAnalyzer.ReplyThreads(List.of(SQL_THREAD), BOT_ID, KnownWriters.ALL),
-        List.of(),
+        Conversations.silent(),
         new DiffLineResolver(Map.of("src/A.java", aPatch, "src/C.java", patch(1))),
         renames,
         () -> "+unrelated();");
@@ -8580,7 +8623,7 @@ class FollowUpAnalyzerTest {
             List.of(roundThree, roundTwo, roundOne),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-            List.of(),
+            Conversations.silent(),
             new DiffLineResolver(Map.of("src/A.java", GUARD_ADDED, "src/C.java", patch(1))),
             Map.of(),
             () -> "+unrelated();");
@@ -8650,7 +8693,7 @@ class FollowUpAnalyzerTest {
                     comment(400L, 300L, "src/A.java", "@thrillhousebot resolved", "maintainer")),
                 BOT_ID,
                 KnownWriters.ALL),
-            List.of(maintainerSays(CLEARS_FINDING_ONE)),
+            Conversations.afterEveryRound(List.of(maintainerSays(CLEARS_FINDING_ONE))),
             new DiffLineResolver(Map.of("src/A.java", patch(10), "src/C.java", patch(1))),
             Map.of(),
             () -> "+unrelated();");
@@ -8743,9 +8786,10 @@ class FollowUpAnalyzerTest {
         analyzer.clearNamedInConversation(
             List.of(prior),
             statuses,
-            List.of(
-                IssueComments.of(
-                    1L, body, new GitHubReviewClient.ReviewResponse.User(BOT), "OWNER")),
+            Conversations.afterEveryRound(
+                List.of(
+                    IssueComments.of(
+                        1L, body, new GitHubReviewClient.ReviewResponse.User(BOT), "OWNER"))),
             BOT_ID,
             KnownWriters.ALL);
     assertEquals(statuses, rewritten);
@@ -9019,7 +9063,11 @@ class FollowUpAnalyzerTest {
 
     var clearedOnly =
         analyzer.clearNamedInConversation(
-            findings, unresolved, conversation, BOT_ID, KnownWriters.ALL);
+            findings,
+            unresolved,
+            Conversations.afterEveryRound(conversation),
+            BOT_ID,
+            KnownWriters.ALL);
     assertEquals(
         List.of("resolved", "unresolved", "resolved", "unresolved"),
         clearedOnly.stream().map(ReviewResponse.PreviousFindingStatus::status).toList());
@@ -9036,7 +9084,12 @@ class FollowUpAnalyzerTest {
             () -> DISPATCHING_DIFF);
     var combined =
         analyzer.clearNamedInConversation(
-            round, rechecked, conversation, List.of(), BOT_ID, KnownWriters.ALL);
+            round,
+            rechecked,
+            Conversations.afterEveryRound(conversation),
+            List.of(),
+            BOT_ID,
+            KnownWriters.ALL);
     assertEquals(
         List.of("resolved", "unresolved", "resolved", "justified"),
         combined.stream().map(ReviewResponse.PreviousFindingStatus::status).toList(),
@@ -9059,7 +9112,7 @@ class FollowUpAnalyzerTest {
             List.of(ReviewResponse.builder().findings(findings).build()),
             List.of(),
             new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-            conversation,
+            Conversations.afterEveryRound(conversation),
             resolver,
             Map.of(),
             () -> DISPATCHING_DIFF);
@@ -9078,14 +9131,15 @@ class FollowUpAnalyzerTest {
         FollowUpAnalyzer.withoutConversationCleared(
             ReviewResponse.builder().findings(findings).build(),
             List.of(ReviewResponse.builder().findings(findings).build()),
-            List.of(java.time.Instant.parse("2026-01-01T00:00:00Z")),
-            List.of(
-                IssueComments.of(
-                    905L,
-                    mixedBody,
-                    new GitHubReviewClient.ReviewResponse.User("maintainer"),
-                    "MEMBER",
-                    "2026-01-02T00:00:00Z")),
+            Conversations.of(
+                List.of(
+                    IssueComments.of(
+                        905L,
+                        mixedBody,
+                        new GitHubReviewClient.ReviewResponse.User("maintainer"),
+                        "MEMBER",
+                        "2026-01-02T00:00:00Z")),
+                List.of(java.time.Instant.parse("2026-01-01T00:00:00Z"))),
             unchanged,
             BOT_ID,
             KnownWriters.ALL);
@@ -9134,7 +9188,11 @@ class FollowUpAnalyzerTest {
 
       var clearedOnly =
           analyzer.clearNamedInConversation(
-              findings, unresolved, conversation, BOT_ID, KnownWriters.ALL);
+              findings,
+              unresolved,
+              Conversations.afterEveryRound(conversation),
+              BOT_ID,
+              KnownWriters.ALL);
       assertEquals(
           List.of("unresolved", "resolved"),
           clearedOnly.stream().map(ReviewResponse.PreviousFindingStatus::status).toList(),
@@ -9152,7 +9210,12 @@ class FollowUpAnalyzerTest {
               () -> DISPATCHING_DIFF);
       var combined =
           analyzer.clearNamedInConversation(
-              round, rechecked, conversation, List.of(), BOT_ID, KnownWriters.ALL);
+              round,
+              rechecked,
+              Conversations.afterEveryRound(conversation),
+              List.of(),
+              BOT_ID,
+              KnownWriters.ALL);
       assertEquals(
           List.of("unresolved", "resolved"),
           combined.stream().map(ReviewResponse.PreviousFindingStatus::status).toList(),
@@ -9165,7 +9228,7 @@ class FollowUpAnalyzerTest {
               List.of(ReviewResponse.builder().findings(findings).build()),
               List.of(),
               new FollowUpAnalyzer.ReplyThreads(List.of(), BOT_ID, KnownWriters.ALL),
-              conversation,
+              Conversations.afterEveryRound(conversation),
               resolver,
               Map.of(),
               () -> DISPATCHING_DIFF);
@@ -9209,7 +9272,12 @@ class FollowUpAnalyzerTest {
             () -> DISPATCHING_DIFF);
     var combinedValid =
         analyzer.clearNamedInConversation(
-            round, recheckedValid, validConflict, List.of(), BOT_ID, KnownWriters.ALL);
+            round,
+            recheckedValid,
+            Conversations.afterEveryRound(validConflict),
+            List.of(),
+            BOT_ID,
+            KnownWriters.ALL);
     assertEquals("justified", combinedValid.getFirst().status());
   }
 

@@ -500,7 +500,7 @@ class ModelSuppliedTextInLogLinesTest {
                     current,
                     List.of(ReviewResponse.builder().findings(List.of(prior)).build()),
                     List.of(),
-                    List.of(clearing),
+                    Conversations.afterEveryRound(List.of(clearing)),
                     BotIdentity.of("thrillhousebot"),
                     KnownWriters.ALL));
 

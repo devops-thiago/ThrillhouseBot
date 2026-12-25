@@ -316,6 +316,32 @@ class DuplicateOfClosedFindingTest {
     assertStaysOut(raises(PAGE_ITEM));
   }
 
+  /**
+   * The thread has a plain reply and a comment that clears it, and the reviews that tell whether
+   * the comment is later than the thread cannot be read. Were it read as no clear, the reply would
+   * pass for a decline, which holds whatever is pushed; a clear does not once the file changed.
+   */
+  @ParameterizedTest
+  @CsvSource({"true, true", "true, false", "false, true", "false, false"})
+  void aReplyIsNoDeclineWhileACommentMayHaveClearedTheThread(boolean recorded, boolean read) {
+    raises(PAGE_ITEM);
+    raises(PAGE_THREAD);
+    pr.reply(PAGE_THREAD, "This is intended, we will not change it.");
+    say("resolved", PAGE_THREAD);
+    if (recorded) {
+      modelReports("justified");
+      assertEquals(ReviewState.APPROVE, raises().reviewState());
+      modelStopsResolving();
+    }
+    pr.modelReports = false;
+    showThePages();
+    pr.push(CLIENT);
+    pr.readsReviews = read;
+    pr.checksRounds = false;
+
+    assertCounts(raises(PAGE_ITEM), PAGE_ITEM);
+  }
+
   /** The model reports {@code finding} fixed after a push to {@code file}. */
   private void fixes(String file, ReviewResponse.Finding finding) {
     pr.push(file);
@@ -464,19 +490,20 @@ class DuplicateOfClosedFindingTest {
         OpenSetInvariants.openSet(again, BlockingStrictness.BALANCED).keySet());
   }
 
-  /** With no known start a round's findings cannot be told from what a comment covered. */
+  /**
+   * With no known start a round's findings cannot be told from what a comment covered: the comment
+   * closes nothing, so the repeat stays out only because the thread is still counted.
+   */
   @Test
-  void aClearKeepsNoRepeatOutWhenTheRoundsStartIsNotKnown() {
+  void aClearClosesNothingWhenTheRoundsStartIsNotKnown() {
     raises(PAGE_ITEM);
     raises(PAGE_THREAD);
     say("resolved", PAGE_THREAD);
     var ctx = pr.context(List.of(PAGE_ITEM));
+    var unknown = ctx.toBuilder().priorRoundStarts(List.of()).build();
 
-    assertEquals(List.of(), pr.guarded(ctx, List.of(PAGE_ITEM)).findings());
-    assertEquals(
-        List.of(PAGE_ITEM),
-        pr.guarded(ctx.toBuilder().priorRoundStarts(List.of()).build(), List.of(PAGE_ITEM))
-            .findings());
+    assertStaysOut(pr.build(ctx, pr.guarded(ctx, List.of(PAGE_ITEM))));
+    assertCounts(pr.build(unknown, pr.guarded(unknown, List.of(PAGE_ITEM))), PAGE_THREAD);
   }
 
   /** A clear of the middle copy covers the item too: no other step looks for it there. */

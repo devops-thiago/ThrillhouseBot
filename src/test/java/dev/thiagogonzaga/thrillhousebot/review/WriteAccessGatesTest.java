@@ -153,13 +153,23 @@ class WriteAccessGatesTest {
         "resolved",
         analyzer
             .clearNamedInConversation(
-                List.of(INJECTION), unresolved(), List.of(), comments, BOT_ID, CONFIRMED)
+                List.of(INJECTION),
+                unresolved(),
+                Conversations.silent(),
+                comments,
+                BOT_ID,
+                CONFIRMED)
             .get(0)
             .status());
     assertEquals(
         unresolved(),
         analyzer.clearNamedInConversation(
-            List.of(INJECTION), unresolved(), List.of(), comments, BOT_ID, UNCONFIRMED));
+            List.of(INJECTION),
+            unresolved(),
+            Conversations.silent(),
+            comments,
+            BOT_ID,
+            UNCONFIRMED));
   }
 
   @Test
@@ -170,13 +180,23 @@ class WriteAccessGatesTest {
         "resolved",
         analyzer
             .clearNamedInConversation(
-                List.of(INJECTION), unresolved(), conversation, List.of(), BOT_ID, CONFIRMED)
+                List.of(INJECTION),
+                unresolved(),
+                Conversations.afterEveryRound(conversation),
+                List.of(),
+                BOT_ID,
+                CONFIRMED)
             .get(0)
             .status());
     assertEquals(
         unresolved(),
         analyzer.clearNamedInConversation(
-            List.of(INJECTION), unresolved(), conversation, List.of(), BOT_ID, UNCONFIRMED));
+            List.of(INJECTION),
+            unresolved(),
+            Conversations.afterEveryRound(conversation),
+            List.of(),
+            BOT_ID,
+            UNCONFIRMED));
   }
 
   @Test

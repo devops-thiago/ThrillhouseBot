@@ -31,6 +31,7 @@ import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -1938,6 +1939,8 @@ class ReviewContextLoaderTest {
         var warning = warnings.getFirst();
         assertTrue(warning.contains("owner/repo #42"), warning);
         assertTrue(warning.contains("earlier approvals could not be checked"), warning);
+        assertTrue(
+            warning.contains("a resolved comment on the conversation may not close"), warning);
       }
     }
 
@@ -2787,9 +2790,13 @@ class ReviewContextLoaderTest {
 
     /** The row of a finding on {@link #CARRIED_FILE} no stored round raised, at {@code head}. */
     private static Map<String, FindingLedger.Row> unrecordedRow(String head) {
+      return openRow(head, "Only the row knows it");
+    }
+
+    /** The row the review session 11 opened for the finding {@code title}, at {@code head}. */
+    private static Map<String, FindingLedger.Row> openRow(String head, String title) {
       var subject =
-          new FindingLedger.Subject(
-              CARRIED_FILE, 166, "critical", "high", "Only the row knows it", CARRIED_ANCHOR);
+          new FindingLedger.Subject(CARRIED_FILE, 166, "critical", "high", title, CARRIED_ANCHOR);
       return Map.of(
           subject.key(),
           new FindingLedger.Row(
@@ -2823,6 +2830,30 @@ class ReviewContextLoaderTest {
       assertFalse(ctx.priorRoundsUnreadable());
       assertEquals(1, ctx.previousFindingsList().size(), "and the effective round its numbers");
       assertTrue(heldTitles(ctx).contains("Only the row knows it"));
+    }
+
+    /**
+     * #1897: a comment that clears a finding has to be written after the review that raised it
+     * started, whether only a row knows the finding or the stored rounds hold an older copy of it.
+     */
+    @Test
+    void aFindingAReviewThatWasNotStoredRaisedHasThatReviewsStart() {
+      var started = Instant.parse("2026-01-02T00:00:00Z");
+      when(sessionPersistence.findStartTime(11L)).thenReturn(started);
+      when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong()))
+          .thenReturn(List.of(12L, 10L));
+
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+      var unknown = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+      var again = openRow("lost", CARRIED_TITLE);
+      when(findingStates.load(any(), eq(1))).thenReturn(again);
+      var held = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+
+      assertEquals(started, unknown.priorRoundStarts().getFirst());
+      assertEquals(Map.of(), unknown.raisedAgain());
+      assertEquals(2, held.priorAiResponses().size());
+      assertEquals(Map.of(again.keySet().iterator().next(), started), held.raisedAgain());
+      assertEquals(Map.of(again.keySet().iterator().next(), "lost"), held.raisedHeads());
     }
 
     @Test

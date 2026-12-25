@@ -57,7 +57,15 @@ class InMemoryFindingStates extends FindingStates {
   /** Leaves the rows as a release that did not keep the round wrote them. */
   void forgetRounds() {
     rows.replaceAll(
-        (key, row) -> row.withStatus(row.status().value(), row.status().changedHead(), null));
+        (key, row) -> {
+          var status = row.status();
+          // That release left the head of the last change on an open row too.
+          var changed =
+              status.changedHead() == null && FindingLedger.OPEN.equals(status.value())
+                  ? status.raisedHead()
+                  : status.changedHead();
+          return row.withStatus(status.value(), changed, null);
+        });
   }
 
   /** The keys of the rows stored open. */

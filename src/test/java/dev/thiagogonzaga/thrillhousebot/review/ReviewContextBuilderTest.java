@@ -94,7 +94,11 @@ class ReviewContextBuilderTest {
             null,
             List.of(),
             false,
-            false),
+            false,
+            Map.of(),
+            List.of(),
+            Map.of(),
+            Map.of()),
         built);
   }
 
@@ -177,7 +181,11 @@ class ReviewContextBuilderTest {
             7L,
             Collections.singletonList(null),
             true,
-            true);
+            true,
+            Map.of("key", Instant.EPOCH),
+            List.of("head"),
+            Map.of("key", "head"),
+            Map.of("key", Instant.EPOCH));
 
     var copy = original.toBuilder().build();
 
