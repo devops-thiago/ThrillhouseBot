@@ -306,7 +306,8 @@ final class DirectiveFeedback {
                 .filter(known -> known.open() && known.titled() && known.endIn(question) >= 0)
                 .limit(MAX_LISTED)
                 .map(Known::subject)
-                .map(s -> "\n- " + s.file() + ":" + s.line() + " — " + s.title())
+                .map(s -> s.file() + ":" + s.line() + " — " + s.title())
+                .map(line -> "\n- " + MarkdownSafe.oneLine(line))
                 .collect(Collectors.joining());
     return named.isEmpty() ? "" : "Open findings of yours that the message names:" + named;
   }

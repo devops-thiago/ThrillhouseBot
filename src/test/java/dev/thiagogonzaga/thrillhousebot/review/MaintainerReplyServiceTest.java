@@ -2024,7 +2024,7 @@ class MaintainerReplyServiceTest {
         - declined src/C.java:30 — false positive""";
     var stored =
         Map.of(
-            "a", storedFinding("src/A.java", 10, "SQL in `{x}` for @octocat", "open"),
+            "a", storedFinding("src/A.java", 10, "SQL in `{x}`\n for\t@octocat", "open"),
             "b", storedFinding("src/B.java", 20, "Race", "open"),
             "c", storedFinding("src/C.java", 30, "Leak", "resolved"),
             "d", storedFinding("src/C.java", 30, null, "open"));
