@@ -950,16 +950,17 @@ also posts a finding through the publisher and finds its thread from the stored 
   number that runs on as in a range, a row that is not open (its status in words; a row does not
   keep whether `resolved` was a fix or a clear, so the reply says "fixed or cleared"), a row without
   a title (the review matches one by a description no row keeps), two rows posted as one name, the
-  file only, nothing. All of that is said of a directive's own line, and of the first place on it.
-  Every other line, a reason or a note, may be plain prose about a finding the comment matched, so
-  nothing is said against it (`answerAside`): it gets at most the directive for an open, unmatched
-  finding whose `path:line` it opens with, after a bullet or the word. In a `resolved` comment,
-  which the review reads whole, a closed finding it names is still listed. A list of `resolved` or
-  `declined` items under a mention that stands alone is answered item by item like directives. Any
-  other text of the author's beside that list, or an item that ends in a question mark, makes the
-  comment a question for the model, which is given the open findings the comment names
-  (`MaintainerReplyService.findingsNamedIn`, only for an author with write access, and read only
-  when the text has a colon before a digit).
+  file only, nothing. All of that is said of a directive's own line, and of the first place on it;
+  for a `resolved` directive whose line gives no place, the first line of its text that gives one
+  stands for it (`lineOf`). Every other line, a reason or a note, may be plain prose about a finding
+  the comment matched, so nothing is said against it (`answerAside`): it gets at most the directive
+  for an open, unmatched finding whose `path:line` it opens with, after a bullet or the word. In a
+  `resolved` comment, which the review reads whole, a closed finding it names is still listed. A
+  list of `resolved` or `declined` items under a mention that stands alone is answered item by item
+  like directives. Any other text of the author's beside that list, or an item that ends in a
+  question mark, makes the comment a question for the model, which is given the open findings the
+  comment names (`MaintainerReplyService.findingsNamedIn`, only for an author with write access, and
+  read only when the text has a colon before a digit).
   - The directives shown stand in fenced blocks, one each, so neither the reply nor a `>` quote of
     it is one (one pasted without its fence is, as intended). Each finding is shown once, under the
     first heading that fits it. Each is written so that pasting it names its finding: the locator is

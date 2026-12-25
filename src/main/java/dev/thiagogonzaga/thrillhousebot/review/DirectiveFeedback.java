@@ -81,6 +81,11 @@ final class DirectiveFeedback {
   /** What sets a path off from the text before it, besides a blank that breaks a line. */
   private static final String BEFORE_PATH = "\u00A0`*\"'<>([|,;=:";
 
+  /** A place whose line number goes on to another one, which the review reads as a range. */
+  private static final Pattern RANGE =
+      Pattern.compile(
+          "[^\\n]*?:(\\d{1,9})(?:[ \\t]*(?:[\\p{Pd}\u2212&&[^\u2014]]|\\.{2,3})[ \\t]*|\u2014)(\\d{1,9})");
+
   /** What a stored status means for a reader. A row does not keep how a finding was resolved. */
   private static final Map<String, String> STATUSES =
       Map.of(
@@ -339,11 +344,12 @@ final class DirectiveFeedback {
 
   /**
    * Answers a directive: its own line in full, by what is on record at the first place it names,
-   * and every other place and line by no more than {@link #answerAside}.
+   * and every other place and line by no more than {@link #answerAside}. For a {@code resolved} one
+   * whose line gives no place, the first line of its text that gives one stands for it.
    */
   private void answer(FollowUpAnalyzer.DirectiveUse use) {
-    var text = use.naming();
     var others = use.others().lines().map(String::stripTrailing).distinct().toList();
+    var text = RESOLVED.equals(use.word()) ? lineOf(use.naming(), others) : use.naming();
     var places = placesOn(text);
     var named = FollowUpAnalyzer.firstPlaceIn(text);
     var offer = new Offer(use.read() ? Part.OTHER_TITLE : Part.LISTED, use.word());
@@ -358,12 +364,32 @@ final class DirectiveFeedback {
         }
       }
     } else if (named.isPresent()) {
-      answerInFile(use.word(), named.get().locator());
-    } else if (DECLINED.equals(use.word())
-        || others.stream().noneMatch(line -> onRecord.stream().anyMatch(k -> k.isNamedOn(line)))) {
+      answerInFile(use.word(), named.get().locator(), text);
+    } else {
       answerWithoutLine(use);
     }
     others.forEach(line -> answerBelow(use.word(), line));
+  }
+
+  /**
+   * The line that names the finding of a {@code resolved} directive: its own, or, when that gives
+   * no place, the first of {@code others} that opens with one, or else has a finding at one.
+   */
+  private String lineOf(String own, List<String> others) {
+    if (FollowUpAnalyzer.firstPlaceIn(own).isPresent() || !placesOn(own).isEmpty()) {
+      return own;
+    }
+    return others.stream()
+        .filter(DirectiveFeedback::opensWithAPlace)
+        .findFirst()
+        .or(() -> others.stream().filter(line -> !placesOn(line).isEmpty()).findFirst())
+        .orElse(own);
+  }
+
+  private static boolean opensWithAPlace(String line) {
+    return FollowUpAnalyzer.firstPlaceIn(line)
+        .filter(place -> LEAD.matcher(line.substring(0, place.start())).matches())
+        .isPresent();
   }
 
   /** The findings on record at each place {@code text} names, by where the place ends. */
@@ -490,7 +516,7 @@ final class DirectiveFeedback {
     var said = WORD.splitAsStream(use.naming()).skip(1).collect(Collectors.joining(" "));
     var file = said.split("[\\s`]", 2)[0];
     if (onRecord.stream().anyMatch(known -> known.isInFileOf(file))) {
-      answerInFile(use.word(), file);
+      answerInFile(use.word(), file, "");
     } else {
       list(
           DECLINED.equals(use.word()) ? Part.DECLINE_WITHOUT_PLACE : Part.WITHOUT_PLACE,
@@ -499,10 +525,30 @@ final class DirectiveFeedback {
     }
   }
 
-  /** Answers {@code named}, at which nothing is on record, by the findings of its file. */
-  private void answerInFile(String word, String named) {
+  /**
+   * Answers {@code named}, at which nothing is on record, by the findings of its file: those still
+   * open, and, when {@code text} gives it as a range, the closed ones no open one is beside there.
+   */
+  private void answerInFile(String word, String named, String text) {
     var inFile = ofLongestPath(onRecord.stream().filter(k -> k.isInFileOf(named)).toList(), "");
-    list(inFile.isEmpty() ? Part.NOTHING : Part.OTHER_LINE, quoted(named));
+    var range = RANGE.matcher(text.substring(Math.max(0, text.indexOf(named))));
+    boolean isRange = range.lookingAt();
+    boolean runsOn =
+        isRange || !(text.isEmpty() || Character.isDigit(named.charAt(named.length() - 1)));
+    var notThere = runsOn ? Part.RUNS_ON : Part.OTHER_LINE;
+    list(inFile.isEmpty() ? Part.NOTHING : notThere, quoted(named));
+    if (isRange) {
+      int from = Integer.parseInt(range.group(1));
+      int to = Integer.parseInt(range.group(2));
+      var inside =
+          inFile.stream()
+              .filter(Known::titled)
+              .filter(known -> known.subject().line() >= from && known.subject().line() <= to)
+              .toList();
+      if (inside.stream().noneMatch(Known::open)) {
+        inside.forEach(known -> list(Part.NOT_OPEN_THERE, known.described()));
+      }
+    }
     if (!offer(inFile, new Offer(Part.SAME_FILE, word))) {
       listOpenUnder(word);
     }

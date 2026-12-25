@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -1045,10 +1046,13 @@ class DirectiveFeedbackTest {
         """
         This comment names no open finding on record by both its `path:line` and title.
 
+        The line number runs on, as in a range, so no finding is matched at:
+
+        - `src/A.java:33-35`
+
         The file has findings on record, but none at:
 
         - `src/A.java:12`
-        - `src/A.java:33-35`
 
         Open in the same file:
 
@@ -2108,7 +2112,9 @@ class DirectiveFeedbackTest {
         var one = said(random, word, files, titles, rows.values());
         said.add(one);
         body.append("@thrillhousebot ").append(word).append(' ').append(one.naming()).append('\n');
-        while (random.nextInt(3) == 0) {
+        // A resolved directive with no path:line takes the first line below that has one.
+        boolean mayHaveNotes = one.shown().contains(":") || "declined".equals(word);
+        while (mayHaveNotes && random.nextInt(3) == 0) {
           var file = files.get(random.nextInt(files.size()));
           var form = NOTES.get(random.nextInt(NOTES.size()));
           var note = new Note(word, file + ":" + (10 + random.nextInt(4)), form);
@@ -2160,8 +2166,10 @@ class DirectiveFeedbackTest {
           .forEach(
               line ->
                   assertTrue(
-                      said.stream()
-                          .map(one -> "- " + MarkdownSafe.codeSpan(one.shown()))
+                      Stream.concat(
+                              said.stream().map(Said::shown),
+                              insideRanges(said, rows).map(DirectiveFeedbackTest::locatorOf))
+                          .map(shown -> "- " + MarkdownSafe.codeSpan(shown))
                           .anyMatch(name -> line.equals(name) || line.startsWith(name + " — ")),
                       context));
     }
@@ -2176,6 +2184,23 @@ class DirectiveFeedbackTest {
             .forEach(row -> assertTrue(ack.contains(directiveStart(row)), context));
       }
     }
+  }
+
+  /** The findings on lines a directive gives as a range that starts at none. */
+  private static Stream<FindingLedger.Row> insideRanges(
+      List<Said> said, Collection<FindingLedger.Row> rows) {
+    return said.stream()
+        .filter(one -> one.shown().endsWith("-20"))
+        .flatMap(
+            one ->
+                rows.stream()
+                    .filter(row -> one.shown().startsWith(row.subject().file() + ":"))
+                    .filter(row -> row.subject().line() >= firstLineOf(one)));
+  }
+
+  private static int firstLineOf(Said one) {
+    var place = one.shown();
+    return Integer.parseInt(place.substring(place.lastIndexOf(':') + 1, place.length() - 3));
   }
 
   private static boolean isMatched(
@@ -2206,7 +2231,14 @@ class DirectiveFeedbackTest {
     }
     var there = rows.stream().filter(r -> locatorOf(r).equals(place)).toList();
     var ranged = random.nextInt(6) == 0;
-    var naming = place + (ranged ? "-20" : "") + " — " + title;
+    var head = List.of("these:\n- ", "both of them:\n\n1. ", "in abc123\n- [x] ");
+    var listed = "resolved".equals(word) && random.nextInt(4) == 0;
+    var naming =
+        (listed ? head.get(random.nextInt(head.size())) : "")
+            + place
+            + (ranged ? "-20" : "")
+            + " — "
+            + title;
     var acted =
         rows.stream()
             .filter(r -> FindingLedger.OPEN.equals(r.status().value()))
@@ -2218,10 +2250,11 @@ class DirectiveFeedbackTest {
     }
     if (there.isEmpty()) {
       var known = rows.stream().anyMatch(r -> r.subject().file().equals(file));
+      var notThere = ranged ? "The line number runs on" : "but none at:";
       return new Said(
           word,
           naming,
-          known ? "but none at:" : "No finding is on record at:",
+          known ? notThere : "No finding is on record at:",
           place + (ranged ? "-20" : ""));
     }
     if (there.stream().allMatch(r -> r.subject().title().isBlank())) {
@@ -2290,7 +2323,8 @@ class DirectiveFeedbackTest {
             said.stream()
                 .anyMatch(
                     one ->
-                        "but none at:".equals(one.kind())
+                        List.of("but none at:", "The line number runs on")
+                                .contains(String.valueOf(one.kind()))
                             && one.shown().split(":")[0].equals(file.locator().split(":")[0])),
             context);
       }
@@ -2315,6 +2349,19 @@ class DirectiveFeedbackTest {
             context);
       } else {
         assertAnsweredAt(one, rows, ack, context);
+      }
+    }
+    for (var one : said) {
+      if (one.shown().endsWith("-20")) {
+        var inside = insideRanges(List.of(one), rows).toList();
+        var titled = inside.stream().filter(row -> !row.subject().title().isBlank()).toList();
+        if (titled.stream().noneMatch(row -> "open".equals(row.status().value()))) {
+          titled.forEach(
+              row ->
+                  assertTrue(
+                      under(ack, "no longer open").contains(MarkdownSafe.codeSpan(locatorOf(row))),
+                      context));
+        }
       }
     }
     assertNothingTwice(ack);
@@ -2433,5 +2480,159 @@ class DirectiveFeedbackTest {
             openRow("src/A.java", 3, "Race"),
             row("src/E.java", 1, "Gone", FindingLedger.RESOLVED));
     assertTrue(closed.contains("- `src/E.java:1` — Gone (fixed or cleared)"), closed);
+  }
+
+  // The first item under a resolved directive with no path:line stands for its own line.
+  @ParameterizedTest
+  @ValueSource(strings = {"", ":", " these:", " in abc123:\n"})
+  void theFirstItemUnderAResolvedDirectiveIsJudgedAsItsLine(String head) {
+    var rows =
+        new FindingLedger.Row[] {
+          openRow("src/A.java", 10, "SQL injection"),
+          openRow("src/B.java", 20, "Race"),
+          row("src/C.java", 30, "Leak", FindingLedger.RESOLVED)
+        };
+    var directive = "@thrillhousebot resolved" + head + "\n- ";
+    var open =
+        """
+
+
+        Open on record and not named here:
+
+        ```
+        @thrillhousebot resolved `src/B.java:20` — Race
+        ```""";
+    var stays = "\n\nAnything not matched stays open.";
+
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:10` — SQL injection
+
+        Anything not matched stays open.""",
+        ack(directive + "src/A.java:10 — SQL injection", rows));
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by `path:line` but not by title, so not matched. With the title on record:
+
+        ```
+        @thrillhousebot resolved `src/A.java:10` — SQL injection
+        ```
+
+        ```
+        @thrillhousebot resolved `src/B.java:20` — Race
+        ```
+
+        Anything not matched stays open.""",
+        ack(directive + "src/A.java:10 — SQL injecton\n- src/B.java:20 — Rase", rows));
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        The file has findings on record, but none at:
+
+        - `src/A.java:11`
+
+        Open in the same file:
+
+        ```
+        @thrillhousebot resolved `src/A.java:10` — SQL injection
+        ```
+
+        Anything not matched stays open.""",
+        ack(directive + "src/A.java:11 — SQL injection\n- src/B.java:21 — Race", rows));
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        On record at that `path:line`, but no longer open:
+
+        - `src/C.java:30` — Leak (fixed or cleared)"""
+            + open
+            + stays,
+        ack(directive + "src/C.java:30 — wrong", rows[1], rows[2]));
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        The line number runs on, as in a range, so no finding is matched at:
+
+        - `src/A.java:10`
+
+        With the line alone:
+
+        ```
+        @thrillhousebot resolved `src/A.java:10` — SQL injection
+        ```
+
+        Anything not matched stays open.""",
+        ack(directive + "src/A.java:10-12 — SQL injection", rows));
+  }
+
+  @Test
+  void aSentenceBelowAResolvedDirectiveThatNamesAFindingCountsAsItsPlace() {
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by `path:line` but not by title, so not matched. With the title on record:
+
+        ```
+        @thrillhousebot resolved `src/A.java:10` — SQL injection
+        ```
+
+        Anything not matched stays open.""",
+        ack(
+            "@thrillhousebot resolved the leak\nIt was at src/A.java:10 all along.",
+            openRow("src/A.java", 10, "SQL injection")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"8-12", "8 - 12", "8..12", "8–12", "8—12"})
+  void aRangeThatHoldsAFindingIsSaidToBeARange(String lines) {
+    var naming = "@thrillhousebot resolved src/A.java:" + lines + " — SQL injection";
+    var shown = lines.contains("-") && !lines.contains(" ") ? "8-12" : null;
+    for (var closed : List.of(false, true)) {
+      var ack =
+          ack(
+              naming,
+              row("src/A.java", 10, "SQL injection", closed ? "resolved" : "open"),
+              row("src/A.java", 13, "Leak", "resolved"),
+              openRow("src/B.java", 20, "Race"));
+      assertTrue(
+          ack.contains(
+              "The line number runs on, as in a range, so no finding is matched at:\n\n- `src/A.java:8"),
+          ack);
+      if (shown != null) {
+        assertTrue(ack.contains("- `src/A.java:8-12`\n"), ack);
+      }
+      assertFalse(ack.contains("none at"), ack);
+      assertFalse(ack.contains("src/A.java:13"), ack);
+      assertEquals(
+          closed, ack.contains("- `src/A.java:10` — SQL injection (fixed or cleared)"), ack);
+      assertEquals(
+          List.of(
+              closed
+                  ? "@thrillhousebot resolved `src/B.java:20` — Race"
+                  : "@thrillhousebot resolved `src/A.java:10` — SQL injection"),
+          directivesIn(ack));
+    }
+  }
+
+  @Test
+  void aNumberInATitleOrAfterTheLineIsNoRangeOfLines() {
+    var row = openRow("src/A.java", 10, "SQL injection");
+    assertTrue(
+        ack("@thrillhousebot resolved src/A.java:8 — 12 call sites", row)
+            .contains("but none at:\n\n- `src/A.java:8`"));
+    assertTrue(
+        ack("@thrillhousebot resolved src/A.java:8x — SQL injection", row)
+            .contains("so no finding is matched at:\n\n- `src/A.java:8x`"));
+    assertTrue(
+        ack("@thrillhousebot resolved src/Z.java:8-12 — SQL injection", row)
+            .contains("No finding is on record at:\n\n- `src/Z.java:8-12`"));
   }
 }
