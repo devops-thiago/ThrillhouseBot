@@ -305,7 +305,8 @@ class OutdatedOutputHiderTest {
             MaintainerReplyService.MIXED_DIRECTIVE_ACK,
             MaintainerReplyService.MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK,
             MaintainerReplyService.mixedDirectiveNoLocatorAck(identity),
-            MaintainerReplyService.mixedDirectiveUnauthorizedAck(identity))) {
+            MaintainerReplyService.mixedDirectiveUnauthorizedAck(identity),
+            DirectiveFeedback.unreadDirectiveAck(identity))) {
       assertTrue(OutdatedOutputHider.isNotice(notice, identity), notice);
     }
   }

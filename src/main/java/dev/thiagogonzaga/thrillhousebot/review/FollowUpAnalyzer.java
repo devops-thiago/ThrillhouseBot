@@ -1499,10 +1499,10 @@ public class FollowUpAnalyzer {
       new ConcurrentHashMap<>();
 
   /** The word that makes a mention the clearing directive ({@link #clearDirective}). */
-  private static final String CLEAR_WORD = "resolved";
+  static final String CLEAR_WORD = "resolved";
 
   /** The word that makes a mention the decline directive ({@link #declineDirective}). */
-  private static final String DECLINE_WORD = "declined";
+  static final String DECLINE_WORD = "declined";
 
   /**
    * The directive a maintainer writes in a PR conversation comment to clear findings the review
@@ -1562,11 +1562,16 @@ public class FollowUpAnalyzer {
 
   /** The directive pattern for one bot identity and one directive word; see the two callers. */
   private static Pattern directive(BotIdentity identity, String word) {
-    String mentions =
-        identity.mentionNames().stream().map(Pattern::quote).collect(Collectors.joining("|"));
     return Pattern.compile(
-        "(?:^|[^\\w@])@(?:" + mentions + ")[\\s\\p{Zs}]+" + word + "\\b(?![\\s\\p{Zs}\\p{Cf}]*\\?)",
+        mention(identity) + "[\\s\\p{Zs}]+" + word + "\\b(?![\\s\\p{Zs}\\p{Cf}]*\\?)",
         Pattern.CASE_INSENSITIVE);
+  }
+
+  /** A mention of the bot under one of its names, as a pattern. */
+  private static String mention(BotIdentity identity) {
+    return "(?:^|[^\\w@])@(?:"
+        + identity.mentionNames().stream().map(Pattern::quote).collect(Collectors.joining("|"))
+        + ")";
   }
 
   /** Fenced code blocks, dropped before a conversation comment is read as a directive. */
@@ -1685,24 +1690,9 @@ public class FollowUpAnalyzer {
         return new ConversationDirectives(List.of(), List.of());
       }
       var text = withoutMentionGuard(body);
-      var masked = quotedTextBlanked(text);
       var lines = List.of(text.split("\n", -1));
       var lineStarts = lineStarts(text);
-      var spans = new ArrayList<DirectiveSpan>();
-      var matches = conversationDirective(botIdentity).matcher(masked);
-      while (matches.find()) {
-        // The match opens on the character before the '@' (or at the start of the text), which for
-        // a directive that begins a line is the previous line's feed; the directive's first line is
-        // the mention's own.
-        var at = masked.indexOf('@', matches.start());
-        var clear = CLEAR_WORD.equalsIgnoreCase(matches.group(1));
-        spans.add(
-            new DirectiveSpan(
-                clear,
-                lineAt(lineStarts, at),
-                namingLine(text, lines, lineStarts, matches.end()),
-                at));
-      }
+      var spans = directiveSpans(text, lines, lineStarts, botIdentity);
       boolean hasClear = false;
       var declines = new ArrayList<ConversationDecline>();
       for (var i = 0; i < spans.size(); i++) {
@@ -1710,16 +1700,10 @@ public class FollowUpAnalyzer {
         if (span.clear()) {
           hasClear = true;
         } else {
-          var afterLast = span.lastLine() + 1;
-          // Two directives on one line share it: the second opens where the first's line ends.
-          var next =
-              i + 1 < spans.size()
-                  ? Math.max(afterLast, spans.get(i + 1).firstLine())
-                  : lines.size();
           declines.add(
               new ConversationDecline(
                   namingText(ownNaming(text, lineStarts, spans, i)),
-                  String.join("\n", lines.subList(afterLast, next)).strip()));
+                  linesBelow(lines, spans, i).strip()));
         }
       }
       List<String> clears =
@@ -1755,6 +1739,196 @@ public class FollowUpAnalyzer {
               .anyMatch(
                   decline -> FollowUpAnalyzer.namesPathAndLine(decline.naming(), locator, anchor));
     }
+  }
+
+  /** Where each directive of {@code text} stands, in order. */
+  private static List<DirectiveSpan> directiveSpans(
+      String text, List<String> lines, int[] lineStarts, BotIdentity botIdentity) {
+    var masked = quotedTextBlanked(text);
+    var spans = new ArrayList<DirectiveSpan>();
+    var matches = conversationDirective(botIdentity).matcher(masked);
+    while (matches.find()) {
+      // The match opens on the character before the '@' (or at the start of the text), which for
+      // a directive that begins a line is the previous line's feed; the directive's first line is
+      // the mention's own.
+      var at = masked.indexOf('@', matches.start());
+      var clear = CLEAR_WORD.equalsIgnoreCase(matches.group(1));
+      spans.add(
+          new DirectiveSpan(
+              clear,
+              lineAt(lineStarts, at),
+              namingLine(text, lines, lineStarts, matches.end()),
+              at));
+    }
+    return spans;
+  }
+
+  /** The lines between directive {@code i} and the next one. */
+  private static String linesBelow(List<String> lines, List<DirectiveSpan> spans, int i) {
+    var afterLast = spans.get(i).lastLine() + 1;
+    // Two directives on one line share it: the second opens where the first's line ends.
+    var next =
+        i + 1 < spans.size() ? Math.max(afterLast, spans.get(i + 1).firstLine()) : lines.size();
+    return String.join("\n", lines.subList(afterLast, next));
+  }
+
+  /**
+   * One directive of a conversation comment as its acknowledgement answers it ({@link
+   * DirectiveFeedback}): which one, and where it may name a finding. It decides nothing; what a
+   * comment clears or declines is read from {@link ConversationDirectives} alone.
+   *
+   * @param word {@code resolved} or {@code declined}
+   * @param read whether it is a directive; {@code false} for a line that opens with the word and
+   *     names a file, as a directive would, but not right after the mention, so no review reads it
+   * @param naming its own line(s) as {@link #namingText}
+   * @param others the other lines a {@code resolved} one names findings on: those up to the next
+   *     directive and, for the comment's first {@code resolved}, those above every directive. Empty
+   *     for any other, whose lines below are its reason
+   */
+  record DirectiveUse(String word, boolean read, String naming, String others) {}
+
+  /**
+   * Every directive in {@code body}, and every line meant as one that no review reads as one: below
+   * a {@code declined} directive, where it is part of the reason, and in a comment with no
+   * directive, below a mention of the bot. Empty when the comment holds neither.
+   */
+  static List<DirectiveUse> directiveUses(String body, BotIdentity botIdentity) {
+    var text = withoutMentionGuard(body);
+    var lines = List.of(text.split("\n", -1));
+    var lineStarts = lineStarts(text);
+    var spans = directiveSpans(text, lines, lineStarts, botIdentity);
+    if (spans.isEmpty()) {
+      return unreadUses(afterMention(text, botIdentity));
+    }
+    var above = String.join("\n", lines.subList(0, spans.getFirst().firstLine()));
+    var uses = new ArrayList<DirectiveUse>();
+    for (var i = 0; i < spans.size(); i++) {
+      var naming = namingText(ownNaming(text, lineStarts, spans, i));
+      var below = linesBelow(lines, spans, i);
+      if (spans.get(i).clear()) {
+        uses.add(new DirectiveUse(CLEAR_WORD, true, naming, namingText(above + "\n" + below)));
+        above = "";
+      } else {
+        uses.add(new DirectiveUse(DECLINE_WORD, true, naming, ""));
+        uses.addAll(unreadUses(below));
+      }
+    }
+    return uses;
+  }
+
+  /** What follows the first mention of the bot outside quoted text, or nothing without one. */
+  private static String afterMention(String text, BotIdentity botIdentity) {
+    var mention =
+        Pattern.compile(mention(botIdentity) + "\\b", Pattern.CASE_INSENSITIVE)
+            .matcher(quotedTextBlanked(text));
+    return mention.find()
+        ? blanked(text, List.of(FENCED_CODE, BLOCKQUOTE_LINE)).substring(mention.end())
+        : "";
+  }
+
+  /**
+   * A line that opens with a directive's word, whatever bullet, number, task box or punctuation
+   * comes before it. One in backticks is documentation, as a marked up directive is.
+   */
+  private static final Pattern UNREAD_DIRECTIVE =
+      Pattern.compile(
+          "[^\\p{L}`]{0,16}(?:\\[x])?[^\\p{L}`]{0,4}"
+              + "(resolved|declined)\\b[*_:,]{0,4}[\\s\\p{Zs}](.*)",
+          Pattern.CASE_INSENSITIVE);
+
+  /** The lines of {@code text} meant as a directive: {@link #UNREAD_DIRECTIVE} naming a file. */
+  private static List<DirectiveUse> unreadUses(String text) {
+    var uses = new ArrayList<DirectiveUse>();
+    for (var line : unquoted(text).lines().toList()) {
+      var use = UNREAD_DIRECTIVE.matcher(line);
+      if (use.matches() && namesAFile(use.group(2))) {
+        uses.add(
+            new DirectiveUse(
+                use.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), ""));
+      }
+    }
+    return uses;
+  }
+
+  /**
+   * Whether {@code rest}, what stands after the word, starts with a {@code path:line} or a file
+   * name. A question or a reason with a line that happens to open with the word does not.
+   */
+  private static boolean namesAFile(String rest) {
+    var named = FIRST_NAMED.matcher(rest);
+    if (!named.lookingAt()) {
+      return false;
+    }
+    var first = named.group(1);
+    var dot = first.lastIndexOf('.');
+    return LOCATOR_SHAPE.matcher(first).find()
+        || (dot >= 0 && dot + 1 < first.length() && Character.isLetter(first.charAt(dot + 1)));
+  }
+
+  /** What a line names first: a code span's content, or the text up to a blank. */
+  private static final Pattern FIRST_NAMED = Pattern.compile("[\\s\\p{Zs}]*+(`[^`]+`|\\S+)");
+
+  /**
+   * A {@code path:line} as a comment writes it, whatever stands behind it.
+   *
+   * @param start where it starts in the text it was read from
+   */
+  record Place(int start, String locator) {}
+
+  /**
+   * Each {@code path:line} in {@code namingText}, in order, for telling a maintainer what was read.
+   * The path is what stands before the colon up to a blank or a backtick, or up to the opening
+   * backtick when the line number ends a code span. Never a naming on its own: a finding is named
+   * by a {@link Locator} looked for in the text.
+   */
+  static List<Place> placesIn(String namingText) {
+    var places = new ArrayList<Place>();
+    var shapes = LOCATOR_SHAPE.matcher(namingText);
+    var from = 0;
+    while (shapes.find()) {
+      if (shapes.start() >= from) {
+        var end = placeEnd(namingText, shapes.end());
+        var start = placeStart(namingText, from, shapes.start(), end);
+        if (start < shapes.start()) {
+          // Without a path it is the column after a line number.
+          places.add(new Place(start, namingText.substring(start, end)));
+        }
+        from = end;
+      }
+    }
+    return places;
+  }
+
+  /** Where the line number that goes on at {@code at} ends, a range or a suffix included. */
+  private static int placeEnd(String text, int at) {
+    var end = at;
+    while (end < text.length() && Character.isDigit(text.charAt(end))) {
+      end++;
+    }
+    if (end < text.length() && continuesLocator(text, end)) {
+      while (end < text.length() && !endsPlace(text.charAt(end))) {
+        end++;
+      }
+    }
+    return end;
+  }
+
+  private static int placeStart(String text, int from, int colon, int end) {
+    if (end < text.length() && text.charAt(end) == '`') {
+      var opening = text.lastIndexOf('`', colon);
+      if (opening >= Math.max(from, text.lastIndexOf('\n', colon))) {
+        return opening + 1;
+      }
+    }
+    var start = colon;
+    while (start > from && !endsPlace(text.charAt(start - 1))) {
+      start--;
+    }
+    return start;
+  }
+
+  private static boolean endsPlace(char c) {
+    return c == '`' || Character.isWhitespace(c) || Character.isSpaceChar(c);
   }
 
   /**
@@ -1885,8 +2059,12 @@ public class FollowUpAnalyzer {
    * in order, each over the text the previous one blanked.
    */
   private static String quotedTextBlanked(String body) {
+    return blanked(body, List.of(FENCED_CODE, BLOCKQUOTE_LINE, INLINE_CODE));
+  }
+
+  private static String blanked(String body, List<Pattern> quotedText) {
     var masked = new StringBuilder(body);
-    for (var quoted : List.of(FENCED_CODE, BLOCKQUOTE_LINE, INLINE_CODE)) {
+    for (var quoted : quotedText) {
       var found = quoted.matcher(masked.toString());
       while (found.find()) {
         for (var i = found.start(); i < found.end(); i++) {

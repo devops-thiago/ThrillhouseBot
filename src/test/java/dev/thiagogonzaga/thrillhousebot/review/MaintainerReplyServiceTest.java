@@ -1786,18 +1786,22 @@ class MaintainerReplyServiceTest {
             storedFinding("src/A.java", 10, "SQL injection", "open"));
 
     assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
-    assertTrue(ack.contains("The title on record:\n\n- `src/A.java:10` — SQL injection"), ack);
+    assertTrue(
+        ack.contains(
+            "With the title on record:\n\n"
+                + "```\n@thrillhousebot resolved `src/A.java:10` — SQL injection\n```"),
+        ack);
   }
 
   @Test
-  void aLocatorNoStoredFindingHasAsksForTheSummaryRow() {
+  void aLocatorNoStoredFindingHasListsTheOpenFindings() {
     var ack =
         ackFor(
             "@thrillhousebot resolved src/B.java:3 — SQL injection",
             storedFinding("src/A.java", 10, "SQL injection", "open"));
 
-    assertTrue(ack.contains("Copy both from the summary comment."), ack);
-    assertFalse(ack.contains("src/A.java"), ack);
+    assertTrue(ack.contains("No finding is on record at:\n\n- `src/B.java:3`"), ack);
+    assertTrue(ack.contains("@thrillhousebot resolved `src/A.java:10` — SQL injection"), ack);
   }
 
   @Test
@@ -1811,13 +1815,20 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void withoutAnOpenOrNamedClosedFindingOnRecordTheGeneralAcknowledgementStands() {
+  void withNothingOpenAndNothingNamedTheReplySaysSo() {
     var ack =
         ackFor(
             "@thrillhousebot resolved src/Other.java:99 — Unrelated",
             storedFinding("src/A.java", 10, "SQL injection", "resolved"));
 
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        No finding is on record at:
+
+        - `src/Other.java:99`""",
+        ack);
   }
 
   @Test
@@ -1829,9 +1840,11 @@ class MaintainerReplyServiceTest {
 
     assertEquals(
         """
+        This comment names no open finding on record by both its `path:line` and title.
+
         Named by a `resolved` directive, but no longer open on record:
 
-        - `src/A.java:10` — SQL injection (`resolved`)""",
+        - `src/A.java:10` — SQL injection (fixed or cleared)""",
         ack);
   }
 
@@ -1844,9 +1857,11 @@ class MaintainerReplyServiceTest {
 
     assertEquals(
         """
+        This comment names no open finding on record by both its `path:line` and title.
+
         Named by a `declined` directive, but no longer open on record:
 
-        - `src/A.java:10` — SQL injection (`justified`)""",
+        - `src/A.java:10` — SQL injection (declined)""",
         ack);
   }
 
@@ -1882,8 +1897,97 @@ class MaintainerReplyServiceTest {
     assertTrue(ack.contains("\n- and 2 more"), ack);
   }
 
+  // #1652, step 3: one mention over a list of directives.
   @Test
-  void unreadableFindingStatesLeaveTheGeneralAcknowledgement() {
+  void aListOfDirectivesUnderOneMentionGetsTheirFormInsteadOfAModelReply() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot
+
+            - declined src/Foo.java:731 — false positive
+            - declined src/Bar.java:12 — Lost update
+            """,
+            storedFinding("src/Foo.java", 731, "Missing null check", "open"),
+            storedFinding("src/Bar.java", 12, "Lost update", "open"));
+
+    assertEquals(
+        """
+        No directive in this comment can be read, so nothing in it will be cleared or declined. Each finding needs a line of its own that starts with the mention: `@thrillhousebot resolved <path>:<line> — <title>`, or `@thrillhousebot declined <path>:<line> — <title>` with the reason on the lines below it.
+
+        For the findings it names:
+
+        ```
+        @thrillhousebot declined `src/Foo.java:731` — Missing null check
+        <why this is not a problem>
+        ```
+
+        ```
+        @thrillhousebot declined `src/Bar.java:12` — Lost update
+        <why this is not a problem>
+        ```""",
+        ack);
+    verifyNoInteractions(replyAssistant, prClient);
+  }
+
+  @Test
+  void aListOfDirectivesIsAnsweredWithTheirFormWhenNothingIsOnRecordOrItCannotBeRead() {
+    var list = "@thrillhousebot\n- resolved src/Foo.java:731 — gone\n- declined src/B.java:1 — x";
+    var form = DirectiveFeedback.unreadDirectiveAck(BotIdentity.from(null));
+    assertEquals(form, ackFor(list));
+
+    when(findingStates.load(any(), anyInt())).thenThrow(new IllegalStateException("db down"));
+    service.handle(mentionTask(list));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient, times(2))
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    assertEquals(form + "\n\n" + MaintainerReplyService.RECORD_UNREAD_NOTE, body.getValue().body());
+    verifyNoInteractions(replyAssistant, prClient);
+  }
+
+  // What someone without write access is told does not depend on what is on record.
+  @Test
+  void aListOfDirectivesFromSomeoneWithoutWriteAccessReadsNoFinding() {
+    authorize();
+    when(authorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "MEMBER"))
+        .thenReturn(false);
+
+    service.handle(
+        mentionTask("@thrillhousebot\n- declined src/Foo.java:731 — false positive", "MEMBER"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    assertEquals(
+        MaintainerReplyService.declineDirectiveUnauthorizedAck(BotIdentity.from(null)),
+        body.getValue().body());
+    verifyNoInteractions(replyAssistant, prClient, findingStates);
+  }
+
+  @Test
+  void aDirectiveThatNamesNoFindingListsTheOpenOnes() {
+    var ack =
+        ackFor(
+            "@thrillhousebot declined the null check thing, it's by design",
+            storedFinding("src/A.java", 10, "Missing null check", "open"));
+
+    assertEquals(
+        MaintainerReplyService.declineDirectiveNoLocatorAck(BotIdentity.from(null))
+            + """
+
+
+              Open on record and not named here:
+
+              ```
+              @thrillhousebot declined `src/A.java:10` — Missing null check
+              <why this is not a problem>
+              ```""",
+        ack);
+  }
+
+  @Test
+  void unreadableFindingStatesAreSaidBesideTheGeneralAcknowledgement() {
     authorize();
     when(findingStates.load(any(), anyInt())).thenThrow(new IllegalStateException("db down"));
 
@@ -1892,7 +1996,11 @@ class MaintainerReplyServiceTest {
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, body.getValue().body());
+    assertEquals(
+        MaintainerReplyService.CLEAR_DIRECTIVE_ACK
+            + "\n\nThe findings on record could not be read just now, so this reply cannot say which"
+            + " ones the comment names.",
+        body.getValue().body());
   }
 
   /**
@@ -2209,9 +2317,11 @@ class MaintainerReplyServiceTest {
 
         - `src/D1.java:20` — Declined one
 
-        Named by `path:line` but not by title, so not matched. The title on record:
+        Named by `path:line` but not by title, so not matched. With the title on record:
 
-        - `src/R1.java:10` — Resolved one
+        ```
+        @thrillhousebot resolved `src/R1.java:10` — Resolved one
+        ```
 
         Anything not matched stays open.""",
         ack);
@@ -2244,7 +2354,7 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void mixedDirectiveWithoutAnOpenOrNamedClosedFindingOnRecordFallsBackToMixedAck() {
+  void mixedDirectivesNamingNothingOnRecordAreEachAnswered() {
     var ack =
         ackFor(
             """
@@ -2254,7 +2364,15 @@ class MaintainerReplyServiceTest {
             """,
             storedFinding("src/C.java", 30, "Unrelated", "resolved"));
 
-    assertEquals(MaintainerReplyService.MIXED_DIRECTIVE_ACK, ack);
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        No finding is on record at:
+
+        - `src/A.java:10`
+        - `src/B.java:20`""",
+        ack);
   }
 
   @Test
@@ -2271,13 +2389,15 @@ class MaintainerReplyServiceTest {
 
     assertEquals(
         """
+        This comment names no open finding on record by both its `path:line` and title.
+
         Named by a `resolved` directive, but no longer open on record:
 
-        - `src/A.java:10` — SQL injection (`resolved`)
+        - `src/A.java:10` — SQL injection (fixed or cleared)
 
         Named by a `declined` directive, but no longer open on record:
 
-        - `src/B.java:20` — Missing null check (`justified`)""",
+        - `src/B.java:20` — Missing null check (declined)""",
         ack);
   }
 

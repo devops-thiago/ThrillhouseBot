@@ -651,11 +651,13 @@ public class MaintainerReplyService {
       this.label = label;
     }
 
-    static DirectiveKind of(boolean clear, boolean decline) {
-      if (clear && decline) {
+    /** The kind of a comment that holds {@code uses}, at least one. */
+    static DirectiveKind of(List<FollowUpAnalyzer.DirectiveUse> uses) {
+      var words = uses.stream().map(FollowUpAnalyzer.DirectiveUse::word).distinct().toList();
+      if (words.size() > 1) {
         return MIXED;
       }
-      return clear ? CLEAR : DECLINE;
+      return FollowUpAnalyzer.CLEAR_WORD.equals(words.getFirst()) ? CLEAR : DECLINE;
     }
 
     String label() {
@@ -664,10 +666,9 @@ public class MaintainerReplyService {
   }
 
   private void handleMention(String auth, ReplyTask task) {
-    boolean clear = FollowUpAnalyzer.isClearDirective(task.question(), botIdentity);
-    boolean decline = FollowUpAnalyzer.isDeclineDirective(task.question(), botIdentity);
-    if (clear || decline) {
-      acknowledgeDirective(auth, task, DirectiveKind.of(clear, decline));
+    var uses = FollowUpAnalyzer.directiveUses(task.question(), botIdentity);
+    if (!uses.isEmpty()) {
+      acknowledgeDirective(auth, task, uses);
       return;
     }
     var diff = fetchDiff(auth, task);
@@ -713,23 +714,24 @@ public class MaintainerReplyService {
   }
 
   /**
-   * Posts the deterministic acknowledgement for a clear, decline, or mixed directive. The four
-   * outcomes are decided by the same two facts across all three shapes — whether the author can be
-   * honoured at all ({@link #holdsWriteAccess}) and what, if anything, the comment names — and only
-   * the prose differs, so one decision serves all (#709, #1725).
+   * Posts the deterministic acknowledgement for a comment's directives. It is decided by whether
+   * the author can be honoured at all ({@link #holdsWriteAccess}) and by what the comment names,
+   * the same for each kind of comment, and only the prose differs (#709, #1725). A comment whose
+   * lines are meant as directives and cannot be read as one gets the form that works, never a model
+   * reply, which would not see the findings (#1652).
    */
-  private void acknowledgeDirective(String auth, ReplyTask task, DirectiveKind kind) {
+  private void acknowledgeDirective(
+      String auth, ReplyTask task, List<FollowUpAnalyzer.DirectiveUse> uses) {
+    var read = uses.stream().filter(FollowUpAnalyzer.DirectiveUse::read).toList();
+    var kind = DirectiveKind.of(read.isEmpty() ? uses : read);
     boolean mayAct = holdsWriteAccess(task);
-    boolean named = FollowUpAnalyzer.namesALocator(task.question());
     String ack;
     if (!mayAct) {
       ack = unauthorizedAck(kind);
-    } else if (named) {
-      ack = recordedAck(task).orElseGet(() -> generalAck(kind));
-    } else if (FollowUpAnalyzer.namesOnlyAmbiguousRanges(task.question())) {
-      ack = ambiguousRangeAck(kind);
+    } else if (read.isEmpty()) {
+      ack = recordedAck(task, DirectiveFeedback.unreadDirectiveAck(botIdentity));
     } else {
-      ack = noLocatorAck(kind);
+      ack = recordedAck(task, ackWithoutRecord(task.question(), kind));
     }
     commentClient.createComment(
         auth,
@@ -739,8 +741,8 @@ public class MaintainerReplyService {
         task.prNumber(),
         new GitHubCommentClient.CreateCommentRequest(ack));
     Log.infof(
-        "Acknowledged a maintainer %s directive on %s/%s #%d (names a locator: %b, may act: %b)",
-        kind.label(), task.owner(), task.repo(), task.prNumber(), named, mayAct);
+        "Acknowledged a maintainer %s directive on %s/%s #%d (read: %b, may act: %b)",
+        kind.label(), task.owner(), task.repo(), task.prNumber(), !read.isEmpty(), mayAct);
   }
 
   private String unauthorizedAck(DirectiveKind kind) {
@@ -749,6 +751,16 @@ public class MaintainerReplyService {
       case DECLINE -> declineDirectiveUnauthorizedAck(botIdentity);
       case MIXED -> mixedDirectiveUnauthorizedAck(botIdentity);
     };
+  }
+
+  /** What can be said of a directive from the comment alone. */
+  private String ackWithoutRecord(String question, DirectiveKind kind) {
+    if (FollowUpAnalyzer.namesALocator(question)) {
+      return generalAck(kind);
+    }
+    return FollowUpAnalyzer.namesOnlyAmbiguousRanges(question)
+        ? ambiguousRangeAck(kind)
+        : noLocatorAck(kind);
   }
 
   private static String generalAck(DirectiveKind kind) {
@@ -775,21 +787,32 @@ public class MaintainerReplyService {
     };
   }
 
+  /** Said when the stored findings could not be read, which is not that there are none. */
+  static final String RECORD_UNREAD_NOTE =
+      "The findings on record could not be read just now, so this reply cannot say which ones the"
+          + " comment names.";
+
   /**
-   * The acknowledgement that names what the comment matched among the stored findings (#1463).
-   * Empty when none are on record or they cannot be read, which leaves the general acknowledgement.
+   * The acknowledgement that names what the comment matched among the stored findings (#1463), or
+   * {@code withoutRecord} when none are on record, when the comment names no place in the code,
+   * then with the open findings, or when they cannot be read, then with a word on that.
    */
-  private Optional<String> recordedAck(ReplyTask task) {
+  private String recordedAck(ReplyTask task, String withoutRecord) {
     try {
       var rows =
-          findingStates.load(
-              new RepoScope(task.installationId(), task.repositoryId()), task.prNumber());
-      return DirectiveFeedback.ack(task.question(), botIdentity, rows.values());
+          findingStates
+              .load(new RepoScope(task.installationId(), task.repositoryId()), task.prNumber())
+              .values();
+      return DirectiveFeedback.ack(task.question(), botIdentity, rows)
+          .orElseGet(
+              () ->
+                  DirectiveFeedback.withOpenFindings(
+                      withoutRecord, task.question(), botIdentity, rows));
     } catch (RuntimeException e) {
       Log.warnf(
           "Could not read the finding states of %s/%s #%d for a directive acknowledgement: %s",
           task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.toString()));
-      return Optional.empty();
+      return withoutRecord + "\n\n" + RECORD_UNREAD_NOTE;
     }
   }
 
