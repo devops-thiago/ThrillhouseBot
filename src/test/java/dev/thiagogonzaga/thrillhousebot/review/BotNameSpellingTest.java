@@ -132,6 +132,10 @@ class BotNameSpellingTest {
               "a variable's name compared without case or separators"),
           new Kept("review/CiFailureCitations.java", "folded", "a test name compared without case"),
           new Kept(
+              "review/HedgedSentence.java",
+              "capitalized",
+              "the clause a cut leaves to open its sentence"),
+          new Kept(
               "review/OverviewScreen.java",
               "withoutInventedTickets",
               "ticket keys compared in upper case"),

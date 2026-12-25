@@ -72,14 +72,12 @@ final class UnconfirmedClaims {
     if (summary == null || summary.prPurpose() == null || summary.prPurpose().isBlank()) {
       return summary;
     }
-    var purpose = withoutHedges(summary.prPurpose(), cuts, language);
-    return purpose.equals(summary.prPurpose())
-        ? summary
-        : PurposeLead.withPurpose(summary, purpose);
+    var text = summary.prPurpose().strip();
+    var left = withoutHedges(text, cuts, language);
+    return left.equals(text) ? summary : PurposeLead.withPurpose(summary, left);
   }
 
-  private static String withoutHedges(String purpose, PurposeCuts cuts, String language) {
-    var text = purpose.strip();
+  private static String withoutHedges(String text, PurposeCuts cuts, String language) {
     var masked = masked(text);
     var spans = sentences(text);
     var kept = new StringBuilder();

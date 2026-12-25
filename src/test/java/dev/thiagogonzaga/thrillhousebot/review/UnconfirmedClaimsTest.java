@@ -92,6 +92,9 @@ class UnconfirmedClaimsTest {
         "The description claims a retry; but (the retry is unconfirmed by the files listed).",
         "The described retry is unconfirmed, and the described backoff is unconfirmed.",
         "The described retry is unconfirmed, and no changed file declares one.",
+        "The description says the service retries, but it could not be verified.",
+        "Per issue #12, the service retries; this cannot be confirmed.",
+        "According to the description, the service retries, but this can not be confirmed.",
         "The description's retry is not shown in the changed files.",
         "The changed files do not show the author's retry.",
         "The description's claim that it polls, retries and logs is unconfirmed.",
@@ -197,6 +200,13 @@ class UnconfirmedClaimsTest {
         "The description's claim is the author's statement for tax.",
         "The description's claim that drafts are not shown by the list is met.",
         "Adds these parts:",
+        "The described retry can be confirmed by the changed files.",
+        "The described retry is shown by the changed files.",
+        "The described retry is no longer unconfirmed.",
+        "The description's claims are not unconfirmed.",
+        "The description says rows expire, and this could be verified in the changed files.",
+        "Sends one mail per issue; this cannot be confirmed.",
+        "Shows the orders, and it lists the late ones; it cannot be verified.",
         "Adds a badge; the author's email is unverified.",
         "Shows the author's email, but it cannot be verified.",
         "As the issue asks, lists orders, which are unconfirmed.",
@@ -454,7 +464,7 @@ class UnconfirmedClaimsTest {
   @Test
   void nothingToReadIsReturnedAsItIs() {
     assertNull(screened(null, ""));
-    for (var purpose : new String[] {null, "", " "}) {
+    for (var purpose : new String[] {null, "", " ", " Adds a queue. \n"}) {
       var summary = answer(purpose);
       assertSame(summary, screened(summary, ""));
     }

@@ -168,7 +168,10 @@ final class HedgedSentence {
 
   /** Whether the clause at {@code at} is about a source, a hedge or the review. */
   private boolean reports(int at) {
-    return is(Role.REPORT, at) || is(Role.REVIEW, at) || hedgeAt(at, false) != null;
+    return is(Role.REPORT, at)
+        || is(Role.REPORT_ON, at)
+        || is(Role.REVIEW, at)
+        || hedgeAt(at, false) != null;
   }
 
   // The end of the sentence.

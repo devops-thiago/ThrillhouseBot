@@ -57,6 +57,8 @@ record HedgeLexicon(Map<Role, Phrases> phrases) {
     RELATIVE,
     /** A source and a verb of stating: "the description says", "per the issue". */
     REPORT,
+    /** The same with the source named before: "it also says". */
+    REPORT_ON,
     /** A source's claim as a noun: "the author's claims". */
     CLAIM,
     /** What a claim noun leads into its content with: "that", "about". */
@@ -201,8 +203,9 @@ record HedgeLexicon(Map<Role, Phrases> phrases) {
         EN_DET + "pr " + EN_STATES,
         EN_PULL_REQUEST + EN_STATES,
         "per|according ?to ?the|its " + EN_OWNERS + "|linked|pr|pull ?" + EN_SOURCE_NOUN,
-        "per|according ?to ?the|its " + EN_SOURCE_NOUN,
-        "it|they " + EN_STATES);
+        "per|according ?to the|its " + EN_SOURCE_NOUN,
+        "per|according ?to ?linked ?issue|ticket #");
+    words.put(Role.REPORT_ON, "it|they " + EN_STATES);
     words.put(
         Role.CLAIM,
         EN_DET
@@ -227,14 +230,17 @@ record HedgeLexicon(Map<Role, Phrases> phrases) {
         EN_BE + " not confirmed",
         EN_BE + " an unconfirmed|unverified claim|claims",
         EN_BE + " unconfirmed|unverified claims",
-        "cannot|could|can ?not be confirmed|verified");
-    words.put(Role.UNCONFIRMABLE, "cannot|could|can ?not be confirmed|verified");
+        "cannot be confirmed|verified",
+        "can|could not be confirmed|verified");
+    words.put(
+        Role.UNCONFIRMABLE, "cannot be confirmed|verified", "can|could not be confirmed|verified");
     words.put(
         Role.UNSHOWN,
         EN_BE + " not " + EN_SHOWN,
         EN_BE + " not borne out",
         EN_BE + " unsupported|unevidenced|unbacked",
-        "cannot be " + EN_SHOWN);
+        "cannot be " + EN_SHOWN,
+        "can|could not be " + EN_SHOWN);
     words.put(Role.UNSHOWN_PARTICIPLE, "not " + EN_SHOWN, "unconfirmed|unverified");
     words.put(Role.BY, "by");
     words.put(Role.IN, "in|from|within|among|against|across", "anywhere in|within");
@@ -367,8 +373,8 @@ record HedgeLexicon(Map<Role, Phrases> phrases) {
         Role.REPORT,
         PT_DET + PT_SOURCE_NOUN + PT_OF_PR + PT_ALSO + PT_STATES,
         "segundo|conforme a|o " + PT_SOURCE_NOUN,
-        "de acordo com a|o " + PT_SOURCE_NOUN,
-        "ela|ele " + PT_ALSO + PT_STATES);
+        "de acordo com a|o " + PT_SOURCE_NOUN);
+    words.put(Role.REPORT_ON, "ela|ele " + PT_ALSO + PT_STATES);
     words.put(
         Role.CLAIM,
         PT_DET
