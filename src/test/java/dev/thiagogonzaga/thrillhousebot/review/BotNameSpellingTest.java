@@ -302,14 +302,14 @@ class BotNameSpellingTest {
               "a heading or footer given no name"),
           new Kept(
               "review/PrSummaryGenerator.java",
-              "this( new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk), new"
-                  + " SummaryLayout(true, Set.of(), 0), new SummaryRibbon(true, false),"
+              "this( new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk, false),"
+                  + " new SummaryLayout(true, Set.of(), 0), new SummaryRibbon(true, false),"
                   + " BotIdentity.from(null), BrandChrome.PLAIN, false)",
               TEST_IDENTITY),
           new Kept(
               "review/PrSummaryGenerator.java",
-              "this( new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED),"
-                  + " layout, ribbon, BotIdentity.from(null), brand, deepLinksEnabled)",
+              "this( new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED,"
+                  + " false), layout, ribbon, BotIdentity.from(null), brand, deepLinksEnabled)",
               TEST_IDENTITY),
           new Kept(
               "review/PrSummaryGenerator.java",

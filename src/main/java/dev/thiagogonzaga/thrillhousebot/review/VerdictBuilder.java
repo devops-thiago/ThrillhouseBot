@@ -345,7 +345,7 @@ public class VerdictBuilder {
    * unfenced ({@code prText}), from which the older findings the prompt numbered are listed again
    * (#1701); blank for none known, which lists none for what the description no longer says. The
    * claim text cannot stand in for it: it adds the linked-issue section, which the prompt's listing
-   * did not read.
+   * did not read. Last, what the context-sources footer lists (#1451), {@code null} for none.
    */
   record RoundSources(
       String claimText,
@@ -354,7 +354,8 @@ public class VerdictBuilder {
       CheckedInputs checkedInputs,
       String sessionUrl,
       String commitSha,
-      String prText) {
+      String prText,
+      ContextSourcesFooter.ContextSources contextSources) {
 
     RoundSources {
       claimText = Objects.requireNonNullElse(claimText, "");
@@ -373,6 +374,18 @@ public class VerdictBuilder {
         String sessionUrl,
         String commitSha) {
       this(claimText, ciCitations, linked, checkedInputs, sessionUrl, commitSha, "");
+    }
+
+    /** Sources with nothing for the context-sources footer to list. */
+    RoundSources(
+        String claimText,
+        CiFailureCitations ciCitations,
+        LinkedIssueContext linked,
+        CheckedInputs checkedInputs,
+        String sessionUrl,
+        String commitSha,
+        String prText) {
+      this(claimText, ciCitations, linked, checkedInputs, sessionUrl, commitSha, prText, null);
     }
 
     RoundSources(
@@ -696,7 +709,8 @@ public class VerdictBuilder {
                 inputs.commitSha(),
                 "",
                 ctx.reviewLanguage(),
-                ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList()),
+                ctx.files().stream().map(GitHubPullRequestClient.FileDiff::filename).toList(),
+                inputs.contextSources()),
             new ReviewResult.CheckRunSettings(
                 effectiveCheckFailOn(ctx.repoCheckFailOn()), checkRunSettings.blockingStrictness()),
             ctx.heldUntilPush()),
@@ -824,6 +838,11 @@ public class VerdictBuilder {
       }
     }
     return added.toString();
+  }
+
+  /** The CI gating mode the verdict is held under. */
+  CiGatingMode ciGatingMode() {
+    return ciGating;
   }
 
   /**
@@ -1472,7 +1491,8 @@ public class VerdictBuilder {
             prSummaryInputs.commitSha(),
             overview.ciSentences(),
             prSummaryInputs.reviewLanguage(),
-            prSummaryInputs.purposePaths());
+            prSummaryInputs.purposePaths(),
+            prSummaryInputs.contextSources());
     var summaryRound =
         ReviewResult.builder(
                 tally.findings(),

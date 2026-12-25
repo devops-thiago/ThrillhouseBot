@@ -1178,6 +1178,12 @@ documentation site in their footers. The icon is an image hosted on
 example on a GitHub Enterprise Server with no internet access or for a
 white-label deployment.
 
+By default, the summary comment also appends a collapsed **Context sources** footer
+showing deterministic pipeline metadata for the round: review mode and
+dimension routing, active model lane and batch count, linked issues read, learnings replayed count,
+CI gating mode, and truncation or cap notices. It costs no extra model call;
+`REVIEW_SUMMARY_CONTEXT_SOURCES_ENABLED=false` leaves it out.
+
 Each PR has one summary comment. The first round posts it; every later round
 finds it by its `<!-- thrillhousebot:summary -->` marker (or, for a summary
 posted before 0.7.0, by its heading) and replaces its body, so it always

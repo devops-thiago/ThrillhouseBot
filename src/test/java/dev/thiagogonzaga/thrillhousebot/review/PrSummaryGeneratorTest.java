@@ -2890,6 +2890,53 @@ class PrSummaryGeneratorTest {
     assertFalse(disabled.deepLinksEnabled());
   }
 
+  @Test
+  void contextSourcesFooterFollowsTheSummaryOnlyWhenEnabled() {
+    var held =
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .firstReview(true)
+            .offendingCiChecks(
+                List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)))
+            .build();
+    var request = new PrSummaryGenerator.SummaryRequest(1, 5, 0, List.of(), null, held);
+    var inputs =
+        new PrSummaryGenerator.SummaryInputs(
+            NO_SOURCES,
+            "https://bot.example/session/public-1",
+            "1234567890",
+            "",
+            ReviewLanguage.ENGLISH,
+            List.of(),
+            new ContextSourcesFooter.ContextSources(
+                true, true, 5, 10, "gpt-4o", 1, List.of("#42"), 2, CiGatingMode.STRICT));
+    var config = mockConfigWithDeepLinks(true);
+    var baseline = new PrSummaryGenerator(config).generate(request, inputs);
+    assertFalse(baseline.contains("Context sources"), baseline);
+
+    var footer = mock(ThrillhouseConfig.SummaryContextSourcesConfig.class);
+    when(config.review().summaryContextSources()).thenReturn(footer);
+    assertEquals(baseline, new PrSummaryGenerator(config).generate(request, inputs));
+
+    when(footer.enabled()).thenReturn(true);
+    var enabled = new PrSummaryGenerator(config);
+    var withFooter = enabled.generate(request, inputs);
+    assertEquals(
+        baseline
+            + "\n<details>\n<summary><strong>Context sources</strong></summary>\n\n"
+            + "- **Review mode:** Manual `/review` · dimension routing on (5/10 active)\n"
+            + "- **Model lane:** gpt-4o · 1 batch\n"
+            + "- **Linked issues:** 1 (#42)\n"
+            + "- **Learnings replayed:** 2\n"
+            + "- **CI gating:** strict\n"
+            + "\n</details>\n",
+        withFooter);
+    assertEquals(1, countOccurrences(withFooter, "[View session]"), withFooter);
+
+    var withoutSources =
+        new PrSummaryGenerator.SummaryInputs("https://bot.example/session/public-1", "1234567890");
+    assertEquals(baseline, enabled.generate(request, withoutSources));
+  }
+
   private static ThrillhouseConfig mockConfigWithDeepLinks(Boolean deepLinksEnabled) {
     var config = mock(ThrillhouseConfig.class);
     var review = mock(ThrillhouseConfig.ReviewConfig.class);

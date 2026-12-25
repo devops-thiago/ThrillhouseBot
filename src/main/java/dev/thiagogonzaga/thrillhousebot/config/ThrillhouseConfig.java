@@ -804,6 +804,10 @@ public interface ThrillhouseConfig {
     @WithName("summary.deep-links")
     SummaryDeepLinksConfig summaryDeepLinks();
 
+    /** Collapsed "Context sources" footer in the PR summary (#1451). */
+    @WithName("summary.context-sources")
+    SummaryContextSourcesConfig summaryContextSources();
+
     @WithName("large-pr-nudge")
     LargePrNudgeConfig largePrNudge();
 
@@ -1357,6 +1361,17 @@ public interface ThrillhouseConfig {
      * default; dashboard links may require operator login when authentication is configured
      * (operator-only vs. public access), so set to {@code false} if dashboard access does not match
      * the repository audience.
+     */
+    @WithDefault("true")
+    boolean enabled();
+  }
+
+  /** Collapsed "Context sources" footer in the PR summary (#1451). */
+  interface SummaryContextSourcesConfig {
+    /**
+     * Add a collapsed "Context sources" footer to the PR summary comment listing the review mode,
+     * the model and batch count, linked issues, learnings count, CI gating mode and truncation
+     * notices. On by default; set to `false` to leave it out. No extra model call.
      */
     @WithDefault("true")
     boolean enabled();

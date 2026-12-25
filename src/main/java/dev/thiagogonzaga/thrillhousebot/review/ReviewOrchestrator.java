@@ -28,6 +28,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.AiApiKeyRejectedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiContextWindowExceededException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiResponseTruncatedException;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.Throwables;
 import io.quarkus.logging.Log;
@@ -546,7 +547,8 @@ public class ReviewOrchestrator {
                   // #1452: the summary footer's dashboard session link and reviewed commit.
                   sessionUrl(session),
                   req.commitSha(),
-                  prText));
+                  prText,
+                  contextSources(req, ctx, plan, linkedIssues, learned)));
 
       String conclusion = result.checkRunConclusion();
       String checkTitle = verdictBuilder.checkTitle(result);
@@ -1098,6 +1100,32 @@ public class ReviewOrchestrator {
       return base + "/dashboard/sessions/";
     }
     return base + "/session/" + publicId;
+  }
+
+  /** What the summary's context-sources footer lists of this round (#1451). */
+  private ContextSourcesFooter.ContextSources contextSources(
+      ReviewRequest req,
+      ReviewContextLoader.ReviewContext ctx,
+      DiffBudgetPlanner.BudgetPlan plan,
+      String linkedIssues,
+      ReviewLearnings.Recall learned) {
+    var routingEnabled = config.review().dimensionRoutingEnabled();
+    var totalDimensions = ReviewDimension.ALL.size();
+    var activeDimensions =
+        routingEnabled
+            ? ReviewDimensionRouter.routeFiles(ctx.reviewableFiles()).dimensions().size()
+            : totalDimensions;
+    var modelName = plan.modelName().orElse(budgetPlanner.activeModelName());
+    return new ContextSourcesFooter.ContextSources(
+        req.isManualTrigger(),
+        routingEnabled,
+        activeDimensions,
+        totalDimensions,
+        modelName,
+        plan.batches().size(),
+        TicketContextResolver.linkedKeys(linkedIssues),
+        learned.selected().size(),
+        verdictBuilder.ciGatingMode());
   }
 
   /**
