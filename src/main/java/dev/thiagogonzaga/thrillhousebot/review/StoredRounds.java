@@ -216,8 +216,9 @@ final class StoredRounds {
    * The findings of open {@code rows} that a review raised again after the newest copy the stored
    * rounds have, and that was not stored itself, by key, with the start of that review. The rounds
    * go on with their older copy, so a comment on the conversation has to be read against this start
-   * (#1897). A review whose start is gone reads as later than every comment. A row that names no
-   * review says nothing.
+   * (#1897). {@link Instant#MAX} stands for the start of a review that is gone: the comment then
+   * has to be later than the bot's last output on the head the row was last raised on ({@link
+   * ConversationComments#since}). A row that names no review says nothing.
    *
    * @param startOf when a review session started, by its id; {@code null} for one that is gone
    */
