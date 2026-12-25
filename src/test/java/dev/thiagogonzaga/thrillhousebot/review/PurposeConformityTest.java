@@ -1543,9 +1543,9 @@ class PurposeConformityTest {
         // The auxiliaries "é" and "são" of a free relative.
         "Implementa a taxa e o que é pedido na issue #289.|''",
         "Implementa a taxa e tudo o que são pedidos na issue #289.|''",
-        // Facts ending in a letter that follows a combining mark still stand.
+        // Facts ending in an accented letter.
         "Adiciona a receita de maçã, como a issue pede.|Adiciona a receita de maçã.",
-        "Mostra o que é, como a issue pede.|Mostra o que é.",
+        "Mostra o que é, como a issue pede.|''",
       })
   void aDecomposedAccentReadsAsThePrecomposedOne(String purpose, String left) {
     for (var form : List.of(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
@@ -1558,6 +1558,37 @@ class PurposeConformityTest {
           Normalizer.normalize(read, Normalizer.Form.NFC),
           form::toString);
     }
+  }
+
+  /**
+   * An English review is not composed: what it posts for each of these, written with composed and
+   * with combining accents, is what it posted before #1815.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Adds a page for Peña, as the issue asks.|Adds a page for Peña.|Adds a page for Peña.",
+        "Adds the façade, as the issue asks.|Adds the façade.|Adds the façade.",
+        "Adds a page for Ümit, as the issue asks.|Adds a page for Ümit.|Adds a page for Ümit.",
+        "Adds a café, as the issue asks.|Adds a café.|Adds a café.",
+        "Adds a letter à, as the issue asks.|Adds a letter à.|''",
+        "Adds a page for é, as the issue asks.|''|Adds a page for é.",
+        "Does not add the façade, as the issue asks.|Does not add the façade, as the issue asks."
+            + "|Does not add the façade, as the issue asks.",
+        "Shows a café that differs from what the issue asks.|Shows a café that differs from what the"
+            + " issue asks.|Shows a café that differs from what the issue asks.",
+      })
+  void anEnglishReviewReadsAccentsAsItDid(String purpose, String composed, String decomposed) {
+    assertEquals(composed, english(Normalizer.normalize(purpose, Normalizer.Form.NFC)));
+    assertEquals(
+        Normalizer.normalize(decomposed, Normalizer.Form.NFD),
+        english(Normalizer.normalize(purpose, Normalizer.Form.NFD)));
+  }
+
+  private static String english(String purpose) {
+    return PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.ENGLISH)
+        .prPurpose();
   }
 
   @Test

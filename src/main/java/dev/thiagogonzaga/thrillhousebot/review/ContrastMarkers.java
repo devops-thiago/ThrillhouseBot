@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
+import java.text.Normalizer;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -94,8 +95,8 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
           PurposeConformity.GENERIC_HEADS);
 
   /**
-   * The Portuguese markers, read in composed text. A contraction is split, so that its article
-   * opens the object: "do que" as "d" and "o que", "daquilo que" as "d" and "aquilo que".
+   * The Portuguese markers, read in NFC-normalised text. A contraction is split, so that its
+   * article opens the object: "do que" as "d" and "o que", "daquilo que" as "d" and "aquilo que".
    */
   private static final ContrastMarkers PORTUGUESE =
       new ContrastMarkers(
@@ -142,7 +143,7 @@ record ContrastMarkers(Pattern marker, Pattern denier, Pattern relative, Generic
    * relative ("what was asked in issue #N"), which must stand right after the marker.
    */
   static boolean govern(String clause, boolean relativeClaim, String language) {
-    var text = EMPHASIS.matcher(clause).replaceAll("");
+    var text = EMPHASIS.matcher(Normalizer.normalize(clause, Normalizer.Form.NFC)).replaceAll("");
     return ENGLISH.governs(text, relativeClaim)
         || (ReviewLanguage.isPortuguese(language) && PORTUGUESE.governs(text, relativeClaim));
   }
