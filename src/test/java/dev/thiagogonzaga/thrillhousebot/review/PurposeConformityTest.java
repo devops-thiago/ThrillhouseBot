@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Function;
@@ -1511,6 +1512,47 @@ class PurposeConformityTest {
     assertEquals(
         "",
         PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
+  /**
+   * Each accented word the Portuguese patterns hold, written with combining marks, is read as the
+   * precomposed one (#1815): the same purposes, composed and decomposed, are cut or kept alike.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      nullValues = "KEPT",
+      value = {
+        // Negated clauses: "não", "contrário", and "não" before the claim's lead word.
+        "Não implementa o que foi pedido na issue #289.|KEPT",
+        "Adiciona o campo, ao contrário do que foi pedido na issue #289.|KEPT",
+        "Adiciona o campo, AO CONTRÁRIO DO que a issue pede.|KEPT",
+        "Implementa a taxa, não exatamente como a issue pede.|KEPT",
+        "Implementa nem todas as alterações que a issue pede.|KEPT",
+        // A negation inside a longer word is none.
+        "O anão implementa o que foi pedido na issue #289.|''",
+        // Source names: "descrição", "título", "questão", "critérios de aceitação".
+        "Implementa a taxa, como a descrição do PR descreve.|Implementa a taxa.",
+        "Implementa a taxa, como o título do PR descreve.|Implementa a taxa.",
+        "Implementa a taxa, como a questão #289 pede.|Implementa a taxa.",
+        "Implementa a taxa, como os critérios de aceitação pedem.|Implementa a taxa.",
+        // The auxiliaries "é" and "são" of a free relative.
+        "Implementa a taxa e o que é pedido na issue #289.|''",
+        "Implementa a taxa e tudo o que são pedidos na issue #289.|''",
+        // Facts ending in a letter that follows a combining mark still stand.
+        "Adiciona a receita de maçã, como a issue pede.|Adiciona a receita de maçã.",
+      })
+  void aDecomposedAccentReadsAsThePrecomposedOne(String purpose, String left) {
+    for (var form : List.of(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
+      var summary = answer(Normalizer.normalize(purpose, form));
+
+      var read = PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose();
+
+      assertEquals(
+          left == null ? purpose : left,
+          Normalizer.normalize(read, Normalizer.Form.NFC),
+          form::toString);
+    }
   }
 
   @Test
