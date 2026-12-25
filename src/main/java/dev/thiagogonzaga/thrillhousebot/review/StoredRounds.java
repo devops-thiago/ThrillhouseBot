@@ -20,15 +20,20 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.LongFunction;
 import java.util.stream.IntStream;
 
 /**
  * What the stored rounds say of the finding of an open row (#1437): whether they still count it,
  * and whether one of them closed it and could not write the row.
+ *
+ * <p>A stored round whose response cannot be read counts as one that was not stored: it says
+ * neither what it raised nor what it closed.
  *
  * <p>The two are told apart by a recorded fact, the round that last set the row ({@link
  * FindingLedger.Status#round}), never by a commit: one head is reviewed more than once. Only a
@@ -54,15 +59,17 @@ final class StoredRounds {
 
   /**
    * @param prior the prior rounds, newest first; one that only hands on unrecorded findings ({@link
-   *     UnrecordedFindings}) is no stored round and is passed over
+   *     UnrecordedFindings}) is no stored round and is passed over, as is one that cannot be read
    * @param comments the pull request's review comments, for whether a finding has its thread
    */
   StoredRounds(
       PriorRounds prior, List<GitHubReviewClient.PullRequestComment> comments, BotIdentity bot) {
     this.posted = new FollowUpAnalyzer.PostedThreads(comments, bot);
     for (var i = 0; i < prior.responses().size(); i++) {
-      if (prior.responses().get(i).unrecordedFindings().isEmpty()) {
-        rounds.add(prior.responses().get(i));
+      var response = prior.responses().get(i);
+      if (response.unrecordedFindings().isEmpty()
+          && FollowUpAnalyzer.isPersistedResponse(response)) {
+        rounds.add(response);
         heads.add(prior.of(prior.heads(), i));
         ids.add(prior.of(prior.ids(), i));
         starts.add(prior.of(prior.starts(), i));
@@ -205,6 +212,93 @@ final class StoredRounds {
         && !closedSince(row);
   }
 
+  /**
+   * The findings of open {@code rows} that a review raised again after the newest copy the stored
+   * rounds have, and that was not stored itself, by key, with the start of that review. The rounds
+   * go on with their older copy, so a comment on the conversation has to be read against this start
+   * (#1897). {@link Instant#MAX} stands for the start of a review that is gone: the comment then
+   * has to be later than the bot's last output on the head the row was last raised on ({@link
+   * ConversationComments#since}). A row that names no review says nothing.
+   *
+   * @param startOf when a review session started, by its id; {@code null} for one that is gone
+   */
+  Map<String, Instant> raisedAgain(
+      Collection<FindingLedger.Row> rows, LongFunction<Instant> startOf) {
+    var raised = new HashMap<String, Instant>();
+    for (var row : rows) {
+      if (isRaisedAgain(row)) {
+        var start = startOf.apply(row.status().round());
+        raised.put(row.key(), start == null ? Instant.MAX : start);
+      }
+    }
+    return raised;
+  }
+
+  /**
+   * The head each finding of an open row was last raised on, by key, where the stored rounds'
+   * newest copy is open and may be older than that: a review that was not stored raised it again,
+   * or the row does not say which review did ({@link ConversationComments#since}). A finding a
+   * stored round closed is handed on by its row instead ({@link #leaveToRow}).
+   */
+  Map<String, String> raisedHeads(Collection<FindingLedger.Row> rows) {
+    var raisedOn = new HashMap<String, String>();
+    for (var row : rows) {
+      var status = row.status();
+      var unnamed = status.round() == null || status.onlyListed();
+      if (isAfterCopy(row)
+          && status.raisedHead() != null
+          && (isRaisedAgain(row) || (unnamed && !closes.containsKey(row.key())))) {
+        raisedOn.put(row.key(), status.raisedHead());
+      }
+    }
+    return raisedOn;
+  }
+
+  /**
+   * When the review a row names started, by the finding's key, where that is not the one that
+   * raised the finding but a later one: the first that listed an open one ({@link
+   * FindingLedger.Status#onlyListed}), or the one that closed it.
+   *
+   * @param startOf as {@link #raisedAgain} takes it
+   */
+  Map<String, Instant> raisedBefore(
+      Collection<FindingLedger.Row> rows, LongFunction<Instant> startOf) {
+    var before = new HashMap<String, Instant>();
+    for (var row : rows) {
+      if (row.status().closedByRound()
+          || (row.status().onlyListed() && (isAfterCopy(row) || !copies.containsKey(row.key())))) {
+        var start = startOf.apply(row.status().round());
+        if (start != null) {
+          before.put(row.key(), start);
+        }
+      }
+    }
+    return before;
+  }
+
+  /**
+   * Whether the review that last set the open {@code row} raised its finding, and was not stored. A
+   * review that only lists an open finding sets a row too, one it had no row for or one from before
+   * a row named its review, and leaves no head on it ({@link FindingLedger.Status#changedHead}).
+   */
+  private boolean isRaisedAgain(FindingLedger.Row row) {
+    return isAfterCopy(row)
+        && row.status().round() != null
+        && row.status().changedHead() != null
+        && !ids.contains(row.status().round());
+  }
+
+  /**
+   * Whether the open {@code row} was set by a review as new as the newest stored copy, or newer.
+   */
+  private boolean isAfterCopy(FindingLedger.Row row) {
+    var setBy = row.status().round();
+    var copy = copies.get(row.key());
+    return copy != null
+        && FindingLedger.OPEN.equals(row.status().value())
+        && (setBy == null || after(setBy) <= copy.position());
+  }
+
   /** The review session of the round that closed {@code row}'s finding; {@code null} for none. */
   Long closedBy(FindingLedger.Row row) {
     var close = closes.get(row.key());
@@ -228,7 +322,7 @@ final class StoredRounds {
     var close = closes.get(row.key());
     var closedIn = close == null ? null : starts.get(close.position());
     return closedIn != null
-        && FollowUpAnalyzer.writtenAt(root.id(), root.createdAt())
+        && ConversationComments.writtenAt(root.id(), root.createdAt())
             .filter(created -> created.isBefore(closedIn))
             .isPresent();
   }

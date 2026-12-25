@@ -34,10 +34,12 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.StandInThreads.PullRequest;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -164,6 +166,44 @@ class StandInThreadsHoldTest {
 
       assertEquals("resolved", status.status(), status.toString());
       assertEquals(FollowUpAnalyzer.conversationClearedNote(BOT), status.note());
+    }
+  }
+
+  /**
+   * A clear keeps the stand-in rule from closing the finding whenever it was written and whoever
+   * wrote it, and whether or not the reviews that tell when the finding appeared can be listed.
+   * Only a confirmed writer's, known to be later than the finding, closes it.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "true, true, true", "true, true, false", "true, false, true", "true, false, false",
+    "false, true, true", "false, true, false", "false, false, true", "false, false, false"
+  })
+  void aClearHoldsTheRuleOffWhateverIsKnownOfIt(boolean later, boolean read, boolean confirmed) {
+    for (var earlierRound : List.of(true, false)) {
+      for (var model : MODELS) {
+        var pullRequest =
+            new PullRequest()
+                .adds(ANGULAR, ANGULAR_LINES)
+                .carried(VET_BOARD_TOKEN, earlierRound)
+                .say(
+                    "@thrillhousebot resolved `angular/Dockerfile:10` — "
+                        + VET_BOARD_TOKEN.title());
+        pullRequest.roundsStarted =
+            Instant.parse(later ? "2026-11-01T00:00:00Z" : "2026-12-02T00:00:00Z");
+        pullRequest.reviewsRead = read;
+        pullRequest.writers = confirmed ? KnownWriters.ALL : VerifiedWriters.none();
+
+        var replayed = pullRequest.next(model);
+
+        var status = replayed.statusOf(VET_BOARD_TOKEN);
+        if (later && read && confirmed) {
+          assertEquals(FollowUpAnalyzer.conversationClearedNote(BOT), status.note());
+        } else {
+          assertEquals("unresolved", status.status(), status.toString());
+          assertNotEquals(ReviewState.APPROVE, replayed.result().reviewState());
+        }
+      }
     }
   }
 

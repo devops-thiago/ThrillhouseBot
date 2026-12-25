@@ -25,8 +25,6 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -1064,41 +1062,32 @@ public class FollowUpAnalyzer {
    * the earlier finding names ({@link NamedFiles}). The "left by the fix" exception (#1388) has no
    * counterpart here, because no fix has touched a file that is unchanged.
    *
-   * <p>A directive covers only the rounds that started before it was written. Once a changed file
-   * lets the finding be raised again, an old directive that names the same line and title does not
-   * close the new one. A comment or a round with no known time covers nothing.
+   * <p>A directive covers only the copies that were on the pull request when it was written ({@link
+   * ConversationComments#since}). Once a changed file lets the finding be raised again, an old
+   * directive that names the same line and title does not close the new one.
    *
    * <p>The round that raised the finding may not be stored (#1437). The round that closed it then
-   * stands in for it: that round weighed the finding with every directive there was, so any
-   * directive that names it counts, whenever it was written, while the file is unchanged since that
-   * round.
+   * stands in for it, when it recorded that a directive on the conversation closed it ({@link
+   * #isRecordedCleared}): that round read which directives covered it.
    *
    * @param priorRounds every completed prior round's parsed response, newest first, the order
    *     {@link DiffLineResolver#fileChangeSince} reads
-   * @param priorRoundStarts when each of {@code priorRounds} started, in the same order
    */
-  public static ReviewResponse withoutConversationCleared(
+  static ReviewResponse withoutConversationCleared(
       ReviewResponse response,
       List<ReviewResponse> priorRounds,
-      List<Instant> priorRoundStarts,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       DiffLineResolver lineResolver,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
-    if (response.findings().isEmpty() || conversationComments.isEmpty()) {
+    if (response.findings().isEmpty() || conversation.all().isEmpty()) {
       return response;
     }
     var kept = new ArrayList<ReviewResponse.Finding>();
     for (var finding : response.findings()) {
       var cleared =
           findClearedDuplicate(
-              finding,
-              priorRounds,
-              priorRoundStarts,
-              conversationComments,
-              lineResolver,
-              botIdentity,
-              writers);
+              finding, priorRounds, conversation, lineResolver, botIdentity, writers);
       if (cleared == null) {
         kept.add(finding);
         continue;
@@ -1124,17 +1113,14 @@ public class FollowUpAnalyzer {
   private static ReviewResponse.Finding findClearedDuplicate(
       ReviewResponse.Finding finding,
       List<ReviewResponse> priorRounds,
-      List<Instant> priorRoundStarts,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       DiffLineResolver lineResolver,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
-    var rounds = Math.min(priorRounds.size(), priorRoundStarts.size());
     var shared = sharedAcrossRounds(priorRounds);
     var closed = closedForUnstored(priorRounds);
-    for (var round = 0; round < rounds; round++) {
+    for (var round = 0; round < priorRounds.size(); round++) {
       var position = round;
-      var answering = writtenAfter(conversationComments, priorRoundStarts.get(round));
       Predicate<ReviewResponse.Finding> repeated =
           prior -> isRepeat(finding, prior) && conversationMayName(prior, shared);
       var cleared =
@@ -1142,13 +1128,20 @@ public class FollowUpAnalyzer {
                   priorRounds.get(round).findings().stream()
                       .filter(repeated)
                       .filter(
-                          prior -> namedByClearDirective(prior, answering, botIdentity, writers)),
+                          prior ->
+                              namedByClearDirective(
+                                  prior,
+                                  conversation.since(position, prior).after(),
+                                  botIdentity,
+                                  writers)),
                   closed.get(round).stream()
                       .filter(repeated)
                       .filter(
+                          prior -> isRecordedCleared(priorRounds.get(position), prior, botIdentity))
+                      .filter(
                           prior ->
                               namedByClearDirective(
-                                  prior, conversationComments, botIdentity, writers)))
+                                  prior, conversation.all(), botIdentity, writers)))
               // The file comparisons come last: they are the checks that can call GitHub.
               .filter(prior -> unchangedSince(position, prior, lineResolver))
               .filter(prior -> !NamedFiles.changedSince(position, prior, lineResolver))
@@ -1160,31 +1153,16 @@ public class FollowUpAnalyzer {
     return null;
   }
 
-  private static List<GitHubCommentClient.IssueComment> writtenAfter(
-      List<GitHubCommentClient.IssueComment> comments, Instant start) {
-    if (start == null) {
-      return List.of();
-    }
-    return comments.stream().filter(comment -> writtenAfter(comment, start)).toList();
-  }
-
-  private static boolean writtenAfter(GitHubCommentClient.IssueComment comment, Instant start) {
-    return writtenAt(comment.id(), comment.createdAt())
-        .filter(created -> created.isAfter(start))
-        .isPresent();
-  }
-
-  /** When the comment {@code id} was written; empty when GitHub gave no time that can be read. */
-  static Optional<Instant> writtenAt(long id, String createdAt) {
-    if (createdAt == null) {
-      return Optional.empty();
-    }
-    try {
-      return Optional.of(Instant.parse(createdAt));
-    } catch (DateTimeParseException _) {
-      Log.debugf("Comment %d has an unreadable creation time", id);
-      return Optional.empty();
-    }
+  /**
+   * Whether {@code round} recorded that a directive on the PR conversation closed {@code finding},
+   * one of an older round ({@link ReviewResult#recordedResponse}).
+   */
+  private static boolean isRecordedCleared(
+      ReviewResponse round, ReviewResponse.Finding finding, BotIdentity botIdentity) {
+    var note = conversationClearedNote(botIdentity);
+    var key = SuggestionFormatter.findingKey(finding.file(), finding.line(), finding.title());
+    return round.previousFindingsStatus().stream()
+        .anyMatch(status -> note.equals(status.note()) && key.equals(status.key()));
   }
 
   /**
@@ -1303,11 +1281,11 @@ public class FollowUpAnalyzer {
    *
    * @param priorRounds every completed prior round's parsed response, newest first
    */
-  public static ReviewResponse withoutPreviouslyLitigated(
+  static ReviewResponse withoutPreviouslyLitigated(
       ReviewResponse response,
       List<ReviewResponse> priorRounds,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
     if (response.findings().isEmpty() || (priorRounds != null && priorRounds.isEmpty())) {
@@ -1315,8 +1293,7 @@ public class FollowUpAnalyzer {
     }
     var dispositioned =
         distinct(
-            dispositionedFindings(
-                priorRounds, inlineComments, conversationComments, botIdentity, writers));
+            dispositionedFindings(priorRounds, inlineComments, conversation, botIdentity, writers));
     if (dispositioned.isEmpty()) {
       return response;
     }
@@ -1356,21 +1333,25 @@ public class FollowUpAnalyzer {
   private static List<ReviewResponse.Finding> dispositionedFindings(
       List<ReviewResponse> priorRounds,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
     if (priorRounds == null) {
       return List.of();
     }
     var dispositioned = new ArrayList<ReviewResponse.Finding>();
-    var directives = maintainerDeclines(conversationComments, botIdentity, writers);
+    var directives = maintainerDeclines(conversation.all(), botIdentity, writers);
     var shared = sharedAcrossRounds(priorRounds);
-    for (var round : priorRounds) {
-      for (var prior : round.findings()) {
+    for (var round = 0; round < priorRounds.size(); round++) {
+      for (var prior : priorRounds.get(round).findings()) {
         if (answeredRootComment(prior, inlineComments, botIdentity, writers) != null
             || (conversationMayName(prior, shared)
                 && dispositionedInConversation(
-                    prior, conversationComments, directives, botIdentity, writers))) {
+                    prior,
+                    conversation.since(round, prior).after(),
+                    directives,
+                    botIdentity,
+                    writers))) {
           dispositioned.add(prior);
         }
       }
@@ -2067,6 +2048,10 @@ public class FollowUpAnalyzer {
    * is read here at all, so a pasted marker names nothing. The locator is the finding's own
    * persisted {@code file}:{@code line} — the pair the summary printed for that round — so a
    * same-titled finding at another location is not named by it either.
+   *
+   * @param conversationComments the comments written since this copy of {@code finding} appeared on
+   *     the pull request ({@link ConversationComments#since}); an older one is about an earlier
+   *     copy
    */
   private static boolean clearedInConversation(
       ReviewResponse.Finding finding,
@@ -2171,6 +2156,7 @@ public class FollowUpAnalyzer {
    * decline is as much a maintainer acting on the finding as a clear is, and for a finding with no
    * thread the two directives are the only actions there are (#709).
    *
+   * @param conversationComments as {@link #clearedInConversation} takes them
    * @param directives the conversation's decline directives, parsed once by the caller
    */
   private static boolean dispositionedInConversation(
@@ -2260,13 +2246,11 @@ public class FollowUpAnalyzer {
    * raised it may not be stored (#1437). An absent round raised nothing.
    */
   static Set<String> sharedAcrossRounds(List<ReviewResponse> rounds) {
-    return rounds == null
-        ? Set.of()
-        : sharedPostedLocators(
-            rounds.stream()
-                .filter(Objects::nonNull)
-                .flatMap(r -> Stream.concat(raisedIn(r).stream(), r.closedEarlierRound().stream()))
-                .toList());
+    return sharedPostedLocators(
+        rounds.stream()
+            .filter(Objects::nonNull)
+            .flatMap(r -> Stream.concat(raisedIn(r).stream(), r.closedEarlierRound().stream()))
+            .toList());
   }
 
   /** {@link #sharedPostedLocators} over findings, those without a file left out. */
@@ -2290,8 +2274,11 @@ public class FollowUpAnalyzer {
    * The previous round's findings, which a status id points into, and the posted locators that two
    * findings a conversation directive is read against this round share ({@link
    * #sharedPostedLocators}).
+   *
+   * @param position the round's position among the prior rounds, newest first
    */
-  public record PreviousRound(List<ReviewResponse.Finding> findings, Set<String> sharedNames) {
+  public record PreviousRound(
+      List<ReviewResponse.Finding> findings, Set<String> sharedNames, int position) {
 
     public PreviousRound {
       findings = findings == null ? List.of() : List.copyOf(findings);
@@ -2301,23 +2288,31 @@ public class FollowUpAnalyzer {
     /**
      * The previous round of {@code priorRounds} (newest first), with the names shared among all
      * their findings: a name the previous round and an older one post alike holds both, whichever
-     * step reads the directive.
+     * step reads the directive. An absent list is an empty one.
      */
     public static PreviousRound over(List<ReviewResponse> priorRounds) {
+      List<ReviewResponse> rounds = priorRounds == null ? List.of() : priorRounds;
       return new PreviousRound(
-          effectivePreviousFindings(priorRounds), sharedAcrossRounds(priorRounds));
+          effectivePreviousFindings(rounds),
+          sharedAcrossRounds(rounds),
+          effectivePreviousRoundIndex(rounds));
     }
 
-    /** {@code findings} alone, with the names shared among them. */
+    /** {@code findings} alone, as the newest round's, with the names shared among them. */
     static PreviousRound of(List<ReviewResponse.Finding> findings) {
       return new PreviousRound(
-          findings, findings == null ? Set.of() : sharedPostedLocators(findings));
+          findings, findings == null ? Set.of() : sharedPostedLocators(findings), 0);
     }
 
-    /** {@code comments}, or none when a directive may not name {@code finding}. */
-    List<GitHubCommentClient.IssueComment> conversationNaming(
-        ReviewResponse.Finding finding, List<GitHubCommentClient.IssueComment> comments) {
-      return conversationMayName(finding, sharedNames) ? comments : List.of();
+    /**
+     * The comments that may clear {@code finding}, one of this round's: those written since that
+     * copy appeared on the pull request, or none when a directive may not name it.
+     */
+    List<GitHubCommentClient.IssueComment> clearing(
+        ReviewResponse.Finding finding, ConversationComments conversation) {
+      return conversationMayName(finding, sharedNames)
+          ? conversation.since(position, finding).after()
+          : List.of();
     }
   }
 
@@ -2696,14 +2691,14 @@ public class FollowUpAnalyzer {
    * finding, and, when it was cleared on the PR conversation, its thread still gets the reply that
    * records the clear.
    */
-  public List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
+  List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
       List<ReviewResponse.Finding> previous,
       List<ReviewResponse.PreviousFindingStatus> statuses,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
     return clearNamedInConversation(
-        previous, statuses, conversationComments, List.of(), botIdentity, writers);
+        previous, statuses, conversation, List.of(), botIdentity, writers);
   }
 
   /**
@@ -2712,30 +2707,27 @@ public class FollowUpAnalyzer {
    * still answer {@code unresolved}; the directive is an instruction, so it is applied here the way
    * the conversation one is.
    */
-  public List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
+  List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
       List<ReviewResponse.Finding> previous,
       List<ReviewResponse.PreviousFindingStatus> statuses,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
     return clearNamedInConversation(
-        PreviousRound.of(previous),
-        statuses,
-        conversationComments,
-        inlineComments,
-        botIdentity,
-        writers);
+        PreviousRound.of(previous), statuses, conversation, inlineComments, botIdentity, writers);
   }
 
   /**
    * Same as above over {@code previous}, whose shared names ({@link PreviousRound#sharedNames})
-   * cover every finding a directive is read against this round.
+   * cover every finding a directive is read against this round. A comment from before that round's
+   * copy of a finding appeared on the pull request is about an earlier one, and does not clear it
+   * (#1897).
    */
-  public List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
+  List<ReviewResponse.PreviousFindingStatus> clearNamedInConversation(
       PreviousRound previous,
       List<ReviewResponse.PreviousFindingStatus> statuses,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
@@ -2743,8 +2735,7 @@ public class FollowUpAnalyzer {
       return statuses == null ? List.of() : statuses;
     }
     var cleared =
-        clearedNotes(
-            previous, statuses, conversationComments, inlineComments, botIdentity, writers);
+        clearedNotes(previous, statuses, conversation, inlineComments, botIdentity, writers);
     if (cleared.isEmpty()) {
       return statuses;
     }
@@ -2771,7 +2762,7 @@ public class FollowUpAnalyzer {
   private static Map<Integer, String> clearedNotes(
       PreviousRound previous,
       List<ReviewResponse.PreviousFindingStatus> statuses,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
@@ -2788,7 +2779,7 @@ public class FollowUpAnalyzer {
             clearedNote(
                 finding,
                 id,
-                previous.conversationNaming(finding, conversationComments),
+                previous.clearing(finding, conversation),
                 inlineComments,
                 botIdentity,
                 writers);
@@ -2869,7 +2860,7 @@ public class FollowUpAnalyzer {
               finding,
               id,
               ctx.inlineComments(),
-              ctx.conversationComments(),
+              ConversationComments.of(ctx, botIdentity),
               botIdentity,
               conversationMayName(finding, shared));
         });
@@ -2895,25 +2886,26 @@ public class FollowUpAnalyzer {
    * VerifiedWriters)}), which a clear replied there is too, or a clear or decline directive naming
    * it on the PR conversation, read only when a directive may name it ({@code
    * conversationMayName}). Any non-bot author whose association could hold write access counts
-   * here, confirmed or not ({@link #possibleWriters}): a lookup that failed, or confirmed only some
-   * authors, must not let the rule close a finding a maintainer answered. Holding is the safe
-   * direction.
+   * here, confirmed or not ({@link #possibleWriters}), and so does a clear whenever it was written,
+   * though one from before this copy appeared does not clear it ({@link
+   * ConversationComments#since}): a read or a lookup that failed must not let the rule close a
+   * finding a maintainer answered. Holding is the safe direction.
    */
   private static boolean answeredByAMaintainer(
       ReviewResponse.Finding finding,
       int id,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       BotIdentity botIdentity,
       boolean conversationMayName) {
-    var writers = possibleWriters(inlineComments, conversationComments);
+    var writers = possibleWriters(inlineComments, conversation.all());
     if (answeredRootComment(finding, id, inlineComments, botIdentity, writers) != null) {
       return true;
     }
     return conversationMayName
-        && (namedByClearDirective(finding, conversationComments, botIdentity, writers)
+        && (namedByClearDirective(finding, conversation.all(), botIdentity, writers)
             || !namingDeclines(
-                    finding, maintainerDeclines(conversationComments, botIdentity, writers))
+                    finding, maintainerDeclines(conversation.all(), botIdentity, writers))
                 .isEmpty());
   }
 
@@ -3976,7 +3968,7 @@ public class FollowUpAnalyzer {
             priorAiResponses,
             currentStatuses,
             new ReplyThreads(inlineComments, botIdentity, writers),
-            List.of(),
+            ConversationComments.NONE,
             lineResolver,
             renameTargets,
             null));
@@ -3989,11 +3981,11 @@ public class FollowUpAnalyzer {
    * without it the backstop holds such a finding every round with no action able to clear it
    * (#548). Rename-blind, like the overload without the conversation.
    */
-  public List<ReviewResult.PreviousFindingStatus> unreportedUnresolvedStatusesFromParsed(
+  List<ReviewResult.PreviousFindingStatus> unreportedUnresolvedStatusesFromParsed(
       List<ReviewResponse> priorAiResponses,
       List<ReviewResponse.PreviousFindingStatus> currentStatuses,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       DiffLineResolver lineResolver,
       BotIdentity botIdentity,
       VerifiedWriters writers) {
@@ -4002,7 +3994,7 @@ public class FollowUpAnalyzer {
             priorAiResponses,
             currentStatuses,
             new ReplyThreads(inlineComments, botIdentity, writers),
-            conversationComments,
+            conversation,
             lineResolver,
             Map.of(),
             null));
@@ -4111,11 +4103,11 @@ public class FollowUpAnalyzer {
    *     re-check against, in which case a decline on an earlier round's thread stands; read at most
    *     once per decline
    */
-  public List<HeldPrevious> heldPreviousFindings(
+  List<HeldPrevious> heldPreviousFindings(
       List<ReviewResponse> priorAiResponses,
       List<ReviewResponse.PreviousFindingStatus> currentStatuses,
       ReplyThreads threads,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       DiffLineResolver lineResolver,
       Map<String, String> renameTargets,
       Supplier<String> reviewedCode) {
@@ -4124,7 +4116,7 @@ public class FollowUpAnalyzer {
         currentStatuses,
         new BackstopInputs(
             threads.inlineComments(),
-            conversationComments,
+            conversation,
             lineResolver,
             threads.botIdentity(),
             threads.writers(),
@@ -4132,8 +4124,7 @@ public class FollowUpAnalyzer {
             reviewedCode,
             Set.of(),
             Set.of(),
-            CLOSES_NONE,
-            List.of()));
+            CLOSES_NONE));
   }
 
   /**
@@ -4157,7 +4148,7 @@ public class FollowUpAnalyzer {
         currentStatuses,
         new BackstopInputs(
             ctx.inlineComments(),
-            ctx.conversationComments(),
+            ConversationComments.of(ctx, botIdentity),
             ctx.lineResolver(),
             botIdentity,
             ctx.verifiedWriters(),
@@ -4165,8 +4156,7 @@ public class FollowUpAnalyzer {
             reviewedCode,
             Set.of(),
             Set.of(),
-            ctx.inlineCommentsRead().complete() ? standIns : CLOSES_NONE,
-            ctx.priorRoundStarts()));
+            ctx.inlineCommentsRead().complete() ? standIns : CLOSES_NONE));
   }
 
   /** The stand-in test that closes nothing. */
@@ -4247,11 +4237,10 @@ public class FollowUpAnalyzer {
    *
    * @param standIns whether an open finding no maintainer answered is closed by the stand-in rule,
    *     given the finding and the position of the round that raised it (#1631)
-   * @param roundStarts when each prior round started, newest first; the backstop does not read it
    */
   private record BackstopInputs(
       List<GitHubReviewClient.PullRequestComment> inlineComments,
-      List<GitHubCommentClient.IssueComment> conversationComments,
+      ConversationComments conversation,
       DiffLineResolver lineResolver,
       BotIdentity botIdentity,
       VerifiedWriters writers,
@@ -4259,14 +4248,13 @@ public class FollowUpAnalyzer {
       Supplier<String> reviewedCode,
       Set<String> supersededThisRound,
       Set<String> modelResolvedKeys,
-      BiPredicate<ReviewResponse.Finding, Integer> standIns,
-      List<Instant> roundStarts) {
+      BiPredicate<ReviewResponse.Finding, Integer> standIns) {
 
     /** These inputs with the two sets this round's statuses decide. */
     BackstopInputs withRound(Set<String> supersededThisRound, Set<String> modelResolvedKeys) {
       return new BackstopInputs(
           inlineComments,
-          conversationComments,
+          conversation,
           lineResolver,
           botIdentity,
           writers,
@@ -4274,8 +4262,7 @@ public class FollowUpAnalyzer {
           reviewedCode,
           supersededThisRound,
           modelResolvedKeys,
-          standIns,
-          roundStarts);
+          standIns);
     }
   }
 
@@ -4918,7 +4905,7 @@ public class FollowUpAnalyzer {
       Set<String> modelResolvedKeys) {
     return new BackstopInputs(
         ctx.inlineComments(),
-        ctx.conversationComments(),
+        ConversationComments.of(ctx, botIdentity),
         lineResolver,
         botIdentity,
         ctx.verifiedWriters(),
@@ -4926,8 +4913,7 @@ public class FollowUpAnalyzer {
         null,
         Set.of(),
         modelResolvedKeys,
-        ctx.inlineCommentsRead().complete() ? standIns : CLOSES_NONE,
-        ctx.priorRoundStarts());
+        ctx.inlineCommentsRead().complete() ? standIns : CLOSES_NONE);
   }
 
   /**
@@ -5070,8 +5056,7 @@ public class FollowUpAnalyzer {
     private static Function<OpenFinding, EntryFacts> factsIn(
         List<ReviewResponse> chrono, BackstopInputs in) {
       var shared = sharedAcrossRounds(chrono);
-      var directives =
-          maintainerDeclines(in.conversationComments(), in.botIdentity(), in.writers());
+      var directives = maintainerDeclines(in.conversation().all(), in.botIdentity(), in.writers());
       var read = new HashMap<OpenFinding, EntryFacts>();
       return copy ->
           read.computeIfAbsent(
@@ -5088,8 +5073,8 @@ public class FollowUpAnalyzer {
      *
      * <p>A decline covers it whatever is pushed later ({@link #isDeclined}), and so does a reply
      * this round's verdict weighs ({@link #isWeighed}); a clear while the code is as it was cleared
-     * ({@link #isClearedSinceRaised}, {@link #isAsCleared}). A stored {@code justified} that may as
-     * well have come from a clear is held to the clear's limit.
+     * ({@link #isAsCleared}). A stored {@code justified} that may as well have come from a clear is
+     * held to the clear's limit.
      *
      * <p>The finding's own answer covers it at any grade. Another copy's does not cover a finding
      * rated for a thread and more severe than that copy: a maintainer who declined a double-check
@@ -5107,9 +5092,7 @@ public class FollowUpAnalyzer {
         return true;
       }
       var cleared =
-          facts.apply(copy).clearedNote() != null
-              ? isClearedSinceRaised(copy)
-              : isRecordedJustified(finding, status -> true);
+          facts.apply(copy).clearedNote() != null || isRecordedJustified(finding, status -> true);
       return cleared && isAsCleared(copy, repeats);
     }
 
@@ -5134,7 +5117,7 @@ public class FollowUpAnalyzer {
           || declinedOnOwnThread(copy)
           || isRecordedJustified(finding, status -> declinedNote.equals(status.note()))
           || (read.answeredRoot() != null
-              && read.clearedNote() == null
+              && !read.mayBeCleared()
               && isRecordedJustified(finding, status -> true));
     }
 
@@ -5164,7 +5147,7 @@ public class FollowUpAnalyzer {
     private boolean isWeighed(OpenFinding copy) {
       var read = facts.apply(copy);
       return read.answeredRoot() != null
-          && read.clearedNote() == null
+          && !read.mayBeCleared()
           && !read.modelResolved()
           && read.present()
           && isOpen(copy);
@@ -5181,25 +5164,6 @@ public class FollowUpAnalyzer {
     private boolean isRecordedJustified(
         ReviewResponse.Finding copy, Predicate<ReviewResponse.PreviousFindingStatus> which) {
       return justifiedPriorFindings(chrono.reversed(), which).stream().anyMatch(one -> one == copy);
-    }
-
-    /**
-     * Whether the clear of {@code cleared} was written after the round that raised it started, or
-     * on its own thread: a comment covers only what was raised before it, as for {@link
-     * #withoutConversationCleared}. The verdict reads an earlier comment too, so such a finding is
-     * neither counted nor answered for.
-     */
-    private boolean isClearedSinceRaised(OpenFinding cleared) {
-      var starts = in.roundStarts();
-      var round = cleared.priorRound();
-      return (round < starts.size()
-              && namedByClearDirective(
-                  cleared.finding(),
-                  writtenAfter(in.conversationComments(), starts.get(round)),
-                  in.botIdentity(),
-                  in.writers()))
-          || clearedOnOwnThread(
-              cleared.finding(), cleared.id(), in.inlineComments(), in.botIdentity(), in.writers());
     }
 
     /**
@@ -5810,7 +5774,7 @@ public class FollowUpAnalyzer {
   private List<HeldPrevious> heldEntries(
       Collection<OpenFinding> open, Set<String> shared, BackstopInputs in) {
     var held = new ArrayList<HeldPrevious>();
-    var directives = maintainerDeclines(in.conversationComments(), in.botIdentity(), in.writers());
+    var directives = maintainerDeclines(in.conversation().all(), in.botIdentity(), in.writers());
     var code = in.reviewedCode() == null ? null : ReviewContextLoader.memoize(in.reviewedCode());
     for (var member : open) {
       var named = conversationMayName(member.finding(), shared);
@@ -5925,7 +5889,7 @@ public class FollowUpAnalyzer {
             finding,
             member.id(),
             in.inlineComments(),
-            in.conversationComments(),
+            in.conversation(),
             in.botIdentity(),
             facts.conversationNames());
   }
@@ -5993,14 +5957,17 @@ public class FollowUpAnalyzer {
   /**
    * What {@link #backstopEntry} decides on for one open finding: whether it is still there ({@link
    * #isStillOpen}), the root of its own thread when a maintainer answered there, the note a
-   * maintainer's clear closes it under, the conversation directives declining it, whether this
-   * round's model reported it {@code resolved} under its key, and whether a conversation directive
-   * may name it ({@link #conversationMayName}).
+   * maintainer's clear closes it under, whether one cleared it or nothing tells that a clear naming
+   * it is older ({@link ConversationComments.Since#maybeAfter}), which closes nothing and is no
+   * decline either, the conversation directives declining it, whether this round's model reported
+   * it {@code resolved} under its key, and whether a conversation directive may name it ({@link
+   * #conversationMayName}).
    */
   private record EntryFacts(
       boolean present,
       Long answeredRoot,
       String clearedNote,
+      boolean mayBeCleared,
       List<ConversationDecline> declines,
       boolean modelResolved,
       boolean conversationNames) {}
@@ -6015,17 +5982,25 @@ public class FollowUpAnalyzer {
       boolean conversationNames,
       BackstopInputs in) {
     var finding = member.finding();
+    var said =
+        conversationNames
+            ? in.conversation().since(member.priorRound(), finding)
+            : new ConversationComments.Since(List.of(), List.of());
+    var clearedNote =
+        clearedNote(
+            finding,
+            member.id(),
+            said.after(),
+            in.inlineComments(),
+            in.botIdentity(),
+            in.writers());
     return new EntryFacts(
         isStillOpen(member, in.lineResolver(), in.renameTargets()),
         answeredRootComment(
             finding, member.id(), in.inlineComments(), in.botIdentity(), in.writers()),
-        clearedNote(
-            finding,
-            member.id(),
-            conversationNames ? in.conversationComments() : List.of(),
-            in.inlineComments(),
-            in.botIdentity(),
-            in.writers()),
+        clearedNote,
+        clearedNote != null
+            || namedByClearDirective(finding, said.maybeAfter(), in.botIdentity(), in.writers()),
         namingDeclines(finding, directives),
         in.modelResolvedKeys()
             .contains(

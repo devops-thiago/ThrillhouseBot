@@ -1418,8 +1418,11 @@ While the finding's file, and any other changed file its text names, is
 unchanged since the round that raised it, a later review does not raise the same
 defect again, even worded differently. After a change to one of them, or when
 the bot cannot tell whether the finding's file changed (a force push, for
-example), the finding can be raised again. A comment covers only what was raised
-before it was written: if the finding comes back after a change, clear it again.
+example), the finding can be raised again. A comment covers only what was on the
+pull request when it was written: if the finding comes back after a change,
+clear it again with a new comment. That includes one a review posts after you
+wrote, though it was already running. Editing an old comment does not count,
+since it keeps its date.
 
 The bot's reply says which open findings on record the comment matched, and for
 a `path:line` named with a different title it shows the title on record. A title
@@ -1487,7 +1490,9 @@ with the same note a thread re-check writes. Fenced code, blockquotes and inline
 code inside the reason are quoted material, not the maintainer's claim, and the
 directive line is never read as the reason. With several directives in one
 comment, each reason runs to the next directive. A directive with no reason is
-still a decline and is recorded as is.
+still a decline and is recorded as is. Unlike `resolved`, a `declined` comment
+says the finding is wrong, so it also covers the same finding (same file, line
+and title) raised again later, whatever was pushed since.
 
 A second `declined` comment naming the same finding always wins and is recorded
 justified with no further check, as a second thread reply is.
