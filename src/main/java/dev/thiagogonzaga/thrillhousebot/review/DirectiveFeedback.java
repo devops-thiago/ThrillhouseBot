@@ -25,6 +25,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -239,9 +240,8 @@ final class DirectiveFeedback {
 
     String described() {
       var named = name() + " — " + MarkdownSafe.inline(subject().title());
-      return open()
-          ? named
-          : named + " (" + STATUSES.getOrDefault(row.status().value(), "not open") + ")";
+      var status = Objects.requireNonNullElse(row.status().value(), "");
+      return open() ? named : named + " (" + STATUSES.getOrDefault(status, "not open") + ")";
     }
   }
 

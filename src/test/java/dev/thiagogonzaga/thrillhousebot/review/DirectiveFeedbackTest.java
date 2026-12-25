@@ -742,6 +742,7 @@ class DirectiveFeedbackTest {
         Named by a `resolved` directive, but no longer open on record:
 
         - `src/B.java:3` — Race (not open)
+        - `src/C.java:4` — Leak (not open)
 
         On record without a title, so this reply cannot tell whether the comment names it:
 
@@ -750,10 +751,12 @@ class DirectiveFeedbackTest {
             """
             @thrillhousebot resolved `src/A.java:10` — SQL injection
             @thrillhousebot resolved `src/B.java:3` — Race
+            @thrillhousebot resolved `src/C.java:4` — Leak
             """,
             row(null, 10, "SQL injection", FindingLedger.RESOLVED),
             row("src/A.java", 10, null, FindingLedger.RESOLVED),
-            row("src/B.java", 3, "Race", " ")));
+            row("src/B.java", 3, "Race", " "),
+            row("src/C.java", 4, "Leak", null)));
   }
 
   @Test
