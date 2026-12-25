@@ -225,7 +225,7 @@ class RandomRoundHistoryTest {
     /** Those of them the comment was written about: told open then, and not raised since. */
     private final Set<String> clearedSinceRaised = new HashSet<>();
 
-    /** Those cleared before the newest round's review, which had shown them by then or before. */
+    /** Those cleared once they were on the pull request and before a review of the same head. */
     private final Set<String> clearedBeforeReview = new HashSet<>();
 
     /** Those a stored round closed for that on the file they were raised on, with its content. */
@@ -694,7 +694,9 @@ class RandomRoundHistoryTest {
       }
       if (!isNew && told.contains(key)) {
         clearedSinceRaised.add(key);
-        clearedBeforeReview.add(key);
+        if (Collections.frequency(heads, pr.lastHead) > 1) {
+          clearedBeforeReview.add(key);
+        }
       }
       clearedFor
           .computeIfAbsent(key, k -> new HashSet<>())

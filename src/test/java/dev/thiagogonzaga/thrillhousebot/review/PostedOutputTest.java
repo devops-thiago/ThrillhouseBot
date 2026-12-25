@@ -162,12 +162,25 @@ class PostedOutputTest {
   @Test
   void aSummaryTellsWhereTheReviewsWereNotRead() {
     summary(BOT_USER, "2026-01-01T12:03:00Z");
-    reviewsRead = false;
     assertEquals(at("2026-01-01T12:03:00Z"), appeared());
+    reviewsRead = false;
+    assertEquals(between(START, Instant.parse("2026-01-01T12:03:00Z")), appeared());
 
     // The round of a thread cannot be told then.
     comments.add(comment(RACE, "head", "2026-01-01T12:05:00Z", 7L));
     assertEquals(between(Instant.parse("2026-01-01T12:05:00Z"), null), appeared());
+  }
+
+  /** Its list may leave out a finding raised again, and a comment then means the older copy. */
+  @Test
+  void aSummaryPostedAnewByALaterRoundSaysNothing() {
+    starts = List.of(START, Instant.parse("2026-01-01T09:00:00Z"));
+    summary(BOT_USER, "2026-01-01T12:03:00Z");
+    review("head", "2026-01-01T12:05:00Z");
+    assertEquals(at("2026-01-01T12:05:00Z"), appeared());
+
+    thread(RACE, "head", "2026-01-01T12:05:00Z");
+    assertEquals(at("2026-01-01T12:05:00Z"), appeared());
   }
 
   @Test

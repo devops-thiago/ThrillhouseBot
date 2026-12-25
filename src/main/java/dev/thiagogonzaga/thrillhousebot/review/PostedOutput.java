@@ -39,9 +39,8 @@ import java.util.stream.Stream;
  * <p>A thread appears with its review. The bot attaches threads to a pending review and submits it
  * at the end, and the time GitHub gives a comment is when it was attached.
  *
- * <p>The summary is posted before the review and lists what the round raised. Its time tells for
- * the round that posted it alone: a later one edits it in place, and GitHub's {@code created_at}
- * stays.
+ * <p>The first round's summary is posted before its review. A later round edits it in place, and
+ * GitHub's {@code created_at} stays, so it tells for the first round alone.
  */
 final class PostedOutput {
 
@@ -183,9 +182,9 @@ final class PostedOutput {
    * at {@code start}, appeared on the pull request.
    *
    * <ul>
-   *   <li>With the summary the round posted, when it posted a new one: that lists the finding, and
-   *       comes before the review. A thread that is not of the round's first output is not known to
-   *       be of the round, and tells for itself.
+   *   <li>With the summary, when the round is the first and posted it before its review. A thread
+   *       that is not of the round's first output is not known to be of the round, and tells for
+   *       itself.
    *   <li>With its newest thread, when that was opened after the round started: an older thread is
    *       an earlier copy's. A thread is there once its review was submitted.
    *   <li>A finding with no thread of its own, with the first thing the round posted.
@@ -206,27 +205,29 @@ final class PostedOutput {
       var shown = shown(thread);
       // One posted later may be of a copy raised again by a review nothing else tells of.
       var isOfTheRound = isKnown(head) && first != null && first.equals(shown.by());
-      return isOfTheRound ? orSummary(shown, start) : shown;
-    }
-    if (isKnown(head) && first == null) {
-      return orSummary(Appeared.at(start), start);
+      return isOfTheRound ? summaryOf(start, first).map(Appeared::at).orElse(shown) : shown;
     }
     var by = earlier(first, nextStart(start));
-    return orSummary(
-        isKnown(head) && by.equals(first) ? Appeared.at(first) : new Appeared(start, by), start);
+    var summary = summaryOf(start, by);
+    if (!isKnown(head) || (first != null && !first.equals(by))) {
+      return new Appeared(start, summary.orElse(by));
+    }
+    return Appeared.at(summary.orElse(first == null ? start : first));
   }
 
   /**
-   * {@code posted}, or the time of the summary comment that the round started at {@code start}
-   * posted before that.
+   * When the round started at {@code start} posted the summary comment, if that was before {@code
+   * limit}, {@code null} for none. Only the first round is asked: its summary names no older copy
+   * of a finding, while a summary posted anew by a later round may leave a finding out of its list
+   * that a comment then means the older copy of.
    */
-  private Appeared orSummary(Appeared posted, Instant start) {
-    var limit = earlier(posted.by(), nextStart(start));
+  private Optional<Instant> summaryOf(Instant start, Instant limit) {
+    if (starts.stream().anyMatch(other -> other.isBefore(start))) {
+      return Optional.empty();
+    }
     return summaries.stream()
         .filter(at -> at.isAfter(start) && (limit == null || at.isBefore(limit)))
-        .findFirst()
-        .map(Appeared::at)
-        .orElse(posted);
+        .findFirst();
   }
 
   /** When the newest thread for the finding under {@code key} appeared; empty when it has none. */
