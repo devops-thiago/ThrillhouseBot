@@ -669,10 +669,16 @@ final class PurposeConformity {
   }
 
   /**
-   * {@code purpose} without the sentences holding a conformity claim; as it was when it has none.
+   * {@code purpose} without the sentences holding a conformity claim; as it was when it has none. A
+   * pt-BR review is read with its accents composed, and what a cut leaves is posted that way, so a
+   * word reads the same however its accents were written (#1815).
    */
   private static Screened withoutConformity(String purpose, String language) {
-    var text = purpose.strip();
+    var stripped = purpose.strip();
+    var text =
+        ReviewLanguage.isPortuguese(language)
+            ? Normalizer.normalize(stripped, Normalizer.Form.NFC)
+            : stripped;
     var sentences = OverviewScreen.sentences(text);
     var spans = spansOf(text, sentences);
     var kept = new StringBuilder();
