@@ -879,19 +879,24 @@ also posts a finding through the publisher and finds its thread from the stored 
   anything.
 - **The acknowledgement on the conversation answers every directive and decides nothing**
   (`DirectiveFeedback`, #1652, #1714, #1724). What matched is asked of
-  `FollowUpAnalyzer.ConversationDirectives`, the review's own rule, never of the parsing the reply
-  does for itself. `FollowUpAnalyzer.directiveUses` tells where each directive may name a finding,
-  and only the acknowledgement reads it; do not clear or decline from it, or loosen the match to
-  make a reply simpler. A directive that names no open finding is told apart: another title at that
-  `path:line`, a row that is not open (its status in words; a row does not keep whether `resolved`
+  `FollowUpAnalyzer.ConversationDirectives`, the review's own rule, for the comment and then for each
+  line on its own: which stored findings does it name? Only a line that names no `path:line` on
+  record is read for a place (`firstPlaceIn`), to say what was looked for, so the reply never denies a
+  place the review matches in a link, in brackets or behind a prefix. `directiveUses` tells which
+  lines those are, and only the acknowledgement reads it; do not clear or decline from it, or loosen
+  the match to make a reply simpler. A directive that names no open finding is told apart: another title at that
+  `path:line` (whose finding may be matched by another directive already), a line number that runs
+  on as in a range, a row that is not open (its status in words; a row does not keep whether `resolved`
   was a fix or a clear, so the reply says "fixed or cleared"), a row without a title (the review
   matches one by a description no row keeps), two rows posted as one name, the file only, nothing.
-  A `path:line` further along a sentence is answered only when an open finding is there. A line that
-  opens with `resolved` or `declined` and names a file, but does not follow a mention, is no
-  directive: under a mention with no directive, and inside the reason of a `declined` one, it gets
-  the directives to paste and no model reply.
-  - The directives shown stand in fenced blocks, one each, so neither the reply nor a quote of it
-    is one. Each is written so that pasting it names its finding: the locator is a `codeSpan`, and
+  A `path:line` further along a sentence is answered only when an open finding is there. An item
+  that opens with `resolved` or `declined` and goes on with a `path:line`, but does not follow a
+  mention, is no directive: inside the reason of a `declined` one it gets the directive to paste, and
+  so does a list of them under a mention that stands alone. Any other text of the author's beside
+  that list, or an item that ends in a question mark, makes the comment a question for the model.
+  - The directives shown stand in fenced blocks, one each, so neither the reply nor a `>`
+    quote of it is one (one pasted without its fence is, as intended). Each finding is shown once,
+    under the first heading that fits it. Each is written so that pasting it names its finding: the locator is a `codeSpan`, and
     the title is as stored when `proseLine` leaves it unchanged, else `inline`. A title or path cut
     to its column is never shown as one, because the review looks for the whole title. The line for
     the reason, pasted as shown, is no reason (`FollowUpAnalyzer.REASON_PLACEHOLDER`): the decline

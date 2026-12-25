@@ -1426,21 +1426,24 @@ The bot replies at once, and answers each directive in the comment:
 | The directive names | The reply |
 |---|---|
 | An open finding, by `path:line` and title | Says what the next review will do with it |
-| The `path:line` of an open finding, with another title | Shows the directive to paste, with the title on record and, for `declined`, a line for the reason |
+| The `path:line` of an open finding, with another title | Shows the directive to paste, with the title on record and, for `declined`, a line for the reason. When the comment already matched the finding at that line, it says that the title is not on record there |
+| A range of lines, such as `Widget.java:42-45` | Says that a range is not matched, and shows the directive with the one line |
 | A finding that is no longer open | Says so, with its status: fixed or cleared, declined, its code left the diff, or raised again as another finding |
 | A file on record, but no finding at that line | Says so, and shows the directives for the open findings in that file |
 | Nothing on record, or no `path:line` | Says so |
 
 When a directive names nothing that is open, the reply also shows the directives
 for the other open findings, or points to the summary comment when there are more
-than five. The directives it shows are in code blocks, so quoting the reply clears
-nothing. When the bot could not read its stored findings, the reply says that
+than five. The directives it shows are in code blocks, so a *Quote reply* of it
+clears nothing. The line for the reason, pasted as shown, counts as no reason. When the bot could not read its stored findings, the reply says that
 instead of what matched.
 
-Each directive starts with the mention. A bulleted list of `resolved` or
-`declined` lines under one `@thrillhousebot` holds no directive, so the reply
-shows the form and the directives for the findings the lines name. Such a line
-below a `declined` directive is part of its reason, and the reply says so.
+Each directive starts with the mention. A comment that is only a mention and a
+list of `resolved` or `declined` items, each with a `path:line`, holds no
+directive, so the reply shows the form and the directives for the findings the
+items name. With any other text beside the list, or an item that ends in a
+question mark, the comment is a question and gets a generated answer. Such an
+item below a `declined` directive is part of its reason, and the reply says so.
 
 A title also matches as the summary comment's source holds it (`&#96;` for a backtick,
 `&lt;` for `<`, `\|` for `|`), so text copied through the API names its finding.

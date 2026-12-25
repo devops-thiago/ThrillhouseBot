@@ -85,9 +85,9 @@ class ReadBackPathFormTest {
             read("@thrillhousebot resolved " + PATH + ":5 — " + TITLE), BOT);
 
     assertTrue(resolved.clears(PATH, 5, TITLE));
-    assertTrue(resolved.namesPathAndLine(PATH, 5, TITLE));
+    assertTrue(resolved.namesPathAndLine(FollowUpAnalyzer.Locator.of(PATH, 5), TITLE));
     assertFalse(resolved.clears(PATH, 50, TITLE));
-    assertFalse(resolved.namesPathAndLine("src/Other.java", 5, TITLE));
+    assertFalse(resolved.namesPathAndLine(FollowUpAnalyzer.Locator.of("src/Other.java", 5), TITLE));
 
     var declined =
         FollowUpAnalyzer.ConversationDirectives.of(

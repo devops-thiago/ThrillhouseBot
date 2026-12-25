@@ -1788,8 +1788,12 @@ class MaintainerReplyServiceTest {
     assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
     assertTrue(
         ack.contains(
-            "With the title on record:\n\n"
-                + "```\n@thrillhousebot resolved `src/A.java:10` — SQL injection\n```"),
+            """
+            With the title on record:
+
+            ```
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            ```"""),
         ack);
   }
 
@@ -1943,6 +1947,10 @@ class MaintainerReplyServiceTest {
     verify(commentClient, times(2))
         .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
     assertEquals(form + "\n\n" + MaintainerReplyService.RECORD_UNREAD_NOTE, body.getValue().body());
+    assertEquals(
+        "The findings on record could not be read just now, so this reply cannot say which ones the"
+            + " comment names.",
+        MaintainerReplyService.RECORD_UNREAD_NOTE);
     verifyNoInteractions(replyAssistant, prClient);
   }
 
@@ -1998,8 +2006,8 @@ class MaintainerReplyServiceTest {
         .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
     assertEquals(
         MaintainerReplyService.CLEAR_DIRECTIVE_ACK
-            + "\n\nThe findings on record could not be read just now, so this reply cannot say which"
-            + " ones the comment names.",
+            + "\n\n"
+            + MaintainerReplyService.RECORD_UNREAD_NOTE,
         body.getValue().body());
   }
 

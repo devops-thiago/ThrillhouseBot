@@ -1731,8 +1731,7 @@ public class FollowUpAnalyzer {
       return declines.stream().anyMatch(decline -> namesFinding(decline.naming(), locator, anchor));
     }
 
-    boolean namesPathAndLine(String file, int line, String anchor) {
-      var locator = Locator.of(file, line);
+    boolean namesPathAndLine(Locator locator, String anchor) {
       return clears.stream()
               .anyMatch(naming -> FollowUpAnalyzer.namesPathAndLine(naming, locator, anchor))
           || declines.stream()
@@ -1798,7 +1797,8 @@ public class FollowUpAnalyzer {
   /**
    * Every directive in {@code body}, and every line meant as one that no review reads as one: below
    * a {@code declined} directive, where it is part of the reason, and in a comment with no
-   * directive, below a mention of the bot. Empty when the comment holds neither.
+   * directive, in a list under the mention ({@link #listUnderMention}). Empty when the comment
+   * holds neither.
    */
   static List<DirectiveUse> directiveUses(String body, BotIdentity botIdentity) {
     var text = withoutMentionGuard(body);
@@ -1806,7 +1806,7 @@ public class FollowUpAnalyzer {
     var lineStarts = lineStarts(text);
     var spans = directiveSpans(text, lines, lineStarts, botIdentity);
     if (spans.isEmpty()) {
-      return unreadUses(afterMention(text, botIdentity));
+      return listUnderMention(text, botIdentity);
     }
     var above = String.join("\n", lines.subList(0, spans.getFirst().firstLine()));
     var uses = new ArrayList<DirectiveUse>();
@@ -1818,20 +1818,41 @@ public class FollowUpAnalyzer {
         above = "";
       } else {
         uses.add(new DirectiveUse(DECLINE_WORD, true, naming, ""));
-        uses.addAll(unreadUses(below));
+        unquoted(below).lines().map(FollowUpAnalyzer::unreadUse).forEach(uses::addAll);
       }
     }
     return uses;
   }
 
-  /** What follows the first mention of the bot outside quoted text, or nothing without one. */
-  private static String afterMention(String text, BotIdentity botIdentity) {
+  /**
+   * The lines meant as directives under a mention that stands alone. Any other text of the author's
+   * makes the comment a question for the model, and so does a line that ends in one; an indented
+   * line below an item is part of the item.
+   */
+  private static List<DirectiveUse> listUnderMention(String text, BotIdentity botIdentity) {
     var mention =
         Pattern.compile(mention(botIdentity) + "\\b", Pattern.CASE_INSENSITIVE)
             .matcher(quotedTextBlanked(text));
-    return mention.find()
-        ? blanked(text, List.of(FENCED_CODE, BLOCKQUOTE_LINE)).substring(mention.end())
-        : "";
+    var written = blanked(text, List.of(FENCED_CODE, BLOCKQUOTE_LINE));
+    if (!mention.find() || hasWords(written.substring(0, mention.start()))) {
+      return List.of();
+    }
+    var uses = new ArrayList<DirectiveUse>();
+    for (var line : written.substring(mention.end()).lines().toList()) {
+      var item = unreadUse(line);
+      uses.addAll(item);
+      if (line.stripTrailing().endsWith("?")
+          || (item.isEmpty()
+              && hasWords(line)
+              && (uses.isEmpty() || !Character.isWhitespace(line.charAt(0))))) {
+        return List.of();
+      }
+    }
+    return uses;
+  }
+
+  private static boolean hasWords(String text) {
+    return text.codePoints().anyMatch(Character::isLetterOrDigit);
   }
 
   /**
@@ -1844,100 +1865,56 @@ public class FollowUpAnalyzer {
               + "(resolved|declined)\\b[*_:,]{0,4}[\\s\\p{Zs}](.*)",
           Pattern.CASE_INSENSITIVE);
 
-  /** The lines of {@code text} meant as a directive: {@link #UNREAD_DIRECTIVE} naming a file. */
-  private static List<DirectiveUse> unreadUses(String text) {
-    var uses = new ArrayList<DirectiveUse>();
-    for (var line : unquoted(text).lines().toList()) {
-      var use = UNREAD_DIRECTIVE.matcher(line);
-      if (use.matches() && namesAFile(use.group(2))) {
-        uses.add(
+  /** {@code line} when it is meant as a directive: its word, then at once a {@link Place}. */
+  private static List<DirectiveUse> unreadUse(String line) {
+    var item = UNREAD_DIRECTIVE.matcher(line.stripTrailing());
+    if (!item.matches() || line.stripTrailing().endsWith("?")) {
+      return List.of();
+    }
+    var named = namingText(item.group(2));
+    var place = firstPlaceIn(named);
+    return place.isEmpty() || hasWords(named.substring(0, place.get().start()))
+        ? List.of()
+        : List.of(
             new DirectiveUse(
-                use.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), ""));
-      }
-    }
-    return uses;
+                item.group(1).toLowerCase(Locale.ROOT), false, namingText(line.strip()), ""));
   }
-
-  /**
-   * Whether {@code rest}, what stands after the word, starts with a {@code path:line} or a file
-   * name. A question or a reason with a line that happens to open with the word does not.
-   */
-  private static boolean namesAFile(String rest) {
-    var named = FIRST_NAMED.matcher(rest);
-    if (!named.lookingAt()) {
-      return false;
-    }
-    var first = named.group(1);
-    var dot = first.lastIndexOf('.');
-    return LOCATOR_SHAPE.matcher(first).find()
-        || (dot >= 0 && dot + 1 < first.length() && Character.isLetter(first.charAt(dot + 1)));
-  }
-
-  /** What a line names first: a code span's content, or the text up to a blank. */
-  private static final Pattern FIRST_NAMED = Pattern.compile("[\\s\\p{Zs}]*+(`[^`]+`|\\S+)");
 
   /**
    * A {@code path:line} as a comment writes it, whatever stands behind it.
    *
-   * @param start where it starts in the text it was read from
+   * @param start where the text it is written in starts, a code span's opening backtick included
    */
   record Place(int start, String locator) {}
 
+  /** A code span's content, or text with no blank and nothing that sets it off from a path. */
+  private static final Pattern PLACE_TEXT = Pattern.compile("`([^`\\n]+)`|[^\\s\\p{Zs}`*\"'<>]+");
+
   /**
-   * Each {@code path:line} in {@code namingText}, in order, for telling a maintainer what was read.
-   * The path is what stands before the colon up to a blank or a backtick, or up to the opening
-   * backtick when the line number ends a code span. Never a naming on its own: a finding is named
-   * by a {@link Locator} looked for in the text.
+   * The first {@code path:line} in {@code namingText}, for telling a maintainer what was read where
+   * no finding is. A web address is none, and neither is a time of day. Never a naming: a finding
+   * is named by a {@link Locator} looked for in the text.
    */
-  static List<Place> placesIn(String namingText) {
-    var places = new ArrayList<Place>();
-    var shapes = LOCATOR_SHAPE.matcher(namingText);
-    var from = 0;
-    while (shapes.find()) {
-      if (shapes.start() >= from) {
-        var end = placeEnd(namingText, shapes.end());
-        var start = placeStart(namingText, from, shapes.start(), end);
-        if (start < shapes.start()) {
-          // Without a path it is the column after a line number.
-          places.add(new Place(start, namingText.substring(start, end)));
-        }
-        from = end;
+  static Optional<Place> firstPlaceIn(String namingText) {
+    var texts = PLACE_TEXT.matcher(namingText);
+    while (texts.find()) {
+      var text = texts.group(1) == null ? texts.group() : texts.group(1);
+      var line = LINE_NUMBER.matcher(text);
+      var path = line.find() ? text.substring(0, line.start()) : "";
+      if (!path.contains("://") && path.codePoints().anyMatch(Character::isLetter)) {
+        boolean runsOn = line.end() < text.length() && continuesLocator(text, line.end());
+        var from = OPENED.matcher(path).find() ? 1 : 0;
+        return Optional.of(
+            new Place(texts.start(), text.substring(from, runsOn ? text.length() : line.end())));
       }
     }
-    return places;
+    return Optional.empty();
   }
 
-  /** Where the line number that goes on at {@code at} ends, a range or a suffix included. */
-  private static int placeEnd(String text, int at) {
-    var end = at;
-    while (end < text.length() && Character.isDigit(text.charAt(end))) {
-      end++;
-    }
-    if (end < text.length() && continuesLocator(text, end)) {
-      while (end < text.length() && !endsPlace(text.charAt(end))) {
-        end++;
-      }
-    }
-    return end;
-  }
+  private static final Pattern LINE_NUMBER = Pattern.compile(":\\d+");
 
-  private static int placeStart(String text, int from, int colon, int end) {
-    if (end < text.length() && text.charAt(end) == '`') {
-      var opening = text.lastIndexOf('`', colon);
-      if (opening >= Math.max(from, text.lastIndexOf('\n', colon))) {
-        return opening + 1;
-      }
-    }
-    var start = colon;
-    while (start > from && !endsPlace(text.charAt(start - 1))) {
-      start--;
-    }
-    return start;
-  }
-
-  private static boolean endsPlace(char c) {
-    return c == '`' || Character.isWhitespace(c) || Character.isSpaceChar(c);
-  }
+  /** A path in brackets that do not close in it, as a sentence or a link sets it off. */
+  private static final Pattern OPENED = Pattern.compile("^[(\\[][^)\\]]*$");
 
   /**
    * Every use of the decline directive in {@code body}, in order. The directive is located over the

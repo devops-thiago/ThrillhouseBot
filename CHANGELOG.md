@@ -474,9 +474,9 @@ Check these before you upgrade an existing installation:
   record there. It shows the directive to paste for each finding at the `path:line` named, with the
   title on record and a line for the reason. When a directive names nothing that is open, it lists
   up to five open findings the same way, or points to the summary comment when there are more. A
-  mention followed by a list of `resolved` or `declined` lines, which no review reads, gets the same
-  help instead of a generated answer that could not see the findings. When the stored findings
-  cannot be read, the reply says so. What a comment clears or declines is unchanged.
+  comment that is only a mention and a list of `resolved` or `declined` items, which no review
+  reads, gets the same help instead of a generated answer that could not see the findings. When the
+  stored findings cannot be read, the reply says so. What a comment clears or declines is unchanged.
 
 ### Security
 
