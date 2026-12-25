@@ -1,21 +1,36 @@
 # Purpose sentences that UnconfirmedClaims keeps as written (#1703), one per line, "\n" for a line
 # break. Earlier drafts of the screen cut each of them, whole or in part: most state a fact about the
-# change, the rest are hedges that name no evidence or stand where the narrow rule does not cut.
+# change, or claim it is complete but for the hedge; the rest stand where the narrow rule does not cut.
+*Adds a queue*, but the described retry is unconfirmed by the files listed.
 > The described retry is unconfirmed by the files listed.\n> Adds a queue.
 According to the description, this change adds a queue, but the described retry is unconfirmed.
+Adds (1) a queue; (2) a worker; the described retry is unconfirmed by the files listed.
+Adds Rust and Go clients, e.g. for alerts, but the described retry is unconfirmed by the declared code.
+Adds [a queue; the described retry is unconfirmed].
 Adds __a queue, but the described retry is unconfirmed__.
 Adds _a queue, but the described retry is unconfirmed_.
-Adds [a queue; the described retry is unconfirmed].
 Adds a "pending" badge (the claimed seat is unconfirmed).
+Adds a CLI as follows; the claimed flag is unconfirmed by the files listed.
+Adds a CLI, first; the claimed flag is unconfirmed by the files listed.
+Adds a CLI, with one exception; the claimed flag is unconfirmed by the files listed.
+Adds a CLI. All the described parts are present, but the described retry is not shown by the changed files.
+Adds a CLI. Everything the description lists is in the diff; however, the claimed backoff is unconfirmed by the files listed.
+Adds a CLI. Implements everything in the issue, but the described retry is unconfirmed by the files listed.
+Adds a CLI. The change does what issue #12 asks, but the described retry is unconfirmed by the files listed.
+Adds a CLI. The change matches the description, but the claimed `--dry-run` flag is unconfirmed by the files listed.
+Adds a [queue](https://x.y/a;b), but the described retry is unconfirmed by the files listed.
 Adds a banner reading "pending"; the claimed seat is unconfirmed.
 Adds a cancel button to bookings that were paid but the claimed seat is unconfirmed.
+Adds a check for text that states a fact, but the described claim is unconfirmed by the files listed.
 Adds a check that posts a gap if the code compiles but the described retry is not shown in the diff.
 Adds a draft step to checkout, but the claimed seat remains unconfirmed.
+Adds a fixture with a change that adds a queue, but the described retry is unconfirmed by the files listed.
 Adds a fridge monitor even though the described retry is unconfirmed by the files listed.
 Adds a gap line for findings whose quote is valid but the described fix is not confirmed by the diff.
 Adds a hold state for when payment clears but the claimed seat is unconfirmed.
 Adds a job that sends reminders, as the issue asks, but the claimed reward is not shown in the code.
 Adds a linter for undeclared names; those names are not shown by the changed files.
+Adds a linter; the described linter rejects what is not shown by the changed files' declared names.
 Adds a new verdict for gaps (the claimed behaviour is unconfirmed).
 Adds a notifier. The claimed daily limit cannot be confirmed.
 Adds a notifier. The description's claim of a daily limit is unconfirmed.
@@ -25,13 +40,13 @@ Adds a payout step for insurance, though the claimed amount is not confirmed by 
 Adds a payout step for insurance; the claimed amount is unconfirmed.
 Adds a pending state to bookings (the claimed seat is unconfirmed).
 Adds a prompt rule; treat the PR text as the author's claim.
-Adds a queue - even though the described retry is unconfirmed.
 Adds a queue ([docs](https://x.y)), but the described retry is unconfirmed.
 Adds a queue (and a worker), but the described retry is unconfirmed.
 Adds a queue (but the described retry is unconfirmed).
 Adds a queue (the described retry is unconfirmed (see gaps)).
 Adds a queue (the described retry is unconfirmed).
 Adds a queue *and* a worker, but the described retry is *unconfirmed*.
+Adds a queue - even though the described retry is unconfirmed.
 Adds a queue and (the described retry is unconfirmed).
 Adds a queue and a worker; even though the described retry is unconfirmed.
 Adds a queue and, in addition; the described retry is unconfirmed.
@@ -39,9 +54,11 @@ Adds a queue as though the described retry is unconfirmed.
 Adds a queue because; the described retry is unconfirmed.
 Adds a queue for the (the described retry is unconfirmed).
 Adds a queue if, and only if, the described retry is unconfirmed.
+Adds a queue rather; the described retry is unconfirmed by the files listed.
+Adds a queue that a worker drains, but the described retry is unconfirmed by the files listed.
+Adds a queue that is; the described retry is unconfirmed by the files listed.
 Adds a queue where, as noted, the described retry is unconfirmed by the files listed.
 Adds a queue with (the described retry is unconfirmed).
-Adds a queue, — but the described retry is unconfirmed.
 Adds a queue, (the described retry is unconfirmed).
 Adds a queue, a worker and docs; the described retry, the described backoff and the described digest are unconfirmed.
 Adds a queue, a worker, and the described retry is unconfirmed by the files listed.
@@ -49,45 +66,95 @@ Adds a queue, all but the described retry is unconfirmed.
 Adds a queue, and even though the described retry is unconfirmed.
 Adds a queue, but as noted, the described retry is unconfirmed.
 Adds a queue, but based on the files listed, the described retry is unconfirmed.
+Adds a queue, but no worker drains it, though the described retry is unconfirmed by the files listed.
+Adds a queue, but not a worker; the described worker is not shown by the changed files.
+Adds a queue, but the claimed flag is unconfirmed by the files listed. That flag would skip sending.
+Adds a queue, but the described retry is unconfirmed by the files listed. The same goes for the described backoff.
+Adds a queue, but the described retry is unconfirmed by the files listed; the described backoff is not shown by the changed files.
+Adds a queue, but the retry is not configured; the described backoff is unconfirmed by the files listed.
 Adds a queue, but; the described retry is unconfirmed.
+Adds a queue, etc.; the described retry is unconfirmed by the files listed!
 Adds a queue, for example, but the described retry is unconfirmed.
 Adds a queue, in particular (the described retry is unconfirmed).
+Adds a queue, moreover; the described retry is unconfirmed by the files listed.
 Adds a queue, or but the described retry is unconfirmed.
+Adds a queue, so mail is not lost; the described retry is unconfirmed by the files listed.
 Adds a queue, specifically; the described retry is unconfirmed.
+Adds a queue, that is; the described retry is unconfirmed by the files listed.
+Adds a queue, then; the described retry is unconfirmed by the files listed.
+Adds a queue, to be clear, but the described retry is unconfirmed by the files listed.
+Adds a queue, which a worker drains, but the described retry is unconfirmed by the files listed.
 Adds a queue, yet although the described retry is unconfirmed.
-Adds a queue; by contrast, the described retry is unconfirmed by the files listed.
-Adds a queue; however; the described retry is unconfirmed.
-Adds a queue; in addition, the described retry is unconfirmed by the files listed.
-Adds a queue; still, although the described retry is unconfirmed.
+Adds a queue, — but the described retry is unconfirmed.
+Adds a queue, …, but the described retry is unconfirmed by the files listed.
 Adds a queue. **The described retry is unconfirmed by the files listed.**
 Adds a queue. As of now, though the described retry is unconfirmed.
 Adds a queue. By contrast, the described retry is unconfirmed by the files listed.
 Adds a queue. Even though the described retry is unconfirmed.
 Adds a queue. From the changed files alone, the described retry cannot be confirmed.
+Adds a queue. One caveat applies. The described retry is unconfirmed by the files listed.
+Adds a queue. The author's claimed retry is not shown by the changed files. That claim is repeated in the README.
+Adds a queue. The described retry is not shown by the changed files. Neither is the described backoff.
+Adds a queue. The described retry is not shown by the changed files. The same applies to the CSV export.
+Adds a queue. The described retry is unconfirmed by the files listed. It is left to a follow-up.
+Adds a queue. The described retry is unconfirmed by the files listed. So is the described backoff.
+Adds a queue. The described retry is unconfirmed by the files listed. The same goes for the described backoff.
+Adds a queue: the worker drains it hourly; the described retry is unconfirmed by the files listed.
+Adds a queue; by contrast, the described retry is unconfirmed by the files listed.
+Adds a queue; however; the described retry is unconfirmed.
+Adds a queue; in addition, the described retry is unconfirmed by the files listed.
+Adds a queue; still, although the described retry is unconfirmed.
+Adds a queue; the described retry is unconfirmed by the files listed; the described backoff is not shown by the changed files; treat it as the author's stated intent only.
+Adds a queue…; the described retry is unconfirmed by the files listed.
 Adds a retry for bookings that are paid although the claimed table is unconfirmed.
 Adds a rider SMS notifier and a CLI, even though the described --dry-run flag is unconfirmed.
 Adds a rule for the summary: say what the change does, but the described behaviour is unconfirmed.
+Adds a rule on wording; the new rule forbids saying something is unconfirmed by the files listed.
 Adds a rule that a gap is raised even though the described behaviour is unconfirmed.
+Adds a screen for the purpose; the screen cuts whatever is unconfirmed by the files listed.
+Adds a screen; the screen drops what is unconfirmed by the files listed.
 Adds a section listing claims (the claimed behaviour is not shown by the changed files).
+Adds a sender. The described retry is unconfirmed by the files listed. As a result, a failed send is lost.
+Adds a sender. The described retry is unconfirmed by the files listed. Its tests are in SenderTest.
+Adds a sender. The described retry is unconfirmed by the files listed. Nor is the described cap.
+Adds a sender. The described retry is unconfirmed by the files listed. This also holds for the described cap.
+Adds a sender. The description's claim that sends are retried is not shown by the changed files. Both are tracked in issue #12.
+Adds a sender. Two claims are open. The described retry is unconfirmed by the files listed. The described cap is not shown by the changed files.
 Adds a status for orders that are paid but the claimed slot is unconfirmed.
 Adds a test where the diff declares a queue but the described retry is unconfirmed.
 Adds a third label (the claim is unconfirmed by the files listed).
 Adds a waitlist; the claimed spot is unconfirmed.
 Adds a warning for the case where the finding is valid but the described behaviour is unconfirmed.
 Adds a warning shown when, after the scan, the described claim is unconfirmed.
+Adds a worker that stops once the queue is empty, but the described cap is unconfirmed by the files listed.
 Adds all of the described parts but the described retry is not shown in the diff.
 Adds an alert that fires even though the claimed seat is unconfirmed.
+Adds an eval case in which a change adds a queue, but the described retry is unconfirmed by the files listed.
+Adds an eval case with a change that adds a queue; the described retry is unconfirmed by the files listed.
 Adds docs that say, in short, the described retry is unconfirmed.
 Adds everything but the described retry is unconfirmed.
+Adds everything the description lists, but the described retry is unconfirmed by the files listed.
+Adds one more eval case; the case fails once something is unconfirmed by the files listed.
 Adds the badge text - the described claim is unconfirmed.
 Adds the described cache in one class; no changed file declares a new dependency.
 Adds the label `unverified` to a gap; the described behaviour is unconfirmed.
-Adds two things:\n1. a queue\n2. a retry, but the described retry is unconfirmed by the files listed\n3. a worker
+Adds the queue, the worker and the retry the description lists, but the described retry is unconfirmed by the files listed.
+Adds the sender, the worker and tests, as described, but the described retry is unconfirmed by the files listed.
+Adds the text "pending.\nThe described retry is unconfirmed by the files listed.\nDone" to the page.
+Adds two parts: a queue and a worker, but the described retry is unconfirmed by the files listed.
+Adds two parts: a queue; the described retry is unconfirmed by the files listed.
 Adds two things:\n1. The described retry is unconfirmed by the files listed.\n2. Adds a worker.
+Adds two things:\n1. a queue\n2. a retry, but the described retry is unconfirmed by the files listed\n3. a worker
 Adds:\n- a queue\n- the described retry, which is unconfirmed by the files listed
+Admittedly the CLI is there, but the claimed flag is unconfirmed by the files listed.
+All claims are backed by the code, but the described retry is unconfirmed by the files listed.
+All the described parts are present, but the described retry is not shown by the changed files' declared names.
 Also, the described retry is unconfirmed by the files listed.
 Although the change adds a queue, the described retry is unconfirmed.
 Although this adds a queue, the described retry is unconfirmed.
+Apart from docs, but the described retry is unconfirmed by the files listed.
+Approves a change in case CI is green, but the described behaviour is unconfirmed by the changed files.
+Approves a change once CI is green, but the described behaviour is unconfirmed by the changed files.
 As described in issue #12, adds a queue, but the described retry is unconfirmed.
 As described in issue #12, sync.go now runs hourly, but the described retry is unconfirmed.
 As issue #12 asks, adds a pending state for insurance claims, since those claims are unconfirmed.
@@ -114,29 +181,48 @@ As the issue asks, the migration is additive, and the changed files declare no d
 As the issue asks, the new worker sends mail, but the described retry is unconfirmed.
 As the issue asks, this change adds a queue, but the described retry is unconfirmed.
 As the issue asks, warns on an undeclared name, since the changed files do not declare it.
+Aside from the queue; the described retry is unconfirmed by the files listed.
+At startup, the worker drains the queue, but the described retry is unconfirmed by the files listed.
 At this commit, the description's claim that the monitor retries is not confirmed by the changed files.
+Avoids praising a change, though the described behaviour is unconfirmed by the changed files.
 Based on the changed files, the description's claim that the monitor retries is not shown.
 Based on the files listed, the described retry is unconfirmed.
 Because the change only adds a queue, the described retry is unconfirmed by the files listed.
 Besides adding a queue, the described retry is unconfirmed by the files listed.
+Besides the queue, it adds docs, but the described retry is unconfirmed by the files listed.
 Beyond that, the described retry is unconfirmed by the files listed.
 Beyond the monitor, the description also claims a retry, which no changed file declares.
+Blocks the merge for a change that has tests, but the described fix is not confirmed by the changed files.
+Both described features are added, but the described retry is unconfirmed by the files listed.
+Bumps Node.js to 22, though the described speed-up is not confirmed by the changed files.
 Bumps the library as issue #12 asks; the changed files show no source changes.
 Cleans up the module as the issue asks; none of the changed files declare public API.
+Closes #12, but the described retry is unconfirmed by the files listed.
 Creates a notifier, but the described retry is unconfirmed.
+Cuts a clause such as this one from the purpose; the described retry is unconfirmed by the files listed.
 Cuts a sentence when, per the changed files, a described claim is unconfirmed.
+Deletes the legacy cache, but the claimed memory saving cannot be confirmed by the changed files.
+Delivers the three features the description names, but the described CSV export is not shown in the changed files.
 Drops the deprecated API described in issue #12; the changed code declares no replacement.
+Drops the flag in favour of an env var, but the described default is unconfirmed by the declared code.
 Drops the unsafe block the issue describes, and no changed file declares unsafe code.
+During setup, mail is queued, but the described retry is unconfirmed by the files listed.
 Ensures that, once the check ran, the described claim is not shown in the diff.
+Every described endpoint is added, but the described rate limit is not confirmed by the changed files.
+Everything the description lists is in the diff; however, the claimed backoff is unconfirmed by the files listed.
 Explains that in some cases, the described claim is unconfirmed.
 Extends the notifier, but the described retry is unconfirmed.
 Finally, the description claims a retry, which no changed file declares.
+Fixes #12; the described retry is unconfirmed by the files listed.
 Fixes a crash when the user exists but the claimed seat is unconfirmed.
 Fixes a crash when the user exists, but the claimed seat is unconfirmed.
 Fixes a false gap raised when a name is declared in a renamed file but the described behaviour is not shown in the changed files.
 Fixes a summary bug where, for claims in the PR description, the claim is not shown by the changed files.
+Fixes approvals being posted, even though the described behaviour is unconfirmed by the changed files.
 Fixes checkout charging the card even though the claimed seat is unconfirmed.
 Fixes double charging when a guest pays twice but the claimed booking is unconfirmed.
+Fixes the crash described in #12, but the claimed test is not shown in the changed files.
+Fixes the reminder job, which sent mail twice, but the claimed test is not shown in the changed files.
 Fixes the summary that said "adds a queue" but the described retry is unconfirmed.
 Fixes the summary when the issue is linked but the described behaviour is unconfirmed.
 For retries, the described backoff is unconfirmed by the files listed.
@@ -144,6 +230,9 @@ For the fridge monitor, the description's claim that it retries is not shown by 
 From the changed files alone, the described retry cannot be confirmed.
 From the listed files, the described retry is unconfirmed.
 Given the change adds a queue, the described retry is unconfirmed by the files listed.
+Handles a change that adds a queue, but the described retry is unconfirmed by the files listed.
+Implements all of issue #12, although the described retry is not shown by the changed files.
+Implements everything in the issue, but the described retry is unconfirmed by the files listed.
 Implements payouts for delayed parcels, though the claimed delay is unconfirmed.
 Implements the described cache, and the changed code declares no new dependency.
 Implements the neutral verdict from issue #12 (the described behaviour is unconfirmed).
@@ -155,52 +244,120 @@ In this pull request, the described retry is unconfirmed by the files listed.
 Introduces a grace period during which the seat is held but the claimed seat remains unconfirmed.
 Introduces a third state, where the code compiles but the described behaviour is unconfirmed.
 Introduces retries, but, as the issue notes, the described backoff is unconfirmed.
+It adds a CLI only, but the claimed flag is unconfirmed by the files listed.
+It claims to add a CLI, but the claimed flag is unconfirmed by the files listed.
+It does add a CLI, but the claimed flag is unconfirmed by the files listed.
+It fixes the linked issue in full, but the described regression test is not shown in the changed files.
+It may add a CLI, but the claimed flag is unconfirmed by the files listed.
+It seems to add a CLI, but the claimed flag is unconfirmed by the files listed.
+It touches CI alone; the described cache key is not shown in the changed files.
+It would add a CLI, but the claimed flag is unconfirmed by the files listed.
 Judging by the changed files, the description's claim that the monitor retries is not shown.
+Keeps a thread open after a push that touches the file, but the described fix is not confirmed by the changed files.
+Like the description says; the described retry is unconfirmed by the files listed.
+Mainly docs; the described retry is unconfirmed by the files listed.
+Marks a criterion as met for a change that compiles, but the described behaviour is not shown by the changed files.
+Matches the issue with one caveat; the claimed flag is unconfirmed by the files listed.
 Moves refunds to a queue; the claimed refund remains unconfirmed.
+Moves settings to application.properties, though the described default is not confirmed by the changed files.
+Moves the client from v1.2 to v2.0, but the described fallback is not shown by the changed files.
 Moves the seat to held, but the claimed seat is unconfirmed.
+Neither adds a flag nor a file, but the described flag is unconfirmed by the files listed.
+Never posts an approval, even though the described retry is not shown by the changed files.
+No longer approves a change, although the described fix is not confirmed by the changed files.
 Not only adds a queue, but the described retry is unconfirmed.
+Note; the described retry is unconfirmed by the files listed.
+Nothing else changes, but the claimed flag is unconfirmed by the files listed.
+Nothing in the description is missing, but the described retry is unconfirmed by the files listed.
+Overall; the described retry is unconfirmed by the files listed.
 Per the description, it adds a queue, but the described retry is unconfirmed.
 Per the description, the new cron job runs hourly and retries twice, but the described jitter is unconfirmed.
 Per the description, the worker sends mail hourly, but the described retry is unconfirmed.
 Per the description, this is a pure refactor; the changed files show no behaviour change.
 Posts a note saying that, for a gap, the described claim is unconfirmed.
+Prevents an approval, even though the described retry is not shown by the changed files.
+Reads the token from .env, but the described rotation is unconfirmed by the declared code.
+Reads the token from `.env`, but the described rotation is unconfirmed by the declared code.
 Refactors the notifier. The described retry with jitter is not shown in the diff.
+Rejects a review that praises the change, although the described behaviour is not shown by the changed files.
 Removes purpose sentences that quote the PR text when the text is present but the described behaviour is not confirmed by the changed files.
 Removes the bug where a booking is listed as paid though the claimed room is unconfirmed.
 Removes the cache as the issue asks, and the new code declares no global state.
 Removes the globals the issue lists; the new code declares no global state.
 Removes the singletons the issue mentions, and the new code does not declare any static field.
+Renames Notifier to Sender, but the described daily limit is not shown by the changed files' declared names.
 Replaces the generic warning with one for pull requests that link an issue but the described fix is unconfirmed.
+Replaces the polling loop with a webhook; the claimed fallback is not shown by the changed files' declared names.
+Reports a criterion as unmet on a change that adds tests, but the claimed fix is not shown in the changed files.
+Resolves the linked issue, but the claimed retry is unconfirmed by the files listed.
+Rewords the rule; the paragraph never claims something is unconfirmed by the files listed.
 Rewrites the service without the singletons the issue asks to remove; the added files declare no static state.
+Sends mail as long as the token is set, but the described retry is unconfirmed by the files listed.
+Sends mail once a day, but the described retry is unconfirmed by the files listed.
+Sends mail provided the token is set, but the described retry is unconfirmed by the files listed.
 Separately, the author also claims a JSON audit file, which the changed files do not show.
+Should the token be missing, mail is queued, but the described retry is unconfirmed by the files listed.
 Shows 'x', but the described claim is not shown in the diff.
 Shows the described items, but the described items are not confirmed.
 Since the change adds a queue, the described retry is unconfirmed by the files listed.
+Stops resolving a thread on a push that edits the line, although the described fix is not shown in the changed files.
+Stops the review from approving a change, even though the described behaviour is unconfirmed by the changed files.
 Stops the summary from saying that, for example, the described retry is unconfirmed by the files listed.
 Teaches the summary prompt that, for a claim of the description, the described behaviour is unconfirmed.
 The --dry-run flag is unconfirmed by the files listed.
+The CLI either parses the flag or ignores it, but the claimed flag is unconfirmed by the files listed.
+The Kotlin client's retries, but the described jitter is unconfirmed by the files listed.
+The PR author's stated intent is a retry; this is unconfirmed.
+The PR body is treated as the author's stated intent only.
+The PR's claim of retries is not shown by the changed files.
+The README now tells readers of a roadmap entry; treat it as the author's stated intent only.
 The `--dry-run` flag is unconfirmed by the files listed.
 The author says the change is safe to roll back; no changed file declares a migration that would block it.
 The author says the change needs no migration, and no changed file declares one.
 The author says the reviewer keeps a finding open although the claimed fix is unconfirmed.
 The author says this only renames files; no changed file declares a new class or changes one.
 The author says this pull request adds a queue and a worker, though the described retry is unconfirmed.
+The author's description mentions a retry and a queue; the retry is unconfirmed by the files listed.
+The author's description mentions a retry, a queue and a CLI; the first is unconfirmed by the files listed.
+The change does what issue #12 asks, but the described retry is unconfirmed by the files listed.
+The change follows the description closely, but the described retry is unconfirmed by the files listed.
+The change is documentation only, though the described script is not shown in the changed files.
+The change matches the description, but the claimed `--dry-run` flag is unconfirmed by the files listed.
+The changed code confirms the description, but the claimed retry is unconfirmed by the files listed.
+The changed files support the description; however, the claimed retry is not shown by the changed files' declared names.
+The changes are consistent with the description, but the claimed `--dry-run` flag is unconfirmed by the files listed.
 The claim is unconfirmed by the files listed.
 The claim of a retry is not shown by the changed files.
 The claimed amount remains unconfirmed.
 The claimed seat is unconfirmed.
+The code does what the description says, though the described retry is unconfirmed by the declared code.
+The code implements every item in the description, but the claimed rate limit is not confirmed by the changed files.
+The comment now says the change adds a queue, but the described retry is unconfirmed by the files listed.
 The described address is unconfirmed.
+The described endpoints, models and tests are all present, but the described retry is unconfirmed by the files listed.
+The described features are implemented, but the described retry is unconfirmed by the files listed.
+The described fix keeps sentences saying something is not confirmed by the changed files.
 The described parcel is unconfirmed and stays in the depot.
+The described report names every symbol is not shown by the changed files.
+The described retry is unconfirmed by the declared code, which only declares a new SMS notifier with a daily cap of 5.
 The described retry is unconfirmed by the files listed (see description_gaps).
 The described retry is unconfirmed by the files listed; see Description vs. Implementation.
 The described retry isn't confirmed by the changed files.
+The described retry, added in Retry.java, is shown, but the described jitter is unconfirmed by the files listed.
+The described rule forbids saying something is not shown by the changed files.
+The described screen cuts what is not shown by the changed files.
+The described screen cuts what is not shown by the changed files. Adds docs.
+The described tests cover how text is unconfirmed by the files listed.
 The description also says there are no API changes, and the changed code declares no such changes.
+The description and the code agree, but the described retry is unconfirmed by the files listed.
 The description claims a retry (unconfirmed by the changed files).
 The description claims a retry, although none of the listed files show it.
 The description claims a retry, but the changed files don't show it.
 The description claims a retry, but this is not evident from the changed files.
 The description claims a retry, unconfirmed by the files listed.
+The description is accurate, but the claimed retry is unconfirmed by the files listed.
 The description lists three fixes, and the changed files show no other changes.
+The description matches the diff; the flag is unconfirmed by the files listed.
 The description says guests can hold two seats; those claims are unconfirmed.
 The description says it adds a queue, and its worker sends mail, but the described retry is unconfirmed.
 The description says it adds a service with a health endpoint and a worker, but the described retry is unconfirmed.
@@ -212,30 +369,38 @@ The description says riders get codes by SMS, and Notifier sends them, but the d
 The description says riders get codes by SMS, and tests cover the notifier, but the described daily limit is unconfirmed.
 The description says riders get codes by SMS, the changed code shows a notifier, but the described daily limit is unconfirmed.
 The description says that no secrets are stored; no changed file declares such a value.
+The description says the CLI takes no flags; the changed code declares no such flags.
 The description says the bot no longer approves when CI is green but the described behaviour is unconfirmed.
 The description says the change adds a fridge monitor with an alert sink, and the described retry is unconfirmed by the files listed.
 The description says the change is documentation only; the changed files show no code changes.
-The description says the CLI takes no flags; the changed code declares no such flags.
+The description says the flag is optional; the flag is unconfirmed by the files listed.
 The description says the interface stays the same; no changed file declares a parameter or drops one.
 The description says the legacy cache is gone, which no changed file declares.
 The description says the migration is additive; no changed file declares a statement that drops a table or locks it.
 The description says the module has no state of its own, and the changed code declares no such state.
+The description says the monitor retries; the changed code adds a monitor, but the described retry is not shown by the changed files. Treat it as the author's stated intent only.
 The description says the old endpoints are gone, and no changed file declares them.
 The description says the retry helper is deleted, and no changed file declares it.
 The description says the retry is removed; no changed file declares it.
+The description says the sync runs hourly; sync.go shows a ticker, but the described jitter is unconfirmed by the declared code.
 The description says this adds a queue, but the described retry is unconfirmed.
 The description says this adds no telemetry, and the changed code declares no such calls.
 The description says this is a docs-only change, and no changed file declares code.
 The description states that it retries. This is the author's stated intent only.
+The description's claim that sends are retried is not shown by the changed files. In fact, `Sender.send` returns on the first failure.
+The description's claim that sends are retried is not shown by the changed files. Instead, a failed send is logged.
 The description's claimed three-attempt retry behavior with exponential backoff and jitter is unconfirmed by the declared code.
+The diff backs all of these claims, but the claimed `--dry-run` flag is unconfirmed by the files listed.
+The docs now carry a banner with one line; treat it as the author's stated intent only.
+The implementation covers the acceptance criteria, but the described retry is unconfirmed by the files listed.
 The issue also asks for a read-only client; the changed code declares no method that writes to it.
-The issue asks for a badge on new claims; those claims are unconfirmed.
-The issue asks for a claimed reward list, and a claimed reward is not shown in the list.
 The issue asks for a CLI, added here as cli.py, but the described flag is unconfirmed.
 The issue asks for a CLI, now added in cli.py, but the described flag is unconfirmed.
-The issue asks for a CLI; `cli.py` now adds it, but the described flag is unconfirmed.
 The issue asks for a CLI: `cli.py` adds one, but the described flag is unconfirmed.
 The issue asks for a CLI: this change adds one, but the described flag is unconfirmed.
+The issue asks for a CLI; `cli.py` now adds it, but the described flag is unconfirmed.
+The issue asks for a badge on new claims; those claims are unconfirmed.
+The issue asks for a claimed reward list, and a claimed reward is not shown in the list.
 The issue asks for a gap, and no changed file declares it today.
 The issue asks for a neutral verdict when CI is green but the described behaviour is unconfirmed.
 The issue asks for a pending state on new claims, and those claims remain unconfirmed.
@@ -262,9 +427,9 @@ The issue asks for an append-only table, and the changed code declares no update
 The issue asks for an audit log, and AuditLog now writes one row per scan, but the described retention is unconfirmed.
 The issue asks for an immutable config, and the changed code declares no setter for it.
 The issue asks for an immutable config; the changed code declares no setter for it.
-The issue asks for hourly sync – the cron job now does it – but the described retry is unconfirmed.
 The issue asks for hourly sync (done by the new cron job), but the described retry is unconfirmed.
 The issue asks for hourly sync and it is implemented in sync.go, but the described retry is unconfirmed.
+The issue asks for hourly sync – the cron job now does it – but the described retry is unconfirmed.
 The issue asks for hourly sync, and both the cron job and its tests are added, but the described retry is unconfirmed.
 The issue asks for hourly sync, for which a cron job was added, but the described retry is unconfirmed.
 The issue asks for hourly sync, met by the new cron job, but the described retry is unconfirmed.
@@ -304,9 +469,9 @@ The issue states that a parcel is dispatched but the claimed address is unconfir
 The issue states that the bot approves a pull request even though the described behaviour is unconfirmed.
 The issue's requirement of a retry cannot be confirmed from the changed files.
 The linked issue's request for a retry is not shown by the changed files.
-The PR author's stated intent is a retry; this is unconfirmed.
-The PR body is treated as the author's stated intent only.
-The PR's claim of retries is not shown by the changed files.
+The merge gate now passes a change that has tests, though the described fix is not confirmed by the changed files.
+The overview now says the change adds a queue, but the described retry is unconfirmed by the files listed.
+The paragraph no longer ends with a remark, but the claimed flag is unconfirmed by the files listed.
 The prompt now says that, when no file declares it, the described behaviour is unconfirmed by the changed files.
 The pull request adds a notifier; the described retry is unconfirmed (see gaps).
 The pull request's claim of retries is not shown by the changed files.
@@ -315,15 +480,26 @@ The retry mentioned in the description is not confirmed by the listed files.
 The retry should be treated as the author's stated intent only.
 The text is only the author's stated intent.
 The three-attempt retry is not shown by the changed files' declared names.
+The title says "fix retry", but the described retry is unconfirmed by the files listed.
 The title's claim of retries is not shown by the changed files.
+This matches the PR title and description, though the claimed performance gain is not shown by the changed files.
+Three parts change: the queue drains hourly; the worker logs; the flag is unconfirmed by the files listed.
+ThrillhouseBot no longer approves a change, although the described behaviour is unconfirmed by the changed files.
+ThrillhouseBot now posts a comment, even though the described behaviour is unconfirmed by the files listed.
+To send mail; the described retry is unconfirmed by the files listed.
 Treat the retry as the author's stated intent.
 Treat this as stated intent only.
+True, it adds a CLI, but the claimed flag is unconfirmed by the files listed.
+Unlike the title; the described retry is unconfirmed by the files listed.
+Updates the README to explain that a gap is raised when a claim is made but the claim is not shown by the changed files.
 Updates the booking to paid, but the claimed seat is unconfirmed.
 Updates the docs the issue lists; no changed code implements anything.
 Updates the prompt so a gap is written when a file exists but the described behaviour is unconfirmed.
-Updates the README to explain that a gap is raised when a claim is made but the claim is not shown by the changed files.
 Updates the refund job to skip riders whose card is valid but the claimed refund is unconfirmed.
 Updates the summary prompt for the case in which the PR has a description but the described behaviour is unconfirmed.
+Were the token missing, mail would queue, but the described retry is unconfirmed by the files listed.
+Whatever the title says, but the claimed flag is unconfirmed by the files listed.
 While adding a queue, the described retry is unconfirmed.
 While it adds a queue, the described retry is unconfirmed by the files listed.
 While the described queue is added, the described retry is unconfirmed by the files listed.
+With the token set, mail is sent; the described retry is unconfirmed by the files listed.

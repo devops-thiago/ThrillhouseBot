@@ -729,6 +729,20 @@ class PurposeLeadTest {
         opened.prPurpose());
   }
 
+  /** #1703: a salvaged lead that lost only its closing clause, or nothing, still leads. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds a Dockerfile, but the described retry is unconfirmed by the files listed.",
+        "Adds a Dockerfile."
+      })
+  void aSalvagedLeadThatStandsKeepsItsPlace(String purpose) {
+    var opened =
+        PurposeLead.salvagedAndOpened(1L, answer(purpose), JAVA_293, ReviewLanguage.ENGLISH);
+
+    assertEquals("Adds a Dockerfile.", opened.prPurpose());
+  }
+
   /** #1703: a purpose of hedges alone is the computed lead, posted, salvaged or checked alike. */
   @Test
   void aPurposeOfUnconfirmedClaimsAloneIsTheComputedLead() {

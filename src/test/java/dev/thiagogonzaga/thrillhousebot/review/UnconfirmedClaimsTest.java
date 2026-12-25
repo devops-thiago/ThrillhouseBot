@@ -47,7 +47,7 @@ class UnconfirmedClaimsTest {
       The description's claim that the fridge monitor retries a failed probe read three times is not shown by the changed files' declared names; treat it as the author's stated intent only.
       Note that the description's claimed retry with exponential backoff is unconfirmed by the declared code, which only declares a send path on the sink.
       The description's claim that it retries is not shown by the changed files' declared names, so treat it as the author's stated intent only.
-      The PR description’s claims about polling are not confirmed by the listed files.
+      The PR description’s claims about retries are not confirmed by the listed files.
       The pull request description's claim of a retry was not confirmed from the changed files.
       The author's claimed `--dry-run` flag cannot be verified from the declared names.
       The linked issue's claim that totals drift remains unverified by the list of changed files.
@@ -67,18 +67,17 @@ class UnconfirmedClaimsTest {
       The description says the service sends codes to riders by SMS and supports a --dry-run flag; the changed code shows a notification module and a command-line entry point, but the flag itself is unconfirmed by the files listed. => The description says the service sends codes to riders by SMS and supports a --dry-run flag; the changed code shows a notification module and a command-line entry point.
       Adds a fridge monitor and a Dockerfile, even though the described retry is unconfirmed by the files listed. => Adds a fridge monitor and a Dockerfile.
       Adds a queue and a worker; even though the described retry is unconfirmed by the files listed. => Adds a queue and a worker.
-      Adds a notifier, though the described limit is not confirmed by the changed files. => Adds a notifier.
-      Adds a queue, although the described retry is not shown in the changed files. => Adds a queue.
-      Adds a queue; however, the described retry is unconfirmed by the files listed. => Adds a queue.
-      Adds an SMS notifier; the described daily limit is not shown by the changed files. => Adds an SMS notifier.
-      Adds a `queue, but` type, but the `--dry-run` flag is unconfirmed by the files listed! => Adds a `queue, but` type!
+      This change adds a notifier, though the described limit is not confirmed by the changed files. => This change adds a notifier.
+      The change introduces a queue, although the described retry is not shown in the changed files. => The change introduces a queue.
+      This pull request creates a queue; however, the described retry is unconfirmed by the files listed. => This pull request creates a queue.
+      The pull request adds a queue, but the retry is unconfirmed by the files listed. => The pull request adds a queue.
+      Introduces an SMS notifier; the described daily limit is not shown by the changed files. => Introduces an SMS notifier.
+      Creates a `queue, but` type, but the `--dry-run` flag is unconfirmed by the files listed! => Creates a `queue, but` type!
       Adds a queue ([docs](https://x.y)), but the described retry is unconfirmed by the files listed => Adds a queue ([docs](https://x.y))
       Adds a queue; the described retry is not shown by the files listed; treat it as the author's stated intent only. => Adds a queue.
-      The description says the monitor retries; treat it as the author's stated intent only. => The description says the monitor retries.
-      Adds a queue, a worker, etc., but the described retry is unconfirmed by the files listed. => Adds a queue, a worker, etc.
-      As issue #12 asks, adds an SMS notifier and a CLI, but the described retry is unconfirmed by the files listed. => As issue #12 asks, adds an SMS notifier and a CLI.
-      The issue asks for a queue, and a new worker drains it, but the described retry is unconfirmed by the files listed. => The issue asks for a queue, and a new worker drains it.
-      The description says this is docs-only; no changed file declares code, but the described link check is unconfirmed by the files listed. => The description says this is docs-only; no changed file declares code.
+      Adds a queue, so treat it as the author's stated intent only. => Adds a queue.
+      Adds a migration (V42), an entity and a repository, but the described cleanup job is unconfirmed by the files listed. => Adds a migration (V42), an entity and a repository.
+      Adds a queue, a worker and CI etc., but the described retry is unconfirmed by the files listed. => Adds a queue, a worker and CI etc.
       """;
 
   /** Sentences that name the evidence and stay: cutting them would lose or break a statement. */
@@ -87,6 +86,18 @@ class UnconfirmedClaimsTest {
       Adds an SMS notifier and a command-line entry point.
       Marks unconfirmed bookings as expired after 15 minutes.
       The description says send now retries.
+      The description says the monitor retries; treat it as the author's stated intent only.
+      As issue #12 asks, adds an SMS notifier and a CLI, but the described retry is unconfirmed by the files listed.
+      The issue asks for a queue, and a new worker drains it, but the described retry is unconfirmed by the files listed.
+      The description says all is covered; the changed code shows only a sink, but the described retry is unconfirmed by the files listed.
+      The description says it sends codes; the changed code shows a sink that supports the issue, but the flag is unconfirmed by the files listed.
+      Adds support for SMS, but the described retry is unconfirmed by the files listed.
+      Adds a queue, for example, but the described retry is unconfirmed by the files listed.
+      Adds a queue for; the described retry is unconfirmed by the files listed.
+      Adds two parts: a queue; the described retry is unconfirmed by the files listed.
+      Adds a CLI with one exception; the claimed flag is unconfirmed by the files listed.
+      Adds a worker that resends mail, but the described cap is unconfirmed by the files listed.
+      The author's claim of a leak led to a rule on what is unconfirmed by the files listed.
       Fixes the summary when the issue is linked but the described behaviour is unconfirmed by the files listed.
       Fixes the summary when the issue is linked, but the described behaviour is unconfirmed by the files listed.
       Holds a seat where the card is valid, but the claimed seat is unconfirmed by the files listed.
@@ -254,44 +265,209 @@ class UnconfirmedClaimsTest {
     return text.chars().filter(c -> c == mark).count();
   }
 
-  /** "Treat it as …" speaks of the sentence before it, so it goes with that sentence only. */
-  @Test
-  void theInstructionThatFollowsACutClaimGoesWithIt() {
-    var treat = "Treat it as the author's stated intent only.";
+  /** "Treat it as …" speaks of the sentence before it, so it goes when that one lost its hedge. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds a queue. The described retry is not shown by the changed files.",
+        "Adds a queue, but the described retry is unconfirmed by the files listed."
+      })
+  void theInstructionThatFollowsACutHedgeGoesWithIt(String purpose) {
+    var treat = " Treat it as the author's stated intent only.";
 
-    assertEquals(
-        "Adds a queue. It adds docs.",
-        left(
-            "Adds a queue. The described retry is not shown by the changed files. "
-                + treat
-                + " It adds docs."));
+    assertEquals("Adds a queue. It adds docs.", left(purpose + treat + " It adds docs."));
+    assertEquals("Adds a queue." + treat, left("Adds a queue." + treat));
   }
 
-  /** A period inside a code span or a quote ends no sentence, and neither is read. */
+  /** A hedge stays when the sentence after it speaks of it, or one before it announces it. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "The same goes for the described backoff.",
+        "Neither is the described backoff.",
+        "Nor is the described backoff.",
+        "So is the described backoff.",
+        "So does the described backoff.",
+        "This also holds for the described backoff.",
+        "That flag would skip sending.",
+        "Its tests are in SenderTest.",
+        "It is left to a follow-up.",
+        "As a result, a failed send is lost.",
+        "Treat it as the author's stated intent only. The same goes for the described backoff."
+      })
+  void aHedgeTheNextSentenceSpeaksOfIsKept(String next) {
+    for (var hedge :
+        List.of(
+            "Adds a queue. The described retry is not shown by the changed files. ",
+            "Adds a queue, but the described retry is unconfirmed by the files listed. ")) {
+      assertEquals(hedge + next, left(hedge + next));
+    }
+  }
+
+  @Test
+  void aSentenceOnTheChangeAfterAHedgeDoesNotKeepIt() {
+    for (var next : List.of("This change adds docs.", "It also adds docs.", "Adds docs.")) {
+      assertEquals(
+          "Adds a queue. " + next,
+          left("Adds a queue. The described retry is unconfirmed by the files listed. " + next));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"One caveat applies.", "Two claims are open.", "It has one exception."})
+  void aHedgeAnnouncedBeforeItIsKept(String announcement) {
+    var purpose =
+        "Adds a queue. "
+            + announcement
+            + " The described retry is unconfirmed by the files listed. The described cap is not"
+            + " shown by the changed files.";
+
+    assertEquals(purpose, left(purpose));
+  }
+
+  /** Openings outside the allowed shapes, and allowed ones with a word that needs the hedge. */
+  static Stream<String> headsThatMayNeedTheHedge() {
+    var subjects =
+        Stream.of(
+            "The change matches",
+            "The code implements",
+            "The diff backs",
+            "The changed files support",
+            "The description names",
+            "The issue asks for",
+            "ThrillhouseBot posts",
+            "The review praises",
+            "It adds",
+            "This adds",
+            "It may add",
+            "Implements",
+            "Delivers",
+            "Removes",
+            "Fixes",
+            "Stops",
+            "Keeps",
+            "Handles",
+            "As issue #12 asks, adds",
+            "The description says it adds a queue; it adds",
+            "The description says it adds a queue, the changed code shows");
+    var objects = List.of("a queue", "the parser and its tests", "a thread", "the description");
+    var spoiled =
+        Stream.of(
+                "all",
+                "every",
+                "everything",
+                "both",
+                "each",
+                "nothing",
+                "none",
+                "only",
+                "match",
+                "matches",
+                "cover",
+                "covers",
+                "support",
+                "supports",
+                "back",
+                "backs",
+                "backed",
+                "accurate",
+                "consistent",
+                "complete",
+                "criteria",
+                "criterion",
+                "claim",
+                "claims",
+                "claimed",
+                "described",
+                "once",
+                "provided",
+                "in case",
+                "as long as",
+                "robot",
+                "ThrillhouseBot",
+                "review",
+                "reviews",
+                "approves",
+                "approval",
+                "comment",
+                "comments",
+                "overview",
+                "overviews",
+                "thread",
+                "threads",
+                "eval",
+                "evals",
+                "when",
+                "if",
+                "where",
+                "while",
+                "whose",
+                "unless",
+                "until",
+                "because",
+                "since",
+                "that",
+                "which",
+                "what",
+                "asks",
+                "promised")
+            .flatMap(word -> ALLOWED.stream().map(head -> head + " a queue " + word + " mail"));
+    return Stream.concat(
+        subjects.flatMap(subject -> objects.stream().map(object -> subject + " " + object)),
+        spoiled);
+  }
+
+  private static final List<String> ALLOWED =
+      List.of(
+          "Adds",
+          "This change introduces",
+          "The pull request creates",
+          "The description says it sends codes; the changed code shows");
+
+  @ParameterizedTest
+  @MethodSource("headsThatMayNeedTheHedge")
+  void nothingIsCutFromAnyOtherText(String head) {
+    for (var hedge : HEDGES) {
+      assertEquals(head + hedge, left(head + hedge));
+    }
+  }
+
+  @Test
+  void theSameHedgesAreCutFromTheAllowedShapes() {
+    for (var head : ALLOWED) {
+      for (var hedge : HEDGES) {
+        assertEquals(head + " a queue.", left(head + " a queue" + hedge));
+      }
+    }
+  }
+
+  private static final List<String> HEDGES =
+      List.of(
+          ", but the described retry is unconfirmed by the files listed.",
+          "; the claimed flag is not shown by the changed files' declared names.",
+          ", even though the flag is unconfirmed by the declared code.",
+          "; however, the description's claim of a retry cannot be confirmed from the changed"
+              + " files.",
+          "; treat it as the author's stated intent only.");
+
+  /**
+   * Code spans and quotes are not read, and a period inside one ends no sentence; nor is a purpose
+   * laid out as blocks rather than as a paragraph.
+   */
   @ParameterizedTest
   @ValueSource(
       strings = {
         "Prints `ok. The described retry is unconfirmed by the files listed.` on start.",
         "Shows \"Hold on. The described retry is unconfirmed by the files listed. Go.\" once.",
-        "Shows “Hold on. The described retry is unconfirmed by the files listed. Go.” once."
-      })
-  void codeAndQuotesAreNotRead(String purpose) {
-    var summary = answer(purpose);
-
-    assertSame(summary, screened(summary));
-  }
-
-  /** A purpose is a paragraph of a few sentences: one laid out as blocks is left as it is. */
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
+        "Adds \"a. The described retry is unconfirmed by the files listed.\nDone\" to a page.",
+        "Shows “Hold on. The described retry is unconfirmed by the files listed. Go.” once.",
         "- The described retry is unconfirmed by the files listed.",
         "Adds:\n1. The described retry is unconfirmed by the files listed.",
         "# Purpose\nAdds a queue. The described retry is unconfirmed by the files listed.",
         "| a |\n|---|\n\nAdds a queue. The described retry is unconfirmed by the files listed.",
         "Adds a page.\n```\nThe described retry is unconfirmed by the files listed.\n```"
       })
-  void aPurposeLaidOutAsBlocksIsKept(String purpose) {
+  void codeQuotesAndBlocksAreNotRead(String purpose) {
     var summary = answer(purpose);
 
     assertSame(summary, screened(summary));

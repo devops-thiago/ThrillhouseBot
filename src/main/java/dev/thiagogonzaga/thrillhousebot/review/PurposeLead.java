@@ -177,9 +177,10 @@ final class PurposeLead {
       String language) {
     var cuts = PurposeCuts.logged();
     var screened = UnconfirmedClaims.screen(CountStatements.screen(salvaged, cuts, language), cuts);
-    return cuts.emptied()
-        ? replaced(session, screened, BY_A_SCREEN, files)
-        : openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);
+    if (cuts.emptied()) {
+      return replaced(session, screened, BY_A_SCREEN, files);
+    }
+    return openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);
   }
 
   /** {@code summary} {@link #opened} when {@code cutBy}, which cut its lead, is set; logged. */

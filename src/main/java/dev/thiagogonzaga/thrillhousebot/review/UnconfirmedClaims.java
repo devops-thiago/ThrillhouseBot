@@ -23,17 +23,15 @@ import java.util.regex.Pattern;
 
 /**
  * Cuts from "What this PR does" what the summary call says about its own checking (#1703): that a
- * claim of the PR description is "not shown by the changed files' declared names" or "unconfirmed
- * by the files listed", or is to be read as "the author's stated intent only". A claim the change
- * does not back belongs to the Description vs. Implementation section and the findings.
+ * claim of the PR description is "unconfirmed by the files listed", or is "the author's stated
+ * intent only". A claim the change does not back belongs to Description vs. Implementation.
  *
- * <p>The rule is narrow on purpose, since a cut that is wrong loses a true statement while a hedge
- * that stays only reads badly, and the prompt forbids the wording too. A hedge counts only when it
- * names the evidence that was looked at, in the prompt's own words. A sentence goes whole when it
- * is a claim and its hedge and nothing else ({@link #WHOLE}). Otherwise only a clause that closes
- * the sentence goes ({@link #CLAUSE}, {@link #TREAT}), when the text before it can end there
- * ({@link #NEEDS_THE_REST}), and that text stays word for word. Code spans and double quotes are
- * masked first, and a purpose laid out in lists, headings or tables is not read. English only.
+ * <p>The rule is narrow on purpose: a wrong cut loses a true statement, while a hedge that stays
+ * only reads badly, and the prompt forbids it too. A sentence goes when it is a claim and a hedge
+ * naming the evidence, in the prompt's words, and nothing else ({@link #WHOLE}); a closing clause
+ * goes only from text known to stand without it ({@link #STANDS_ALONE}), which stays word for word;
+ * neither goes when a sentence next to it speaks of it. Code spans, quotes and a purpose laid out
+ * in lists, headings or tables are not read. English only.
  */
 final class UnconfirmedClaims {
 
@@ -47,22 +45,21 @@ final class UnconfirmedClaims {
   private static final String INTENT = "the author['’]s stated intent";
 
   private static final String HEDGE =
-      "(?:"
-          + (BE + " (?:not (?:shown|confirmed)|unconfirmed|unverified) " + EVIDENCE)
-          + ("|cannot be (?:confirmed|verified) " + EVIDENCE)
-          + ("|" + BE + " only " + INTENT)
-          + ("|" + BE + " " + INTENT + " only)");
+      ("(?:(?:" + BE + " (?:not (?:shown|confirmed)|unconfirmed|unverified)")
+          + ("|cannot be (?:confirmed|verified)) " + EVIDENCE)
+          + ("|" + BE + " (?:only " + INTENT + "|" + INTENT + " only))");
 
   /** Words that join a second statement: what holds one is more than a claim and its hedge. */
   private static final String JOINING =
       "and|or|but|nor|yet|so|as|that|which|who|whose|where|when|while|whereas|if|unless|until"
-          + "|because|since|though|although|however";
+          + "|because|since|though|although|however|what|whatever|whichever|how|why|whether"
+          + "|something|anything|nothing|once|[\\p{L}-]*ing";
 
   /** With what opens an object or a predicate too: the noun a described part goes by has none. */
   private static final String STATING =
       JOINING
-          + "|the|a|an|this|these|those|its|their|it|they|is|are|was|were|has|have|had|does|do|can"
-          + "|says|states|warns|reports|shows|notes|flags|checks|lists|marks";
+          + "|the|a|an|every|this|these|those|its|their|it|they|is|are|was|were|has|have|had|does"
+          + "|do|can|says|states|warns|reports|shows|notes|flags|checks|lists|marks";
 
   private static final String SOURCE =
       "(?:(?:pr |pull request )?+description|(?:pr )?+author|(?:linked )?+issue)['’]s";
@@ -78,7 +75,7 @@ final class UnconfirmedClaims {
       compiled(
           "(?:(?:note that|however,|(?:based on|judging by|from) the changed files(?: alone)?+,) )?+"
               + (CLAIM + HEDGE)
-              + ("(?:, which only declares " + words(JOINING, 20) + ")?")
+              + ("(?:, which only declares " + words(JOINING + "|new|with", 20) + ")?")
               + END);
 
   /** The clause that closes a sentence with a hedge, on a claim or on "the flag". */
@@ -93,42 +90,55 @@ final class UnconfirmedClaims {
   private static final Pattern TREAT =
       compiled("(?:\\A|(?:;|, so) )treat it as " + INTENT + "(?: only)?+" + END);
 
+  /** The only text a closing clause is cut from, when none of {@link #SPOILING} is in it. */
+  private static final Pattern STANDS_ALONE =
+      compiled(
+          "(?:(?:(?:this|the) (?:change|pull request) )?+(?:adds|introduces|creates)"
+              + "|the description says [^;]++; the changed code shows) [^;]++");
+
   /**
-   * What keeps a sentence as it is when it stands before the hedge: a word that may govern the
-   * hedge too ("Holds a seat when it is paid, but …"), one that makes the change itself about
-   * claims and their review, an end no sentence has beyond those {@link PurposeConformity#stands}
-   * knows, or a bare claim or a phrase that only leads into a statement ("As the issue asks").
+   * Words that govern the hedge too ("Adds a hold when …"), credit the change with a source or make
+   * it one about reviews, a comma that opens no list, and ends that announce something.
    */
-  private static final Pattern NEEDS_THE_REST =
+  private static final Pattern SPOILING =
       compiled(
           "\\b(?:when|whenever|if|where|while|whose|unless|until|because|since|whether|although"
-              + "|though|given|not only|bots?|gaps?|findings?|verdicts?|prompts?|reviewers?"
-              + "|summary|summaries|prs|pull requests)\\b"
-              + "|(?:[,;:(—–-]|\\b(?:so|yet|even|still|all|however|addition|specifically))\\z"
-              + ("|\\A" + CLAIM + "\\z")
-              + "|(?:\\A|;)\\s*+(?:as|per|in|on|for|from|by|with|at|after|before|besides|beyond"
-              + "|despite|based|according|judging|also|finally)\\b[^,;]*+\\z");
+              + "|though|given|once|provided|in case|as long as|that|which|who|what|whatever|asks?"
+              + "|all|every|everything|both|each|nothing|none|only|match(?:es)?|covers?|backs?|backed"
+              + "|supports?(?![^;]{0,200}; the changed code shows )|accurate|consistent|complete|full"
+              + "|criteria|criterion|claim(?:s|ed)?|described|promised|issues?|descriptions?(?! says )"
+              + "|\\p{L}*bots?|gaps?|findings?|verdicts?|prompts?|summary|summaries|prs|pull requests"
+              + "|review(?:s|ers?)?|approv\\p{L}*|comments?|overviews?|threads?|evals?)\\b"
+              + "|:(?!//)|,(?![^,]*\\band\\b)[^,]*+\\z"
+              + "|(?:[—–…-]|\\b(?:is|rather|follow(?:s|ing)|exceptions?|caveats?))\\z");
 
-  /** Text between double quotes on one line: someone else's words. */
-  private static final Pattern QUOTED = Pattern.compile("\"[^\"\\n]++\"|“[^“”\\n]*+”");
+  /** What opens a sentence that speaks of the one before it, past a "Treat it as …". */
+  private static final Pattern POINTS_BACK =
+      compiled(
+          "\\s*+(?:treat it as "
+              + INTENT
+              + "(?: only)?+[.!?]*+ )?+(?:the same|neither|nor|so|both"
+              + "|instead|in fact|as a result|therefore|that|those|these|they|its"
+              + "|it (?:is|was|has|remains)|this(?! (?:change|pull request|pr)\\b))\\b");
+
+  /** What announces the hedges after it. */
+  private static final Pattern ANNOUNCING = compiled("\\b(?:claims are|caveats?|one exception)\\b");
+
+  /** Text between double quotes: someone else's words. */
+  private static final Pattern QUOTED = Pattern.compile("\"[^\"]++\"|“[^“”]*+”");
 
   /** A line that opens a list item, a heading, a quote, a table or a fence. */
   private static final Pattern BLOCK =
-      Pattern.compile(
-          "^[ \\t]*+(?:(?:[-*+>]|#{1,6}|\\d{1,9}[.)])[ \\t]|\\||```)", Pattern.MULTILINE);
+      Pattern.compile("(?m)^[ \\t]*+(?:(?:[-*+>]|#{1,6}|\\d{1,9}[.)])[ \\t]|\\||```)");
 
   private UnconfirmedClaims() {}
 
   /**
-   * {@code summary} with those sentences and clauses cut from its purpose; the same instance when
-   * there was none, and {@code null} for {@code null}. Each cut is recorded on {@code cuts}, and
-   * logged by its place when {@code cuts} logs (#1626).
+   * {@code summary} with those cut from its purpose, itself when there was none. Each cut is
+   * recorded on {@code cuts}, and logged by its place, never its text, when they log (#1626).
    */
   static ReviewResponse.Summary screen(ReviewResponse.Summary summary, PurposeCuts cuts) {
-    if (summary == null || summary.prPurpose() == null) {
-      return summary;
-    }
-    var text = summary.prPurpose().strip();
+    var text = summary == null || summary.prPurpose() == null ? "" : summary.prPurpose().strip();
     if (text.isEmpty() || BLOCK.matcher(text).find()) {
       return summary;
     }
@@ -143,40 +153,45 @@ final class UnconfirmedClaims {
     var masked = masked(text);
     var sentences = OverviewScreen.sentences(text);
     var spans = PurposeConformity.spansOf(text, sentences);
+    var pointsBack = POINTS_BACK.matcher(masked);
     var kept = new StringBuilder();
     var previous = -1;
+    var announced = false;
+    var cut = false;
     for (var at = 0; at < spans.size(); at++) {
       var sentence = sentences.get(at);
-      var span = spans.get(at);
-      var left = withoutHedge(sentence, masked.substring(span[0], span[1]), at - previous > 1);
-      if (left.isEmpty()) {
-        if (cuts.cut(at)) {
-          log("sentence", at, spans.size());
+      var end = spans.get(at)[1];
+      var read = masked.substring(spans.get(at)[0], end);
+      announced |= ANNOUNCING.matcher(read).find();
+      var needed = announced || pointsBack.region(end, masked.length()).lookingAt();
+      var left = needed ? sentence : withoutHedge(sentence, read, cut);
+      cut = !left.equals(sentence);
+      if (cut && (left.isEmpty() ? cuts.cut(at) : cuts.clauseCut())) {
+        Log.infof(
+            "Claim screen cut purpose %s %d of %d: UnconfirmedClaims",
+            left.isEmpty() ? "sentence" : "the closing clause of sentence", at + 1, spans.size());
+      }
+      if (!left.isEmpty()) {
+        if (previous >= 0) {
+          kept.append(PurposeConformity.widestBreak(text, spans, previous, at));
         }
-        continue;
+        kept.append(left);
+        previous = at;
       }
-      if (!left.equals(sentence) && cuts.clauseCut()) {
-        log("the closing clause of sentence", at, spans.size());
-      }
-      if (previous >= 0) {
-        kept.append(PurposeConformity.widestBreak(text, spans, previous, at));
-      }
-      kept.append(left);
-      previous = at;
     }
     return kept.toString();
   }
 
   /**
    * {@code sentence} without its hedge, read in {@code masked}: "" when nothing else is in it,
-   * itself when it holds none or cannot end before it. A "Treat it as …" that is a sentence of its
-   * own goes only {@code afterCut}, with the claim it speaks of.
+   * itself when it holds none or may need it. A "Treat it as …" that is a sentence of its own goes
+   * only when {@code cutBefore}, with the claim it speaks of.
    */
-  private static String withoutHedge(String sentence, String masked, boolean afterCut) {
+  private static String withoutHedge(String sentence, String masked, boolean cutBefore) {
     var treat = TREAT.matcher(masked);
     var end = treat.find() ? treat.start() : masked.length();
     if (end == 0) {
-      return afterCut ? "" : sentence;
+      return cutBefore ? "" : sentence;
     }
     var head = masked.substring(0, end);
     if (WHOLE.matcher(head).matches()) {
@@ -186,10 +201,11 @@ final class UnconfirmedClaims {
     if (clause.find()) {
       end = clause.start();
     }
-    var left = sentence.substring(0, end).stripTrailing();
+    var left = sentence.substring(0, end);
     return end < masked.length()
+            && STANDS_ALONE.matcher(masked.substring(0, end)).matches()
+            && !SPOILING.matcher(masked.substring(0, end)).find()
             && PurposeConformity.stands(left)
-            && !NEEDS_THE_REST.matcher(masked.substring(0, left.length())).find()
         ? left + PurposeConformity.terminal(sentence.substring(end), left)
         : sentence;
   }
@@ -198,22 +214,15 @@ final class UnconfirmedClaims {
   private static String masked(String text) {
     var masked = text.toCharArray();
     CodeSpans.spans(text).forEach(span -> Arrays.fill(masked, span.start(), span.end(), 'x'));
-    QUOTED
-        .matcher(new String(masked))
-        .results()
-        .forEach(quote -> Arrays.fill(masked, quote.start(), quote.end(), 'x'));
+    var quotes = QUOTED.matcher(new String(masked)).results();
+    quotes.forEach(quote -> Arrays.fill(masked, quote.start(), quote.end(), 'x'));
     return new String(masked);
   }
 
-  /**
-   * Up to {@code most} words, none in {@code excluded}, with no mark, nor a period, between them.
-   */
+  /** Up to {@code most} words, none in {@code excluded}, with no mark between them. */
   private static String words(String excluded, int most) {
-    return "(?:(?!(?:"
-        + excluded
-        + ")\\b)[-#./'’]*+[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}#./'’-]*+(?:(?<!\\.) ?+|\\z)){1,"
-        + most
-        + "}?";
+    return ("(?:(?!(?:" + excluded + ")\\b)[-#./'’]*+[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}#./'’-]*+")
+        + ("(?:(?<!\\.) ?+|\\z)){1," + most + "}?");
   }
 
   /** {@code regex} in any case, a space in it standing for any run of white space. */
@@ -221,10 +230,5 @@ final class UnconfirmedClaims {
     return Pattern.compile(
         regex.replace(" ?+", "\\s*+").replace(" ", "\\s++"),
         Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-  }
-
-  /** Each cut, by its place; the sentence is model text, never logged. */
-  private static void log(String what, int at, int of) {
-    Log.infof("Claim screen cut purpose %s %d of %d: UnconfirmedClaims", what, at + 1, of);
   }
 }
