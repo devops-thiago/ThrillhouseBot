@@ -162,9 +162,11 @@ public class ReviewContextLoader {
    *     StoredRounds#raisedAgain}): the copy on the pull request is that review's
    * @param priorRoundHeads the head each of {@code priorAiResponses} reviewed, in the same order;
    *     {@code null} when not known
-   * @param raisedHeads the head each open finding was last raised on, by its key, where its stored
-   *     row has it: another than that of its copy in {@code priorAiResponses} is that of a review
-   *     that was not stored
+   * @param raisedHeads the head an open finding was last raised on, by its key, where its stored
+   *     row may tell of a newer copy than {@code priorAiResponses} has ({@link
+   *     StoredRounds#raisedHeads})
+   * @param raisedBefore a time that copy was raised before, by its key, where the row does not name
+   *     the review that raised it ({@link StoredRounds#raisedBefore})
    */
   public record ReviewContext(
       List<GitHubPullRequestClient.FileDiff> files,
@@ -206,7 +208,8 @@ public class ReviewContextLoader {
       boolean heldUntilPush,
       Map<String, Instant> raisedAgain,
       List<String> priorRoundHeads,
-      Map<String, String> raisedHeads) {
+      Map<String, String> raisedHeads,
+      Map<String, Instant> raisedBefore) {
     public ReviewContext {
       files = List.copyOf(files);
       priorReviews = List.copyOf(priorReviews);
@@ -223,6 +226,7 @@ public class ReviewContextLoader {
       raisedAgain = Map.copyOf(raisedAgain);
       priorRoundHeads = Collections.unmodifiableList(new ArrayList<>(priorRoundHeads));
       raisedHeads = Map.copyOf(raisedHeads);
+      raisedBefore = Map.copyOf(raisedBefore);
     }
 
     /** The repository's normalized override, parsed at the review boundary. */
@@ -301,7 +305,8 @@ public class ReviewContextLoader {
           .heldUntilPush(heldUntilPush)
           .raisedAgain(raisedAgain)
           .priorRoundHeads(priorRoundHeads)
-          .raisedHeads(raisedHeads);
+          .raisedHeads(raisedHeads)
+          .raisedBefore(raisedBefore);
     }
 
     /** Builds a {@link ReviewContext} by component name; see {@link ReviewContext#builder}. */
@@ -342,6 +347,7 @@ public class ReviewContextLoader {
       private Map<String, Instant> raisedAgain = Map.of();
       private List<String> priorRoundHeads = List.of();
       private Map<String, String> raisedHeads = Map.of();
+      private Map<String, Instant> raisedBefore = Map.of();
       private boolean openFindingsUnread;
       private boolean heldUntilPush;
       private RepoSettings repoSettings = RepoSettings.EMPTY;
@@ -573,6 +579,11 @@ public class ReviewContextLoader {
         return this;
       }
 
+      public Builder raisedBefore(Map<String, Instant> raisedBefore) {
+        this.raisedBefore = Map.copyOf(raisedBefore);
+        return this;
+      }
+
       public ReviewContext build() {
         return new ReviewContext(
             files,
@@ -614,7 +625,8 @@ public class ReviewContextLoader {
             heldUntilPush,
             raisedAgain,
             priorRoundHeads,
-            raisedHeads);
+            raisedHeads,
+            raisedBefore);
       }
     }
 
@@ -927,6 +939,7 @@ public class ReviewContextLoader {
             .priorRoundHeads(priorRoundHeads)
             .raisedAgain(earlier.raisedAgain())
             .raisedHeads(earlier.raisedHeads())
+            .raisedBefore(earlier.raisedBefore())
             .repoSettings(repoSettings)
             .inlineCommentsComplete(earlier.inlineComments().complete())
             .repositoryListing(repositoryListing)

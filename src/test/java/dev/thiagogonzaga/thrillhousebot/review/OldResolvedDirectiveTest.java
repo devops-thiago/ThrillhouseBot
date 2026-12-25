@@ -405,6 +405,60 @@ class OldResolvedDirectiveTest {
     assertEquals(ReviewState.APPROVE, raises().reviewState());
   }
 
+  /**
+   * The listing holds only newer reviews, so it is not known that the round's own is not there. The
+   * inline comments are all read.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aCommentFromWhileTheReviewRanDoesNotCountOnceTheListingIsCut(String confidence) {
+    var finding = race(confidence);
+    clearedAndRaisedAgain(finding);
+    pr.sayWhileItRan(naming("resolved", finding));
+    assertCounts(raises(), finding);
+    pr.cutsReviews = true;
+
+    assertCounts(raises(), finding);
+    assertCounts(raises(), finding);
+
+    say("resolved", finding);
+    assertEquals(ReviewState.APPROVE, raises().reviewState(), "it still can be cleared");
+  }
+
+  /** The review is there and its time cannot be read: that is not a round that posted nothing. */
+  @ParameterizedTest
+  @ValueSource(strings = {"high", "low"})
+  void aCommentFromWhileTheReviewRanDoesNotCountWhenItsTimeCannotBeRead(String confidence) {
+    var finding = race(confidence);
+    clearedAndRaisedAgain(finding);
+    pr.sayWhileItRan(naming("resolved", finding));
+    pr.losesReviewTime = true;
+
+    assertCounts(raises(), finding);
+    assertCounts(raises(), finding);
+
+    say("resolved", finding);
+    assertEquals(ReviewState.APPROVE, raises().reviewState(), "it still can be cleared");
+  }
+
+  /**
+   * GitHub refused the review, and the comment that stands in for it says when an item appeared.
+   * Threads posted one by one tell the same.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anItemAppearsWithWhateverTheRoundPosted(boolean refused) {
+    pr.refusesReview = refused;
+    pr.postsOneByOne = !refused;
+    raises(ITEM, OTHER);
+    pr.sayWhileItRan(naming("resolved", ITEM));
+    assertCounts(raises(), ITEM, OTHER);
+
+    say("resolved", ITEM);
+
+    assertCounts(raises(), OTHER);
+  }
+
   /** Nothing tells when it appeared until the reviews can be read: a comment then closes it. */
   @Test
   void aCommentClosesAnItemOnceTheReviewsCanBeRead() {
@@ -468,6 +522,163 @@ class OldResolvedDirectiveTest {
       assertCounts(raises(), finding);
       assertCounts(raises(), finding);
     }
+  }
+
+  /**
+   * As above, in a round that cannot read the reviews: that nothing is found on that head does not
+   * say that nothing was posted there. The next one, which can, still knows of the newer copy.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, failed", "low, failed", "high, cut", "low, cut"})
+  void aCopyAnOldRowTellsOfStaysOpenWhenTheReviewsAreNotRead(String confidence, String read) {
+    var finding = race(confidence);
+    pr.checksRounds = false;
+    raises(finding);
+    say("resolved", finding);
+    pr.push(FILE);
+    pr.losesResponses = true;
+    raises(finding);
+    pr.losesResponses = false;
+    pr.states.forgetRounds();
+    pr.readsReviews = !"failed".equals(read);
+    pr.cutsReviews = "cut".equals(read);
+
+    assertCounts(raises(), finding);
+    assertCounts(raises(), finding);
+
+    say("resolved", finding);
+    assertEquals(ReviewState.APPROVE, raises().reviewState(), "it still can be cleared");
+  }
+
+  /**
+   * The head the row names was reviewed twice, and the finding was raised there the second time: a
+   * comment between the two is not later than it.
+   */
+  @Test
+  void aCopyAnOldRowTellsOfCountsFromTheLastReviewOfItsHead() {
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    raises(ITEM);
+    pr.push(FILE);
+    pr.checkOut("H2");
+    raises(OTHER);
+    pr.checkOut("H2");
+    say("resolved", ITEM);
+    pr.losesResponses = true;
+    raises(ITEM);
+    pr.losesResponses = false;
+    pr.states.forgetRounds();
+
+    assertCounts(raises(), ITEM, OTHER);
+
+    say("resolved", ITEM);
+    assertCounts(raises(), OTHER);
+  }
+
+  /**
+   * An old row gets its number from the first review that lists it. When that one is not stored, it
+   * did not raise the finding again for that, and a comment from before it still closes the copy.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anOldRowAReviewOnlyListedTellsOfNoNewerCopy(boolean old) {
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    raises(ITEM);
+    if (old) {
+      pr.states.forgetRounds();
+    }
+    say("resolved", ITEM);
+    var confirmed = pr.writers;
+    pr.writers = VerifiedWriters.none();
+    pr.checkOut("H1");
+    pr.losesResponses = true;
+    raises();
+    pr.losesResponses = false;
+    pr.writers = confirmed;
+    pr.checkOut("H1");
+
+    assertEquals(ReviewState.APPROVE, raises().reviewState());
+  }
+
+  /**
+   * The rows alone tell of the copy raised again, and one round cannot read them: it takes no
+   * comment for later than a copy it may not know of. The next one can.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aRoundThatCannotReadTheRowsClosesNothingByAComment(boolean cleared) {
+    pr.checksRounds = false;
+    raises(ITEM);
+    say("resolved", ITEM);
+    pr.push(FILE);
+    pr.losesResponses = true;
+    raises(ITEM);
+    pr.losesResponses = false;
+    if (cleared) {
+      say("resolved", ITEM);
+    }
+    pr.losesReads = true;
+    assertCounts(raises(), ITEM);
+    pr.losesReads = false;
+
+    assertEquals(cleared, raises().reviewState() == ReviewState.APPROVE);
+  }
+
+  /**
+   * Only an old row tells of the finding, and no stored round: what the bot posted on the head it
+   * was raised on tells when, so a comment closes it like any other, also when the first review to
+   * list it could not confirm who wrote it.
+   */
+  @ParameterizedTest
+  @CsvSource({"high, true", "high, false", "low, true", "low, false"})
+  void aFindingOnlyAnOldRowTellsOfIsClosedByACommentAfterIt(String confidence, boolean after) {
+    var finding = race(confidence);
+    pr.checksRounds = false;
+    pr.losesResponses = true;
+    raises(finding);
+    pr.losesResponses = false;
+    pr.states.forgetRounds();
+    if (after) {
+      say("resolved", finding);
+    } else {
+      pr.sayWhileItRan(naming("resolved", finding));
+    }
+
+    var confirmed = pr.writers;
+    pr.writers = VerifiedWriters.none();
+    assertCounts(raises(), finding);
+    pr.writers = confirmed;
+
+    assertEquals(after, raises().reviewState() == ReviewState.APPROVE);
+  }
+
+  /**
+   * The random history of seed 40008721, cut down: a review that was not stored had only listed the
+   * finding, a comment closed it on the same head, and it was posted again there. The review of
+   * that head that closed it is no output of the round that raised it either.
+   */
+  @ParameterizedTest
+  @CsvSource({"true, true", "true, false", "false, true", "false, false"})
+  void aFindingClearedOnItsHeadIsNotPostedAgainThereForAnOldRow(boolean old, boolean losesRows) {
+    pr.checksRounds = false;
+    pr.checkOut("H1");
+    raises(RACE);
+    if (old) {
+      pr.states.forgetRounds();
+    }
+    pr.checkOut("H1");
+    pr.losesResponses = true;
+    raises();
+    pr.losesResponses = false;
+    say("resolved", RACE);
+    pr.checkOut("H1");
+    pr.states.losesWrites = losesRows;
+    assertCounts(raises(OTHER), OTHER);
+    pr.states.losesWrites = false;
+    pr.checkOut("H1");
+
+    assertEquals(List.of(), raises(RACE).findings());
   }
 
   /**

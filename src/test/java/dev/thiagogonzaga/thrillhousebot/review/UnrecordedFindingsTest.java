@@ -149,6 +149,8 @@ class UnrecordedFindingsTest {
     assertNull(startOf(row(RACE, 9L)), "the session is gone");
     assertNull(startOf(row(RACE, null)), "written before the round was kept");
     assertNull(startOf(closedByReply(RACE, 2L)));
+    assertNull(startOf(listedBy(2L, "before")), "raised on that head by a review before it");
+    assertEquals(STARTS.get(2L), startOf(listedBy(2L, null)), "and here nothing says where");
     assertNull(startOf(row(RACE, 1L).withStatus(FindingLedger.JUSTIFIED, "head", 2L)));
   }
 
@@ -174,7 +176,7 @@ class UnrecordedFindingsTest {
     assertEquals(Map.of(), raisedAgain(raised, listedBy(2L, "before")), "it opened a closed row");
   }
 
-  /** The row of {@link #RACE}, set open by a review that raised it at {@code raisedHead} or not. */
+  /** The row of {@link #RACE}, last raised at {@code raisedHead}, that {@code round} listed. */
   private static FindingLedger.Row listedBy(Long round, String raisedHead) {
     var row = row(RACE, round);
     return new FindingLedger.Row(
@@ -182,7 +184,7 @@ class UnrecordedFindingsTest {
         row.subject(),
         row.anchor(),
         row.blobSha(),
-        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, "head", round),
+        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, null, round),
         row.thread());
   }
 
@@ -204,14 +206,44 @@ class UnrecordedFindingsTest {
         "a round that was read, and did not raise it");
   }
 
-  /** The head tells of a copy where the row names no review, and only while the finding is open. */
+  /**
+   * The head tells of a copy the stored rounds may not have: one a review that was not stored
+   * raised, or one whose row does not name the review that raised it. A review that only listed the
+   * finding started after that copy was raised.
+   */
   @Test
-  void anOpenRowTellsTheHeadItsFindingWasLastRaisedOn() {
+  void anOpenRowTellsOfANewerCopyByTheHeadItWasRaisedOn() {
     var key = row(RACE, 2L).key();
+    var raised = stored(List.of(raising(RACE)), 1L);
+    var since = stored(List.of(raising(RACE), raising()), 3L, 1L);
+    var listed = listedBy(2L, "before");
 
-    assertEquals(Map.of(key, "head"), FindingLedger.raisedHeads(List.of(row(RACE, null))));
-    assertEquals(Map.of(), FindingLedger.raisedHeads(List.of(listedBy(2L, null))));
-    assertEquals(Map.of(), FindingLedger.raisedHeads(List.of(closedByReply(RACE, 2L))));
+    assertEquals(Map.of(key, "head"), raised.raisedHeads(List.of(row(RACE, 2L))));
+    assertEquals(Map.of(key, "head"), raised.raisedHeads(List.of(row(RACE, null))));
+    assertEquals(Map.of(key, "before"), raised.raisedHeads(List.of(listed)));
+    assertEquals(Map.of(key, STARTS.get(2L)), raised.raisedBefore(List.of(listed), STARTS::get));
+
+    for (var silent :
+        List.of(row(RACE, 1L), listedBy(2L, null), closedByReply(RACE, 2L), row(LEAK, null))) {
+      assertEquals(Map.of(), raised.raisedHeads(List.of(silent)));
+    }
+    assertEquals(Map.of(), since.raisedHeads(List.of(row(RACE, 2L))), "a later round raised it");
+    var closed = stored(List.of(reporting(1, "resolved", "n"), raising(RACE)), 2L, 1L);
+    assertEquals(
+        Map.of(), closed.raisedHeads(List.of(row(RACE, null))), "a stored round closed it");
+    for (var unknown : List.of(row(RACE, 2L), row(RACE, null), listedBy(9L, "before"))) {
+      assertEquals(Map.of(), raised.raisedBefore(List.of(unknown), STARTS::get));
+    }
+    assertEquals(Map.of(), since.raisedBefore(List.of(listed), STARTS::get));
+    var none = stored(List.of());
+    for (var later :
+        List.of(listed, row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "head", 2L))) {
+      assertEquals(Map.of(key, STARTS.get(2L)), none.raisedBefore(List.of(later), STARTS::get));
+    }
+    assertEquals(
+        Map.of(),
+        none.raisedBefore(List.of(closedByReply(RACE, 2L)), STARTS::get),
+        "a reply closed it, and the row names the review that raised it");
   }
 
   private static Map<String, Instant> raisedAgain(StoredRounds rounds, FindingLedger.Row row) {

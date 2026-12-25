@@ -16,6 +16,8 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
@@ -24,6 +26,8 @@ import java.util.Map;
 /** The pull request conversation for tests whose rounds have no times of their own. */
 final class Conversations {
 
+  private static final long REVIEW = 1;
+  private static final String SHOWN = "1970-01-01T00:00:01Z";
   private static final String WRITTEN = "2026-06-01T00:00:00Z";
 
   private Conversations() {}
@@ -48,6 +52,7 @@ final class Conversations {
         starts.stream().map(start -> new ConversationComments.Round(null, start)).toList(),
         Map.of(),
         Map.of(),
+        Map.of(),
         PostedOutput.none());
   }
 
@@ -59,6 +64,18 @@ final class Conversations {
   /** {@code comments}, each written after every round in {@link #starts}. */
   static List<IssueComment> timed(List<IssueComment> comments) {
     return comments.stream().map(Conversations::timed).toList();
+  }
+
+  /** {@code comments}, there with {@link #reviews} once the rounds of {@link #starts} started. */
+  static List<PullRequestComment> shown(List<PullRequestComment> comments) {
+    return comments.stream()
+        .map(c -> c.toBuilder().createdAt(SHOWN).pullRequestReviewId(REVIEW).build())
+        .toList();
+  }
+
+  /** The review {@link #shown} threads belong to. */
+  static List<ReviewResponse> reviews() {
+    return List.of(ReviewResponse.builder(REVIEW).state("COMMENTED").submittedAt(SHOWN).build());
   }
 
   private static IssueComment timed(IssueComment comment) {

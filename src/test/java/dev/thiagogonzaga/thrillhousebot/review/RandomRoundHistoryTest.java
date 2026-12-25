@@ -42,7 +42,10 @@ import org.junit.jupiter.api.Test;
  * conversation, findings with no file, and up to two failures on the way (a round's rows or its
  * response not written, or written so that no later one can read it, both when it is killed once it
  * has posted, a thread not resolved, the rows not read, a row a reply did not close). A maintainer
- * may also write while a round runs, in time for it to read or not. Whatever the order:
+ * may also write while a round runs, in time for it to read or not. A round may fail to list the
+ * reviews, get a listing or a read of the comments that was cut, or a review with no readable time;
+ * GitHub may refuse its review, it may post its threads one by one, and someone may delete a
+ * thread. Whatever the order:
  *
  * <ul>
  *   <li>a finding the pull request was told is open is counted until a round closes it with a
@@ -191,6 +194,24 @@ class RandomRoundHistoryTest {
 
     private final Map<String, Set<ReviewResponse.Finding>> goneAt = new HashMap<>();
     private int pushes;
+
+    /**
+     * The findings only whose thread tells when they appeared: posted alone, or by a round that
+     * lost its rows and its response.
+     */
+    private final Set<String> onlyThread = new HashSet<>();
+
+    /** The findings with a thread on the pull request, of this copy or an earlier one. */
+    private final Set<String> hadThread = new HashSet<>();
+
+    /**
+     * The items a finding replaced whose thread is not on the pull request, refused or deleted: a
+     * thread stands for an item only while it is there.
+     */
+    private final Set<String> listedAgain = new HashSet<>();
+
+    /** Whether the round being run could not read all there is on the pull request. */
+    private boolean misread;
 
     /** What the model called resolved in the round being run. */
     private final Set<String> modelResolved = new HashSet<>();
@@ -360,6 +381,9 @@ class RandomRoundHistoryTest {
       var seen = new HashMap<String, Set<Integer>>();
       seenOn.forEach((key, contents) -> seen.put(key, Set.copyOf(contents)));
 
+      misreads();
+      postsOddly();
+
       var result = pr.round(raised);
 
       heads.add(pr.lastHead);
@@ -376,6 +400,7 @@ class RandomRoundHistoryTest {
           .append(result.previousStatuses().stream().map(this::told).toList());
       check(result, lost);
       checkDropped(raised, result);
+      readsAgain();
       if (chance(0.1)) {
         clearsWhileItRan(defects.get(random.nextInt(defects.size())), keysOf(result), seen, lost);
       }
@@ -389,6 +414,60 @@ class RandomRoundHistoryTest {
         clearedFor.clear();
         refused.clear();
       }
+      if (chance(0.1)) {
+        deletesThread(defects.get(random.nextInt(defects.size())), lost);
+      }
+    }
+
+    /** One round in six does not read all there is on the pull request. */
+    private void misreads() {
+      misread = chance(0.17);
+      if (misread) {
+        var what = random.nextInt(4);
+        pr.readsReviews = what != 0;
+        pr.cutsReviews = what == 1;
+        pr.readsAllComments = what != 2;
+        pr.losesReviewTime = what == 3;
+        script.append("misread ").append(what).append("; ");
+      }
+    }
+
+    private void readsAgain() {
+      pr.readsReviews = true;
+      pr.cutsReviews = false;
+      pr.readsAllComments = true;
+      pr.losesReviewTime = false;
+    }
+
+    /** GitHub refuses one review in ten, and one round in seven posts its threads one by one. */
+    private void postsOddly() {
+      pr.refusesReview = chance(0.1);
+      pr.postsOneByOne = !pr.refusesReview && chance(0.15);
+      script.append(pr.refusesReview ? "its review refused; " : "");
+      script.append(pr.postsOneByOne ? "its threads one by one; " : "");
+    }
+
+    /**
+     * Someone deletes the threads of an open finding nobody answered there. One posted alone, or by
+     * a round nothing else tells of, leaves nothing to say when it appeared, so it stays.
+     */
+    private void deletesThread(ReviewResponse.Finding defect, Set<Loss> lost) {
+      var key = key(defect);
+      if (lost.contains(Loss.ROWS) && lost.contains(Loss.RESPONSE)
+          || !live.containsKey(key)
+          || onlyThread.contains(key)
+          || answered.contains(key)
+          || replied.contains(key)) {
+        return;
+      }
+      script.append(", then the threads of ").append(name(defect)).append(" are deleted");
+      pr.deleteThreads(defect);
+      defects.stream()
+          .map(FollowUpRounds::key)
+          .filter(item -> replacedBy.getOrDefault(item, Set.of()).contains(defect))
+          .forEach(listedAgain::add);
+      live.remove(key);
+      hadThread.remove(key);
     }
 
     /**
@@ -541,7 +620,7 @@ class RandomRoundHistoryTest {
         script.append("refuses ").append(name(defect)).append("; ");
         refused.add(key(defect));
         say("declined", defect);
-      } else if (chance(0.25) && told.contains(key(defect)) && !pr.threadsOf(defect).isEmpty()) {
+      } else if (chance(0.25) && told.contains(key(defect)) && live.containsKey(key(defect))) {
         answered.add(key(defect));
         replied.add(key(defect));
         knownAnswered.add(key(defect));
@@ -592,7 +671,7 @@ class RandomRoundHistoryTest {
       }
       var key = key(defect);
       script.append(", cleared ").append(name(defect)).append(" while it ran");
-      if (chance(0.5)) {
+      if (pr.postsOneByOne || chance(0.5)) {
         pr.sayWhileItRan(naming("resolved", defect));
       } else {
         // The thread is attached to the round's review, which nobody can see yet.
@@ -680,6 +759,9 @@ class RandomRoundHistoryTest {
       stillTold.removeAll(closed);
       stillTold.removeAll(replaced);
       noteReplacements(replaced, keysOf(result));
+      if (pr.refusesReview) {
+        listedAgain.addAll(replaced);
+      }
       lostARead |= lost.contains(Loss.READ);
       if (lostARead) {
         stillTold.removeIf(key -> !counted.contains(key) && isCarried(key, counted));
@@ -694,6 +776,7 @@ class RandomRoundHistoryTest {
         var known = new TreeSet<>(stillTold);
         known.addAll(raised);
         known.addAll(declined);
+        known.addAll(listedAgain);
         assertTrue(known.containsAll(counted), "nothing was lost, yet " + counted + " is counted");
       }
       var again = new TreeSet<>(settled);
@@ -705,7 +788,9 @@ class RandomRoundHistoryTest {
       }
       checkThreads(result, closed, lost);
       checkDeclined(raised);
-      checkCleared(raised, counted);
+      if (!forgot && !misread && !lost.contains(Loss.READ)) {
+        checkCleared(raised, counted);
+      }
       takeIn(lost, closed, replaced, raised, stillTold);
     }
 
@@ -737,8 +822,10 @@ class RandomRoundHistoryTest {
      * that lost its rows and its response, and only a thread is left of what it raised. The copy
      * before an item it raised again is then the one read.
      */
-    private static boolean isTold(ReviewResponse.Finding finding, Set<Loss> lost) {
-      return isThread(finding) || !lost.contains(Loss.ROWS) || !lost.contains(Loss.RESPONSE);
+    private boolean isTold(ReviewResponse.Finding finding, Set<Loss> lost) {
+      return (isThread(finding) && !pr.refusesReview)
+          || !lost.contains(Loss.ROWS)
+          || !lost.contains(Loss.RESPONSE);
     }
 
     private static boolean isThread(ReviewResponse.Finding finding) {
@@ -781,8 +868,11 @@ class RandomRoundHistoryTest {
         var again = "posts " + finding.title() + ":" + finding.line() + " again after its ";
         assertFalse(
             !lost.contains(Loss.READ) && knownAnswered.contains(key), again + "answered thread");
-        assertNotEquals(
-            content.getOrDefault(finding.file(), 0), clearedOn.get(key), again + "clear");
+        assertTrue(
+            misread
+                || lost.contains(Loss.READ)
+                || !content.getOrDefault(finding.file(), 0).equals(clearedOn.get(key)),
+            again + "clear");
       }
     }
 
@@ -795,20 +885,23 @@ class RandomRoundHistoryTest {
       var back = new TreeSet<>(raised);
       back.retainAll(refused);
       back.retainAll(storedOpen);
+      // One rated for a thread that never got one is posted, so that it gets it.
+      defects.stream()
+          .filter(defect -> isThread(defect) && !hadThread.contains(key(defect)))
+          .forEach(defect -> back.remove(key(defect)));
       assertEquals(Set.of(), back, "posted again though declined");
     }
 
     /**
      * One a maintainer cleared by name on the conversation since it was last raised is counted no
-     * more, however many rounds ago that was. A row that lost its round no longer tells when.
+     * more, however many rounds ago that was. A row that lost its round no longer tells when, and a
+     * round that could not read all there is waits for one that can.
      */
     private void checkCleared(Set<String> raised, Set<String> counted) {
-      if (!forgot) {
-        var kept = new TreeSet<>(counted);
-        kept.retainAll(clearedSinceRaised);
-        kept.removeAll(raised);
-        assertEquals(Set.of(), kept, "counted though cleared");
-      }
+      var kept = new TreeSet<>(counted);
+      kept.retainAll(clearedSinceRaised);
+      kept.removeAll(raised);
+      assertEquals(Set.of(), kept, "counted though cleared");
     }
 
     private void takeIn(
@@ -831,12 +924,6 @@ class RandomRoundHistoryTest {
             .forEach(key -> clearedOn.put(key, contentOf(key)));
         storedOpen.removeAll(
             closed.stream().filter(key -> !weighedAnew.contains(key)).collect(Collectors.toSet()));
-      } else if (!lost.contains(Loss.ROWS)) {
-        // Its row names the round that closed it, not the one that raised it, so nothing tells
-        // that the comment came later, and the conversation has to be told again.
-        var untold = closed.stream().filter(key -> !storedOpen.contains(key)).toList();
-        clearedSinceRaised.removeAll(untold);
-        cleared.removeAll(untold);
       }
       for (var key : raised) {
         if (!lost.contains(Loss.RESPONSE)) {
@@ -864,9 +951,14 @@ class RandomRoundHistoryTest {
         if (raised.contains(key(defect))) {
           raisedOn.put(key(defect), content.getOrDefault(defect.file(), 0));
           seenOn.computeIfAbsent(key(defect), k -> new HashSet<>()).add(contentOf(key(defect)));
-          var threads = pr.threadsOf(defect);
-          if (!threads.isEmpty()) {
-            live.put(key(defect), threads.getLast());
+          onlyThread.remove(key(defect));
+          live.remove(key(defect));
+          if (isThread(defect) && !pr.refusesReview) {
+            live.put(key(defect), pr.threadsOf(defect).getLast());
+            hadThread.add(key(defect));
+            if (pr.postsOneByOne || lost.contains(Loss.ROWS) && lost.contains(Loss.RESPONSE)) {
+              onlyThread.add(key(defect));
+            }
           }
         }
       }

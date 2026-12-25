@@ -42,6 +42,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import tools.jackson.databind.ObjectMapper;
 
@@ -116,6 +117,31 @@ final class FollowUpRounds {
 
   /** Whether the rounds can list the reviews on the pull request when they load. */
   boolean readsReviews = true;
+
+  /** Whether newer reviews have pushed the bot's out of a listing that reached its limit. */
+  boolean cutsReviews;
+
+  /** Whether the time of the newest review cannot be read. */
+  boolean losesReviewTime;
+
+  /** Whether GitHub refuses the review a round posts, so the bot posts it as a comment. */
+  boolean refusesReview;
+
+  /** Whether a round posts each thread on its own, and a review only for what gets none. */
+  boolean postsOneByOne;
+
+  /** As many reviews as a listing holds, none of them the bot's. */
+  private static final List<GitHubReviewClient.ReviewResponse> NEWER_REVIEWS =
+      LongStream.range(0, ReviewListing.MAX_LISTED_REVIEWS)
+          .mapToObj(
+              i ->
+                  GitHubReviewClient.ReviewResponse.builder(1_000_000 + i)
+                      .user(MAINTAINER)
+                      .state("COMMENTED")
+                      .body("x")
+                      .submittedAt("2027-01-01T00:00:00Z")
+                      .build())
+          .toList();
 
   /** Whether the rounds read every inline comment, or stop at the limit of a read. */
   boolean readsAllComments = true;
@@ -331,11 +357,12 @@ final class FollowUpRounds {
         .priorRoundIds(unrecorded.before(storedIds, UnrecordedFindings.Round::id))
         .priorRoundStarts(unrecorded.before(roundStarts(), UnrecordedFindings.Round::start))
         .priorRoundHeads(priorHeads)
-        .priorReviews(readsReviews ? List.copyOf(reviews) : List.of())
+        .priorReviews(listedReviews())
         .priorReviewsRead(readsReviews)
         .inlineCommentsComplete(readsAllComments)
         .raisedAgain(known.raisedAgain(rows, started::get))
-        .raisedHeads(FindingLedger.raisedHeads(rows))
+        .raisedHeads(known.raisedHeads(rows))
+        .raisedBefore(known.raisedBefore(rows, started::get))
         .heldUntilPush(!unplaced.isEmpty())
         .openFindingsUnread(losesReads || !unplaced.isEmpty())
         .hasContext(!priorRounds.isEmpty())
@@ -348,6 +375,21 @@ final class FollowUpRounds {
         .conversationComments(List.copyOf(conversation))
         .build()
         .withVerifiedWriters(writers);
+  }
+
+  /** The reviews the round lists. */
+  private List<GitHubReviewClient.ReviewResponse> listedReviews() {
+    if (!readsReviews) {
+      return List.of();
+    }
+    if (cutsReviews) {
+      return NEWER_REVIEWS;
+    }
+    var listed = new ArrayList<>(reviews);
+    if (losesReviewTime && !listed.isEmpty()) {
+      listed.add(listed.removeLast().toBuilder().submittedAt(null).build());
+    }
+    return listed;
   }
 
   /** What the guards leave of {@code raised} in a round over the stored rounds. */
@@ -513,20 +555,31 @@ final class FollowUpRounds {
 
   /** Posts a thread for each finding rated for one, and the review of a round that has any. */
   private void post(List<ReviewResponse.Finding> kept, String reviewed) {
-    var review = nextId++;
-    if (!kept.isEmpty()) {
-      reviews.add(
-          GitHubReviewClient.ReviewResponse.builder(review)
-              .body("Findings below.")
-              .state("COMMENTED")
-              .commitId(reviewed)
-              .user(BOT_USER)
-              .submittedAt(beforeNextRound(2))
-              .build());
+    if (kept.isEmpty()) {
+      return;
     }
+    if (refusesReview) {
+      // Its threads go with it.
+      conversation.add(
+          IssueComments.of(
+              nextId++,
+              ReadBackMarkers.REFUSED_REVIEW + "\nFindings below.",
+              BOT_USER,
+              "NONE",
+              beforeNextRound(2)));
+      return;
+    }
+    var review = nextId++;
+    var threaded = 0;
     for (var i = 0; i < kept.size(); i++) {
       var finding = kept.get(i);
       if (Finding.fromAiResponse(finding).postsInline() && gitHubAccepts.test(finding)) {
+        threaded++;
+        var own = postsOneByOne ? nextId++ : review;
+        if (postsOneByOne) {
+          // GitHub wraps a comment posted alone in a review of its own, with no text.
+          addReview(own, null, reviewed, beforeNextRound(4));
+        }
         comments.add(
             GitHubReviewClient.PullRequestComment.builder(nextId++)
                 .path(finding.file())
@@ -542,10 +595,30 @@ final class FollowUpRounds {
                 .originalCommitId(reviewed)
                 // Attached to the review before it is submitted, as batched threads are.
                 .createdAt(beforeNextRound(4))
-                .pullRequestReviewId(review)
+                .pullRequestReviewId(own)
                 .build());
       }
     }
+    if (!postsOneByOne || threaded < kept.size()) {
+      addReview(review, "Findings below.", reviewed, beforeNextRound(2));
+    }
+  }
+
+  private void addReview(long id, String body, String reviewed, String time) {
+    reviews.add(
+        GitHubReviewClient.ReviewResponse.builder(id)
+            .body(body)
+            .state("COMMENTED")
+            .commitId(reviewed)
+            .user(BOT_USER)
+            .submittedAt(time)
+            .build());
+  }
+
+  /** Deletes the bot's threads for {@code finding}, with their replies, from the pull request. */
+  void deleteThreads(ReviewResponse.Finding finding) {
+    var roots = threadsOf(finding);
+    comments.removeIf(c -> roots.contains(c.id()) || roots.contains(c.inReplyToId()));
   }
 
   /** A push that takes {@code path} out of the pull request's diff. */
@@ -648,9 +721,9 @@ final class FollowUpRounds {
     reviews.clear();
   }
 
-  /** The conversation as a round sees it once its comments were deleted. */
+  /** The conversation as a round sees it once the maintainers' comments were deleted. */
   void forgetConversation() {
-    conversation.clear();
+    conversation.removeIf(comment -> comment.user() != BOT_USER);
   }
 
   /** The review threads as a round sees them once every reply on them was deleted. */

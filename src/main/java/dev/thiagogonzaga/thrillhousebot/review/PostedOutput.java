@@ -21,10 +21,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * When what the earlier rounds raised appeared on the pull request (#1897), by the times GitHub
@@ -39,6 +42,20 @@ final class PostedOutput {
 
   private static final String PENDING = "PENDING";
 
+  /**
+   * What is known of when a finding appeared.
+   *
+   * @param from it was not on the pull request before this
+   * @param by it was there by then; the same as {@code from} when that is its time, {@code null}
+   *     when nothing tells
+   */
+  record Appeared(Instant from, Instant by) {
+
+    static Appeared at(Instant time) {
+      return new Appeared(time, time);
+    }
+  }
+
   /** Something of the bot's on the commit {@code head}, there since {@code at}. */
   private record Post(String head, Instant at) {}
 
@@ -48,6 +65,10 @@ final class PostedOutput {
   private final Map<String, Thread> newestThreads = new HashMap<>();
   private final Map<Long, GitHubReviewClient.ReviewResponse> reviews = new HashMap<>();
   private final List<Post> posts = new ArrayList<>();
+
+  /** The heads of the output whose time could not be read; {@code null} for one with no head. */
+  private final Set<String> untimed = new HashSet<>();
+
   private final List<Instant> starts;
   private final boolean readInFull;
 
@@ -62,13 +83,11 @@ final class PostedOutput {
   }
 
   static PostedOutput of(ReviewContextLoader.ReviewContext ctx, BotIdentity bot) {
-    var output =
-        new PostedOutput(
-            ctx.priorRoundStarts(), ctx.priorReviewsRead() && ctx.inlineCommentsRead().complete());
+    var output = new PostedOutput(ctx.priorRoundStarts(), isReadInFull(ctx));
     for (var review : ctx.priorReviews()) {
       output.reviews.put(review.id(), review);
       if (raisesFindings(review, bot)) {
-        timeOf(review).ifPresent(at -> output.add(review.commitId(), at));
+        output.add(review.commitId(), timeOf(review));
       }
     }
     FindingLedger.markedRoots(ctx.inlineComments(), bot)
@@ -79,92 +98,161 @@ final class PostedOutput {
           && bot.matches(comment.user().login())
           && comment.body() != null
           && ReadBackMarkers.isRefusedReview(comment.body())) {
-        ConversationComments.writtenAt(comment.id(), comment.createdAt())
-            .ifPresent(at -> output.add(null, at));
+        output.add(
+            null, ConversationComments.writtenAt(comment.id(), comment.createdAt()).orElse(null));
       }
     }
     output.posts.sort(Comparator.comparing(Post::at));
     return output;
   }
 
+  /** Whether every review and inline comment was read, none cut off at the limit of a read. */
+  private static boolean isReadInFull(ReviewContextLoader.ReviewContext ctx) {
+    return ctx.priorReviewsRead()
+        && ctx.priorReviews().size() < ReviewListing.MAX_LISTED_REVIEWS
+        && ctx.inlineCommentsRead().complete();
+  }
+
   /**
-   * Whether {@code review} may be one a round posted with findings: no approval, and none of the
-   * empty ones GitHub wraps a single comment or a reply in.
+   * Whether {@code review} may be one a round posted with findings: submitted, no approval, and
+   * none of the empty ones GitHub wraps a single comment or a reply in.
    */
   private static boolean raisesFindings(GitHubReviewClient.ReviewResponse review, BotIdentity bot) {
     return review.user() != null
         && bot.matches(review.user().login())
         && !"APPROVED".equals(review.state())
+        && !PENDING.equals(review.state())
         && !(review.body() == null || review.body().isBlank());
   }
 
-  private static Optional<Instant> timeOf(GitHubReviewClient.ReviewResponse review) {
-    return ConversationComments.writtenAt(review.id(), review.submittedAt());
+  private static Instant timeOf(GitHubReviewClient.ReviewResponse review) {
+    return review == null
+        ? null
+        : ConversationComments.writtenAt(review.id(), review.submittedAt()).orElse(null);
   }
 
+  /** Takes in something posted on {@code head}, at {@code at} when that is known. */
   private void add(String head, Instant at) {
-    posts.add(new Post(head, at));
+    if (at == null) {
+      untimed.add(head);
+    } else {
+      posts.add(new Post(head, at));
+    }
   }
 
   private void addThread(String key, GitHubReviewClient.PullRequestComment root) {
     ConversationComments.writtenAt(root.id(), root.createdAt())
         .map(opened -> new Thread(root, opened))
         .ifPresent(
-            thread -> {
-              newestThreads.merge(
-                  key, thread, (one, other) -> one.opened().isAfter(other.opened()) ? one : other);
-              submitted(thread).ifPresent(at -> add(root.originalCommitId(), at));
-            });
+            thread ->
+                newestThreads.merge(
+                    key,
+                    thread,
+                    (one, other) -> one.opened().isAfter(other.opened()) ? one : other));
+    if (!isPending(root)) {
+      add(root.originalCommitId(), timeOf(reviewOf(root)));
+    }
   }
 
-  /** When the review {@code thread} belongs to was submitted, or it was opened if that is later. */
-  private Optional<Instant> submitted(Thread thread) {
-    return Optional.ofNullable(reviews.get(thread.root().pullRequestReviewId()))
-        .flatMap(PostedOutput::timeOf)
-        .map(at -> at.isAfter(thread.opened()) ? at : thread.opened());
+  private GitHubReviewClient.ReviewResponse reviewOf(GitHubReviewClient.PullRequestComment root) {
+    return reviews.get(root.pullRequestReviewId());
+  }
+
+  /** Whether the review {@code root} belongs to was never submitted, so nobody can see it. */
+  private boolean isPending(GitHubReviewClient.PullRequestComment root) {
+    var review = reviewOf(root);
+    return review != null && PENDING.equals(review.state());
   }
 
   /**
    * When the finding under {@code key}, raised by the round that reviewed {@code head} and started
-   * at {@code start}, appeared on the pull request. That is with its newest thread, if that one was
-   * opened after the round started: an older thread is an earlier copy's. A finding with no thread
-   * of its own appeared with the first thing the round posted. When neither is found though every
-   * review and comment was read, the start is all there is.
+   * at {@code start}, appeared on the pull request.
    *
-   * <p>Where what would tell was not read, the finding was there when the next round started: a
-   * pull request's rounds run one after the other. So on one with more reviews or comments than a
-   * read holds, a comment written after a later review still counts.
+   * <ul>
+   *   <li>With its newest thread, when that was opened after the round started: an older thread is
+   *       an earlier copy's. A thread is there once its review was submitted.
+   *   <li>A finding with no thread of its own, with the first thing the round posted.
+   *   <li>With none of the two, the start is all there is, when every review and comment was read.
+   * </ul>
+   *
+   * <p>Where what would tell was not read, was cut off or has no readable time, the finding was
+   * there by the start of the next round at the latest, since a pull request's rounds run one after
+   * the other, or by something the round is known to have posted. Before there is a next round
+   * nothing may tell, and a later round knows more.
    *
    * @param head {@code null} when not known, which any commit answers to
-   * @return empty when nothing tells, and a later round may know
    */
-  Optional<Instant> appeared(String key, String head, Instant start) {
+  Appeared appeared(String key, String head, Instant start) {
     var thread = newestThreads.get(key);
     if (thread != null && thread.opened().isAfter(start)) {
-      return isPending(thread)
-          ? Optional.empty()
-          : submitted(thread).or(() -> nextStart(thread.opened()));
+      return shown(thread);
     }
-    return firstOn(head, start).or(() -> readInFull ? Optional.of(start) : nextStart(start));
+    var first = on(head, start).findFirst().orElse(null);
+    if (isKnown(head) && first == null) {
+      return Appeared.at(start);
+    }
+    var by = earlier(first, nextStart(start));
+    return isKnown(head) && by.equals(first) ? Appeared.at(first) : new Appeared(start, by);
   }
 
-  /** When the bot's first output on {@code head} after {@code start} appeared, if it is known. */
-  Optional<Instant> firstOn(String head, Instant start) {
+  /** When the newest thread for the finding under {@code key} appeared; empty when it has none. */
+  Optional<Appeared> newestThread(String key) {
+    return Optional.ofNullable(newestThreads.get(key)).map(this::shown);
+  }
+
+  private Appeared shown(Thread thread) {
+    if (isPending(thread.root())) {
+      return new Appeared(thread.opened(), null);
+    }
+    var submitted = timeOf(reviewOf(thread.root()));
+    return submitted == null
+        ? new Appeared(thread.opened(), nextStart(thread.opened()))
+        : Appeared.at(submitted);
+  }
+
+  /**
+   * When a copy appeared that a round after {@code start} raised on {@code head}, and nothing tells
+   * which: the bot may have posted there more than once, so it was there by the last of them.
+   *
+   * @param before a time the round started before; {@code null} when not known
+   * @return empty when the bot posted nothing there, so there is no such copy
+   */
+  Optional<Appeared> appearedOn(String head, Instant start, Instant before) {
+    if (!isKnown(head)) {
+      return Optional.of(new Appeared(start, before));
+    }
+    var there = on(head, start).filter(at -> before == null || at.isBefore(before)).toList();
+    return there.isEmpty()
+        ? Optional.empty()
+        : Optional.of(new Appeared(there.getFirst(), there.getLast()));
+  }
+
+  /** The times of the bot's output on {@code head} after {@code start}, oldest first. */
+  private Stream<Instant> on(String head, Instant start) {
     return posts.stream()
-        .filter(post -> post.at().isAfter(start))
-        .filter(post -> head == null || post.head() == null || head.equalsIgnoreCase(post.head()))
-        .map(Post::at)
-        .findFirst();
+        .filter(post -> post.at().isAfter(start) && isOn(head, post.head()))
+        .map(Post::at);
   }
 
-  /** Whether the review {@code thread} belongs to was never submitted, so nobody can see it. */
-  private boolean isPending(Thread thread) {
-    var review = reviews.get(thread.root().pullRequestReviewId());
-    return review != null && PENDING.equals(review.state());
+  /** Whether everything the bot posted on {@code head} was read, with its time. */
+  private boolean isKnown(String head) {
+    return readInFull && untimed.stream().noneMatch(other -> isOn(head, other));
   }
 
-  /** When the first of the prior rounds to start after {@code time} did. */
-  private Optional<Instant> nextStart(Instant time) {
-    return starts.stream().filter(start -> start.isAfter(time)).findFirst();
+  private static boolean isOn(String head, String posted) {
+    return head == null || posted == null || head.equalsIgnoreCase(posted);
+  }
+
+  /** When the first of the prior rounds to start after {@code time} did; {@code null} for none. */
+  private Instant nextStart(Instant time) {
+    return starts.stream().filter(start -> start.isAfter(time)).findFirst().orElse(null);
+  }
+
+  /** The earlier of two times, either of which may not be known. */
+  private static Instant earlier(Instant one, Instant other) {
+    if (one == null || other == null) {
+      return one == null ? other : one;
+    }
+    return one.isBefore(other) ? one : other;
   }
 }

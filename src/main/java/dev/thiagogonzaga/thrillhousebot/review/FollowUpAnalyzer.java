@@ -1131,7 +1131,7 @@ public class FollowUpAnalyzer {
                           prior ->
                               namedByClearDirective(
                                   prior,
-                                  conversation.since(position, prior),
+                                  conversation.since(position, prior).after(),
                                   botIdentity,
                                   writers)),
                   closed.get(round).stream()
@@ -1347,7 +1347,11 @@ public class FollowUpAnalyzer {
         if (answeredRootComment(prior, inlineComments, botIdentity, writers) != null
             || (conversationMayName(prior, shared)
                 && dispositionedInConversation(
-                    prior, conversation.since(round, prior), directives, botIdentity, writers))) {
+                    prior,
+                    conversation.since(round, prior).after(),
+                    directives,
+                    botIdentity,
+                    writers))) {
           dispositioned.add(prior);
         }
       }
@@ -2307,7 +2311,7 @@ public class FollowUpAnalyzer {
     List<GitHubCommentClient.IssueComment> clearing(
         ReviewResponse.Finding finding, ConversationComments conversation) {
       return conversationMayName(finding, sharedNames)
-          ? conversation.since(position, finding)
+          ? conversation.since(position, finding).after()
           : List.of();
     }
   }
@@ -2855,7 +2859,6 @@ public class FollowUpAnalyzer {
           return answeredByAMaintainer(
               finding,
               id,
-              round,
               ctx.inlineComments(),
               ConversationComments.of(ctx, botIdentity),
               botIdentity,
@@ -2882,18 +2885,15 @@ public class FollowUpAnalyzer {
    * thread ({@link #answeredRootComment(ReviewResponse.Finding, int, List, BotIdentity,
    * VerifiedWriters)}), which a clear replied there is too, or a clear or decline directive naming
    * it on the PR conversation, read only when a directive may name it ({@code
-   * conversationMayName}). A clear written before that copy appeared on the pull request says
-   * nothing of it ({@link ConversationComments#since}). Any non-bot author whose association could
-   * hold write access counts here, confirmed or not ({@link #possibleWriters}): a lookup that
-   * failed, or confirmed only some authors, must not let the rule close a finding a maintainer
-   * answered. Holding is the safe direction.
-   *
-   * @param round the position of the round that raised it among the prior rounds, newest first
+   * conversationMayName}). Any non-bot author whose association could hold write access counts
+   * here, confirmed or not ({@link #possibleWriters}), and so does a clear whenever it was written,
+   * though one from before this copy appeared does not clear it ({@link
+   * ConversationComments#since}): a read or a lookup that failed must not let the rule close a
+   * finding a maintainer answered. Holding is the safe direction.
    */
   private static boolean answeredByAMaintainer(
       ReviewResponse.Finding finding,
       int id,
-      int round,
       List<GitHubReviewClient.PullRequestComment> inlineComments,
       ConversationComments conversation,
       BotIdentity botIdentity,
@@ -2903,7 +2903,7 @@ public class FollowUpAnalyzer {
       return true;
     }
     return conversationMayName
-        && (namedByClearDirective(finding, conversation.since(round, finding), botIdentity, writers)
+        && (namedByClearDirective(finding, conversation.all(), botIdentity, writers)
             || !namingDeclines(
                     finding, maintainerDeclines(conversation.all(), botIdentity, writers))
                 .isEmpty());
@@ -5117,7 +5117,7 @@ public class FollowUpAnalyzer {
           || declinedOnOwnThread(copy)
           || isRecordedJustified(finding, status -> declinedNote.equals(status.note()))
           || (read.answeredRoot() != null
-              && read.clearedNote() == null
+              && !read.mayBeCleared()
               && isRecordedJustified(finding, status -> true));
     }
 
@@ -5147,7 +5147,7 @@ public class FollowUpAnalyzer {
     private boolean isWeighed(OpenFinding copy) {
       var read = facts.apply(copy);
       return read.answeredRoot() != null
-          && read.clearedNote() == null
+          && !read.mayBeCleared()
           && !read.modelResolved()
           && read.present()
           && isOpen(copy);
@@ -5888,7 +5888,6 @@ public class FollowUpAnalyzer {
         && !answeredByAMaintainer(
             finding,
             member.id(),
-            member.priorRound(),
             in.inlineComments(),
             in.conversation(),
             in.botIdentity(),
@@ -5953,14 +5952,17 @@ public class FollowUpAnalyzer {
   /**
    * What {@link #backstopEntry} decides on for one open finding: whether it is still there ({@link
    * #isStillOpen}), the root of its own thread when a maintainer answered there, the note a
-   * maintainer's clear closes it under, the conversation directives declining it, whether this
-   * round's model reported it {@code resolved} under its key, and whether a conversation directive
-   * may name it ({@link #conversationMayName}).
+   * maintainer's clear closes it under, whether one cleared it or nothing tells that a clear naming
+   * it is older ({@link ConversationComments.Since#maybeAfter}), which closes nothing and is no
+   * decline either, the conversation directives declining it, whether this round's model reported
+   * it {@code resolved} under its key, and whether a conversation directive may name it ({@link
+   * #conversationMayName}).
    */
   private record EntryFacts(
       boolean present,
       Long answeredRoot,
       String clearedNote,
+      boolean mayBeCleared,
       List<ConversationDecline> declines,
       boolean modelResolved,
       boolean conversationNames) {}
@@ -5975,17 +5977,25 @@ public class FollowUpAnalyzer {
       boolean conversationNames,
       BackstopInputs in) {
     var finding = member.finding();
+    var said =
+        conversationNames
+            ? in.conversation().since(member.priorRound(), finding)
+            : new ConversationComments.Since(List.of(), List.of());
+    var clearedNote =
+        clearedNote(
+            finding,
+            member.id(),
+            said.after(),
+            in.inlineComments(),
+            in.botIdentity(),
+            in.writers());
     return new EntryFacts(
         isStillOpen(member, in.lineResolver(), in.renameTargets()),
         answeredRootComment(
             finding, member.id(), in.inlineComments(), in.botIdentity(), in.writers()),
-        clearedNote(
-            finding,
-            member.id(),
-            conversationNames ? in.conversation().since(member.priorRound(), finding) : List.of(),
-            in.inlineComments(),
-            in.botIdentity(),
-            in.writers()),
+        clearedNote,
+        clearedNote != null
+            || namedByClearDirective(finding, said.maybeAfter(), in.botIdentity(), in.writers()),
         namingDeclines(finding, directives),
         in.modelResolvedKeys()
             .contains(

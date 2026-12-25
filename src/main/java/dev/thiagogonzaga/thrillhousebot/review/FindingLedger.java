@@ -19,7 +19,6 @@ import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -123,10 +122,12 @@ final class FindingLedger {
    * @param raisedHead the head of the round that last raised the finding; {@code null} when not
    *     known
    * @param changedHead the head of the round that last changed the status; {@code null} on a closed
-   *     finding while one half of its close is left for the next round ({@link #unfinished})
+   *     finding while one half of its close is left for the next round ({@link #unfinished}), and
+   *     on an open one the round {@code round} listed or opened again and did not raise
    * @param round the review session that last set the status or raised the finding again, by the id
    *     the rounds are ordered by; {@code null} on a row written before it was kept. The heads give
-   *     no order: one is reviewed more than once ({@link StoredRounds})
+   *     no order: one is reviewed more than once ({@link StoredRounds}). A round that opens a
+   *     closed finding again without raising it leaves the one that closed it
    */
   record Status(String value, String raisedHead, String changedHead, Long round) {
 
@@ -136,6 +137,21 @@ final class FindingLedger {
      */
     boolean unfinished() {
       return changedHead == null && !OPEN.equals(value);
+    }
+
+    /**
+     * Whether the round that set the open finding's row only listed it, and an earlier one raised
+     * it on {@link #raisedHead}.
+     */
+    boolean onlyListed() {
+      return OPEN.equals(value) && round != null && changedHead == null && raisedHead != null;
+    }
+
+    /**
+     * Whether the row is closed by the round it names, so the finding was raised before that one.
+     */
+    boolean closedByRound() {
+      return !OPEN.equals(value) && round != null && !unfinished();
     }
   }
 
@@ -284,18 +300,22 @@ final class FindingLedger {
                 entry.getValue().subject(),
                 null,
                 null,
-                new Status(status, null, round.head(), round.id()),
+                new Status(status, null, setAt(status, round), round.id()),
                 Thread.NONE));
       } else if (!row.status().value().equals(status)) {
         moved = true;
-        changed.put(entry.getKey(), row.withStatus(status, round.head(), round.id()));
+        // Opened again and not raised: the close it undoes still says what the raise came before.
+        var setBy =
+            OPEN.equals(status) && row.status().closedByRound() ? row.status().round() : round.id();
+        changed.put(entry.getKey(), row.withStatus(status, setAt(status, round), setBy));
       } else if (row.status().unfinished()) {
         // Only a reply's close is new to the pull request here, and that one is a resolved.
         moved |= RESOLVED.equals(status);
         changed.put(entry.getKey(), row.withStatus(status, round.head(), round.id()));
       } else if (row.status().round() == null && round.id() != null) {
         // Written before the round was kept: from here on a later close is known to be later.
-        changed.put(entry.getKey(), row.withStatus(status, row.status().changedHead(), round.id()));
+        var head = OPEN.equals(status) ? null : row.status().changedHead();
+        changed.put(entry.getKey(), row.withStatus(status, head, round.id()));
       }
     }
     for (var finding : round.raised()) {
@@ -307,6 +327,14 @@ final class FindingLedger {
     }
     attachThreads(stored, changed, round.threads());
     return new Update(changed, moved);
+  }
+
+  /**
+   * The head a status of a previous finding was set at: none for an open one, which the round lists
+   * and does not raise ({@link Status#changedHead}).
+   */
+  private static String setAt(String status, Round round) {
+    return OPEN.equals(status) ? null : round.head();
   }
 
   private static Row raisedRow(String key, Subject subject, Round round) {
@@ -445,17 +473,6 @@ final class FindingLedger {
                                         ? head
                                         : first.originalCommitId()))));
     return byKey;
-  }
-
-  /** The head each finding of an open row was last raised on, by key, where its row has it. */
-  static Map<String, String> raisedHeads(Collection<Row> rows) {
-    var heads = new HashMap<String, String>();
-    for (var row : rows) {
-      if (OPEN.equals(row.status().value()) && row.status().raisedHead() != null) {
-        heads.put(row.key(), row.status().raisedHead());
-      }
-    }
-    return heads;
   }
 
   /** The root comments of the bot's own finding threads, by the key their marker carries. */

@@ -111,13 +111,16 @@ record UnrecordedFindings(List<Round> rounds, List<String> unplaced, List<String
 
   /**
    * When the round that raised the finding of the open {@code row} started; {@code null} when not
-   * known. A closed row names the round that closed the finding, so nothing says when it was
-   * raised. A reply on its thread still answers it, and the conversation has to be told again.
+   * known. A closed row names the round that closed the finding, and an open one may name the first
+   * that listed it: what the bot posted on the head it was raised on then tells ({@link
+   * ConversationComments#since}).
    */
   private static Instant raisedAt(FindingLedger.Row row, LongFunction<Instant> startOf) {
-    var round = row.status().round();
-    return round != null && FindingLedger.OPEN.equals(row.status().value())
-        ? startOf.apply(round)
+    var status = row.status();
+    return status.round() != null
+            && FindingLedger.OPEN.equals(status.value())
+            && !status.onlyListed()
+        ? startOf.apply(status.round())
         : null;
   }
 

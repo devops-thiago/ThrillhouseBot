@@ -234,21 +234,68 @@ final class StoredRounds {
   }
 
   /**
-   * Whether the review that last set the open {@code row} raised its finding, on the head it left
-   * there as the last to raise it, and not only listed it: a review that finds no row for an open
-   * finding, or a closed one, writes an open one too.
+   * The head each finding of an open row was last raised on, by key, where the stored rounds'
+   * newest copy is open and may be older than that: a review that was not stored raised it again,
+   * or the row does not say which review did ({@link ConversationComments#since}). A finding a
+   * stored round closed is handed on by its row instead ({@link #leaveToRow}).
+   */
+  Map<String, String> raisedHeads(Collection<FindingLedger.Row> rows) {
+    var heads = new HashMap<String, String>();
+    for (var row : rows) {
+      var status = row.status();
+      var unnamed = status.round() == null || status.onlyListed();
+      if (isAfterCopy(row)
+          && status.raisedHead() != null
+          && (isRaisedAgain(row) || (unnamed && !closes.containsKey(row.key())))) {
+        heads.put(row.key(), status.raisedHead());
+      }
+    }
+    return heads;
+  }
+
+  /**
+   * When the review a row names started, by the finding's key, where that is not the one that
+   * raised the finding but a later one: the first that listed an open one ({@link
+   * FindingLedger.Status#onlyListed}), or the one that closed it.
+   *
+   * @param startOf as {@link #raisedAgain} takes it
+   */
+  Map<String, Instant> raisedBefore(
+      Collection<FindingLedger.Row> rows, LongFunction<Instant> startOf) {
+    var before = new HashMap<String, Instant>();
+    for (var row : rows) {
+      if (row.status().closedByRound()
+          || (row.status().onlyListed() && (isAfterCopy(row) || !copies.containsKey(row.key())))) {
+        var start = startOf.apply(row.status().round());
+        if (start != null) {
+          before.put(row.key(), start);
+        }
+      }
+    }
+    return before;
+  }
+
+  /**
+   * Whether the review that last set the open {@code row} raised its finding, and was not stored. A
+   * review that only lists an open finding sets a row too, one it had no row for or one from before
+   * a row named its review, and leaves no head on it ({@link FindingLedger.Status#changedHead}).
    */
   private boolean isRaisedAgain(FindingLedger.Row row) {
-    var status = row.status();
-    var setBy = status.round();
+    return isAfterCopy(row)
+        && row.status().round() != null
+        && row.status().changedHead() != null
+        && !ids.contains(row.status().round());
+  }
+
+  /**
+   * Whether the open {@code row} was set by a review as new as the newest stored copy, or newer.
+   */
+  private boolean isAfterCopy(FindingLedger.Row row) {
+    var setBy = row.status().round();
     var copy = copies.get(row.key());
     return copy != null
-        && setBy != null
-        && FindingLedger.OPEN.equals(status.value())
-        && status.raisedHead() != null
-        && status.raisedHead().equals(status.changedHead())
-        && !ids.contains(setBy)
-        && after(setBy) <= copy.position();
+        && FindingLedger.OPEN.equals(row.status().value())
+        && (setBy == null || after(setBy) <= copy.position());
   }
 
   /** The review session of the round that closed {@code row}'s finding; {@code null} for none. */

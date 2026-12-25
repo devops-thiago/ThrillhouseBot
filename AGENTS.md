@@ -458,8 +458,11 @@ also posts a finding through the publisher and finds its thread from the stored 
   one place that compares the times. Everything that reads such a directive for a stored finding
   takes its comments from there, by the round that raised that copy, not by a later one that listed
   it: the verdict (`clearNamedInConversation`), the backstop and the guard on repeats
-  (`entryFacts`), `withoutConversationCleared`, `withoutPreviouslyLitigated` and the stand-in rule
-  (`answeredByAMaintainer`). A `declined` directive is read from every comment: it says that the
+  (`entryFacts`), `withoutConversationCleared` and `withoutPreviouslyLitigated`. Each acts on the
+  comments known to be later (`Since.after`). A reader that would close or drop something because
+  nobody cleared it has to reckon with the ones that only may be later (`Since.maybeAfter`), and the
+  stand-in rule (`answeredByAMaintainer`) with a clear of any time: a read that failed must not turn
+  an answer into none. A `declined` directive is read from every comment: it says that the
   finding is wrong, not that the code was fixed, so it covers a copy raised later too.
   - **When a copy appeared is a time of GitHub's** (`PostedOutput.appeared`): with its newest
     thread, if opened after the round started, else with the first thing the round posted on its
@@ -468,27 +471,33 @@ also posts a finding through the publisher and finds its thread from the stored 
     already there. One comment then closed the old copy in that round and the new one in the next.
     A thread is there when its review was submitted (`pull_request_review_id`, `submitted_at`), not
     at its own `created_at`: batched threads are attached to a pending review nobody else can see.
-  - **The start is used only when every review and inline comment was read and nothing the round
-    posted is among them.** Where a read failed or was cut off and nothing tells, no comment counts
-    in that round, and a later one that reads more counts it. A pull request past the limit of a
-    read (1,000 inline comments, or 1,000 reviews) is never read in full: the review's time still
-    tells for a thread that was cut off, and where the review is not listed either, the copy was
-    there when the next round started, since a pull request's rounds run one after the other. So a
-    comment written after a later review always counts.
+  - **The start is used only when every review and inline comment was read, each of the bot's on that
+    head has a readable time, and nothing the round posted is among them.** Otherwise the time is
+    unknown, and bounded: the copy was there by the start of the next round, since a pull request's
+    rounds run one after the other, or by what is found of the round's own output if that is
+    earlier. Before there is a next round, and with nothing found, no comment counts; a later round
+    that reads more counts it. A pull request past the limit of a read (1,000 inline comments, or
+    1,000 reviews, `ReviewListing.MAX_LISTED_REVIEWS`) is never read in full, and there a comment
+    written after a later review always counts.
+  - A round that could not read the stored rows counts no comment: only a row may tell that a review
+    that was not stored raised the finding again. Its approval is held for the rows anyway.
   - The time of a comment is when it was first written (`created_at`): a directive edited into an
     old comment covers no more than that comment did.
-  - No comment covers a round whose start is not known, and a comment with no readable time covers
-    no round: a finding left open can be cleared again. Every release stored the start of a review,
-    so no stored round lacks one. A finding only its row holds (#1437) gets the start of the review
-    that raised it (`UnrecordedFindings.raisedAt`), read by the session id on the row. A row from
-    before that id was kept has none, and needs a new comment once. So does a row closed by a round
-    that was not stored: it names that round, and nothing says when the finding was raised.
+  - A comment with no readable time covers no round: a finding left open can be cleared again. Every
+    release stored the start of a review, so no stored round lacks one. A finding only its row holds
+    (#1437) gets the start of the review that raised it (`UnrecordedFindings.raisedAt`), read by the
+    session id on the row. A row from before that id was kept names no review, and one closed by a
+    round that was not stored names that round: the comment then has to be later than the bot's last
+    output on the head the finding was raised on.
   - A review that was not stored may have raised again a finding the stored rounds still hold. The
     row names that review, and its start is the one compared (`StoredRounds.raisedAgain`,
     `ReviewContext.raisedAgain`), or the old comment would close the copy the pull request shows. A
-    row from before it named one tells of that copy by the head it was raised on
-    (`ReviewContext.raisedHeads`): the bot's first output there after the stored copy counts. A
-    stored round whose response cannot be read counts as not stored in `StoredRounds`.
+    review that only lists an open finding is no such review: it can set the row too, and leaves no
+    `statushead` on it. A row from before it named a review tells of a newer copy by the head it was
+    raised on (`ReviewContext.raisedHeads`), which may be the stored copy's own, reviewed again: the
+    comment has to be later than the bot's last output there from before the review that first
+    listed the row (`ReviewContext.raisedBefore`), or than that review's start when the read was
+    not full. A stored round whose response cannot be read counts as not stored in `StoredRounds`.
   - Known limit: a review that lost both its rows and its response leaves only its thread to tell
     that it raised a finding again. A "Things to double-check" item has none, so an old comment can
     still close the older copy of one.
@@ -2963,7 +2972,8 @@ raised is posted, counted under the finding it repeats, or answered by a maintai
 steps that can fail apart, so the next round makes up for any of them. **What came last is read from
 `statusround`, never from a commit**: it is the review session that last set the row or raised its
 finding again (an open row is updated on a re-raise too; a close written late names the round that
-closed the finding, not the one that wrote it), and sessions are ordered by id as
+closed the finding, not the one that wrote it, and a round that opens a closed finding again
+without raising it leaves the one that closed it), and sessions are ordered by id as
 `PRIOR_ROUNDS_QUERY` orders them. One head is reviewed more than once and a force-push brings an old
 one back, so a head proves no order. Where the order is not known (a row from before V9, ids that
 could not be read) the finding is read as open.

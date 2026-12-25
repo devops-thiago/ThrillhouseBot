@@ -60,17 +60,17 @@ class ConversationCommentsTest {
     var conversation =
         conversation(List.of(BETWEEN, AT_THE_START, AFTER_THE_START), List.of(NEWEST, OLDER));
 
-    assertEquals(List.of(3L), ids(conversation.since(0, RACE)));
-    assertEquals(List.of(1L, 2L, 3L), ids(conversation.since(1, RACE)));
+    assertEquals(List.of(3L), ids(conversation.since(0, RACE).after()));
+    assertEquals(List.of(1L, 2L, 3L), ids(conversation.since(1, RACE).after()));
   }
 
   @Test
   void aRoundWhoseStartIsNotKnownIsAnsweredByNoComment() {
     var conversation = conversation(List.of(AFTER_THE_START), Arrays.asList(null, OLDER));
 
-    assertEquals(List.of(), conversation.since(0, RACE));
-    assertEquals(List.of(3L), ids(conversation.since(1, RACE)));
-    assertEquals(List.of(), conversation.since(2, RACE), "no start for that round");
+    assertEquals(List.of(), conversation.since(0, RACE).after());
+    assertEquals(List.of(3L), ids(conversation.since(1, RACE).after()));
+    assertEquals(List.of(), conversation.since(2, RACE).after(), "no start for that round");
   }
 
   /** The stored rounds go on with their copy, and the one on the pull request is newer. */
@@ -83,10 +83,11 @@ class ConversationCommentsTest {
             List.of(new ConversationComments.Round(null, OLDER)),
             Map.of(FollowUpRounds.key(RACE), NEWEST),
             Map.of(),
+            Map.of(),
             PostedOutput.none());
 
-    assertEquals(List.of(3L), ids(conversation.since(0, RACE)));
-    assertEquals(List.of(1L, 3L), ids(conversation.since(0, other)));
+    assertEquals(List.of(3L), ids(conversation.since(0, RACE).after()));
+    assertEquals(List.of(1L, 3L), ids(conversation.since(0, other).after()));
   }
 
   /** A review's own list holds none of these, but the analyzer is called with others. */
@@ -95,7 +96,7 @@ class ConversationCommentsTest {
     var conversation = conversation(Arrays.asList(null, AFTER_THE_START), List.of(OLDER));
 
     assertEquals(List.of(AFTER_THE_START), conversation.all());
-    assertEquals(List.of(AFTER_THE_START), conversation.since(0, RACE));
+    assertEquals(List.of(AFTER_THE_START), conversation.since(0, RACE).after());
     assertEquals(List.of(), conversation(null, List.of(OLDER)).all());
   }
 
@@ -104,6 +105,6 @@ class ConversationCommentsTest {
     var conversation =
         conversation(List.of(comment(4, null), comment(5, "not-a-timestamp")), List.of(OLDER));
 
-    assertEquals(List.of(), conversation.since(0, RACE));
+    assertEquals(List.of(), conversation.since(0, RACE).after());
   }
 }

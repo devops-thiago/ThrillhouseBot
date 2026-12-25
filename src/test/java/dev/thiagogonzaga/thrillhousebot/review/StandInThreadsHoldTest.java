@@ -170,26 +170,40 @@ class StandInThreadsHoldTest {
   }
 
   /**
-   * A clear written before the round that raised the finding is about an earlier copy of it
-   * (#1897): it neither closes the finding under its own note nor counts as an answer that keeps
-   * the stand-in rule from closing it, whether or not its author could be confirmed.
+   * A clear keeps the stand-in rule from closing the finding whenever it was written and whoever
+   * wrote it, and whether or not the reviews that tell when the finding appeared can be listed.
+   * Only a confirmed writer's, known to be later than the finding, closes it.
    */
   @ParameterizedTest
-  @CsvSource({"true, true", "true, false", "false, true", "false, false"})
-  void aClearFromBeforeTheFindingWasRaisedSaysNothingOfIt(boolean earlierRound, boolean confirmed) {
-    for (var model : MODELS) {
-      var pullRequest =
-          new PullRequest()
-              .adds(ANGULAR, ANGULAR_LINES)
-              .carried(VET_BOARD_TOKEN, earlierRound)
-              .say("@thrillhousebot resolved `angular/Dockerfile:10` — " + VET_BOARD_TOKEN.title());
-      pullRequest.roundsStarted = Instant.parse("2026-12-02T00:00:00Z");
-      pullRequest.writers = confirmed ? KnownWriters.ALL : VerifiedWriters.none();
+  @CsvSource({
+    "true, true, true", "true, true, false", "true, false, true", "true, false, false",
+    "false, true, true", "false, true, false", "false, false, true", "false, false, false"
+  })
+  void aClearHoldsTheRuleOffWhateverIsKnownOfIt(boolean later, boolean read, boolean confirmed) {
+    for (var earlierRound : List.of(true, false)) {
+      for (var model : MODELS) {
+        var pullRequest =
+            new PullRequest()
+                .adds(ANGULAR, ANGULAR_LINES)
+                .carried(VET_BOARD_TOKEN, earlierRound)
+                .say(
+                    "@thrillhousebot resolved `angular/Dockerfile:10` — "
+                        + VET_BOARD_TOKEN.title());
+        pullRequest.roundsStarted =
+            Instant.parse(later ? "2026-11-01T00:00:00Z" : "2026-12-02T00:00:00Z");
+        pullRequest.reviewsRead = read;
+        pullRequest.writers = confirmed ? KnownWriters.ALL : VerifiedWriters.none();
 
-      var status = pullRequest.next(model).statusOf(VET_BOARD_TOKEN);
+        var replayed = pullRequest.next(model);
 
-      assertEquals("resolved", status.status(), status.toString());
-      assertEquals(NOTE, status.note());
+        var status = replayed.statusOf(VET_BOARD_TOKEN);
+        if (later && read && confirmed) {
+          assertEquals(FollowUpAnalyzer.conversationClearedNote(BOT), status.note());
+        } else {
+          assertEquals("unresolved", status.status(), status.toString());
+          assertNotEquals(ReviewState.APPROVE, replayed.result().reviewState());
+        }
+      }
     }
   }
 
