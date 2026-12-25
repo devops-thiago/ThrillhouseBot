@@ -1529,8 +1529,12 @@ class PurposeConformityTest {
         "Adiciona o campo, AO CONTRÁRIO DO que a issue pede.|KEPT",
         "Implementa a taxa, não exatamente como a issue pede.|KEPT",
         "Implementa nem todas as alterações que a issue pede.|KEPT",
+        "Implementa a taxa, _não_ exatamente como a issue pede.|KEPT",
         // A negation inside a longer word is none.
         "O anão implementa o que foi pedido na issue #289.|''",
+        // Generic heads: "alterações", "mudanças".
+        "Implementa todas as alterações que a issue pede.|''",
+        "Implementa todas as mudanças que a issue pede.|''",
         // Source names: "descrição", "título", "questão", "critérios de aceitação".
         "Implementa a taxa, como a descrição do PR descreve.|Implementa a taxa.",
         "Implementa a taxa, como o título do PR descreve.|Implementa a taxa.",
@@ -1541,6 +1545,7 @@ class PurposeConformityTest {
         "Implementa a taxa e tudo o que são pedidos na issue #289.|''",
         // Facts ending in a letter that follows a combining mark still stand.
         "Adiciona a receita de maçã, como a issue pede.|Adiciona a receita de maçã.",
+        "Mostra o que é, como a issue pede.|Mostra o que é.",
       })
   void aDecomposedAccentReadsAsThePrecomposedOne(String purpose, String left) {
     for (var form : List.of(Normalizer.Form.NFC, Normalizer.Form.NFD)) {

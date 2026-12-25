@@ -164,7 +164,7 @@ final class PurposeConformity {
   private static final String SOURCES = SOURCE + "(?:" + SPACE + "and" + SPACE + SOURCE + ")*+";
 
   private static final int PORTUGUESE_PATTERN_FLAGS =
-      Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.CANON_EQ;
+      Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
 
   /** Portuguese sources named in a summary claim. */
   private static final String PORTUGUESE_DESCRIPTION_SOURCE =
@@ -368,7 +368,7 @@ final class PurposeConformity {
           Set.of("that", "which"),
           Set.of("not", "nearly", "almost"));
 
-  /** The Portuguese generic heads, read in NFC-normalised text. */
+  /** The Portuguese generic heads, read in composed text ({@link #withoutConformity}). */
   static final GenericHeads PORTUGUESE_GENERIC_HEADS =
       new GenericHeads(
           Set.of(
@@ -519,7 +519,10 @@ final class PurposeConformity {
   /** A letter, without which the text before a claim states nothing. */
   private static final Pattern LETTER = Pattern.compile("\\p{L}");
 
-  private static final Pattern FINAL_WORD = Pattern.compile("\\b([\\p{L}]+)\\W*+\\z");
+  /** The last word, whose accented letters are letters too: "é" in "Mostra o que é". */
+  private static final Pattern FINAL_WORD =
+      Pattern.compile("(?<![\\p{L}\\p{N}_])(\\p{L}++)[^\\p{L}\\p{N}_]*+\\z");
+
   private static final Set<String> DANGLING_WORDS =
       Set.of(
           "and",
@@ -563,9 +566,9 @@ final class PurposeConformity {
 
   /**
    * The Portuguese negations and contrast markers that govern a claim in their clause, as whole
-   * words. The clause is NFC-normalised before matching, so the accented words are quoted in their
-   * precomposed form. {@link Pattern#CANON_EQ} must stay off: it lets a negation match inside a
-   * longer word ("sem" in "processem", "não" in "anão") because the lookbehind stops holding.
+   * words, quoted in the composed form the text is read in ({@link #withoutConformity}). {@link
+   * Pattern#CANON_EQ} must stay off: it lets a negation match inside a longer word ("sem" in
+   * "processem", "não" in "anão") because the lookbehind stops holding.
    */
   private static final Pattern PORTUGUESE_NEGATION =
       Pattern.compile(
@@ -670,9 +673,15 @@ final class PurposeConformity {
 
   /**
    * {@code purpose} without the sentences holding a conformity claim; as it was when it has none.
+   * In a pt-BR review what is left of one that had some is composed, as it was read.
    */
   private static Screened withoutConformity(String purpose, String language) {
-    var text = purpose.strip();
+    var stripped = purpose.strip();
+    // Composed once, so every Portuguese word below matches however its accents were written.
+    var text =
+        ReviewLanguage.isPortuguese(language)
+            ? Normalizer.normalize(stripped, Normalizer.Form.NFC)
+            : stripped;
     var sentences = OverviewScreen.sentences(text);
     var spans = spansOf(text, sentences);
     var kept = new StringBuilder();
@@ -871,10 +880,7 @@ final class PurposeConformity {
   private static boolean hasGenericHeadClaim(String prefix, String language) {
     return endsWithGenericHead(prefix, GENERIC_HEADS, language)
         || (ReviewLanguage.isPortuguese(language)
-            && endsWithGenericHead(
-                Normalizer.normalize(prefix, Normalizer.Form.NFC),
-                PORTUGUESE_GENERIC_HEADS,
-                language));
+            && endsWithGenericHead(prefix, PORTUGUESE_GENERIC_HEADS, language));
   }
 
   /** Whether {@code prefix} ends with one of {@code heads} that no source report governs. */
@@ -887,10 +893,7 @@ final class PurposeConformity {
   private static boolean negates(String clause, String language) {
     return NEGATION.matcher(clause).find()
         || PREPOSITIONAL_NEGATION.matcher(clause).find()
-        || (ReviewLanguage.isPortuguese(language)
-            && PORTUGUESE_NEGATION
-                .matcher(Normalizer.normalize(clause, Normalizer.Form.NFC))
-                .find());
+        || (ReviewLanguage.isPortuguese(language) && PORTUGUESE_NEGATION.matcher(clause).find());
   }
 
   /** Whether {@code prefix} makes a free-relative conformity claim before its source clause. */
@@ -1167,7 +1170,7 @@ final class PurposeConformity {
    * "… da mesma forma").
    */
   private static boolean isFragment(String facts, String language, boolean beforeComo) {
-    var nouns = Normalizer.normalize(codeSpansAsNounTokens(facts), Normalizer.Form.NFC);
+    var nouns = codeSpansAsNounTokens(facts);
     if (GenericHeads.TAIL_WORD.matcher(nouns).results().limit(2).count() < 2) {
       return true;
     }
@@ -1279,7 +1282,7 @@ final class PurposeConformity {
   }
 
   /** Whether {@code facts} state something on their own, so the sentence can end with them. */
-  private static boolean stands(String facts) {
+  static boolean stands(String facts) {
     var masked = withoutCodeSpans(facts);
     var dangling = FINAL_WORD.matcher(masked);
     var hasDangling =
