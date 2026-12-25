@@ -81,10 +81,13 @@ final class DirectiveFeedback {
   /** What sets a path off from the text before it, besides a blank that breaks a line. */
   private static final String BEFORE_PATH = "\u00A0`*\"'<>([|,;=:";
 
-  /** A place whose line number goes on to another one, which the review reads as a range. */
+  /**
+   * A place whose line number goes on to another one, which the review reads as a range: after a
+   * dash or dots, or an em dash with no blank beside it, as one with blanks sets the title off.
+   */
   private static final Pattern RANGE =
       Pattern.compile(
-          "[^\\n]*?:(\\d{1,9})(?:[ \\t]*(?:[\\p{Pd}\u2212&&[^\u2014]]|\\.{2,3})[ \\t]*|\u2014)(\\d{1,9})");
+          "[^\\n]*?:(\\d{1,9})(?:[ \\t]*(?:[-\u2010-\u2013\u2015\u2212\uFE63\uFF0D]|\\.{2,3})[ \\t]*|\u2014)(\\d{1,9})");
 
   /** What a stored status means for a reader. A row does not keep how a finding was resolved. */
   private static final Map<String, String> STATUSES =
