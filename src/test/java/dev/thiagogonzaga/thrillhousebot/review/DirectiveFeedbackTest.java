@@ -1855,6 +1855,7 @@ class DirectiveFeedbackTest {
         "@thrillhousebot declined the null check thing\nIt is guarded in src/B.java:20.",
         "@thrillhousebot declined\n\nIt is guarded in the caller, see the log at 10:30",
         "@thrillhousebot resolved the leak fixed at 10:30",
+        "@thrillhousebot resolved localhost:8080 — it works",
         "@thrillhousebot resolved the null check thing"
       })
   void aDirectiveThatNamesNoPlaceIsToldThatItMatchedNothing(String body) {

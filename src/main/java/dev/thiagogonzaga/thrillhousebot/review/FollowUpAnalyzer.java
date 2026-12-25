@@ -1870,8 +1870,8 @@ public class FollowUpAnalyzer {
 
   /**
    * The first {@code path:line} in {@code namingText}, for telling a maintainer what was read where
-   * no finding is. A web address is none, and neither is a time of day. Never a naming: a finding
-   * is named by a {@link Locator} looked for in the text.
+   * no finding is. A web address or a local port is none, and neither is a time of day. Never a
+   * naming: a finding is named by a {@link Locator} looked for in the text.
    */
   static Optional<Place> firstPlaceIn(String namingText) {
     var texts = PLACE_TEXT.matcher(namingText);
@@ -1879,7 +1879,9 @@ public class FollowUpAnalyzer {
       var text = texts.group(1) == null ? texts.group() : texts.group(1);
       var line = LINE_NUMBER.matcher(text);
       var path = line.find() ? text.substring(0, line.start()) : "";
-      if (!path.contains("://") && path.codePoints().anyMatch(Character::isLetter)) {
+      if (!path.contains("://")
+          && !path.equalsIgnoreCase("localhost")
+          && path.codePoints().anyMatch(Character::isLetter)) {
         boolean runsOn = line.end() < text.length() && continuesLocator(text, line.end());
         var from = OPENED.matcher(path).find() ? 1 : 0;
         return Optional.of(
