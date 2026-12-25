@@ -2400,16 +2400,18 @@ that the change delivers what the description says while the summary lists a
 mismatch. A criterion quoted or named in a different
 language from its issue is kept as written rather than judged, since a
 translation cannot be told from an invented criterion. With the default English
-setting all three read English only. Four checks recognise English
+setting all three read English only. Five checks recognise English
 wording only: the overview
 screen's reading of file summaries (a placeholder, a clause about the review's
 findings rather than the file, or one saying the file leaves a setting out),
 the invented-artifact check (a page, screen, migration or endpoint the change
-does not add), the scrub of prompt wording copied into the review, and the
+does not add), the scrub of prompt wording copied into the review, the
 check that lets a finding about the PR description close once the description
-is fixed. A Portuguese sentence of the first three kinds is posted as the model
-wrote it, and a finding about the description written in Portuguese stays open
-until its file changes or a maintainer clears or declines it.
+is fixed, and the check that drops a finding whose own last words say there is
+no defect. A Portuguese sentence of the first three kinds is posted as the model
+wrote it, a finding about the description written in Portuguese stays open
+until its file changes or a maintainer clears or declines it, and a Portuguese
+finding that takes itself back is left to the second pass.
 
 **Loading and limits.** The file is read from the default branch and cached for
 five minutes. YAML anchors, aliases and merge keys are resolved; an oversized or

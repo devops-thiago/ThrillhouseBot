@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ReviewDimensionRouter;
+import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponseParser;
@@ -121,6 +122,24 @@ class EvalCorpusTest {
         Set.of(EvalCase.SUGGESTION_FIXED, EvalCase.CLAIM_CUT),
         fixes,
         "the corpus needs a broken-suggestion and a side-claim verifier case (#1080)");
+  }
+
+  @Test
+  void theScreenBeforeTheCallDecidesNoVerifierCase() {
+    // A case the screen drops grades the screen and never the prompt (#1718).
+    for (EvalCase c : corpus) {
+      if (!c.isVerifierCase()) {
+        continue;
+      }
+      var candidate = c.spec().finding();
+      var finding =
+          ReviewResponse.Finding.builder()
+              .risk(candidate.risk())
+              .title(candidate.title())
+              .description(candidate.description())
+              .build();
+      assertFalse(FindingVerificationService.retractsItself(finding), c.name());
+    }
   }
 
   @Test

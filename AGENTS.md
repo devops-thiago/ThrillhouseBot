@@ -248,6 +248,20 @@ same diff.
   candidates. `FindingVerificationService.markUnscreened` caps them at medium confidence and
   appends the unverified note (#885), and `VerificationCoverage` discloses the round's coverage. Do
   not make a verifier failure drop findings or block a review.
+- **A finding that takes itself back is dropped before the verifier, by a closed form only**
+  (`FindingVerificationService.dropSelfRetractedFindings`, with the verifier on, off or failing).
+  Two endings count: a last clause that says there is no defect (#635), and a last sentence that
+  calls the code correct and asks for nothing but a comment (#1718, `endsOnCorrectCode`: the
+  wordings of `CORRECT_CODE` and `COMMENT_WISH`, whole, from the sentence's first word to the full
+  stop that ends the description). Do not loosen the second one into a reading of the text:
+  "The code is correct" alone is how findings about a wrong comment, javadoc or PR description end.
+  It keeps a finding that is critical, high or of an unreadable risk, that the injection floor
+  lifts, whose description has a line break, or whose title or analysis has a word for a second
+  problem or for a text that may be the wrong part. The drop is logged and remembered on the head
+  like a verifier rejection, and closes nothing an earlier round posted. A merge
+  (`FindingDeduplicator.merge`) leaves out a copy that takes itself back while another stands, so
+  the screen never drops a real finding under its copy's text. Everything else is the verifier's,
+  whose prompt names the same ground. English only, both endings.
 - **Scanner matching is bounded by compatible identities** (#1031). Model duplicates read only
   detections in the same file's three-line window, or identifiers their text names at a distant use
   site, never every detection in the file. Environment-key aliases belong only to the simple
@@ -1924,7 +1938,8 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   purpose once where it starts reading, #1815; the language gate composes the mark onto the letter
   before the marker lists), and read an English review exactly as
   before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
-  `OverviewScreen`, `InventedArtifacts`, `PromptLabelScrubber` and `DescriptionClaims` (its
+  `OverviewScreen`, `InventedArtifacts`, `PromptLabelScrubber`,
+  `FindingVerificationService.retractsItself` and `DescriptionClaims` (its
   `DescriptionGapScreen.namesPrText` and `prTextQuotes` cues) read English only: a finding about
   the PR text written in Portuguese keeps the content check on its file (#1701).
   `PromptLanguageRuleTest` pins the section and that no system prompt carries it.
