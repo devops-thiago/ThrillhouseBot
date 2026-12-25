@@ -2928,7 +2928,9 @@ could not be read) the finding is read as open.
   (`ReviewOrchestrator`: `ReviewPublisher.resolveAddressedThreads`, then `FindingStates.save`). The
   thread step (`AddressedThreads`) takes every finding the round closed as `resolved`, `justified`
   or `superseded`, whichever round raised it (#1761): the effective round's `superseded` was left
-  out, and its thread stayed open with nothing logged. It logs the finding keys whose threads it
+  out, and its thread stayed open with nothing logged. It still is on a file GitHub lists without a
+  diff (`AddressedThreads.withoutDiff`): there the diff does not show whether the code is gone. It
+  logs the finding keys whose threads it
   resolved, never their text, and one line with the `path:line` and status of each finding it
   closed and found no thread for; a retry adds nothing to that line. An older round's finding is
   tried only through the thread root its status carries, so every close of one has to pass it

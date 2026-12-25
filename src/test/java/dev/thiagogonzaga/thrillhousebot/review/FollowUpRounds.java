@@ -456,7 +456,8 @@ final class FollowUpRounds {
                 ctx.previousFindingsList(),
                 ctx.inlineCommentsRead(),
                 result.previousStatuses(),
-                lastThreads),
+                lastThreads,
+                Set.of()),
             root -> {});
     var pending = prepared.afterThreads(tried.unresolvedKeys());
     if (states.losesWrites) {

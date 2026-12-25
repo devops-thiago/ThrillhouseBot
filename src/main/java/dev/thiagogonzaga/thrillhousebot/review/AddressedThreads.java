@@ -18,15 +18,18 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.LongConsumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jboss.logging.Logger;
 
 /**
@@ -50,12 +53,26 @@ final class AddressedThreads {
    *     statuses}
    * @param statuses the round's final statuses ({@link ReviewResult#previousStatuses})
    * @param left the threads earlier closes left ({@link LeftOutRows})
+   * @param withoutDiff the changed files GitHub gave no diff for ({@link #withoutDiff})
    */
   record Closes(
       List<ReviewResponse.Finding> previousFindings,
       InlineComments inlineComments,
       List<ReviewResult.PreviousFindingStatus> statuses,
-      List<Left> left) {}
+      List<Left> left,
+      Set<String> withoutDiff) {}
+
+  /**
+   * The changed files of {@code files} that GitHub lists without a diff, a renamed one under its
+   * old name too, as the findings on it are stored.
+   */
+  static Set<String> withoutDiff(List<GitHubPullRequestClient.FileDiff> files) {
+    return files.stream()
+        .filter(file -> file.patch() == null && !"removed".equals(file.status()))
+        .flatMap(file -> Stream.of(file.filename(), file.previousFilename()))
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
+  }
 
   /**
    * What became of the threads.
@@ -288,7 +305,10 @@ final class AddressedThreads {
           var earlier = status.earlierRound();
           targets.add(target(status, earlier.finding(), earlier.threadRootId()));
         } else if (status.id() >= 1 && status.id() <= previous.size()) {
-          targets.add(target(status, previous.get(status.id() - 1), roots.get(status.id())));
+          var finding = previous.get(status.id() - 1);
+          if (!isSupersededWithoutDiff(status, finding, closes.withoutDiff())) {
+            targets.add(target(status, finding, roots.get(status.id())));
+          }
         }
       }
     }
@@ -303,12 +323,26 @@ final class AddressedThreads {
 
   /**
    * Whether {@code status} closed its finding, which resolves its thread whichever round raised it:
-   * a landed fix, a maintainer's decline or clear, or its code leaving the diff (#1066, #1761).
+   * a landed fix, a maintainer's decline or clear, or its code leaving the diff (#1066, #1761), but
+   * for {@link #isSupersededWithoutDiff}.
    */
   private static boolean isAddressed(ReviewResult.PreviousFindingStatus status) {
     return FindingLedger.RESOLVED.equalsIgnoreCase(status.status())
         || FindingLedger.JUSTIFIED.equalsIgnoreCase(status.status())
         || FindingLedger.SUPERSEDED.equalsIgnoreCase(status.status());
+  }
+
+  /**
+   * Whether {@code finding} was closed because its code is not in the diff, on a file that has
+   * none. Its thread stays open, for a reader to see to.
+   */
+  private static boolean isSupersededWithoutDiff(
+      ReviewResult.PreviousFindingStatus status,
+      ReviewResponse.Finding finding,
+      Set<String> withoutDiff) {
+    return FindingLedger.SUPERSEDED.equalsIgnoreCase(status.status())
+        && finding.file() != null
+        && withoutDiff.contains(finding.file());
   }
 
   /**

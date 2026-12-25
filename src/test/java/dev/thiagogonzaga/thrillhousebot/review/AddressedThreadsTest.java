@@ -30,6 +30,7 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
@@ -94,6 +95,8 @@ class AddressedThreadsTest {
   private static final InlineComments POSTED =
       new InlineComments(List.of(root(100L, FIRST), root(200L, SECOND)), true);
 
+  private Set<String> withoutDiff = Set.of();
+
   private AddressedThreads.Outcome resolve(
       InlineComments comments,
       List<ReviewResult.PreviousFindingStatus> statuses,
@@ -101,7 +104,8 @@ class AddressedThreadsTest {
     return threads.resolve(
         AUTH,
         REQUEST,
-        new AddressedThreads.Closes(List.of(FIRST, SECOND), comments, statuses, List.of(left)),
+        new AddressedThreads.Closes(
+            List.of(FIRST, SECOND), comments, statuses, List.of(left), withoutDiff),
         root -> {});
   }
 
@@ -150,6 +154,56 @@ class AddressedThreadsTest {
 
     verify(service).resolve(AUTH, "T1");
     verify(service).resolve(AUTH, "T2");
+  }
+
+  private static FileDiff.Builder file(String name, String status) {
+    return FileDiff.builder(name).status(status);
+  }
+
+  /** That its code is not in the diff says nothing where there is none, so the thread stays. */
+  @Test
+  void aSupersededFindingsThreadStaysOpenOnAFileWithoutADiff() {
+    openThreads();
+    when(service.resolve(any(), any())).thenReturn(true);
+    withoutDiff = AddressedThreads.withoutDiff(List.of(file("src/A.java", "modified").build()));
+
+    assertEquals(AddressedThreads.Outcome.NONE, resolve(POSTED, FIRST_SUPERSEDED));
+    verify(service, never()).resolve(any(), any());
+
+    resolve(POSTED, BOTH_RESOLVED);
+    verify(service).resolve(AUTH, "T1");
+    verify(service).resolve(AUTH, "T2");
+  }
+
+  @Test
+  void aFileWithoutADiffIsKnownByItsOldNameToo() {
+    assertEquals(
+        Set.of("src/A.java", "src/B.java", "src/Old.java"),
+        AddressedThreads.withoutDiff(
+            List.of(
+                file("src/A.java", "modified").build(),
+                file("src/B.java", "renamed").previousFilename("src/Old.java").build(),
+                file("src/Gone.java", "removed").build(),
+                file("src/Shown.java", "modified").patch("@@ -1 +1 @@\n-a\n+b").build())));
+  }
+
+  /** A finding that names no file, closed as superseded, is resolved as any other. */
+  @Test
+  void aSupersededFindingWithNoFileIsNotTakenForOneWithoutADiff() {
+    var statuses = List.of(FIRST_SUPERSEDED.getFirst());
+    withoutDiff = Set.of("src/A.java");
+    var noFile = FIRST.toBuilder().file(null).build();
+
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      threads.resolve(
+          AUTH,
+          REQUEST,
+          new AddressedThreads.Closes(
+              List.of(noFile), InlineComments.NONE, statuses, List.of(), withoutDiff),
+          root -> {});
+
+      assertEquals(1, notFound(log).size());
+    }
   }
 
   @Test
