@@ -803,9 +803,11 @@ public record ReviewResult(
    * these statuses, so a finding the code closed here stays closed and is not closed, named or
    * counted again; one the code reopened stays open. It also records whether this round was held
    * for an unreadable earlier round ({@link #priorRoundsUnreadable}), which is what ends that hold.
-   * The backstop's own statuses are left out: their ids are relative to the rounds that raised
-   * them, and the closes among them are recorded as {@code closed_earlier_round}. A status keeps
-   * the key the model echoed under the same id.
+   * The backstop's own statuses are left out, since their ids are relative to the rounds that
+   * raised the findings, except the closes among them: beside {@code closed_earlier_round}, each is
+   * kept under {@link FollowUpAnalyzer#EARLIER_ROUND_ID}, which names no finding of any round, with
+   * the finding's key and the note that says what closed it (#1897). A status keeps the key the
+   * model echoed under the same id.
    */
   public ReviewResponse recordedResponse(ReviewResponse response) {
     var echoedKeys =
@@ -817,12 +819,25 @@ public record ReviewResult(
                     ReviewResponse.PreviousFindingStatus::key,
                     (first, ignored) -> first));
     var finalStatuses =
-        previousStatuses.stream()
-            .filter(status -> !status.fromEarlierRound())
-            .map(
-                status ->
-                    new ReviewResponse.PreviousFindingStatus(
-                        status.id(), status.status(), status.note(), echoedKeys.get(status.id())))
+        Stream.concat(
+                previousStatuses.stream()
+                    .filter(status -> !status.fromEarlierRound())
+                    .map(
+                        status ->
+                            new ReviewResponse.PreviousFindingStatus(
+                                status.id(),
+                                status.status(),
+                                status.note(),
+                                echoedKeys.get(status.id()))),
+                previousStatuses.stream()
+                    .filter(PreviousFindingStatus::closesEarlierRound)
+                    .map(
+                        status ->
+                            new ReviewResponse.PreviousFindingStatus(
+                                FollowUpAnalyzer.EARLIER_ROUND_ID,
+                                status.status(),
+                                status.note(),
+                                FindingLedger.Subject.of(status.earlierRound().finding()).key())))
             .toList();
     return response.asRecorded(finalStatuses, earlierRoundClosedMembers(), priorRoundsUnreadable());
   }

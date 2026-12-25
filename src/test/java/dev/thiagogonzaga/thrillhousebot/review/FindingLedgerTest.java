@@ -312,7 +312,7 @@ class FindingLedgerTest {
     var row = update.rows().get(key);
     assertNull(row.anchor(), "how it was anchored is not known");
     assertNull(row.blobSha());
-    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, null, HEAD_2, 2L), row.status());
+    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, null, null, 2L), row.status());
   }
 
   @Test
@@ -376,6 +376,28 @@ class FindingLedgerTest {
     assertEquals("medium", reopened.rows().get(high.key()).subject().risk());
   }
 
+  /**
+   * A round that cannot tell why an earlier one closed the finding counts it as open again. The one
+   * that closed it is still the time the finding was raised before.
+   */
+  @Test
+  void aClosedFindingOpenedAgainAndNotRaisedKeepsTheRoundThatClosedIt() {
+    var closed = openRow(3, "Held").withStatus(FindingLedger.RESOLVED, HEAD_1, 1L);
+    var statuses =
+        Map.of(closed.key(), new FindingLedger.Reported(closed.subject(), FindingLedger.OPEN));
+
+    for (var row : List.of(closed, closed.unfinished(FindingLedger.RESOLVED))) {
+      var opened =
+          FindingLedger.afterRound(Map.of(row.key(), row), round(HEAD_2, List.of(), statuses));
+
+      assertTrue(opened.statusMoved());
+      assertEquals(
+          new FindingLedger.Status(
+              FindingLedger.OPEN, HEAD_1, null, row.status().unfinished() ? 2L : 1L),
+          opened.rows().get(row.key()).status());
+    }
+  }
+
   /** A row written before the round was kept learns it from the first round that holds it open. */
   @Test
   void anOpenRowWithNoRoundGetsTheOneThatReportsItAndMovesNothing() {
@@ -388,7 +410,7 @@ class FindingLedgerTest {
 
     assertFalse(update.statusMoved());
     assertEquals(
-        new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, HEAD_1, 2L),
+        new FindingLedger.Status(FindingLedger.OPEN, HEAD_1, null, 2L),
         update.rows().get(row.key()).status());
     assertTrue(
         FindingLedger.afterRound(

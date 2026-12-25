@@ -28,7 +28,9 @@ import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.DiffLineResolver.FileChange;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -352,6 +354,12 @@ final class StandInThreads {
 
     long nextId = 500;
 
+    /** Whether the reviews on the pull request can be listed. */
+    boolean reviewsRead = true;
+
+    /** When every stored round started: before the conversation unless a test says otherwise. */
+    Instant roundsStarted = Instant.EPOCH;
+
     /** A file the pull request adds, every line in its patch. */
     PullRequest adds(String path, String... lines) {
       return patched(path, added(lines));
@@ -425,7 +433,22 @@ final class StandInThreads {
       return this;
     }
 
+    private static GitHubReviewClient.ReviewResponse review(String time) {
+      return GitHubReviewClient.ReviewResponse.builder(1)
+          .user(BOT_USER)
+          .state("COMMENTED")
+          .body("Findings below.")
+          .submittedAt(time)
+          .build();
+    }
+
     ReviewContextLoader.ReviewContext context() {
+      // The threads appeared a second after the rounds started, with their review.
+      var shown = roundsStarted.plusSeconds(1).toString();
+      var inReview =
+          comments.stream()
+              .map(c -> c.toBuilder().createdAt(shown).pullRequestReviewId(1L).build())
+              .toList();
       var priorRounds = new ArrayList<>(stored).reversed();
       var jsons = priorRounds.stream().map(round -> MAPPER.valueToTree(round).toString()).toList();
       var paths = new TreeSet<>(patches.keySet());
@@ -450,13 +473,16 @@ final class StandInThreads {
               .firstVisibleReview(false)
               .hasContext(true)
               .previousAiResponseJson(jsons.get(0))
-              .inlineComments(List.copyOf(comments))
+              .priorRoundStarts(Collections.nCopies(stored.size(), roundsStarted))
+              .priorReviews(reviewsRead ? List.of(review(shown)) : List.of())
+              .priorReviewsRead(reviewsRead)
+              .inlineComments(inReview)
               .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
               .conversationComments(List.copyOf(conversation))
               .build()
               .withVerifiedWriters(writers);
       return ReviewContexts.withInlineCommentsRead(
-          ctx, inlineRead.apply(new InlineComments(comments, true)));
+          ctx, inlineRead.apply(new InlineComments(inReview, true)));
     }
 
     /**
