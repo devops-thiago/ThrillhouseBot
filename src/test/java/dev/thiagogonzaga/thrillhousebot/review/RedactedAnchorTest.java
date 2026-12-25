@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -559,6 +560,26 @@ class RedactedAnchorTest {
     assertTrue(
         read.spent() <= mostFor(run) + run.length() + 2,
         read.spent() + " is the cap and one piece at most");
+  }
+
+  /**
+   * The quote's lines are only told apart at its carriage return, so the first search meets none.
+   */
+  @Test
+  void aLineGivenUpInTheSearchAtEveryLineBreakHoldsTheFindingToo() {
+    var run = "A".repeat(41_007);
+    var quote = "x();\r" + (KEY + "A").repeat(1_000);
+
+    for (var last : List.of(run, run + "?")) {
+      var resolver =
+          new DiffLineResolver(
+              Map.of(),
+              List.of("src/A.java"),
+              List.of("src/A.java"),
+              path -> Optional.of(List.of("x();", last)),
+              DiffLineResolver.RoundChanges.NONE);
+      assertEquals(last.equals(run), resolver.isFindingPresent("src/A.java", quote));
+    }
   }
 
   /**

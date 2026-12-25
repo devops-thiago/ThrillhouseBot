@@ -214,4 +214,12 @@ class DiffLineResolverWithoutPatchTest {
     assertFalse(ended.isFindingPresent(FILE, "z();"));
     assertFalse(holding("x();", "y();").isFindingPresent(FILE, "y();\rx();"));
   }
+
+  @Test
+  void removedCodeIsBackWhenTheHeadFileHoldsItAtACarriageReturn() {
+    var back = holding("x();\r" + QUOTE + "\ry();");
+
+    assertFalse(back.isFindingPresent(FILE, QUOTE, Side.LEFT));
+    assertTrue(back.isFindingPresent(FILE, "b();", Side.LEFT));
+  }
 }
