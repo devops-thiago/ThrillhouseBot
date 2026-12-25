@@ -30,6 +30,7 @@ import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubGraphQLException;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse.User;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewThreadService;
@@ -94,6 +95,8 @@ class AddressedThreadsTest {
   private static final InlineComments POSTED =
       new InlineComments(List.of(root(100L, FIRST), root(200L, SECOND)), true);
 
+  private Set<String> withoutDiff = Set.of();
+
   private AddressedThreads.Outcome resolve(
       InlineComments comments,
       List<ReviewResult.PreviousFindingStatus> statuses,
@@ -101,7 +104,8 @@ class AddressedThreadsTest {
     return threads.resolve(
         AUTH,
         REQUEST,
-        new AddressedThreads.Closes(List.of(FIRST, SECOND), comments, statuses, List.of(left)),
+        new AddressedThreads.Closes(
+            List.of(FIRST, SECOND), comments, statuses, List.of(left), withoutDiff),
         root -> {});
   }
 
@@ -128,6 +132,158 @@ class AddressedThreadsTest {
       assertEquals(1, lines.size());
       assertTrue(lines.getFirst().contains(key(FIRST) + ", " + key(SECOND)), lines.getFirst());
       assertFalse(lines.getFirst().contains("secret title"), lines.getFirst());
+    }
+  }
+
+  private static final List<ReviewResult.PreviousFindingStatus> FIRST_SUPERSEDED =
+      List.of(new ReviewResult.PreviousFindingStatus(1, "superseded", "left the diff"));
+
+  /** The first one the effective previous round's own finding, the second an older round's. */
+  private static final List<ReviewResult.PreviousFindingStatus> BOTH_SUPERSEDED =
+      List.of(
+          FIRST_SUPERSEDED.getFirst(),
+          new ReviewResult.PreviousFindingStatus(
+              FollowUpAnalyzer.EARLIER_ROUND_ID,
+              "superseded",
+              "left the diff",
+              new ReviewResult.EarlierRound(SECOND, 200L)));
+
+  /** The effective previous round's own finding, as an older round's always was (#1761). */
+  @Test
+  void aFindingWhoseCodeLeftTheDiffHasItsThreadResolvedWhicheverRoundRaisedIt() {
+    openThreads();
+    when(service.resolve(any(), any())).thenReturn(true);
+
+    resolve(POSTED, BOTH_SUPERSEDED);
+
+    verify(service).resolve(AUTH, "T1");
+    verify(service).resolve(AUTH, "T2");
+  }
+
+  private static FileDiff.Builder file(String name, String status) {
+    return FileDiff.builder(name).status(status);
+  }
+
+  /** That its code is not in the diff says nothing where there is none, so the thread stays. */
+  @Test
+  void aSupersededFindingsThreadStaysOpenOnAFileWithoutADiffWhicheverRoundRaisedIt() {
+    openThreads();
+    when(service.resolve(any(), any())).thenReturn(true);
+    withoutDiff = AddressedThreads.withoutDiff(List.of(file("src/A.java", "modified").build()));
+
+    assertEquals(AddressedThreads.Outcome.NONE, resolve(POSTED, BOTH_SUPERSEDED));
+    verify(service, never()).resolve(any(), any());
+
+    resolve(POSTED, BOTH_RESOLVED);
+    verify(service).resolve(AUTH, "T1");
+    verify(service).resolve(AUTH, "T2");
+  }
+
+  @Test
+  void aFileWithoutADiffIsKnownByItsOldNameToo() {
+    assertEquals(
+        Set.of("src/A.java", "src/B.java", "src/Old.java"),
+        AddressedThreads.withoutDiff(
+            List.of(
+                file("src/A.java", "modified").build(),
+                file("src/B.java", "renamed").previousFilename("src/Old.java").build(),
+                file("src/Gone.java", "removed").build(),
+                file("src/Shown.java", "modified").patch("@@ -1 +1 @@\n-a\n+b").build())));
+  }
+
+  /** A finding that names no file, closed as superseded, is resolved as any other. */
+  @Test
+  void aSupersededFindingWithNoFileIsNotTakenForOneWithoutADiff() {
+    var statuses = List.of(FIRST_SUPERSEDED.getFirst());
+    withoutDiff = Set.of("src/A.java");
+    var noFile = FIRST.toBuilder().file(null).build();
+
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      threads.resolve(
+          AUTH,
+          REQUEST,
+          new AddressedThreads.Closes(
+              List.of(noFile), InlineComments.NONE, statuses, List.of(), withoutDiff),
+          root -> {});
+
+      assertEquals(1, notFound(log).size());
+    }
+  }
+
+  @Test
+  void aSupersededFindingsThreadIsRetriedAndItsRefusedRootHiddenAsTheOthersAre() {
+    assertEquals(
+        Set.of(key(FIRST)), resolve(InlineComments.UNREAD, FIRST_SUPERSEDED).unresolvedKeys());
+
+    when(service.threadsByRootComment(AUTH, "owner", "repo", 5))
+        .thenReturn(Map.of(100L, new ThreadRef("T1", false, "ROOT1")));
+    when(service.resolve(AUTH, "T1")).thenThrow(refusal("FORBIDDEN"));
+
+    var refused = resolve(POSTED, FIRST_SUPERSEDED);
+
+    assertEquals(List.of("ROOT1"), refused.refusedRoots());
+    assertEquals(Set.of(), refused.unresolvedKeys());
+  }
+
+  /** The one line that names closed findings with no thread, or none (#1761). */
+  private static List<String> notFound(CapturedLog log) {
+    return log.at(Level.INFO).stream().filter(line -> line.startsWith("No review thread")).toList();
+  }
+
+  @Test
+  void theClosedFindingsWithNoThreadAreNamedByPathLineAndStatusOnOneLine() {
+    var forged = finding(3, "Third secret title").toBuilder().file("src/B\nC.java").build();
+    var statuses =
+        List.of(
+            FIRST_SUPERSEDED.getFirst(),
+            new ReviewResult.PreviousFindingStatus(2, "unresolved", "n"),
+            new ReviewResult.PreviousFindingStatus(
+                FollowUpAnalyzer.EARLIER_ROUND_ID,
+                "justified",
+                "n",
+                new ReviewResult.EarlierRound(forged, null)));
+
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      resolve(InlineComments.NONE, statuses);
+
+      assertEquals(
+          List.of(
+              "No review thread found for 2 closed finding(s) on owner/repo #5:"
+                  + " src/A.java:1 (superseded), src/B C.java:3 (justified)"),
+          notFound(log));
+    }
+  }
+
+  /** Its comment is there, and GitHub lists no thread for it. */
+  @Test
+  void aClosedFindingWhoseCommentHasNoThreadIsNamedToo() {
+    when(service.threadsByRootComment(AUTH, "owner", "repo", 5))
+        .thenReturn(Map.of(200L, new ThreadRef("T2", true)));
+
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      resolve(POSTED, BOTH_RESOLVED, new AddressedThreads.Left("aaaa0001", Set.of(300L)));
+
+      assertEquals(
+          List.of(
+              "No review thread found for 1 closed finding(s) on owner/repo #5:"
+                  + " src/A.java:1 (resolved)"),
+          notFound(log));
+    }
+  }
+
+  @Test
+  void aThreadNotFoundIsNamedInTheRoundThatClosedItsFindingAndNotByTheRetries() {
+    try (var log = CapturedLog.of(AddressedThreads.class)) {
+      resolve(InlineComments.UNREAD, FIRST_SUPERSEDED);
+      assertEquals(
+          List.of(
+              "No review thread found for 1 closed finding(s) on owner/repo #5, whose review"
+                  + " comments could not all be read: src/A.java:1 (superseded)"),
+          notFound(log));
+
+      resolve(InlineComments.UNREAD, List.of(), new AddressedThreads.Left(key(FIRST), Set.of()));
+
+      assertEquals(1, notFound(log).size());
     }
   }
 
@@ -229,8 +385,8 @@ class AddressedThreadsTest {
     var statuses =
         List.of(
             new ReviewResult.PreviousFindingStatus(0, "resolved", "n"),
-            new ReviewResult.PreviousFindingStatus(3, "resolved", "n"),
-            new ReviewResult.PreviousFindingStatus(1, "superseded", "n"));
+            new ReviewResult.PreviousFindingStatus(3, "superseded", "n"),
+            new ReviewResult.PreviousFindingStatus(1, "unresolved", "n"));
 
     assertEquals(Set.of(), resolve(InlineComments.UNREAD, statuses).unresolvedKeys());
     verifyNoInteractions(service);

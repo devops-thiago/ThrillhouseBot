@@ -1429,7 +1429,8 @@ class ReviewPublisherTest {
             List.of(THREADLESS_PREVIOUS),
             new InlineComments(otherThread, true),
             RESOLVED_FOLLOW_UP.previousStatuses(),
-            List.of()));
+            List.of(),
+            Set.of()));
     publisher.postReview(
         ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
             .auth("auth")

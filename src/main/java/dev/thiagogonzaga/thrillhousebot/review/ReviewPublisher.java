@@ -2292,9 +2292,11 @@ public class ReviewPublisher {
   }
 
   /**
-   * Resolves the GitHub threads of previous findings the model judged resolved (fix landed) or
-   * justified (a reply explains the deferral), so addressed feedback stops cluttering the PR.
-   * Best-effort: the review outcome is already posted when this runs.
+   * Resolves the GitHub threads of the previous findings the round closed, whichever round raised
+   * them: resolved (fix landed), justified (a reply explains the deferral) or superseded (the code
+   * left the diff, #1066, #1761), so addressed feedback stops cluttering the PR. Resolving is
+   * idempotent: a resolved thread is skipped. Best-effort: the review outcome is already posted
+   * when this runs.
    *
    * <p>Takes the <em>effective</em> statuses the verdict computed ({@link
    * ReviewResult#previousStatuses}), not the raw model statuses: a decline the re-check overturned
@@ -2304,9 +2306,6 @@ public class ReviewPublisher {
    * <p>A finding a maintainer cleared with an {@code @thrillhousebot resolved} directive also gets
    * a reply on its thread before the thread closes (#714), so the record of the close sits at the
    * point of the discussion rather than only in a count on a separate comment.
-   *
-   * <p>An earlier round's finding whose code left the diff ({@code superseded} with the root of its
-   * own thread) is resolved too (#1066). Resolving is idempotent: a resolved thread is skipped.
    *
    * <p>A close an earlier round left unfinished is taken up again here (#1437, {@link
    * LeftOutRows}).
