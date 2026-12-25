@@ -382,6 +382,30 @@ class PriorOverviewCarryoverTest {
     assertTrue(PriorOverviewCarryover.carried(whole, ctx));
   }
 
+  /** #1703: a round stored before that screen ran wrote "is unconfirmed by the files listed". */
+  @Test
+  void aCarriedPurposeLosesWhatItSaysOfUnconfirmedClaims() {
+    var prior =
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose(
+                "The described retry is unconfirmed by the files listed. Adds a cache layer.")
+            .fileSummaries(FILES)
+            .build();
+    var ctx = context(List.of(round(prior)), true);
+
+    try (var log = CapturedLog.of(PriorOverviewCarryover.class)) {
+      var kept = PriorOverviewCarryover.fill(null, ctx);
+
+      assertEquals(
+          "This pull request changes files under src/. Adds a cache layer.", kept.prPurpose());
+      assertTrue(PriorOverviewCarryover.carried(kept, ctx));
+      assertTrue(
+          log.at(Level.INFO).stream()
+              .anyMatch(line -> line.contains("lost its first sentence to a screen;")));
+    }
+  }
+
   @Test
   void aCarriedPurposeOfCountsAloneIsNotTakenOverAnEmptiedOne() {
     var prior =

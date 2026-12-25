@@ -95,11 +95,11 @@ final class PurposeLead {
 
   /**
    * The summary call's {@code answer} screened ({@link OverviewScreen}, {@link PathMentions},
-   * {@link InventedArtifacts}), checked by {@code check}, opened by a lead computed from the
-   * changed files when a screen or the check cut its first sentence, or made of that lead alone
-   * when the check cut every sentence the screens left (#1704), and handed to {@code finish} with
-   * what the screens left (#1626). Each purpose cut is logged by its screen, and a replaced lead
-   * here.
+   * {@link InventedArtifacts}, {@link UnconfirmedClaims}), checked by {@code check}, opened by a
+   * lead computed from the changed files when a screen or the check cut its first sentence, or made
+   * of that lead alone when the check cut every sentence the screens left (#1704), and handed to
+   * {@code finish} with what the screens left (#1626). Each purpose cut is logged by its screen,
+   * and a replaced lead here.
    *
    * @param session the review's ledger key, for the log
    * @param known the text that may name settings and keys ({@link OverviewScreen})
@@ -117,11 +117,14 @@ final class PurposeLead {
     var cuts = PurposeCuts.logged();
     var files = ctx.files();
     var screened =
-        InventedArtifacts.screen(
-            mentions.screen(
-                OverviewScreen.screen(answer, files, known, cuts, ctx.reviewLanguage()), cuts),
-            files,
-            cuts);
+        UnconfirmedClaims.screen(
+            InventedArtifacts.screen(
+                mentions.screen(
+                    OverviewScreen.screen(answer, files, known, cuts, ctx.reviewLanguage()), cuts),
+                files,
+                cuts),
+            cuts,
+            ctx.reviewLanguage());
     var checked = check.apply(screened);
     var cutByCheck = cutLead(screened, checked);
     if (cutByCheck && isBlank(checked.prPurpose())) {
@@ -159,9 +162,10 @@ final class PurposeLead {
   }
 
   /**
-   * A salvaged summary with its counts and sizes cut ({@link CountStatements}, #1323), opened by a
-   * lead computed from {@code files} when the cut took its first sentence (#1626). Read in the
-   * review's {@code language}.
+   * A salvaged summary with its counts and sizes cut ({@link CountStatements}, #1323), and what its
+   * purpose says of unconfirmed claims ({@link UnconfirmedClaims}, #1703), opened by a lead
+   * computed from {@code files} when a cut took its first sentence (#1626). Read in the review's
+   * {@code language}.
    */
   static ReviewResponse.Summary salvagedAndOpened(
       long session,
@@ -169,7 +173,8 @@ final class PurposeLead {
       List<GitHubPullRequestClient.FileDiff> files,
       String language) {
     var cuts = PurposeCuts.logged();
-    var screened = CountStatements.screen(salvaged, cuts, language);
+    var screened =
+        UnconfirmedClaims.screen(CountStatements.screen(salvaged, cuts, language), cuts, language);
     return openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);
   }
 

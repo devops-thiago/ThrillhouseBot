@@ -446,7 +446,8 @@ public class SummaryCall {
               + " (max-output-tokens / REVIEW_CONCISE_MAX_OUTPUT_TOKENS); the summary object"
               + " closed before the cut and was salvaged — keeping the %d paid findings",
           ledgerSessionId(session), refined.findings().size());
-      // #1323: the salvaged prose skipped the overview screen, so its counts and sizes go here.
+      // #1323, #1703: the salvaged prose skipped the overview screens, so its counts, its sizes and
+      // what it says of unconfirmed claims go here.
       // #1626: and a lead that stands alone takes the place of a lead they cut.
       return persistWithSummary(
           session,

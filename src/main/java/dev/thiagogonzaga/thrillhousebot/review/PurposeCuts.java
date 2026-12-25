@@ -66,6 +66,14 @@ final class PurposeCuts {
     return logs;
   }
 
+  /**
+   * Records that a screen cut only the closing clause of a sentence, which stays, and so does a
+   * lead it opens; whether the screen is to log the cut.
+   */
+  boolean clauseCut() {
+    return logs;
+  }
+
   /** Whether a screen cut the sentence the paragraph opened with when that screen read it. */
   boolean leadCut() {
     return leadCut;
