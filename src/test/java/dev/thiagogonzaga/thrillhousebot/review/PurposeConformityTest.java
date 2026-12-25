@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
 import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Function;
@@ -1511,6 +1512,83 @@ class PurposeConformityTest {
     assertEquals(
         "",
         PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.PT_BR).prPurpose());
+  }
+
+  /**
+   * Each accented word the Portuguese patterns hold, written with combining marks, is read as the
+   * precomposed one (#1815): the same purposes, composed and decomposed, are cut or kept alike.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      nullValues = "KEPT",
+      value = {
+        // Negated clauses: "não", "contrário", and "não" before the claim's lead word.
+        "Não implementa o que foi pedido na issue #289.|KEPT",
+        "Adiciona o campo, ao contrário do que foi pedido na issue #289.|KEPT",
+        "Adiciona o campo, AO CONTRÁRIO DO que a issue pede.|KEPT",
+        "Implementa a taxa, não exatamente como a issue pede.|KEPT",
+        "Implementa nem todas as alterações que a issue pede.|KEPT",
+        "Implementa a taxa, _não_ exatamente como a issue pede.|KEPT",
+        // A negation inside a longer word is none.
+        "O anão implementa o que foi pedido na issue #289.|''",
+        // Generic heads: "alterações", "mudanças".
+        "Implementa todas as alterações que a issue pede.|''",
+        "Implementa todas as mudanças que a issue pede.|''",
+        // Source names: "descrição", "título", "questão", "critérios de aceitação".
+        "Implementa a taxa, como a descrição do PR descreve.|Implementa a taxa.",
+        "Implementa a taxa, como o título do PR descreve.|Implementa a taxa.",
+        "Implementa a taxa, como a questão #289 pede.|Implementa a taxa.",
+        "Implementa a taxa, como os critérios de aceitação pedem.|Implementa a taxa.",
+        // The auxiliaries "é" and "são" of a free relative.
+        "Implementa a taxa e o que é pedido na issue #289.|''",
+        "Implementa a taxa e tudo o que são pedidos na issue #289.|''",
+        // Facts ending in an accented letter.
+        "Adiciona a receita de maçã, como a issue pede.|Adiciona a receita de maçã.",
+        "Mostra o que é, como a issue pede.|''",
+      })
+  void aDecomposedAccentReadsAsThePrecomposedOne(String purpose, String left) {
+    for (var form : List.of(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
+      var summary = answer(Normalizer.normalize(purpose, form));
+
+      var read = PurposeConformity.screen(summary, true, PATHS, ReviewLanguage.PT_BR).prPurpose();
+
+      assertEquals(
+          left == null ? purpose : left,
+          Normalizer.normalize(read, Normalizer.Form.NFC),
+          form::toString);
+    }
+  }
+
+  /**
+   * An English review is not composed: what it posts for each of these, written with composed and
+   * with combining accents, is what it posted before #1815.
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "Adds a page for Peña, as the issue asks.|Adds a page for Peña.|Adds a page for Peña.",
+        "Adds the façade, as the issue asks.|Adds the façade.|Adds the façade.",
+        "Adds a page for Ümit, as the issue asks.|Adds a page for Ümit.|Adds a page for Ümit.",
+        "Adds a café, as the issue asks.|Adds a café.|Adds a café.",
+        "Adds a letter à, as the issue asks.|Adds a letter à.|''",
+        "Adds a page for é, as the issue asks.|''|Adds a page for é.",
+        "Does not add the façade, as the issue asks.|Does not add the façade, as the issue asks."
+            + "|Does not add the façade, as the issue asks.",
+        "Shows a café that differs from what the issue asks.|Shows a café that differs from what the"
+            + " issue asks.|Shows a café that differs from what the issue asks.",
+      })
+  void anEnglishReviewReadsAccentsAsItDid(String purpose, String composed, String decomposed) {
+    assertEquals(composed, english(Normalizer.normalize(purpose, Normalizer.Form.NFC)));
+    assertEquals(
+        Normalizer.normalize(decomposed, Normalizer.Form.NFD),
+        english(Normalizer.normalize(purpose, Normalizer.Form.NFD)));
+  }
+
+  private static String english(String purpose) {
+    return PurposeConformity.screen(answer(purpose), true, PATHS, ReviewLanguage.ENGLISH)
+        .prPurpose();
   }
 
   @Test
