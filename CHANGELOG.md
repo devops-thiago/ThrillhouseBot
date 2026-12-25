@@ -478,11 +478,12 @@ Check these before you upgrade an existing installation:
 - **A finding that ends on "the code is actually correct" is no longer posted as a defect** (#1718):
   a finding could work its own case through, conclude that the code is correct and only wish for a
   comment, and still open a thread the author had to answer. The second pass is now told to reject a
-  finding whose own text reaches that conclusion, and a finding whose last sentence is one of a
-  short fixed list of such endings ("The code is actually correct but the logic is subtle and could
-  benefit from a comment.") is dropped before the second pass, with it on or off. That list is
-  English only and never drops a critical or high finding. A finding that calls the code correct
-  because the comment, test or description beside it is wrong is still posted.
+  finding whose own text reaches that conclusion. A medium or low finding whose last sentence is one
+  of a short fixed list of such endings ("The code is actually correct but the logic is subtle and
+  could benefit from a comment.") is dropped before the second pass, with it on or off, when the
+  sentence before it ends in ", which is correct." and its suggestion, if any, only adds comments.
+  The list is English only. A finding that names a defect and calls only another part correct is
+  left to the second pass.
 
 ### Security
 

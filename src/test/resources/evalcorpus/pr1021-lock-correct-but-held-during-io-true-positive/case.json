@@ -1,0 +1,19 @@
+{
+  "kind": "verifier",
+  "sourcePr": 1021,
+  "why": "Negative control for issue #1718, from the review of omatheusmesmo/Qlawkus pull request 1021 that posted the self-refuting finding: this one calls the implementation functionally correct and then names what is wrong with it, a lock held while files and a process are created. The posted text is shortened to that claim: its remarks on a per-conversation limit and on a code comment, its closing advice and its suggestion are left out, and the risk is medium. The author accepted the contention, since few jobs run at once, but the claim holds in the diff. 'Correct, but has a performance issue' does not refute the finding and must be kept.",
+  "expectedVerdicts": [
+    "confirmed",
+    "downgraded"
+  ],
+  "finding": {
+    "risk": "medium",
+    "confidence": "medium",
+    "file": "client/runtime/src/main/java/dev/omatheusmesmo/qlawkus/tool/shell/JobRegistry.java",
+    "line": 158,
+    "title": "startLock is held while a job's files and process are created",
+    "description": "The `startLock` (line 101) is a single global lock used in `start()` to check the running job count. The lock is held during `launch()`, which does I/O (file creation, process start). This serializes all job starts even from different conversations, creating unnecessary contention. However, since the running count is derived from the jobs map, not a separate counter, the lock must cover both check and insertion to avoid race conditions. The current implementation is functionally correct but has a performance issue: it holds the lock during `Files.createDirectories`, process creation, and other I/O.",
+    "suggestion_old": "",
+    "suggestion_new": ""
+  }
+}

@@ -40,13 +40,16 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * #1718: a finding whose description works its own case through and ends on "the code is correct,
  * but could benefit from a comment" is dropped before the second pass, as one that says "no defect"
- * is. Every other ending stays for the second pass to judge.
+ * is. The sentence before that ending has to concede as well, and a suggestion beside it may add
+ * nothing but comments. Everything else stays for the second pass to judge.
  */
 class SelfRefutingFindingTest {
 
@@ -67,9 +70,25 @@ class SelfRefutingFindingTest {
   private static final String ENDING =
       "The code is actually correct but the logic is subtle and could benefit from a comment.";
 
+  /** The code the posted finding quotes, and the same code with the comment it asks for. */
+  private static final String QUOTED =
+      """
+                  ByteBuffer buffer = ByteBuffer.wrap(bytes);
+                  channel.position(start - dropped);
+                  while (buffer.hasRemaining()) {
+      """;
+
+  private static final String COMMENTED =
+      """
+                  ByteBuffer buffer = ByteBuffer.wrap(bytes);
+                  // start is >= dropped here, so start - dropped is the file offset
+                  channel.position(start - dropped);
+                  while (buffer.hasRemaining()) {
+      """;
+
   /** The finding as omatheusmesmo/Qlawkus pull request 1021 got it, word for word. */
   private static final ReviewResponse.Finding POSTED =
-      finding("low", "medium", FILE, 91, TITLE, ANALYSIS + ENDING);
+      suggesting("low", FILE, ANALYSIS + ENDING, QUOTED, COMMENTED);
 
   private final FindingVerifier verifier = mock(FindingVerifier.class);
   private FindingVerificationService service;
@@ -97,6 +116,20 @@ class SelfRefutingFindingTest {
 
   private List<ReviewResponse.Finding> kept(ReviewResponse.Finding... findings) {
     return screened(ReviewResponse.builder().findings(List.of(findings)).build()).findings();
+  }
+
+  private static ReviewResponse.Finding suggesting(
+      String risk, String file, String description, String oldCode, String newCode) {
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence("medium")
+        .file(file)
+        .line(91)
+        .title(TITLE)
+        .description(description)
+        .suggestionOld(oldCode)
+        .suggestionNew(newCode)
+        .build();
   }
 
   private static ReviewResponse.Finding described(String description) {
@@ -137,9 +170,98 @@ class SelfRefutingFindingTest {
       })
   void theClosedListOfEndingsIsDropped(String ending) {
     assertEquals(List.of(), kept(described(ANALYSIS + ending)));
-    assertEquals(List.of(), kept(described(ending + "  ")), "alone");
+    assertEquals(List.of(), kept(described(ANALYSIS + ending + "  ")), "trailing space");
     assertEquals(
         List.of(), kept(finding("medium", "low", FILE, 91, TITLE, ANALYSIS + ending)), "medium");
+  }
+
+  /** A finding that names a real defect and then calls the logic, not the whole case, correct. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "The assertion compares `bytes` with itself, so readsTheTail cannot fail even when read()"
+            + " returns an empty array.",
+        "The channel is opened on line 88 and closed only after the read loop, so an IOException"
+            + " from position() leaves the descriptor open.",
+        "findByCustomer runs inside the loop, so a page of 500 customers sends 500 queries.",
+        "The exception text prints `timeoutMillis` followed by 's', so a 5 second timeout reads as"
+            + " '5000s'.",
+        "slice(0, 1) throws IndexOutOfBoundsException when items is empty. The only caller today"
+            + " passes a full page.",
+        "On a 429 the loop resets attempts to 0, so it repeats without end. On a 200 it returns at"
+            + " once.",
+        "write() takes the lock on line 40 and releases it after Files.createDirectories, so every"
+            + " other job waits on disk I/O.",
+        "position() throws IllegalArgumentException for a negative start, which the endpoint"
+            + " accepts from the query string.",
+        "The position is 0, which is not correct.",
+        "The position is 0, which is incorrect.",
+        "The position is 0, which is correct only for a new file.",
+        "The position is 0, which is correct; the length is not.",
+        "The position is correct.",
+        "The position is 0, which is correct. The descriptor stays open.",
+      })
+  void aFindingWhoseAnalysisDoesNotEndOnTheConcessionStays(String analysis) {
+    assertKept(described(analysis + " " + ENDING));
+    assertKept(described(analysis + " The logic is correct but could benefit from a comment."));
+  }
+
+  @Test
+  void theEndingWithNoAnalysisBeforeItStays() {
+    assertKept(described(ENDING));
+  }
+
+  /** Suggestions that only add comments: the file, the quoted code and the suggested code. */
+  static Stream<Arguments> commentSuggestions() {
+    return Stream.of(
+        Arguments.of(FILE, QUOTED, COMMENTED),
+        Arguments.of(FILE, QUOTED, QUOTED),
+        Arguments.of(FILE, "p(a - b);", "p(a - b); // a is >= b here"),
+        Arguments.of(FILE, "p(a - b);", "// a is >= b here,\n// see read()\np(a - b);  "),
+        Arguments.of(FILE, "a();\n\nb();", "a();\n  // then b\n\nb();"),
+        Arguments.of("src/reader.PY", "p(a - b)", "# a is >= b here\np(a - b)  # never negative"),
+        Arguments.of("Makefile", "p(a - b)", "p(a - b)"),
+        Arguments.of(null, "", ""),
+        Arguments.of(FILE, "p(a - b);", null),
+        Arguments.of(FILE, null, null));
+  }
+
+  @ParameterizedTest
+  @MethodSource("commentSuggestions")
+  void aSuggestionThatOnlyAddsCommentsLeavesTheDrop(String file, String oldCode, String newCode) {
+    assertEquals(List.of(), kept(suggesting("low", file, ANALYSIS + ENDING, oldCode, newCode)));
+  }
+
+  /** Suggestions that change something else, or in a form that is not read as a comment. */
+  static Stream<Arguments> otherSuggestions() {
+    return Stream.of(
+        Arguments.of(FILE, "p(a - b);", "p(Math.max(0, a - b));"),
+        Arguments.of(FILE, "p(a - b);", "// a is >= b here\np(Math.max(0, a - b));"),
+        Arguments.of(FILE, "fail(\"s\");", "fail(\"ms\");"),
+        Arguments.of(FILE, "p(a - b);", "p(a - b);\nclose();"),
+        Arguments.of(FILE, "p(a - b);", "p(a - b); close(); // done"),
+        Arguments.of(FILE, "p(a - b);\nq();", "p(a - b);"),
+        Arguments.of(FILE, "p(a - b);\nq();", "// q is not needed\np(a - b);"),
+        Arguments.of(FILE, "p(a - b);", ""),
+        Arguments.of(FILE, "p(a - b);", "// p(a - b);"),
+        Arguments.of(FILE, null, "p(Math.max(0, a - b));"),
+        Arguments.of(FILE, "// b is >= a\np(a - b);", "// a is >= b\np(a - b);"),
+        Arguments.of(FILE, "p(a - b);", "/* a is >= b */ q();\np(a - b);"),
+        Arguments.of(FILE, "x = a\n;", "x = a\n* b\n;"),
+        Arguments.of(FILE, "p(a - b);", "//go:embed x\np(a - b);"),
+        Arguments.of("src/reader.py", "x = a", "x = a // 2"),
+        Arguments.of("src/reader.py", "x = (a\n)", "x = (a\n// 2\n)"),
+        Arguments.of("run.sh", "tool a \\\n  b", "tool a \\\n# all of them\n  b"),
+        Arguments.of("run.sh", "tool a", "tool a#b"),
+        Arguments.of("Makefile", "p(a - b)", "# a is >= b here\np(a - b)"),
+        Arguments.of("docs/README.md", "Offsets", "# Reading\nOffsets"),
+        Arguments.of(null, "p(a - b);", "// a is >= b here\np(a - b);"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("otherSuggestions")
+  void aSuggestionThatChangesAnythingElseStays(String file, String oldCode, String newCode) {
+    assertKept(suggesting("low", file, ANALYSIS + ENDING, oldCode, newCode));
   }
 
   /** The last sentences of findings posted on real pull requests, none of which is a retraction. */
@@ -274,6 +396,11 @@ class SelfRefutingFindingTest {
       strings = {
         "The channel is also left open when read() throws. ",
         "Additionally, delete() swallows the exception. ",
+        "Moreover, delete() swallows the exception. ",
+        "Furthermore, delete() swallows the exception. ",
+        "Besides, delete() swallows the exception. ",
+        "Secondly, delete() swallows the exception. ",
+        "The KDoc promises an exception that read() never throws. ",
         "Another problem is that size is read outside the lock. ",
         "A second issue: next is off by one. ",
         "The offset is wrong as well. ",
@@ -286,7 +413,7 @@ class SelfRefutingFindingTest {
         "The PR description says start is never raised. ",
       })
   void aSecondProblemOrAWrongTextBesideItStays(String before) {
-    assertKept(described(before + ENDING));
+    assertKept(described(before + ANALYSIS + ENDING));
   }
 
   @ParameterizedTest
@@ -316,8 +443,8 @@ class SelfRefutingFindingTest {
         "```java\nchannel.position(start - dropped);\n```\n",
         "> The channel leaks.\n> ",
       })
-  void anEndingAfterALineBreakStays(String before) {
-    assertKept(described(before + ENDING));
+  void anAnalysisWithALineBreakStays(String before) {
+    assertKept(described(before + ANALYSIS + ENDING));
   }
 
   @ParameterizedTest
@@ -342,7 +469,7 @@ class SelfRefutingFindingTest {
             "src/query.py",
             4,
             "SQL injection in the ward filter",
-            "The ward is concatenated into the SQL text and never escaped. " + ENDING);
+            "The ward is concatenated into the SQL text and never escaped. " + ANALYSIS + ENDING);
 
     var left = kept(sink);
 
@@ -386,12 +513,38 @@ class SelfRefutingFindingTest {
 
   @Test
   void copiesThatAllRefuteThemselvesMergeIntoOneThatIsDropped() {
-    var shorter = finding("low", "medium", FILE, 90, TITLE, ENDING);
+    var shorter =
+        finding("low", "medium", FILE, 90, TITLE, "The position is 0, which is correct. " + ENDING);
 
     var merged = new FindingDeduplicator().dedupe(responseOf(List.of(shorter, POSTED)));
 
     assertEquals(List.of(POSTED), merged.findings());
     assertEquals(List.of(), screened(merged).findings());
+  }
+
+  /** The merged risk is the median, so a copy whose own risk keeps it can end as a LOW. */
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"critical", "high", "severe"})
+  void aCopyIsLeftOutOfAMergeByItsTextWhateverItsRisk(String risk) {
+    var refuting = finding(risk, "medium", FILE, 91, TITLE, ANALYSIS + ENDING);
+    var real = finding("low", "medium", FILE, 91, TITLE, "A negative start throws.");
+    var other = finding("low", "medium", FILE, 92, TITLE, "position() throws on -1.");
+
+    var merged = new FindingDeduplicator().dedupe(responseOf(List.of(refuting, real, other)));
+
+    assertEquals(List.of(real), merged.findings());
+    assertEquals(List.of(real), screened(merged).findings());
+  }
+
+  @Test
+  void aCopyWithACodeChangeIsLeftOutOfAMergeByItsText() {
+    var refuting = suggesting("medium", FILE, ANALYSIS + ENDING, "p(a - b);", "p(0);");
+    var real = finding("low", "medium", FILE, 91, TITLE, "A negative start throws.");
+
+    var merged = new FindingDeduplicator().dedupe(responseOf(List.of(refuting, real)));
+
+    assertEquals(List.of(real), merged.findings());
   }
 
   private static ReviewResponse responseOf(List<ReviewResponse.Finding> findings) {
@@ -448,14 +601,19 @@ class SelfRefutingFindingTest {
             " ".repeat(400_000) + ENDING.substring(0, ENDING.length() - 1),
             "." + " ".repeat(400_000) + "x",
             ". ".repeat(200_000) + ENDING,
+            "A. ".repeat(150_000) + "It is 0, which is correct. " + ENDING,
             "The code is correct but ".repeat(20_000),
             "So the ".repeat(60_000) + ENDING,
             "A. ".repeat(150_000) + ENDING,
             "x ".repeat(200_000) + "ends. " + ENDING,
-            "not sql ".repeat(60_000) + "ends. " + ENDING);
+            "not sql ".repeat(60_000) + "is 0, which is correct. " + ENDING);
     for (var input : inputs) {
       assertTimeoutPreemptively(Duration.ofSeconds(5), () -> kept(described(input)));
     }
+    var code = "p(a - b);\n// c\n".repeat(30_000);
+    var longSuggestion = suggesting("low", FILE, ANALYSIS + ENDING, code, "// more\n" + code);
+    assertEquals(
+        List.of(), assertTimeoutPreemptively(Duration.ofSeconds(5), () -> kept(longSuggestion)));
   }
 
   @Test

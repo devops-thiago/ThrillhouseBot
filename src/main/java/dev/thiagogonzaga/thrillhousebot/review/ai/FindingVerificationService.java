@@ -205,6 +205,12 @@ public class FindingVerificationService {
   private static final Pattern SENTENCE_START = Pattern.compile("(?<=[.!?])\\s++(?=\\p{Lu})");
 
   /**
+   * How the sentence before that ending closes: the case the finding works through comes out right.
+   * Without it the ending may call only one part correct, beside a defect the analysis names.
+   */
+  private static final String CONCESSION = ", which is correct.";
+
+  /**
    * The opening of a last sentence that takes the finding back by calling the code correct (#1718).
    * With {@link #COMMENT_WISH} it is a closed form, matched from the sentence's first word to the
    * full stop that ends the description: any other word keeps the finding.
@@ -1154,7 +1160,8 @@ public class FindingVerificationService {
    * scan misses still reaches the verifier, which is today's behavior.
    *
    * <p>A finding whose last sentence calls the code correct and only asks for a comment goes the
-   * same way, under the narrower test of {@link #endsOnCorrectCode} (#1718).
+   * same way, under the narrower test of {@link #endsOnCorrectCode} and {@link #mayBeDropped}
+   * (#1718).
    */
   static ReviewResponse dropSelfRetractedFindings(ReviewResponse response) {
     if (response.findings().isEmpty()) {
@@ -1162,7 +1169,8 @@ public class FindingVerificationService {
     }
     var kept = new ArrayList<ReviewResponse.Finding>(response.findings().size());
     for (ReviewResponse.Finding finding : response.findings()) {
-      if (retractsItself(finding)) {
+      if (retractsItself(finding)
+          && (concludesNoDefect(finding.description()) || mayBeDropped(finding))) {
         Log.infof(
             "Dropping finding '%s' (%s:%d): its own description concludes no defect exists",
             LogSafe.oneLine(finding.title()), LogSafe.oneLine(finding.file()), finding.line());
@@ -1180,7 +1188,10 @@ public class FindingVerificationService {
         .build();
   }
 
-  /** Whether the finding's own description takes back the defect its title asserts. */
+  /**
+   * Whether the finding's own text takes back the defect its title asserts, whatever its risk: the
+   * reading a merge leaves a copy out by, since the merged finding can end at another risk.
+   */
   public static boolean retractsItself(ReviewResponse.Finding finding) {
     return finding.description() != null
         && !finding.description().isBlank()
@@ -1188,12 +1199,24 @@ public class FindingVerificationService {
   }
 
   /**
-   * Whether the description ends on "the code is correct, but could benefit from a comment"
-   * (#1718), read in English only. It is a closed form, not a reading of the text, so everything it
-   * does not hold word for word keeps the finding: a description of more than one paragraph, a
-   * title or an analysis with a word that brings in a second problem or a text that may be the
-   * wrong part, a risk that is critical, high or unreadable, and a sink the severity floor lifts to
-   * high.
+   * Whether a finding that {@linkplain #endsOnCorrectCode ends on correct code} is dropped without
+   * the verifier: its risk is medium or low, and its suggestion, when it still has one, changes no
+   * code. An earlier step can remove the suggestion, so having none says nothing.
+   */
+  private static boolean mayBeDropped(ReviewResponse.Finding finding) {
+    var grade = strictRisk(finding.risk());
+    return (grade == RiskLevel.MEDIUM || grade == RiskLevel.LOW)
+        && (finding.suggestionNew() == null
+            || SuggestionFormatter.addsOnlyComments(
+                finding.file(), finding.suggestionOld(), finding.suggestionNew()));
+  }
+
+  /**
+   * Whether the description ends on "..., which is correct. The code is correct, but could benefit
+   * from a comment" (#1718), read in English only. It is a closed form, not a reading of the text,
+   * so everything it does not hold word for word keeps the finding: a description of more than one
+   * paragraph, a title or an analysis with a word that brings in a second problem or a text that
+   * may be the wrong part, and an injection sink the finding says nothing neutralizes.
    */
   private static boolean endsOnCorrectCode(ReviewResponse.Finding finding) {
     var text = finding.description().strip();
@@ -1202,19 +1225,19 @@ public class FindingVerificationService {
     while (sentences.find()) {
       start = sentences.end();
     }
+    var analysis = text.substring(0, start).stripTrailing();
     var opening = CORRECT_CODE.matcher(text).region(start, text.length());
-    if (!opening.lookingAt()
+    if (!analysis.endsWith(CONCESSION)
+        || !opening.lookingAt()
         || !COMMENT_WISH.matcher(text).region(opening.end(), text.length()).matches()) {
       return false;
     }
-    var grade = strictRisk(finding.risk());
-    if ((grade != RiskLevel.MEDIUM && grade != RiskLevel.LOW) || belowInjectionSinkFloor(finding)) {
+    if (text.lines().count() > 1 || assertsUnmitigatedSink(finding)) {
       return false;
     }
     var title = Objects.requireNonNullElse(finding.title(), "");
-    var rest = title + "\n" + text.substring(0, start);
-    return text.lines().count() == 1
-        && !JOINED_TITLE.matcher(title).find()
+    var rest = title + "\n" + analysis;
+    return !JOINED_TITLE.matcher(title).find()
         && !SECOND_PROBLEM.matcher(rest).find()
         && !NAMED_TEXT.matcher(rest).find();
   }

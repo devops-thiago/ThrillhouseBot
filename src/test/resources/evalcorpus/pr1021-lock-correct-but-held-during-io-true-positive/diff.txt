@@ -1,0 +1,435 @@
+### client/runtime/src/main/java/dev/omatheusmesmo/qlawkus/tool/shell/JobRegistry.java (added, +431 -0)
+```diff
+@@ -0,0 +1,431 @@
++package dev.omatheusmesmo.qlawkus.tool.shell;
++
++import dev.omatheusmesmo.qlawkus.config.AgentConfig;
++import dev.omatheusmesmo.qlawkus.config.ShellConfig;
++import dev.omatheusmesmo.qlawkus.dto.JobInfo;
++import dev.omatheusmesmo.qlawkus.dto.JobOutput;
++import dev.omatheusmesmo.qlawkus.dto.SecurityResult;
++import dev.omatheusmesmo.qlawkus.metrics.AgentMeters;
++import io.quarkus.logging.Log;
++import jakarta.annotation.PreDestroy;
++import jakarta.enterprise.context.ApplicationScoped;
++import jakarta.inject.Inject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.attribute.FileAttribute;
++import java.nio.file.attribute.PosixFilePermissions;
++import java.security.SecureRandom;
++import java.time.Clock;
++import java.time.Duration;
++import java.time.Instant;
++import java.util.Base64;
++import java.util.Comparator;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.ScheduledFuture;
++import java.util.concurrent.TimeUnit;
++import java.util.stream.Stream;
++
++/**
++ * Runs shell commands in the background for the conversation that started them, so a build or a test run is not
++ * cut by the limit of the shell tool and does not hold a turn open.
++ *
++ * <p>A job goes through the same checks and the same launcher as {@link ShellTool}: the command filter, the
++ * workspace confinement, the run-as launcher with its scrubbed environment. Its output (standard output and
++ * standard error, merged) is redacted line by line before it is written to a file under the agent state root, so
++ * the file holds no secret and a process that can read the workspace cannot read around the redaction. The
++ * directory is private to the agent user for the same reason.
++ *
++ * <p>A job belongs to the conversation that started it. Another conversation sees it as an id that does not exist.
++ * Jobs do not survive a restart: shutdown stops them, and the files of the previous run are deleted at start.
++ *
++ * <p>It is bounded by {@link JobLimits}: how many run at once, how long one runs ({@code timed_out}), how much of
++ * its output is kept (the oldest part is dropped) and how long a finished job stays listed.
++ */
++@ApplicationScoped
++public class JobRegistry {
++
++    public static final String DIRECTORY = "jobs";
++
++    static final int LINE_LIMIT = 16 * 1024;
++
++    static final int DEFAULT_SLICE = 8 * 1024;
++
++    static final int MAX_SLICE = 64 * 1024;
++
++    static final int LABEL_LIMIT = 80;
++
++    private static final String RUNNING = "running";
++
++    private static final String EXITED = "exited";
++
++    private static final String KILLED = "killed";
++
++    private static final String TIMED_OUT = "timed_out";
++
++    private static final String REFUSED = "refused";
++
++    private static final String UNKNOWN = "unknown";
++
++    private static final String UNKNOWN_MESSAGE = "No job with that id in this conversation.";
++
++    private static final long PUMP_JOIN_SECONDS = 5;
++
++    private final RunAsLauncher runAs;
++    private final ChildEnvironment childEnvironment;
++    private final WorkspaceConfinement confinement;
++    private final CommandFilter commandFilter;
++    private final SecretRedactor redactor;
++    private final JobLimits limits;
++    private final AgentMeters meters;
++    private final Path directory;
++    private final Clock clock;
++    private final Map<String, Job> jobs = new ConcurrentHashMap<>();
++    private final ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor(task -> {
++        Thread thread = new Thread(task, "qlawkus-job-timer");
++        thread.setDaemon(true);
++        return thread;
++    });
++    private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
++    private final SecureRandom random = new SecureRandom();
++    private final Object startLock = new Object();
++
++    @Inject
++    public JobRegistry(RunAsLauncher runAs, ChildEnvironment childEnvironment, WorkspaceConfinement confinement,
++            CommandFilter commandFilter, SecretRedactor redactor, ShellConfig shellConfig, AgentMeters meters,
++            AgentConfig agentConfig) {
++        this(runAs, childEnvironment, confinement, commandFilter, redactor, limitsOf(shellConfig.jobs()), meters,
++                Path.of(agentConfig.state().root(), DIRECTORY), Clock.systemUTC());
++    }
++
++    public JobRegistry(RunAsLauncher runAs, ChildEnvironment childEnvironment, WorkspaceConfinement confinement,
++            CommandFilter commandFilter, SecretRedactor redactor, JobLimits limits, AgentMeters meters, Path directory,
++            Clock clock) {
++        this.runAs = runAs;
++        this.childEnvironment = childEnvironment;
++        this.confinement = confinement;
++        this.commandFilter = commandFilter;
++        this.redactor = redactor;
++        this.limits = limits;
++        this.meters = meters;
++        this.directory = directory;
++        this.clock = clock;
++        deleteLeftovers();
++    }
++
++    private static JobLimits limitsOf(ShellConfig.Jobs config) {
++        return new JobLimits(config.maxRunning(), config.maxRuntime(), config.maxOutputBytes(), config.retention());
++    }
++
++    /**
++     * Starts {@code command} for {@code owner} and returns at once. A refusal (a blocked command, a workdir outside
++     * the workspace, too many running jobs) comes back as a job in state {@code refused} with the reason, and
++     * nothing is started.
++     */
++    public JobInfo start(String owner, String command, String workdir, String label) {
++        sweep();
++        if (owner == null || owner.isBlank()) {
++            return refused("A job needs a conversation to belong to.");
++        }
++        if (command == null || command.isBlank()) {
++            return refused("The command is empty.");
++        }
++        SecurityResult commandCheck = commandFilter.check(command);
++        if (commandCheck.blocked()) {
++            return refused(redactor.redact(commandCheck.toString()));
++        }
++        SecurityResult pathCheck = confinement.check(workdir);
++        if (!pathCheck.blocked() && workdir != null && !workdir.isBlank()) {
++            pathCheck = confinement.ensureWorkdirExists(workdir);
++        }
++        if (pathCheck.blocked()) {
++            return refused(redactor.redact(pathCheck.toString()));
++        }
++        Path dir = confinement.resolveCanonical(workdir);
++        if (!Files.isDirectory(dir)) {
++            return refused("Working directory does not exist or is not a directory: " + dir);
++        }
++        synchronized (startLock) {
++            long running = jobs.values().stream().filter(Job::isRunning).count();
++            if (running >= limits.maxRunning()) {
++                return refused("Too many jobs are running (" + running + " of " + limits.maxRunning()
++                        + "). Wait for one to finish or stop one with stopJob.");
++            }
++            return launch(owner, command, dir, label);
++        }
++    }
++
++    private JobInfo launch(String owner, String command, Path dir, String label) {
++        String id = newId();
++        Job job;
++        try {
++            Files.createDirectories(directory, privateDirectory());
++            job = new Job(id, owner, abbreviate(redactor.redact(label)), redactor.redact(command),
++                    clock.instant(), new JobOutputFile(directory.resolve(id + ".log"), limits.maxOutputBytes()));
++        } catch (IOException e) {
++            Log.errorf(e, "Jobs: cannot prepare the output file for a job");
++            return refused("Cannot prepare the job output: " + e.getMessage());
++        }
++        Process process;
++        try {
++            ProcessBuilder builder = new ProcessBuilder()
++                    .command(runAs.command(ShellTool.shellCommand(command)))
++                    .directory(dir.toFile())
++                    .redirectErrorStream(true);
++            builder.environment().clear();
++            builder.environment().putAll(childEnvironment.build());
++            process = builder.start();
++        } catch (RunAsLauncher.LauncherException e) {
++            job.output.delete();
++            return refused(redactor.redact(runAs.failureMessage(e.getMessage())));
++        } catch (IOException e) {
++            job.output.delete();
++            return refused("Failed to start the command: " + redactor.redact(e.getMessage()));
++        }
++        job.process = process;
++        jobs.put(id, job);
++        meters.shellJobStarted();
++        job.pump = workers.submit(() -> pump(job));
++        job.timeout = timers.schedule(() -> expire(job), limits.maxRuntime().toMillis(), TimeUnit.MILLISECONDS);
++        process.onExit().thenRunAsync(() -> complete(job), workers);
++        Log.infof("Jobs: started job %s (%s)", id, job.label);
++        return info(job);
++    }
++
++    public JobInfo status(String owner, String id) {
++        sweep();
++        Job job = find(owner, id);
++        return job == null ? unknown(id) : info(job);
++    }
++
++    /**
++     * A bounded slice of the redacted output of the job. {@code fromOffset} null returns the tail; {@code maxBytes}
++     * defaults to {@value #DEFAULT_SLICE} and never exceeds {@value #MAX_SLICE}.
++     */
++    public JobOutput output(String owner, String id, Long fromOffset, Integer maxBytes) {
++        sweep();
++        Job job = find(owner, id);
++        if (job == null) {
++            return new JobOutput(id, "", 0, 0, 0, true, UNKNOWN_MESSAGE);
++        }
++        int max = maxBytes == null || maxBytes <= 0 ? DEFAULT_SLICE : Math.min(maxBytes, MAX_SLICE);
++        try {
++            JobOutputFile.Slice slice = job.output.read(fromOffset, max);
++            return new JobOutput(id, slice.text(), slice.from(), slice.next(), slice.total(), !job.isRunning(), null);
++        } catch (IOException e) {
++            Log.warnf("Jobs: cannot read the output of job %s: %s", id, e.getMessage());
++            return new JobOutput(id, "", 0, 0, 0, !job.isRunning(), "The output cannot be read: " + e.getMessage());
++        }
++    }
++
++    /** Stops the job and every process it started. A job that already ended keeps its outcome. */
++    public JobInfo stop(String owner, String id) {
++        Job job = find(owner, id);
++        if (job == null) {
++            return unknown(id);
++        }
++        if (!end(job, KILLED, null, "Stopped on request.")) {
++            return info(job, "The job had already ended.");
++        }
++        runAs.destroyTree(job.process);
++        Log.infof("Jobs: stopped job %s (%s)", job.id, job.label);
++        return info(job);
++    }
++
++    public List<JobInfo> list(String owner) {
++        sweep();
++        return jobs.values().stream()
++                .filter(job -> job.owner.equals(owner))
++                .sorted(Comparator.comparing((Job job) -> job.startedAt))
++                .map(this::info)
++                .toList();
++    }
++
++    /** Stops every running job and records {@code reason}; used when the application stops. */
++    public void stopAll(String reason) {
++        for (Job job : jobs.values()) {
++            if (end(job, KILLED, null, "Stopped: " + reason + ".")) {
++                runAs.destroyTree(job.process);
++                Log.infof("Jobs: stopped job %s (%s): %s", job.id, job.label, reason);
++            }
++        }
++    }
++
++    @PreDestroy
++    void close() {
++        stopAll("shutdown");
++        timers.shutdownNow();
++        workers.shutdownNow();
++    }
++
++    private void expire(Job job) {
++        if (end(job, TIMED_OUT, null, "Stopped after " + limits.maxRuntime() + ", the longest a job may run.")) {
++            runAs.destroyTree(job.process);
++            Log.warnf("Jobs: job %s (%s) stopped after %s", job.id, job.label, limits.maxRuntime());
++        }
++    }
++
++    private void complete(Job job) {
++        try {
++            job.pump.get(PUMP_JOIN_SECONDS, TimeUnit.SECONDS);
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++        } catch (Exception e) {
++            Log.debugf("Jobs: output of job %s still open after the process ended", job.id);
++        }
++        end(job, EXITED, job.process.exitValue(), null);
++        job.timeout.cancel(false);
++    }
++
++    private boolean end(Job job, String state, Integer exitCode, String message) {
++        synchronized (job) {
++            if (!job.isRunning()) {
++                return false;
++            }
++            job.state = state;
++            job.exitCode = exitCode;
++            job.message = message;
++            job.endedAt = clock.instant();
++            meters.shellJobFinished(state, Duration.between(job.startedAt, job.endedAt));
++            return true;
++        }
++    }
++
++    private void pump(Job job) {
++        ByteArrayOutputStream line = new ByteArrayOutputStream();
++        try (InputStream in = job.process.getInputStream()) {
++            int next;
++            while ((next = in.read()) >= 0) {
++                line.write(next);
++                if (next == '\n' || line.size() >= LINE_LIMIT) {
++                    write(job, line);
++                }
++            }
++            write(job, line);
++        } catch (IOException e) {
++            Log.debugf("Jobs: output of job %s closed: %s", job.id, e.getMessage());
++        }
++    }
++
++    private void write(Job job, ByteArrayOutputStream line) {
++        if (line.size() == 0) {
++            return;
++        }
++        String text = new String(line.toByteArray(), StandardCharsets.UTF_8);
++        line.reset();
++        try {
++            job.output.append(redactor.redact(text).getBytes(StandardCharsets.UTF_8));
++        } catch (IOException e) {
++            Log.warnf("Jobs: cannot write the output of job %s: %s", job.id, e.getMessage());
++        }
++    }
++
++    private void sweep() {
++        Instant cutoff = clock.instant().minus(limits.retention());
++        for (Job job : jobs.values()) {
++            Instant endedAt = job.endedAt;
++            if (endedAt != null && endedAt.isBefore(cutoff) && jobs.remove(job.id, job)) {
++                job.output.delete();
++            }
++        }
++    }
++
++    private void deleteLeftovers() {
++        if (!Files.isDirectory(directory)) {
++            return;
++        }
++        try (Stream<Path> files = Files.list(directory)) {
++            files.filter(file -> file.getFileName().toString().endsWith(".log")).forEach(file -> {
++                try {
++                    Files.deleteIfExists(file);
++                } catch (IOException e) {
++                    Log.warnf("Jobs: could not delete the leftover %s: %s", file.getFileName(), e.getMessage());
++                }
++            });
++        } catch (IOException e) {
++            Log.warnf("Jobs: could not list %s: %s", directory, e.getMessage());
++        }
++    }
++
++    private Job find(String owner, String id) {
++        Job job = id == null ? null : jobs.get(id);
++        return job != null && job.owner.equals(owner) ? job : null;
++    }
++
++    private String newId() {
++        byte[] bytes = new byte[16];
++        random.nextBytes(bytes);
++        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
++    }
++
++    private static String abbreviate(String label) {
++        String text = label == null ? "" : label.strip();
++        return text.length() <= LABEL_LIMIT ? text : text.substring(0, LABEL_LIMIT);
++    }
++
++    private FileAttribute<?>[] privateDirectory() {
++        if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
++            return new FileAttribute<?>[] {
++                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")) };
++        }
++        return new FileAttribute<?>[0];
++    }
++
++    private JobInfo refused(String message) {
++        return new JobInfo("", "", "", REFUSED, null, 0, 0, message);
++    }
++
++    private JobInfo unknown(String id) {
++        return new JobInfo(id == null ? "" : id, "", "", UNKNOWN, null, 0, 0, UNKNOWN_MESSAGE);
++    }
++
++    private JobInfo info(Job job) {
++        return info(job, job.message);
++    }
++
++    private JobInfo info(Job job, String message) {
++        Instant until = job.endedAt == null ? clock.instant() : job.endedAt;
++        return new JobInfo(job.id, job.label, job.command, job.state, job.exitCode,
++                Duration.between(job.startedAt, until).toMillis(), job.output.total(), message);
++    }
++
++    private static final class Job {
++
++        final String id;
++        final String owner;
++        final String label;
++        final String command;
++        final Instant startedAt;
++        final JobOutputFile output;
++        volatile Process process;
++        volatile Future<?> pump;
++        volatile ScheduledFuture<?> timeout;
++        volatile String state = RUNNING;
++        volatile Integer exitCode;
++        volatile String message;
++        volatile Instant endedAt;
++
++        Job(String id, String owner, String label, String command, Instant startedAt, JobOutputFile output) {
++            this.id = id;
++            this.owner = owner;
++            this.label = label;
++            this.command = command;
++            this.startedAt = startedAt;
++            this.output = output;
++        }
++
++        boolean isRunning() {
++            return RUNNING.equals(state);
++        }
++    }
++}
+```

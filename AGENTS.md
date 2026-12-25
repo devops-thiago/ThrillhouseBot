@@ -253,15 +253,19 @@ same diff.
   Two endings count: a last clause that says there is no defect (#635), and a last sentence that
   calls the code correct and asks for nothing but a comment (#1718, `endsOnCorrectCode`: the
   wordings of `CORRECT_CODE` and `COMMENT_WISH`, whole, from the sentence's first word to the full
-  stop that ends the description). Do not loosen the second one into a reading of the text:
-  "The code is correct" alone is how findings about a wrong comment, javadoc or PR description end.
-  It keeps a finding that is critical, high or of an unreadable risk, that the injection floor
-  lifts, whose description has a line break, or whose title or analysis has a word for a second
-  problem or for a text that may be the wrong part. The drop is logged and remembered on the head
-  like a verifier rejection, and closes nothing an earlier round posted. A merge
-  (`FindingDeduplicator.merge`) leaves out a copy that takes itself back while another stands, so
-  the screen never drops a real finding under its copy's text. Everything else is the verifier's,
-  whose prompt names the same ground. English only, both endings.
+  stop that ends the description). The second one counts only when the sentence before it closes on
+  `CONCESSION` (", which is correct."), and when a suggestion still on the finding does nothing but
+  add line comments (`SuggestionFormatter.addsOnlyComments`). Do not loosen it into a reading of
+  the text: "The code is correct" alone is how findings about a wrong comment, javadoc or PR
+  description end, and the ending without the concession also follows a real defect in a test, a
+  lock or an unclosed handle. It keeps a finding that is critical, high or of an unreadable risk,
+  that names an injection sink nothing neutralizes, whose description has a line break, or whose
+  title or analysis has a word for a second problem or for a text that may be the wrong part. The
+  drop is logged and remembered on the head like a verifier rejection, and closes nothing an
+  earlier round posted. A merge (`FindingDeduplicator.merge`) leaves out a copy whose text takes
+  itself back, whatever its risk, while another stands, so the screen never drops a real finding
+  under its copy's text. Everything else is the verifier's, whose prompt names the same ground.
+  English only, both endings.
 - **Scanner matching is bounded by compatible identities** (#1031). Model duplicates read only
   detections in the same file's three-line window, or identifiers their text names at a distant use
   site, never every detection in the file. Environment-key aliases belong only to the simple
