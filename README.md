@@ -1442,7 +1442,8 @@ Each directive starts with the mention. A comment that is only a mention and a
 list of `resolved` or `declined` items, each with a `path:line`, holds no
 directive, so the reply shows the form and the directives for the findings the
 items name. With any other text beside the list, or an item that ends in a
-question mark, the comment is a question and gets a generated answer. A line below
+question mark, the comment is a question and gets a generated answer, for which
+the bot is given the open findings the comment names by `path:line`. A line below
 a `declined` directive that opens with the `path:line` of a finding is part of
 the reason, and the reply says so.
 

@@ -475,7 +475,8 @@ Check these before you upgrade an existing installation:
   title on record and a line for the reason. When a directive names nothing that is open, it lists
   up to five open findings the same way, or points to the summary comment when there are more. A
   comment that is only a mention and a list of `resolved` or `declined` items, which no review
-  reads, gets the same help instead of a generated answer. When the stored findings cannot be
+  reads, gets the same help instead of a generated answer. A question that names open findings by
+  `path:line` still gets one, which now sees those findings. When the stored findings cannot be
   read, the reply says so. What a comment clears or declines is unchanged.
 
 ### Security

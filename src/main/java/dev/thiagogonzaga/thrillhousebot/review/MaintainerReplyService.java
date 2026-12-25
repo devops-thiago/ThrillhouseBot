@@ -677,7 +677,7 @@ public class MaintainerReplyService {
         generateReply(
             task.question(),
             PromptSections.prContext(task.prTitle(), task.prDescription()),
-            "",
+            findingsNamedIn(task),
             diff.text(),
             "",
             diff.paths());
@@ -815,6 +815,18 @@ public class MaintainerReplyService {
           task.owner(), task.repo(), task.prNumber(), LogSafe.oneLine(e.toString()));
       return Optional.empty();
     }
+  }
+
+  /**
+   * The open findings a mention names by {@code path:line}, so that the model does not answer that
+   * it cannot see them (#1652). Empty for anyone without write access.
+   */
+  private String findingsNamedIn(ReplyTask task) {
+    var named =
+        storedFindings(task)
+            .map(rows -> DirectiveFeedback.openNamedIn(task.question(), botIdentity, rows))
+            .orElse("");
+    return named.isEmpty() || !holdsWriteAccess(task) ? "" : named;
   }
 
   /**

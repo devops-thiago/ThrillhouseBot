@@ -324,6 +324,20 @@ final class DirectiveFeedback {
     return Optional.of(feedback.render());
   }
 
+  /** The open findings {@code question} names by place, for the model that answers it. */
+  static String openNamedIn(
+      String question, BotIdentity botIdentity, Collection<FindingLedger.Row> rows) {
+    var named =
+        new DirectiveFeedback(question, botIdentity, rows)
+            .onRecord.stream()
+                .filter(known -> known.open() && known.titled() && known.endIn(question) >= 0)
+                .limit(MAX_LISTED)
+                .map(Known::subject)
+                .map(s -> "\n- " + s.file() + ":" + s.line() + " — " + s.title())
+                .collect(Collectors.joining());
+    return named.isEmpty() ? "" : "Open findings of yours that the message names:" + named;
+  }
+
   /** How the answer to a comment none of whose lines is a directive opens. */
   static String unreadDirectiveAck(BotIdentity botIdentity) {
     var mention = "`@" + botIdentity.primaryMention();

@@ -2013,6 +2013,54 @@ class MaintainerReplyServiceTest {
     assertTrue(ack.contains("Read as part of the reason above it"), ack);
   }
 
+  // #1652: a list beside a question goes to the model, which then has to know the findings.
+  @Test
+  void theModelIsGivenTheOpenFindingsAQuestionNames() {
+    var question =
+        """
+        @thrillhousebot please decline these, both false positives:
+
+        - declined src/A.java:10 — false positive
+        - declined src/C.java:30 — false positive""";
+    var stored =
+        Map.of(
+            "a", storedFinding("src/A.java", 10, "SQL in `{x}` for @octocat", "open"),
+            "b", storedFinding("src/B.java", 20, "Race", "open"),
+            "c", storedFinding("src/C.java", 30, "Leak", "resolved"),
+            "d", storedFinding("src/C.java", 30, null, "open"));
+    authorize();
+    when(findingStates.load(new RepoScope(12345L, 67890L), 42)).thenReturn(stored);
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Noted."));
+
+    service.handle(mentionTask(question));
+
+    var finding = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), finding.capture(), any(), any());
+    assertEquals(
+        PromptTemplateEscaper.escape(
+            """
+            Open findings of yours that the message names:
+            - src/A.java:10 — SQL in `{x}` for @octocat"""),
+        finding.getValue());
+  }
+
+  @Test
+  void theModelIsGivenNoFindingForSomeoneWithoutWriteAccessOrWhenNoneCanBeRead() {
+    var question = "@thrillhousebot is src/A.java:10 right?";
+    authorize();
+    when(findingStates.load(any(), anyInt()))
+        .thenReturn(Map.of("a", storedFinding("src/A.java", 10, "Race", "open")))
+        .thenThrow(new IllegalStateException("db down"));
+    when(authorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "MEMBER"))
+        .thenReturn(false);
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Yes."));
+
+    service.handle(mentionTask(question, "MEMBER"));
+    service.handle(mentionTask(question, "MEMBER"));
+
+    verify(replyAssistant, times(2)).reply(any(), any(), eq(""), any(), any());
+  }
+
   @Test
   void unreadableFindingStatesAreSaidBesideTheGeneralAcknowledgement() {
     authorize();
