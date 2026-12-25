@@ -163,10 +163,10 @@ class SelfRefutingFindingTest {
         "The code is correct, but could benefit from a clarifying comment.",
         "The code is correct, but it could benefit from a short comment.",
         "So the implementation is correct, but it is subtle and would benefit from a comment.",
-        "Thus, the logic is in fact correct, but would benefit from an explanatory comment.",
-        "In fact, the calculation is correct but it would benefit from a brief comment.",
-        "However, the behavior is actually correct, but could benefit from an inline comment.",
-        "Thus the behaviour is correct but the logic is subtle and would benefit from a comment.",
+        "Thus, the code is in fact correct, but would benefit from an explanatory comment.",
+        "In fact, the implementation is correct but it would benefit from a brief comment.",
+        "However, the code is actually correct, but could benefit from an inline comment.",
+        "Thus the implementation is correct but the logic is subtle and would benefit from a comment.",
       })
   void theClosedListOfEndingsIsDropped(String ending) {
     assertEquals(List.of(), kept(described(ANALYSIS + ending)));
@@ -203,7 +203,7 @@ class SelfRefutingFindingTest {
       })
   void aFindingWhoseAnalysisDoesNotEndOnTheConcessionStays(String analysis) {
     assertKept(described(analysis + " " + ENDING));
-    assertKept(described(analysis + " The logic is correct but could benefit from a comment."));
+    assertKept(described(analysis + " The code is correct but could benefit from a comment."));
   }
 
   @Test
@@ -216,10 +216,9 @@ class SelfRefutingFindingTest {
     return Stream.of(
         Arguments.of(FILE, QUOTED, COMMENTED),
         Arguments.of(FILE, QUOTED, QUOTED),
-        Arguments.of(FILE, "p(a - b);", "p(a - b); // a is >= b here"),
         Arguments.of(FILE, "p(a - b);", "// a is >= b here,\n// see read()\np(a - b);  "),
         Arguments.of(FILE, "a();\n\nb();", "a();\n  // then b\n\nb();"),
-        Arguments.of("src/reader.PY", "p(a - b)", "# a is >= b here\np(a - b)  # never negative"),
+        Arguments.of("src/reader.PY", "p(a - b)", "# a is >= b here\np(a - b)"),
         Arguments.of("Makefile", "p(a - b)", "p(a - b)"),
         Arguments.of(null, "", ""),
         Arguments.of(FILE, "p(a - b);", null),
@@ -244,6 +243,13 @@ class SelfRefutingFindingTest {
         Arguments.of(FILE, "p(a - b);\nq();", "// q is not needed\np(a - b);"),
         Arguments.of(FILE, "p(a - b);", ""),
         Arguments.of(FILE, "p(a - b);", "// p(a - b);"),
+        Arguments.of(FILE, "p(a - b);", "p(a - b); // a is >= b here"),
+        Arguments.of(FILE, "q = \"\"\"\n  SELECT a", "q = \"\"\"\n  // all rows\n  SELECT a"),
+        Arguments.of("src/q.ts", "q = `\n  a", "q = `\n  // all rows\n  a"),
+        Arguments.of("src/q.py", "q = '''\n  a", "q = '''\n  # all rows\n  a"),
+        Arguments.of("run.sh", "cat <<EOF\n  a", "cat <<EOF\n  # all rows\n  a"),
+        Arguments.of("ci.yml", "run: >\n  mvn verify", "run: >\n  # all modules\n  mvn verify"),
+        Arguments.of("src/Total.tsx", "<b>\n  {total}", "<b>\n  // the total\n  {total}"),
         Arguments.of(FILE, null, "p(Math.max(0, a - b));"),
         Arguments.of(FILE, "// b is >= a\np(a - b);", "// a is >= b\np(a - b);"),
         Arguments.of(FILE, "p(a - b);", "/* a is >= b */ q();\np(a - b);"),
@@ -325,6 +331,9 @@ class SelfRefutingFindingTest {
       The implementation is correct as written.
       The code is correct only if the caller holds the lock.
       The code is correct in the common case, but could benefit from a guard for the empty list.
+      The logic is correct but could benefit from a comment.
+      The calculation is correct but could benefit from a comment.
+      The behavior is actually correct but could benefit from a comment.
       The code is correct but the logic is subtle and could benefit from a test.
       The code is correct but the logic is subtle and could benefit from a comment, and close() is never called.
       The code is correct but the logic is subtle and could benefit from a comment; the retry path is still broken.

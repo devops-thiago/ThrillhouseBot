@@ -481,7 +481,7 @@ Check these before you upgrade an existing installation:
   finding whose own text reaches that conclusion. A medium or low finding whose last sentence is one
   of a short fixed list of such endings ("The code is actually correct but the logic is subtle and
   could benefit from a comment.") is dropped before the second pass, with it on or off, when the
-  sentence before it ends in ", which is correct." and its suggestion, if any, only adds comments.
+  sentence before it ends in ", which is correct." and its suggestion, if any, only adds comment lines.
   The list is English only. A finding that names a defect and calls only another part correct is
   left to the second pass.
 

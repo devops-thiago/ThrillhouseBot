@@ -213,13 +213,13 @@ public class FindingVerificationService {
   /**
    * The opening of a last sentence that takes the finding back by calling the code correct (#1718).
    * With {@link #COMMENT_WISH} it is a closed form, matched from the sentence's first word to the
-   * full stop that ends the description: any other word keeps the finding.
+   * full stop that ends the description: any other word keeps the finding, "the logic" and "the
+   * calculation" among them, which may be one part beside another that is wrong.
    */
   private static final Pattern CORRECT_CODE =
       Pattern.compile(
           "(?:(?:So|Thus|In fact|However),? )?"
-              + "the (?:code|implementation|logic|calculation|behaviou?r)"
-              + " is (?:actually |in fact )?correct",
+              + "the (?:code|implementation) is (?:actually |in fact )?correct",
           Pattern.CASE_INSENSITIVE);
 
   /**

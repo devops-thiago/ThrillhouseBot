@@ -45,12 +45,15 @@ public class SuggestionFormatter {
   /** The types of files whose line comments open with {@code //}, which divides in others. */
   private static final Set<String> SLASH_COMMENTS =
       Set.of(
-          "java", "kt", "kts", "scala", "groovy", "gradle", "js", "jsx", "mjs", "cjs", "ts", "tsx",
-          "go", "rs", "c", "h", "cc", "cpp", "hpp", "cs", "swift", "dart", "php");
+          "java", "kt", "kts", "scala", "groovy", "gradle", "js", "mjs", "cjs", "ts", "go", "rs",
+          "c", "h", "cc", "cpp", "hpp", "cs", "swift", "dart");
 
   /** The types of files whose line comments open with {@code #}. */
-  private static final Set<String> HASH_COMMENTS =
-      Set.of("py", "rb", "sh", "yml", "yaml", "toml", "tf");
+  private static final Set<String> HASH_COMMENTS = Set.of("py", "rb", "sh");
+
+  /** What opens or joins text over several lines, in which a comment is none. */
+  private static final Pattern MAY_NOT_BE_CODE =
+      Pattern.compile("\"\"\"|'''|`|<<|\\\\[ \\t]*+$", Pattern.MULTILINE);
 
   /** What a code-fence info string may look like — a language tag, nothing else. */
   private static final Pattern LANGUAGE_TAG_PATTERN = Pattern.compile("[a-z0-9+#._-]{1,20}");
@@ -69,37 +72,27 @@ public class SuggestionFormatter {
   }
 
   /**
-   * Whether {@code newCode} is {@code oldCode} with nothing but line comments added to it: lines
-   * that hold only one, or one after a line's code. It reads {@code //} or {@code #} followed by a
-   * space, as the file's type opens a comment, and nothing in a file of another type. Any other
-   * difference is a change, a comment taken out or reworded included. A line that ends in a
-   * backslash is a change too, since a comment beside it can cut the command it goes on with.
+   * Whether {@code newCode} is {@code oldCode} with nothing but lines added that hold only a line
+   * comment: {@code //} or {@code #} and a space, as the file's type opens one, and nothing in a
+   * file of another type. Any other difference is a change. So is a comment beside a line that ends
+   * in a backslash, which can cut a command, and beside text over several lines, which can be part
+   * of it.
    */
   public static boolean addsOnlyComments(String file, String oldCode, String newCode) {
+    if (MAY_NOT_BE_CODE.matcher(newCode).find()) {
+      return false;
+    }
     var marker = lineCommentMarker(file);
     var old = Objects.requireNonNullElse(oldCode, "").lines().map(String::stripTrailing).toList();
     var matched = 0;
     for (var line : newCode.lines().map(String::stripTrailing).toList()) {
-      if (matched < old.size() && isLineWithComment(line, old.get(matched), marker)) {
+      if (matched < old.size() && line.equals(old.get(matched))) {
         matched++;
       } else if (!line.stripLeading().startsWith(marker)) {
         return false;
       }
-      if (line.endsWith("\\")) {
-        return false;
-      }
     }
     return matched == old.size();
-  }
-
-  /** Whether {@code line} is {@code code} as it stands, or with a comment after it. */
-  private static boolean isLineWithComment(String line, String code, String marker) {
-    if (code.isBlank() || !line.startsWith(code)) {
-      return line.equals(code);
-    }
-    var rest = line.substring(code.length());
-    return rest.isEmpty()
-        || (Character.isWhitespace(rest.charAt(0)) && rest.stripLeading().startsWith(marker));
   }
 
   /** What opens a line comment in {@code file}, or a line break, which no line holds. */
