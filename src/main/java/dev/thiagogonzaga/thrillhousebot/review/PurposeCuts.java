@@ -40,6 +40,7 @@ final class PurposeCuts {
 
   private final boolean logs;
   private boolean leadCut;
+  private boolean emptied;
 
   private PurposeCuts(boolean logs) {
     this.logs = logs;
@@ -77,5 +78,15 @@ final class PurposeCuts {
   /** Whether a screen cut the sentence the paragraph opened with when that screen read it. */
   boolean leadCut() {
     return leadCut;
+  }
+
+  /** Records that a screen cut a whole purpose for which a lead is to stand alone. */
+  void empty() {
+    emptied = true;
+  }
+
+  /** Whether {@link #empty} was called: a purpose emptied by counts alone stays empty. */
+  boolean emptied() {
+    return emptied;
   }
 }

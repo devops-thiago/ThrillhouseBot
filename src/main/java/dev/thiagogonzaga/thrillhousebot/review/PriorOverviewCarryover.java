@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
@@ -459,7 +460,11 @@ final class PriorOverviewCarryover {
             cuts,
             language);
     // #1626: a lead a screen cut gives way to one computed from the changed files.
-    return PurposeLead.opened(screened, cuts.leadCut(), ctx.files());
+    return cuts.emptied()
+        ? PurposeLead.withPurpose(
+            screened,
+            PurposeLead.standingAlone(ctx.files().stream().map(FileDiff::filename).toList()))
+        : PurposeLead.opened(screened, cuts.leadCut(), ctx.files());
   }
 
   /**

@@ -38,11 +38,12 @@ import java.util.regex.Pattern;
  * changed files ({@link #computed}) is put in front of what is left: it names the main areas the
  * change touches and states no count (#1323). A sentence an earlier round wrote is never reused:
  * this round's screens and check did not see it, and it may make the very claim that was cut. The
- * ribbon reads the purpose the round stores, so it follows the same lead. When the summary check or
- * {@link PurposeConformity} cut the whole purpose the lead is the whole paragraph ({@link
- * #standingAlone}, #1704, #1844). The check runs before the round is stored, so the stored purpose
- * is that lead and the ribbon reads it as any purpose of one sentence; the conformity screen runs
- * when the summary is rendered, and the ribbon then quotes nothing.
+ * ribbon reads the purpose the round stores, so it follows the same lead. When the summary check,
+ * {@link UnconfirmedClaims} or {@link PurposeConformity} cut the whole purpose the lead is the
+ * whole paragraph ({@link #standingAlone}, #1704, #1844). The first two run before the round is
+ * stored, so the stored purpose is that lead and the ribbon reads it as any purpose of one
+ * sentence; the conformity screen runs when the summary is rendered, and the ribbon then quotes
+ * nothing.
  */
 final class PurposeLead {
 
@@ -127,6 +128,9 @@ final class PurposeLead {
             ctx.reviewLanguage());
     var checked = check.apply(screened);
     var cutByCheck = cutLead(screened, checked);
+    if (cuts.emptied()) {
+      return finish.apply(screened, replaced(session, checked, BY_A_SCREEN, files));
+    }
     if (cutByCheck && isBlank(checked.prPurpose())) {
       var cutBy = cuts.leadCut() ? BY_A_SCREEN + " and " + BY_THE_CHECK : BY_THE_CHECK;
       return finish.apply(screened, replaced(session, checked, cutBy, files));
@@ -164,8 +168,8 @@ final class PurposeLead {
   /**
    * A salvaged summary with its counts and sizes cut ({@link CountStatements}, #1323), and what its
    * purpose says of unconfirmed claims ({@link UnconfirmedClaims}, #1703), opened by a lead
-   * computed from {@code files} when a cut took its first sentence (#1626). Read in the review's
-   * {@code language}.
+   * computed from {@code files} when a cut took its first sentence (#1626), or made of that lead
+   * alone when nothing but unconfirmed claims was in it. Read in the review's {@code language}.
    */
   static ReviewResponse.Summary salvagedAndOpened(
       long session,
@@ -175,7 +179,9 @@ final class PurposeLead {
     var cuts = PurposeCuts.logged();
     var screened =
         UnconfirmedClaims.screen(CountStatements.screen(salvaged, cuts, language), cuts, language);
-    return openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);
+    return cuts.emptied()
+        ? replaced(session, screened, BY_A_SCREEN, files)
+        : openedAfter(session, screened, cuts.leadCut() ? BY_A_SCREEN : null, files);
   }
 
   /** {@code summary} {@link #opened} when {@code cutBy}, which cut its lead, is set; logged. */
@@ -243,9 +249,9 @@ final class PurposeLead {
   }
 
   /**
-   * The lead that takes the place of a purpose the summary check (#1704) or {@link
-   * PurposeConformity} (#1844) cut whole, or "" when {@code paths} names no file: there is then no
-   * change for it to describe.
+   * The lead that takes the place of a purpose the summary check (#1704), {@link UnconfirmedClaims}
+   * (#1703) or {@link PurposeConformity} (#1844) cut whole, or "" when {@code paths} names no file:
+   * there is then no change for it to describe.
    */
   static String standingAlone(List<String> paths) {
     return paths.stream().allMatch(PurposeLead::isBlank) ? "" : computedFromPaths(paths);

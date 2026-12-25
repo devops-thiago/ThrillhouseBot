@@ -19,10 +19,7 @@ import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.CodeSpans;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
-import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -38,27 +35,20 @@ import java.util.regex.Pattern;
  * change does. {@link HedgedSentence} says what is a hedge and what is left alone: a claim reported
  * without one ("The description says send now retries"), the same words about the author's own
  * product ("Marks unconfirmed bookings as expired"), and anything inside a code span or double
- * quotes, which this class masks. A Portuguese paragraph is read when the review is written in it
- * (#1653). Description gaps, which are worded this way on request, are never read here.
+ * quotes, which this class masks. A purpose laid out in lists, headings or tables is not read. A
+ * Portuguese paragraph is read when the review is written in it (#1653). Description gaps, which
+ * are worded this way on request, are never read here.
  */
 final class UnconfirmedClaims {
 
   /** Text between double quotes on one line: someone else's words. */
   private static final Pattern QUOTED =
-      Pattern.compile("(?<![\\p{L}\\p{N}])\"[^\"\\n]++\"|“[^”\\n]*+”");
+      Pattern.compile("(?<![\\p{L}\\p{N}])\"[^\"\\n]++\"|“[^“”\\n]*+”");
 
-  /** Blank lines, or a line break before a Markdown block, which end a sentence unmarked. */
-  private static final Pattern BLOCK_BREAK =
+  /** A line that opens a list item, a heading, a quote, a table or a fence. */
+  private static final Pattern BLOCK =
       Pattern.compile(
-          "(?>\\R)(?:(?:[ \\t]*+(?>\\R))++"
-              + "|(?=[ \\t]*+(?:[-*+] |\\d{1,9}[.)] |#{1,6} |>|\\|)))");
-
-  /** What marks a line as a list item, a heading or a quote. */
-  private static final Pattern BLOCK_MARK =
-      Pattern.compile("(?m)^[ \\t]*+(?:[-*+]|\\d{1,9}[.)]|#{1,6}|>)[ \\t]++");
-
-  /** The number of a list item, whose period ends no sentence. */
-  private static final Pattern ITEM_NUMBER = Pattern.compile("(?:^|\\R)[ \\t]*+\\d{1,9}[.)]\\z");
+          "^[ \\t]*+(?:(?:[-*+>]|#{1,6}|\\d{1,9}[.)])[ \\t]|\\||```)", Pattern.MULTILINE);
 
   private UnconfirmedClaims() {}
 
@@ -73,18 +63,25 @@ final class UnconfirmedClaims {
       return summary;
     }
     var text = summary.prPurpose().strip();
+    if (BLOCK.matcher(text).find()) {
+      return summary;
+    }
     var left = withoutHedges(text, cuts, language);
+    if (left.isEmpty()) {
+      cuts.empty();
+    }
     return left.equals(text) ? summary : PurposeLead.withPurpose(summary, left);
   }
 
   private static String withoutHedges(String text, PurposeCuts cuts, String language) {
     var masked = masked(text);
-    var spans = sentences(text);
+    var sentences = OverviewScreen.sentences(text);
+    var spans = PurposeConformity.spansOf(text, sentences);
     var kept = new StringBuilder();
     var previous = -1;
     for (var at = 0; at < spans.size(); at++) {
+      var sentence = sentences.get(at);
       var span = spans.get(at);
-      var sentence = text.substring(span[0], span[1]);
       var left = withoutHedge(sentence, masked.substring(span[0], span[1]), language);
       if (left == null) {
         if (cuts.cut(at)) {
@@ -112,10 +109,7 @@ final class UnconfirmedClaims {
         : left;
   }
 
-  /**
-   * {@code text} with every code span and quote as one long word, and every block mark as blanks,
-   * each index kept.
-   */
+  /** {@code text} with every code span and quote as one long word, each index kept. */
   private static String masked(String text) {
     var masked = text.toCharArray();
     CodeSpans.spans(text).forEach(span -> Arrays.fill(masked, span.start(), span.end(), 'x'));
@@ -123,41 +117,7 @@ final class UnconfirmedClaims {
         .matcher(new String(masked))
         .results()
         .forEach(quote -> Arrays.fill(masked, quote.start(), quote.end(), 'x'));
-    BLOCK_MARK
-        .matcher(new String(masked))
-        .results()
-        .forEach(mark -> Arrays.fill(masked, mark.start(), mark.end(), ' '));
     return new String(masked);
-  }
-
-  /**
-   * Where each sentence of {@code text} starts and ends: as {@link OverviewScreen#sentences} parts
-   * them, and at a {@link #BLOCK_BREAK}, so a list item with no period is read on its own. The
-   * number of a list item stays with its item.
-   */
-  private static List<int[]> sentences(String text) {
-    var gaps = new TreeMap<Integer, Integer>();
-    var parted = PurposeConformity.spansOf(text, OverviewScreen.sentences(text));
-    for (var at = 1; at < parted.size(); at++) {
-      gaps.put(parted.get(at - 1)[1], parted.get(at)[0]);
-    }
-    var code = CodeSpans.spans(text);
-    BLOCK_BREAK
-        .matcher(text)
-        .results()
-        .filter(found -> !CodeSpans.inside(found.start(), code))
-        .forEach(found -> gaps.putIfAbsent(found.start(), found.end()));
-    var spans = new ArrayList<int[]>();
-    var from = 0;
-    for (var gap : gaps.entrySet()) {
-      var end = gap.getKey();
-      if (end > from && !ITEM_NUMBER.matcher(text.substring(from, end)).find()) {
-        spans.add(new int[] {from, end});
-        from = gap.getValue();
-      }
-    }
-    spans.add(new int[] {from, text.length()});
-    return spans;
   }
 
   /** Each cut, by its place; the sentence is model text, never logged. */

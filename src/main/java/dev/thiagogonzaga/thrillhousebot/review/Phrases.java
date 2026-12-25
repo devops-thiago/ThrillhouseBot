@@ -17,63 +17,49 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Phrases of a closed list, read word by word in a sentence ({@link PlainWords}) with no regular
- * expression, so a long sentence costs one look per word. A phrase is written as its words, each
- * with its alternatives: {@code "is|are ?still not shown"}. One that opens with "?" may be missing,
- * and no phrase is made of such words alone.
+ * Phrases of a closed list, read word by word, so a long sentence costs one look per word. A phrase
+ * is written as its words, each with its alternatives: {@code "is|are ?still not shown"}. One that
+ * opens with "?" may be missing, and no phrase is made of such words alone.
  *
  * @param shapes the phrases, each the alternatives of its words in order
- * @param fillers the words that may stand between two words of a phrase and change nothing
  */
-record Phrases(List<List<Slot>> shapes, Set<String> fillers) {
+record Phrases(List<List<Slot>> shapes) {
 
   /** One word of a phrase: what it may be, and whether it may be missing. */
   record Slot(Set<String> words, boolean optional) {
 
     static Slot of(String written) {
       var optional = written.startsWith("?");
-      var words = Stream.of(written.substring(optional ? 1 : 0).split("\\|"));
-      // A list joined from two may hold a word twice.
-      return new Slot(words.collect(Collectors.toUnmodifiableSet()), optional);
+      return new Slot(Set.of(written.substring(optional ? 1 : 0).split("\\|")), optional);
     }
   }
 
-  static Phrases of(Set<String> fillers, String... shapes) {
+  static Phrases of(String... shapes) {
     return new Phrases(
-        Stream.of(shapes).map(shape -> Stream.of(shape.split(" ")).map(Slot::of).toList()).toList(),
-        fillers);
+        Stream.of(shapes)
+            .map(shape -> Stream.of(shape.split(" ")).map(Slot::of).toList())
+            .toList());
   }
 
   /** Where the longest of the phrases starting at word {@code at} ends; -1 when none does. */
-  int end(PlainWords words, int at) {
-    var end = -1;
-    for (var shape : shapes) {
-      end = Math.max(end, end(shape, words, at));
-    }
-    return end;
+  int end(List<String> words, int at) {
+    return shapes.stream().mapToInt(shape -> end(shape, words, at)).max().orElse(-1);
   }
 
-  private int end(List<Slot> shape, PlainWords words, int at) {
+  private static int end(List<Slot> shape, List<String> words, int at) {
+    if (at < 0) {
+      return -1;
+    }
     var next = at;
     for (var slot : shape) {
-      var from = next == at ? at : withoutFillers(words, next);
-      if (from < words.size() && slot.words().contains(words.word(from))) {
-        next = from + 1;
+      if (next < words.size() && slot.words().contains(words.get(next))) {
+        next++;
       } else if (!slot.optional()) {
         return -1;
       }
-    }
-    return next;
-  }
-
-  private int withoutFillers(PlainWords words, int from) {
-    var next = from;
-    while (next < words.size() && fillers.contains(words.word(next))) {
-      next++;
     }
     return next;
   }

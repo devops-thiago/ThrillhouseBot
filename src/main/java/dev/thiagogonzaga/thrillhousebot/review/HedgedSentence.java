@@ -15,559 +15,355 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import dev.thiagogonzaga.thrillhousebot.review.HedgeLexicon.Role;
-import java.util.BitSet;
-import java.util.HashSet;
-import java.util.Locale;
+import dev.thiagogonzaga.thrillhousebot.review.HedgeLexicon.Part;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 /**
- * One sentence of the purpose read for a hedge on a claim of the PR description or a linked issue
- * (#1703), clause by clause and without a parse. A hedge is a clause that
- *
- * <ul>
- *   <li>says a claim, or a short subject the sentence ties to a source, is unconfirmed or not shown
- *       ("the flag itself is unconfirmed by the files listed");
- *   <li>says the changed files do not show it ("which no changed file declares");
- *   <li>says it is only the author's intent, or tells the reader to treat it so.
- * </ul>
- *
- * <p>The clause must open with that subject, so a sentence whose own verb is about the code ("Marks
- * unconfirmed bookings", "Cuts a claim that is not shown") holds none. Only hedges that run to the
- * end of the sentence are cut: one followed by anything else, which may be a fact, stays.
+ * One sentence of the purpose, parted into clauses, each read once for what it is: a hedge on a
+ * claim, a report of what a source says, a statement of what the change does, or anything else
+ * (#1703). What the sentence loses follows from the clauses alone ({@link #withoutHedge}), and
+ * every doubt keeps it as written.
  */
 final class HedgedSentence {
 
-  /** The most words a short subject holds: "the described retry with exponential backoff". */
-  private static final int MAX_SUBJECT = 9;
+  /** The most words of a short subject: "the described retry with exponential backoff". */
+  private static final int MAX_SUBJECT = 8;
 
-  /** The most words that may name what does not confirm a claim: "by the scan-decision code". */
-  private static final int MAX_COMPLEMENT = 8;
+  /** The most words before what a source says: "in addition, the linked issue #12 also asks". */
+  private static final int MAX_REPORT = 6;
 
-  /** The most words between "treat" and "as". */
-  private static final int MAX_OBJECT = 6;
+  /** A mark that parts clauses, or a run of anything else but blanks. */
+  private static final Pattern TOKEN = Pattern.compile("[,;()—–]|[^\\s\\p{Z},;()—–]++");
 
-  /** One mark of asterisk emphasis, opening or closing. */
-  private static final Pattern EMPHASIS = Pattern.compile("\\*++");
+  private static final Pattern REFERENCE = Pattern.compile("[^#]*+#\\d++");
 
-  private final String sentence;
-  private final String masked;
-  private final HedgeLexicon lexicon;
-  private final PlainWords words;
-  private final Set<Hedge> tried = new HashSet<>();
+  /** An opening quote, a link, a strikethrough or a tag, whose other half a cut could take. */
+  private static final Pattern OTHER_MARKUP = Pattern.compile("(?<![\\p{L}\\p{N}])['‘\"“]|[~<\\[]");
 
-  /** Every word that {@link #opensPredicate}, found once however many clauses look for one. */
-  private final BitSet predicates = new BitSet();
+  /** The marks that part two clauses which could each be a sentence. */
+  private static final Set<String> HARD = Set.of(";", "—");
 
-  private final boolean namesSource;
-  private final boolean namesClaim;
-
-  /** A hedge from its clause's start to {@code end}; {@code read}: it names what was read. */
-  private record Hedge(int end, boolean read) {}
-
-  /** What a claim is said not to be shown by: where it ends, and how firmly it is the review's. */
-  private record Evidence(int end, boolean files, boolean by) {}
-
-  private HedgedSentence(String sentence, String masked, HedgeLexicon lexicon) {
-    this.sentence = sentence;
-    this.masked = masked;
-    this.lexicon = lexicon;
-    this.words = PlainWords.of(masked);
-    IntStream.range(0, words.size()).filter(this::opensPredicate).forEach(predicates::set);
-    var size = words.size();
-    this.namesSource =
-        holds(Role.REPORT, 0, size) || holds(Role.CLAIM, 0, size) || holds(Role.INTENT, 0, size);
-    this.namesClaim = namesSource || holds(Role.CLAIMED, 0, size) || holds(Role.OWNER, 0, size);
+  /** What a clause is. */
+  private enum Kind {
+    HEDGE,
+    /** A hedge only next to what it points back at: "that remains unconfirmed". */
+    BACK,
+    /** "No changed file declares …", which can also state a fact: "… any new dependency". */
+    DENIAL,
+    /** What explains the hedge before it. */
+    REASON,
+    REPORT,
+    CHANGE,
+    OTHER
   }
 
   /**
-   * {@code sentence} without the hedge that closes it when the clause before it says what the
-   * change does, {@code null} when the whole sentence goes, and {@code sentence} itself when it
-   * holds no closing hedge.
+   * One clause.
+   *
+   * @param mark the punctuation it opens after, "" at the start and with none
+   * @param word the word that joins it to the clause before, "" with none
+   * @param start where its mark or word starts in the sentence
+   * @param words what it says after both
+   */
+  private record Clause(String mark, String word, int start, List<String> words) {}
+
+  private final HedgeLexicon lexicon;
+
+  private HedgedSentence(HedgeLexicon lexicon) {
+    this.lexicon = lexicon;
+  }
+
+  /**
+   * {@code sentence} without its hedge: {@code null} when it is nothing else, or a report of a
+   * source comes before it; what comes before it when that is a sentence on what the change does;
+   * {@code sentence} itself in every other case.
    *
    * @param masked the sentence with its code spans and quotes masked, each index kept
    */
   static String withoutHedge(String sentence, String masked, HedgeLexicon lexicon) {
-    return new HedgedSentence(sentence, masked, lexicon).withoutHedge();
-  }
-
-  private String withoutHedge() {
-    var hedge = hedgeAt(afterOpeners(0), false);
-    if (hedge != null && closes(hedge)) {
-      return null;
+    var reader = new HedgedSentence(lexicon);
+    var clauses = reader.clauses(masked);
+    var kinds = clauses.stream().map(reader::kind).toList();
+    var first = kinds.size();
+    while (first > 0 && Set.of(Kind.HEDGE, Kind.BACK, Kind.REASON).contains(kinds.get(first - 1))) {
+      first--;
     }
-    for (var at = 1; at < words.size(); at++) {
-      if (opensClause(at)) {
-        hedge = hedgeAt(afterOpeners(at + 1), false);
-        if (hedge != null && closes(hedge)) {
-          return before(at);
-        }
-      }
-    }
-    return sentence;
-  }
-
-  // What is left of the sentence.
-
-  /** What to post of the sentence once the hedge that word {@code at} opens is cut. */
-  private String before(int at) {
-    if (is(Role.CONDITION, 0)) {
+    if (first == kinds.size() || kinds.get(first) == Kind.REASON) {
       return sentence;
     }
-    var first = afterOpeners(0);
-    if (first >= at || !saysWhatTheChangeDoes(first, at)) {
-      return null;
+    var before = kinds.subList(0, first);
+    if (before.stream().allMatch(kind -> kind == Kind.REPORT || kind == Kind.DENIAL)) {
+      var opens = before.isEmpty() ? Kind.HEDGE : Kind.REPORT;
+      return kinds.getFirst() == opens && !reader.restricts(clauses, first) && closed(masked)
+          ? null
+          : sentence;
     }
-    if (is(Role.BOUND_CONCESSION, 0)) {
-      return sentence;
-    }
-    var facts = sentence.substring(0, words.start(at)).stripTrailing();
-    if (!balanced(masked.substring(0, words.start(at)))) {
-      return sentence;
-    }
-    if (is(Role.CONCESSION, 0)) {
-      facts = capitalized(facts.substring(words.start(1)));
-    }
-    return facts + PurposeConformity.terminal(sentence.substring(words.start(at)), facts);
+    var hedge = clauses.get(first);
+    var facts = sentence.substring(0, hedge.start()).stripTrailing();
+    return kinds.get(first) == Kind.HEDGE
+            && reader.partsFacts(hedge)
+            && statesChange(clauses.subList(0, first), before)
+            && ",;:—–-".indexOf(facts.charAt(facts.length() - 1)) < 0
+            && closed(masked.substring(0, hedge.start()))
+            && PurposeConformity.stands(facts)
+        ? facts + PurposeConformity.terminal(sentence.substring(hedge.start()), facts)
+        : sentence;
   }
 
-  private static String capitalized(String text) {
-    return text.substring(0, 1).toUpperCase(Locale.ROOT) + text.substring(1);
+  /** Whether {@code hedge} opens like a remark on the sentence before: "but", ";" or "(". */
+  private boolean partsFacts(Clause hedge) {
+    return Set.of(";", "(").contains(hedge.mark()) || is(Part.CONTRAST, List.of(hedge.word()));
   }
 
-  /** Whether {@code facts} close every parenthesis and asterisk emphasis they open. */
-  private static boolean balanced(String facts) {
-    var open = facts.chars().filter(c -> c == '(').count();
-    var closed = facts.chars().filter(c -> c == ')').count();
-    return open == closed && EMPHASIS.matcher(facts).results().count() % 2 == 0;
-  }
-
-  /**
-   * Whether the clauses from word {@code first} to {@code end} say what the change does, rather
-   * than only what a source says of it, which would read as the change's own behaviour once the
-   * hedge is gone. After a report, a clause counts when a semicolon, a dash or a "but" opens it, or
-   * when the change is its subject: any other goes on with what the source says.
-   */
-  private boolean saysWhatTheChangeDoes(int first, int end) {
-    if (!reports(first)) {
-      return true;
-    }
-    for (var at = first + 1; at < end; at++) {
-      if (opensClause(at)) {
-        var next = afterOpeners(at + 1);
-        var apart = isHardBreak(at) || is(Role.CONTRAST, at) || is(Role.CONTRAST, at + 1);
-        if (next < end && (is(Role.CHANGE, next) || (apart && !reports(next)))) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  /** Whether the clause at {@code at} is about a source, a hedge or the review. */
-  private boolean reports(int at) {
-    return is(Role.REPORT, at)
-        || is(Role.REPORT_ON, at)
-        || is(Role.REVIEW, at)
-        || hedgeAt(at, false) != null;
-  }
-
-  // The end of the sentence.
-
-  /** Whether nothing but hedges, and what explains them, follows {@code first}. */
-  private boolean closes(Hedge first) {
-    var hedge = first;
-    while (hedge != null) {
-      var end = hedge.end();
-      while (is(end, ")")) {
-        end++;
-      }
-      if (end >= words.size()) {
-        return true;
-      }
-      // A hedge read before led to a fact from here on, and still does.
-      hedge = tried.add(new Hedge(end, hedge.read())) ? next(end, hedge.read()) : null;
-    }
-    return false;
-  }
-
-  /** The hedge, or what explains the one before, that word {@code at} opens; else {@code null}. */
-  private Hedge next(int at, boolean read) {
-    var hedge = hedgeAfter(at);
-    if (hedge != null) {
-      return new Hedge(hedge.end(), read || hedge.read());
-    }
-    var explained = afterExplanation(at, read);
-    return explained < 0 ? null : new Hedge(explained, read);
-  }
-
-  /** The hedge the clause opened at word {@code at} holds, after another one. */
-  private Hedge hedgeAfter(int at) {
-    if (opensClause(at)) {
-      return hedgeAt(afterOpeners(at + 1), true);
-    }
-    return is(Role.JOINER, at) ? hedgeAt(afterOpeners(at), true) : null;
-  }
-
-  /**
-   * Where what explains a hedge ends, when that opens at {@code at}: a pointer to the gaps, a
-   * second predicate of the same subject ("and is listed as a gap") or, once the hedge named what
-   * was {@code read}, a reason ("which only declares a send path"). -1 for anything else, and for a
-   * reason about the change itself, which is a fact.
-   */
-  private int afterExplanation(int at, boolean read) {
-    if (is(Role.SECOND_PREDICATE, at)) {
-      return clauseEnd(at + 2);
-    }
-    var from = isBreak(at) && !is(at, ":") ? at + 1 : at;
-    if (is(Role.SEE, from)) {
-      return clauseEnd(from + 1);
-    }
-    return read && is(Role.REASON, from) && !is(Role.CHANGE, from + 1) ? clauseEnd(from + 1) : -1;
-  }
-
-  /** Where the clause holding word {@code at} ends: at a break a new clause follows. */
-  private int clauseEnd(int at) {
-    var end = at;
-    while (end < words.size()
-        && !isHardBreak(end)
-        && !is(end, ")")
-        && !is(Role.CONTRAST, end)
-        && !(is(end, ",") && is(Role.JOINER, end + 1))) {
-      end++;
-    }
-    return end;
-  }
-
-  // The hedges.
-
-  /**
-   * The hedge the clause at {@code at} holds, or {@code null}.
-   *
-   * @param chained the clause follows a hedge, so "that" in it means the claim hedged there
-   */
-  private Hedge hedgeAt(int at, boolean chained) {
-    if (at >= words.size()) {
-      return null;
-    }
-    var hedge = instruction(at);
-    if (hedge == null && namesClaim) {
-      hedge = deniedByFiles(at);
-    }
-    if (hedge == null && namesClaim && is(Role.IMPERSONAL, at)) {
-      hedge = new Hedge(clauseEnd(lexicon.end(Role.IMPERSONAL, words, at)), true);
-    }
-    if (hedge == null) {
-      hedge = reportOfAnUnshownThing(at);
-    }
-    return hedge == null ? predicated(at, chained) : hedge;
-  }
-
-  /** "Treat it as the author's stated intent only", "treat it as unconfirmed". */
-  private Hedge instruction(int at) {
-    var from = lexicon.end(Role.TREAT, words, at);
-    if (from < 0) {
-      return null;
-    }
-    for (var as = from; as < Math.min(words.size(), from + MAX_OBJECT) && !isBreak(as); as++) {
-      if (is(Role.AS, as)) {
-        return treatedAs(as + 1);
-      }
-    }
-    return null;
-  }
-
-  /** What a claim is treated as from word {@code at} on, when that is an intent or unconfirmed. */
-  private Hedge treatedAs(int at) {
-    var intent = lexicon.end(Role.INTENT, words, at);
-    if (intent > 0) {
-      return endsClause(intent) ? new Hedge(intent, true) : null;
-    }
-    var end = lexicon.end(Role.UNCONFIRMED_WORD, words, at);
-    if (end < 0 || !namesSource) {
-      return null;
-    }
-    var evidence = evidence(end);
-    if (evidence != null) {
-      return new Hedge(evidence.end(), true);
-    }
-    return endsClause(end) ? new Hedge(end, false) : null;
-  }
-
-  /** "(which) no changed file declares …", "(that) the changed files do not show …". */
-  private Hedge deniedByFiles(int at) {
-    var from = is(Role.RELATIVE, at) ? at + 1 : at;
-    var none = lexicon.end(Role.NO_FILE, words, from);
-    if (none > 0) {
-      var in = lexicon.end(Role.IN, words, none);
-      var list = in < 0 ? -1 : lexicon.end(Role.FILES, words, in);
-      var verb = lexicon.end(Role.SHOWS, words, Math.max(none, list));
-      return verb < 0 ? null : new Hedge(clauseEnd(verb), true);
-    }
-    var verb = afterSubject(Role.FILES, Role.FILES_DENY, from);
-    if (verb < 0) {
-      verb = afterSubject(Role.CODE, Role.CODE_DENIES, from);
-    }
-    return verb < 0 ? null : new Hedge(clauseEnd(verb), true);
-  }
-
-  private int afterSubject(Role subject, Role predicate, int at) {
-    var end = lexicon.end(subject, words, at);
-    return end < 0 ? -1 : lexicon.end(predicate, words, end);
-  }
-
-  /** "The description claims a retry that is not shown by the changed files". */
-  private Hedge reportOfAnUnshownThing(int at) {
-    var from = lexicon.end(Role.REPORT, words, at);
-    if (from < 0) {
-      return null;
-    }
-    var end = clauseEnd(from);
-    for (var next = from; next < end; next++) {
-      var hedge = restriction(next);
-      if (hedge != null) {
-        return hedge;
-      }
-    }
-    return null;
-  }
-
-  /** The relative clause or participle at {@code at} saying the noun before it is not shown. */
-  private Hedge restriction(int at) {
-    var relative = is(Role.RELATIVE, at);
-    var denied = relative ? deniedByFiles(at) : null;
-    if (denied != null) {
-      return denied;
-    }
-    var end = relative ? unbacked(at + 1) : lexicon.end(Role.UNSHOWN_PARTICIPLE, words, at);
-    var evidence = end < 0 ? null : evidence(end);
-    // A page of the author's product can leave a file out of its own list of changed files.
-    return evidence != null && evidence.files() && (evidence.by() || !inFileList(end))
-        ? new Hedge(evidence.end(), true)
-        : null;
-  }
-
-  private boolean inFileList(int at) {
-    return is(Role.FILE_LIST, lexicon.end(Role.IN, words, at));
-  }
-
-  /** The hedge whose subject opens at {@code at} and whose predicate says it is one. */
-  private Hedge predicated(int at, boolean chained) {
-    var claim = claimEnd(at);
-    var limit = claim < 0 ? at + MAX_SUBJECT + 1 : words.size();
-    for (var verb = predicates.nextSetBit(at + 1);
-        verb >= 0 && verb < limit;
-        verb = predicates.nextSetBit(verb + 1)) {
-      if (isHardBreak(verb)) {
-        return null;
-      }
-      var hedge = claim < 0 ? ofSubject(at, verb, chained) : ofClaim(at, claim, verb);
-      if (hedge != null) {
-        return hedge;
-      }
-    }
-    return null;
-  }
-
-  /** Whether word {@code at} opens a predicate, or is a hard break no subject reaches across. */
-  private boolean opensPredicate(int at) {
-    return isHardBreak(at)
-        || is(Role.COPULA, at)
-        || is(Role.TREATED, at)
-        || is(Role.UNCONFIRMED, at)
-        || is(Role.UNSHOWN, at);
-  }
-
-  /** Where the claim that is the subject at {@code at} is named in full; -1 when none is. */
-  private int claimEnd(int at) {
-    var claim = lexicon.end(Role.CLAIM, words, at);
-    if (claim > 0) {
-      return claim;
-    }
-    return namesSource ? lexicon.end(Role.OPEN_CLAIM, words, at) : -1;
-  }
-
-  /** The predicate at {@code verb} on the claim at {@code at}, named up to {@code claim}. */
-  private Hedge ofClaim(int at, int claim, int verb) {
-    if (is(Role.CLAIM, at) && claim != verb && !is(Role.CLAIM_LINK, claim)) {
-      return null;
-    }
-    var intent = lexicon.end(Role.INTENT, words, verb + 1);
-    if (intent > 0 && endsClause(intent)) {
-      return new Hedge(intent, true);
-    }
-    var end = unbacked(verb);
-    if (end < 0 || is(Role.RELATIVE, verb - 1)) {
-      return null;
-    }
-    var evidence = evidence(end);
-    if (evidence != null) {
-      return new Hedge(evidence.end(), true);
-    }
-    if (joinsClauses(claim, verb)) {
-      return null;
-    }
-    if (endsClause(end)) {
-      return new Hedge(end, false);
-    }
-    var complement = claim != verb && is(Role.BY, end) ? complementEnd(end + 1) : -1;
-    return complement < 0 ? null : new Hedge(complement, true);
-  }
-
-  /** Whether a comma and a joining word part the words from {@code from} to {@code to}. */
-  private boolean joinsClauses(int from, int to) {
-    for (var at = from; at < to; at++) {
-      if (is(at, ",") && is(Role.JOINER, at + 1)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** Where the plain words naming what does not confirm a claim end; -1 when they hold a verb. */
-  private int complementEnd(int from) {
-    var end = from;
-    while (!endsClause(end)) {
-      if (is(Role.SUBORDINATE, end) || end - from == MAX_COMPLEMENT) {
-        return -1;
-      }
-      end++;
-    }
-    return end;
-  }
-
-  /** The predicate at {@code verb} on the short subject at {@code at}. */
-  private Hedge ofSubject(int at, int verb, boolean chained) {
-    if (!isShortSubject(at, verb)) {
-      return null;
-    }
-    var intent = lexicon.end(Role.INTENT, words, verb + 1);
-    if (intent > 0) {
-      return endsClause(intent) && holds(Role.ONLY, verb, intent) ? new Hedge(intent, true) : null;
-    }
-    var pointsBack =
-        namesSource && (is(Role.ANAPHOR, at) || (verb - at > 2 && is(Role.ANAPHOR, verb - 1)));
-    var sourced = namesSource || holds(Role.OWNER, at, verb);
-    var claimed = holds(Role.DESCRIBED, at, verb) || (sourced && holds(Role.CLAIMED, at, verb));
-    var tied = pointsBack || claimed;
-    var as = lexicon.end(Role.TREATED, words, verb);
-    if (is(Role.AS, as)) {
-      return tied || is(Role.INTENT, as + 1) ? treatedAs(as + 1) : null;
-    }
-    var end = unbacked(verb);
-    var evidence = end < 0 ? null : evidence(end);
-    if (evidence != null) {
-      return tied || (evidence.files() && (evidence.by() || sourced))
-          ? new Hedge(evidence.end(), true)
-          : null;
-    }
-    var claim = claimed || (namesSource && standsForClaim(at, verb, chained));
-    return claim && is(Role.UNCONFIRMED, verb) && endsClause(end) ? new Hedge(end, false) : null;
-  }
-
-  /** Where the predicate at {@code at} saying its subject is unconfirmed or not shown ends. */
-  private int unbacked(int at) {
-    return Math.max(lexicon.end(Role.UNCONFIRMED, words, at), lexicon.end(Role.UNSHOWN, words, at));
-  }
-
-  /**
-   * Whether the short subject stands for a claim the sentence reports, not for something of the
-   * author's product that can be unconfirmed too, such as a booking: "this", "those claims", or
-   * "it" when the predicate is one no booking takes.
-   */
-  private boolean standsForClaim(int at, int verb, boolean chained) {
-    var alone = verb == at + 1;
-    return is(Role.ANAPHOR, at)
-        ? alone || chained || holds(Role.CLAIM_NOUN, at, verb)
-        : alone && is(Role.UNCONFIRMABLE, verb);
-  }
-
-  /**
-   * Whether the words from {@code at} to {@code verb} are one short noun phrase or a pronoun. An
-   * article after anything but a preposition is another noun's: "the screen reports a claim".
-   */
-  private boolean isShortSubject(int at, int verb) {
-    if (verb == at + 1) {
-      return is(Role.PRONOUN, at);
-    }
-    if (!is(Role.DETERMINER, at)) {
+  /** Whether the "which" of clause {@code at} may go with a clause inside the one before it. */
+  private boolean restricts(List<Clause> clauses, int at) {
+    if (at == 0 || !isRelative(clauses.get(at))) {
       return false;
     }
-    for (var next = at + 1; next < verb; next++) {
-      var ledTo = is(Role.PREPOSITION, next - 1);
-      if (isBreak(next)
-          || is(next, ")")
-          || (!ledTo && (is(Role.SUBORDINATE, next) || is(Role.ARTICLE, next)))) {
+    var words = clauses.get(at - 1).words();
+    return IntStream.range(MAX_REPORT, words.size())
+        .anyMatch(word -> lexicon.end(Part.SUBORDINATE, words, word) > 0);
+  }
+
+  /** Whether {@code text} closes the emphasis it opens, and opens nothing else. */
+  private static boolean closed(String text) {
+    return ContrastMarkers.EMPHASIS.matcher(text).results().count() % 2 == 0
+        && !OTHER_MARKUP.matcher(text).find();
+  }
+
+  /**
+   * Whether {@code clauses} are a sentence on what the change does: nothing joins the first to one
+   * before it, and one says so after the last semicolon or dash, where the sentence now ends.
+   */
+  private static boolean statesChange(List<Clause> clauses, List<Kind> kinds) {
+    if (!clauses.getFirst().word().isEmpty()) {
+      return false;
+    }
+    for (var at = kinds.size() - 1; at >= 0; at--) {
+      if (kinds.get(at) == Kind.CHANGE) {
+        return true;
+      }
+      if (HARD.contains(clauses.get(at).mark())) {
         return false;
       }
     }
-    return true;
+    return false;
   }
 
-  /** What the claim is not shown by, read at {@code at}; {@code null} when it is not the diff's. */
-  private Evidence evidence(int at) {
-    var by = lexicon.end(Role.BY, words, at);
-    var from = by > 0 ? by : lexicon.end(Role.IN, words, at);
-    if (from < 0) {
-      return null;
+  // The clauses.
+
+  private List<Clause> clauses(String masked) {
+    var words = new ArrayList<String>();
+    var starts = new ArrayList<Integer>();
+    var tokens = TOKEN.matcher(masked);
+    while (tokens.find()) {
+      var word = word(tokens.group());
+      if (!word.isEmpty()) {
+        words.add(word);
+        starts.add(tokens.start());
+      }
     }
-    var files = lexicon.end(Role.FILES, words, from);
-    var end = files > 0 ? files : lexicon.end(Role.CODE, words, from);
-    if (end < 0) {
-      return null;
+    var clauses = new ArrayList<Clause>();
+    var from = 0;
+    var body = opening(words, 0);
+    var at = body;
+    while (at < words.size()) {
+      if (opens(words, at)) {
+        clauses.add(clause(words, starts, from, body, at));
+        from = at;
+        body = opening(words, at);
+        at = body;
+      } else {
+        at++;
+      }
     }
-    end = Math.max(end, lexicon.end(Role.PLACE, words, end));
-    return endsClause(end) ? new Evidence(end, files > 0, by > 0) : null;
+    clauses.add(clause(words, starts, from, body, words.size()));
+    // A parenthesis that closes the sentence opens no clause.
+    clauses.removeIf(clause -> clause.words().isEmpty() && clause.mark().equals(")"));
+    return clauses;
   }
 
-  // Words.
+  private static Clause clause(
+      List<String> words, List<Integer> starts, int from, int body, int to) {
+    var marked = from < body && isMark(words.get(from));
+    var joined = from < body && !isMark(words.get(body - 1));
+    return new Clause(
+        marked ? words.get(from) : "",
+        joined ? words.get(body - 1) : "",
+        from < starts.size() ? starts.get(from) : 0,
+        words.subList(body, to));
+  }
 
-  private int afterOpeners(int at) {
-    var next = at;
-    while (is(Role.OPENER, next)) {
-      next = lexicon.end(Role.OPENER, words, next);
+  /** {@code token} as the lexicon writes it: a mark, an issue reference as "#", or a word. */
+  private static String word(String token) {
+    if (token.equals("–") || token.equals("-") || token.equals("--")) {
+      return "—";
     }
-    return next;
+    if (isMark(token)) {
+      return token;
+    }
+    var from = 0;
+    var to = token.length();
+    while (from < to && !isInWord(token.charAt(from)) && token.charAt(from) != '#') {
+      from++;
+    }
+    while (from < to && !isInWord(token.charAt(to - 1))) {
+      to--;
+    }
+    var bare = token.substring(from, to).replace('’', '\'');
+    return REFERENCE.matcher(bare).matches() ? "#" : CountStatements.fold(bare);
   }
 
-  /** Whether word {@code at} parts the clause after it from the one before. */
-  private boolean opensClause(int at) {
-    return (isBreak(at) && !is(at, ":")) || is(Role.CONTRAST, at);
+  private static boolean isInWord(char c) {
+    return Character.isLetterOrDigit(c) || Character.getType(c) == Character.NON_SPACING_MARK;
   }
 
-  /** Whether the clause ends at word {@code at}. */
-  private boolean endsClause(int at) {
-    return at >= words.size()
-        || isBreak(at)
-        || is(at, ")")
-        || is(Role.JOINER, at)
-        || is(Role.SEE, at);
+  private static boolean isMark(String word) {
+    return word.equals(",") || word.equals("(") || word.equals(")") || HARD.contains(word);
   }
 
-  private boolean isBreak(int at) {
-    return is(at, ",") || is(at, "(") || isHardBreak(at);
+  /** Whether word {@code at} opens a clause; a comma does so only with a joining word after it. */
+  private boolean opens(List<String> words, int at) {
+    var word = words.get(at);
+    if (!word.equals(",")) {
+      return isMark(word) || lexicon.end(Part.CONTRAST, words, at) > 0;
+    }
+    return opening(words, at) > at + 1;
   }
 
-  private boolean isHardBreak(int at) {
-    return is(at, ";") || is(at, ":") || is(at, PlainWords.DASH);
+  /** Where the clause opening at word {@code at} says something: after its mark and its joiner. */
+  private int opening(List<String> words, int at) {
+    var next = at < words.size() && isMark(words.get(at)) ? at + 1 : at;
+    var joiner = lexicon.end(Part.JOINER, words, next);
+    var joins =
+        lexicon.end(Part.CONTRAST, words, next) > 0
+            || lexicon.end(Part.RELATIVE, words, next) > 0
+            || (joiner > 0 && lexicon.end(Part.SHORT, words, joiner) > 0);
+    return joins ? next + 1 : next;
   }
 
-  private boolean holds(Role role, int from, int to) {
-    for (var at = from; at < to; at++) {
-      if (is(role, at)) {
+  // What a clause is.
+
+  private Kind kind(Clause clause) {
+    var words = clause.words();
+    if (is(Part.REASON, words) && (clause.mark().equals("(") || isRelative(clause))) {
+      return Kind.REASON;
+    }
+    var body = after(Part.INTRO, words);
+    var stated = after(Part.LEAD, body);
+    if (stated.size() < body.size() && saysChange(stated)) {
+      return Kind.CHANGE;
+    }
+    if (is(Part.REPORT, body)) {
+      return namesChange(body) ? Kind.OTHER : Kind.REPORT;
+    }
+    var denial = lexicon.end(Part.DENIAL, body, 0);
+    if (denial > 0) {
+      var pointsBack = isRelative(clause) ? denial == body.size() : holds(Part.POINTER, body);
+      return pointsBack ? Kind.BACK : Kind.DENIAL;
+    }
+    return hedgeKind(body);
+  }
+
+  private Kind hedgeKind(List<String> words) {
+    if (lexicon.end(Part.INSTRUCTION, words, 0) == words.size() || isBack(words)) {
+      return Kind.BACK;
+    }
+    if (hedgesClaim(words) || hedgesSubject(words)) {
+      return Kind.HEDGE;
+    }
+    return saysChange(words) ? Kind.CHANGE : Kind.OTHER;
+  }
+
+  private boolean saysChange(List<String> words) {
+    return is(Part.CHANGE, words) || is(Part.CHANGE_SUBJECT, words);
+  }
+
+  /** Whether a report goes on with the change as a subject of its own: "…, this change adds". */
+  private boolean namesChange(List<String> report) {
+    for (var at = 1; at < report.size(); at++) {
+      var joined = report.get(at - 1).equals(",") || lexicon.end(Part.JOINER, report, at - 1) > 0;
+      if (joined && lexicon.end(Part.CHANGE_SUBJECT, report, at) > 0) {
         return true;
       }
     }
     return false;
   }
 
-  private boolean is(int at, String word) {
-    return at < words.size() && words.word(at).equals(word);
+  /** "That remains unconfirmed", "those claims are not shown by the changed files". */
+  private boolean isBack(List<String> words) {
+    return isHedge(words, lexicon.end(Part.BACK, words, 0), true);
   }
 
-  private boolean is(Role role, int at) {
-    return lexicon.end(role, words, at) > 0;
+  /** "The description's claim that … is not shown", however much the claim says. */
+  private boolean hedgesClaim(List<String> words) {
+    var claim = lexicon.end(Part.CLAIM, words, 0);
+    if (claim < 0) {
+      return false;
+    }
+    for (var at = claim; at < words.size(); at++) {
+      if (isHedge(words, at, true) || lexicon.end(Part.UNSHOWN, words, at) == words.size()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** "The flag itself is unconfirmed by the files listed", "the described retry is unconfirmed". */
+  private boolean hedgesSubject(List<String> words) {
+    if (!is(Part.SHORT, words)) {
+      return false;
+    }
+    var described = false;
+    for (var at = 1; at < Math.min(words.size(), MAX_SUBJECT + 1); at++) {
+      if (isHedge(words, at, described) || lexicon.end(Part.INTENT, words, at) == words.size()) {
+        return true;
+      }
+      if (lexicon.end(Part.INNER, words, at) > 0 || lexicon.end(Part.SUBORDINATE, words, at) > 0) {
+        return false;
+      }
+      described |= lexicon.end(Part.DESCRIBED, words, at) > 0;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the words from {@code at} to the last say that their subject is not backed. One that is
+   * {@code tied} to a source may be so by anything read, or, when it is unconfirmed, by nothing
+   * named; any other only by the changed files, since a booking can be unconfirmed too.
+   */
+  private boolean isHedge(List<String> words, int at, boolean tied) {
+    var unconfirmed = lexicon.end(Part.UNCONFIRMED, words, at);
+    var end = Math.max(unconfirmed, lexicon.end(Part.UNSHOWN, words, at));
+    if (end < 0) {
+      return false;
+    }
+    return tied && unconfirmed == words.size()
+        || lexicon.end(tied ? Part.READ : Part.BY_FILES, words, end) == words.size();
+  }
+
+  private boolean isRelative(Clause clause) {
+    return is(Part.RELATIVE, List.of(clause.word()));
+  }
+
+  private boolean is(Part part, List<String> words) {
+    return lexicon.end(part, words, 0) > 0;
+  }
+
+  private boolean holds(Part part, List<String> words) {
+    return IntStream.range(0, words.size()).anyMatch(at -> lexicon.end(part, words, at) > 0);
+  }
+
+  /** {@code words} after the phrases of {@code part} they open with. */
+  private List<String> after(Part part, List<String> words) {
+    var from = 0;
+    for (var end = 0; end >= 0; end = lexicon.end(part, words, from)) {
+      from = end;
+    }
+    return words.subList(from, words.size());
   }
 }

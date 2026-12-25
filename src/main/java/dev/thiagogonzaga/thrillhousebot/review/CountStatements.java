@@ -431,7 +431,7 @@ final class CountStatements {
   }
 
   /** {@code word} in lower case with combining marks removed. */
-  private static String fold(String word) {
+  static String fold(String word) {
     return COMBINING_MARKS
         .matcher(Normalizer.normalize(word, Normalizer.Form.NFD))
         .replaceAll("")

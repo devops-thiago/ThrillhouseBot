@@ -729,6 +729,33 @@ class PurposeLeadTest {
         opened.prPurpose());
   }
 
+  /** #1703: a purpose of hedges alone is the computed lead, posted, salvaged or checked alike. */
+  @Test
+  void aPurposeOfUnconfirmedClaimsAloneIsTheComputedLead() {
+    var lead = "This pull request changes files under java/, docs/ and .github/.";
+
+    for (var checked : List.of(false, true)) {
+      checkAnswers("{\"contradicted\": []}");
+      var ctx = context(JAVA_293, List.of(round(answer("Adds an earlier queue."))), true);
+      assertEquals(lead, summaryAfter(answer(UNSHOWN_293), ctx, checked).prPurpose());
+      assertEquals(lead, storedPurpose());
+    }
+    assertEquals(
+        lead,
+        PurposeLead.salvagedAndOpened(1L, answer(UNSHOWN_293), JAVA_293, ReviewLanguage.ENGLISH)
+            .prPurpose());
+    assertEquals(
+        3,
+        pipelineLog.at(Level.INFO).stream()
+            .filter(l -> l.contains("lost its whole purpose to a screen;"))
+            .count(),
+        () -> pipelineLog.at(Level.INFO).toString());
+    assertEquals(
+        "",
+        PurposeLead.salvagedAndOpened(1L, answer(UNSHOWN_293), List.of(), ReviewLanguage.ENGLISH)
+            .prPurpose());
+  }
+
   /** #1703: the Portuguese sentences are cut in a pt-BR review only, as #1653 sets out. */
   @Test
   void aPortugueseHedgeIsCutOnlyInAPortugueseReview() {

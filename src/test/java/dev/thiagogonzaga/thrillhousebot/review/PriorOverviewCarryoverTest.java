@@ -406,6 +406,22 @@ class PriorOverviewCarryoverTest {
     }
   }
 
+  /** #1703: a carried purpose of hedges alone gives way to the lead that stands alone. */
+  @Test
+  void aCarriedPurposeOfUnconfirmedClaimsAloneIsTheComputedLead() {
+    var prior =
+        ReviewResponse.Summary.builder()
+            .prPurpose("The described retry is unconfirmed by the files listed.")
+            .fileSummaries(FILES)
+            .build();
+    var ctx = context(List.of(round(prior)), true);
+
+    var kept = PriorOverviewCarryover.fill(null, ctx);
+
+    assertEquals("This pull request changes files under src/.", kept.prPurpose());
+    assertTrue(PriorOverviewCarryover.carried(kept, ctx));
+  }
+
   @Test
   void aCarriedPurposeOfCountsAloneIsNotTakenOverAnEmptiedOne() {
     var prior =
