@@ -669,10 +669,16 @@ final class PurposeConformity {
   }
 
   /**
-   * {@code purpose} without the sentences holding a conformity claim; as it was when it has none.
+   * {@code purpose} without the sentences holding a conformity claim; as it was when it has none. A
+   * pt-BR review is read with its accents composed, and what a cut leaves is posted that way, so a
+   * word reads the same however its accents were written (#1815).
    */
   private static Screened withoutConformity(String purpose, String language) {
-    var text = purpose.strip();
+    var stripped = purpose.strip();
+    var text =
+        ReviewLanguage.isPortuguese(language)
+            ? Normalizer.normalize(stripped, Normalizer.Form.NFC)
+            : stripped;
     var sentences = OverviewScreen.sentences(text);
     var spans = spansOf(text, sentences);
     var kept = new StringBuilder();
@@ -1279,7 +1285,7 @@ final class PurposeConformity {
   }
 
   /** Whether {@code facts} state something on their own, so the sentence can end with them. */
-  private static boolean stands(String facts) {
+  static boolean stands(String facts) {
     var masked = withoutCodeSpans(facts);
     var dangling = FINAL_WORD.matcher(masked);
     var hasDangling =
@@ -1329,7 +1335,7 @@ final class PurposeConformity {
    * they already end with one. {@code facts} are never empty here: {@link #stands} requires a
    * letter.
    */
-  private static String terminal(String tail, String facts) {
+  static String terminal(String tail, String facts) {
     if (".!?".indexOf(facts.charAt(facts.length() - 1)) >= 0) {
       return "";
     }
@@ -1343,7 +1349,7 @@ final class PurposeConformity {
   }
 
   /** Where each sentence of {@code sentences} sits in {@code text}, in order. */
-  private static List<int[]> spansOf(String text, List<String> sentences) {
+  static List<int[]> spansOf(String text, List<String> sentences) {
     var spans = new ArrayList<int[]>(sentences.size());
     var cursor = 0;
     for (var sentence : sentences) {
@@ -1358,7 +1364,7 @@ final class PurposeConformity {
    * The break with the most line breaks among those between sentence {@code from} and sentence
    * {@code to}; of equals, the last, so a paragraph break around a cut sentence stays.
    */
-  private static String widestBreak(String text, List<int[]> spans, int from, int to) {
+  static String widestBreak(String text, List<int[]> spans, int from, int to) {
     String widest = null;
     for (int j = from; j < to; j++) {
       var gap = text.substring(spans.get(j)[1], spans.get(j + 1)[0]);

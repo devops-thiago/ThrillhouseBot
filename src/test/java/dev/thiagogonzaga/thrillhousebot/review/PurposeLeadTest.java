@@ -51,6 +51,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.TokenCounter;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TruncatedResponseSalvager;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -162,6 +163,19 @@ class PurposeLeadTest {
 
   private static final String LEAD_303 =
       "This pull request changes files under zig/, docs/ and .github/.";
+
+  /** The sentence #293 posted in round 21 (#1703). */
+  private static final String UNSHOWN_293 =
+      "The description's claim that the fridge monitor retries a failed probe read three times is"
+          + " not shown by the changed files' declared names; treat it as the author's stated"
+          + " intent only.";
+
+  /** The first sentence of ThrillhouseBot-test#302's purpose in round 21. */
+  private static final String FIRST_302 =
+      "The description says the change adds a small C service that issues one-time numeric unlock"
+          + " codes for occupied, unreserved docks at configured stations, limits the codes a rider"
+          + " can hold, sweeps expired codes, loads dock inventory from the fleet API, and provides"
+          + " audit lookups, plus a Dockerfile, config docs, unit tests and a CI workflow.";
 
   private static final String PURPOSE_HEADING = "### What this PR does\n";
 
@@ -629,6 +643,165 @@ class PurposeLeadTest {
     assertNull(PurposeLead.openedFromPaths(null, true, List.of("src/a.c")));
     var blank = answer(" ");
     assertSame(blank, PurposeLead.openedFromPaths(blank, true, List.of("src/a.c")));
+  }
+
+  /**
+   * #1703, ThrillhouseBot-test#293 in round 21: the sentence saying a described behaviour is not
+   * shown goes, and the one that says what the change does stays.
+   */
+  @Test
+  void aSentenceCallingADescribedBehaviourUnshownIsCut() {
+    var purpose = "Adds a fridge monitor that reports the temperature status. " + UNSHOWN_293;
+
+    var summary = summaryAfter(answer(purpose), context(JAVA_293, List.of(), false), false);
+
+    assertEquals("Adds a fridge monitor that reports the temperature status.", summary.prPurpose());
+  }
+
+  /** #1703: when that sentence opened the paragraph, a computed lead takes its place (#1626). */
+  @Test
+  void aLeadCallingADescribedBehaviourUnshownGivesWayToTheComputedLead() {
+    var summary =
+        summaryAfter(
+            answer(UNSHOWN_293 + " It also adds a Dockerfile."),
+            context(JAVA_293, List.of(), false),
+            false);
+
+    assertEquals(
+        "This pull request changes files under java/, docs/ and .github/. It also adds a"
+            + " Dockerfile.",
+        summary.prPurpose());
+    assertTrue(
+        pipelineLog.at(Level.INFO).stream()
+            .anyMatch(l -> l.contains("first sentence to a screen;")),
+        () -> pipelineLog.at(Level.INFO).toString());
+  }
+
+  /** #1703, ThrillhouseBot-test#302: the closing clause goes, the clause with the facts stays. */
+  @Test
+  void aClosingClauseCallingAFlagUnconfirmedIsCut() {
+    var facts =
+        FIRST_302
+            + " The description says the service sends codes to riders by SMS and supports a"
+            + " --dry-run flag; the changed code shows a notification module and a command-line"
+            + " entry point";
+
+    var summary =
+        summaryAfter(
+            answer(facts + ", but the flag itself is unconfirmed by the files listed."),
+            context(JAVA_293, List.of(), false),
+            false);
+
+    assertEquals(facts + ".", summary.prPurpose());
+  }
+
+  /** #1703, ThrillhouseBot-test#296 in round 20. */
+  @Test
+  void aNoteThatAClaimIsUnconfirmedIsCut() {
+    var facts = "The pull request introduces a small Rust service that sends alerts to a webhook.";
+
+    var summary =
+        summaryAfter(
+            answer(
+                facts
+                    + " Note that the description's claimed retry with exponential backoff is"
+                    + " unconfirmed by the declared code, which only declares a send path on the"
+                    + " sink."),
+            context(JAVA_293, List.of(), false),
+            false);
+
+    assertEquals(facts, summary.prPurpose());
+  }
+
+  /** #1703: a salvaged summary skips the other screens, and is read for hedges too. */
+  @Test
+  void aSalvagedPurposeLosesWhatItSaysOfUnconfirmedClaims() {
+    var opened =
+        PurposeLead.salvagedAndOpened(
+            1L,
+            answer(UNSHOWN_293 + " It also adds a Dockerfile."),
+            JAVA_293,
+            ReviewLanguage.ENGLISH);
+
+    assertEquals(
+        "This pull request changes files under java/, docs/ and .github/. It also adds a"
+            + " Dockerfile.",
+        opened.prPurpose());
+  }
+
+  /** #1703: a salvaged lead that lost only its closing clause, or nothing, still leads. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds a Dockerfile, but the described retry is unconfirmed by the files listed.",
+        "Adds a Dockerfile."
+      })
+  void aSalvagedLeadThatStandsKeepsItsPlace(String purpose) {
+    var opened =
+        PurposeLead.salvagedAndOpened(1L, answer(purpose), JAVA_293, ReviewLanguage.ENGLISH);
+
+    assertEquals("Adds a Dockerfile.", opened.prPurpose());
+  }
+
+  /** #1703: a purpose of hedges alone is the computed lead, posted, salvaged or checked alike. */
+  @Test
+  void aPurposeOfUnconfirmedClaimsAloneIsTheComputedLead() {
+    var lead = "This pull request changes files under java/, docs/ and .github/.";
+
+    for (var checked : List.of(false, true)) {
+      checkAnswers("{\"contradicted\": []}");
+      var ctx = context(JAVA_293, List.of(round(answer("Adds an earlier queue."))), true);
+      assertEquals(lead, summaryAfter(answer(UNSHOWN_293), ctx, checked).prPurpose());
+      assertEquals(lead, storedPurpose());
+    }
+    assertEquals(
+        lead,
+        PurposeLead.salvagedAndOpened(1L, answer(UNSHOWN_293), JAVA_293, ReviewLanguage.ENGLISH)
+            .prPurpose());
+    assertEquals(
+        3,
+        pipelineLog.at(Level.INFO).stream()
+            .filter(l -> l.contains("lost its whole purpose to a screen;"))
+            .count(),
+        () -> pipelineLog.at(Level.INFO).toString());
+    assertEquals(
+        "",
+        PurposeLead.salvagedAndOpened(1L, answer(UNSHOWN_293), List.of(), ReviewLanguage.ENGLISH)
+            .prPurpose());
+  }
+
+  /** #1703: what the change does, a claim reported without a hedge, and every gap stay. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Adds an SMS notifier and a command-line entry point.",
+        "Marks unconfirmed bookings as expired after 15 minutes.",
+        "The description says send now retries."
+      })
+  void aPurposeThatHedgesNoClaimAndItsGapsAreKept(String purpose) {
+    var gap =
+        "The description says reminder e-mails are sent 15 minutes before a booking; no changed"
+            + " file declares anything that sends them";
+    var answer = answer(purpose).toBuilder().descriptionGaps(List.of(gap)).build();
+    var ctx =
+        ReviewContextLoader.ReviewContext.builder(JAVA_293, () -> new DiffLineResolver(Map.of()))
+            .hasContext(true)
+            .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+            .verifiedWriters(KnownWriters.ALL)
+            .build();
+
+    var opened =
+        PurposeLead.screenedAndOpened(
+            1L,
+            answer,
+            ctx,
+            "",
+            PathMentions.NONE,
+            UnaryOperator.identity(),
+            (screened, checked) -> checked);
+
+    assertEquals(purpose, opened.prPurpose());
+    assertEquals(List.of(gap), opened.descriptionGaps());
   }
 
   /** The lines {@link PurposeLead} logs during a test. */

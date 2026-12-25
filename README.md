@@ -2392,20 +2392,23 @@ generators, replies to maintainers, and the bot's fixed text such as headings,
 tables, labels and notices (translating it is tracked in
 [#1256](https://github.com/devops-thiago/ThrillhouseBot/issues/1256) to
 [#1259](https://github.com/devops-thiago/ThrillhouseBot/issues/1259)). With a
-non-English language set, one review can mix both languages. With `pt-BR`, two
+non-English language set, one review can mix both languages. With `pt-BR`, three
 checks read Portuguese as well as English: the one that holds findings to a
-linked issue's acceptance criteria, and the one that cuts finding counts and
-change sizes from the overview. A criterion quoted or named in a different
+linked issue's acceptance criteria, the one that cuts finding counts and
+change sizes from the overview, and the one that cuts from "What this PR does"
+that the change delivers what the description says while the summary lists a
+mismatch. A criterion quoted or named in a different
 language from its issue is kept as written rather than judged, since a
 translation cannot be told from an invented criterion. With the default English
-setting both checks work exactly as before. Four checks recognise English
+setting all three read English only. Five checks recognise English
 wording only: the overview
 screen's reading of file summaries (a placeholder, a clause about the review's
 findings rather than the file, or one saying the file leaves a setting out),
 the invented-artifact check (a page, screen, migration or endpoint the change
-does not add), the scrub of prompt wording copied into the review, and the
+does not add), the one that cuts from "What this PR does" that a claim is
+unconfirmed by the files listed, the scrub of prompt wording copied into the review, and the
 check that lets a finding about the PR description close once the description
-is fixed. A Portuguese sentence of the first three kinds is posted as the model
+is fixed. A Portuguese sentence of the first four kinds is posted as the model
 wrote it, and a finding about the description written in Portuguese stays open
 until its file changes or a maintainer clears or declines it.
 

@@ -1190,7 +1190,10 @@ public final class PrReviewPrompts {
               extracted class, one file, or the one component that happens to carry findings as if
               it were the whole pull request. Describe behavior, not a file listing. Name an issue
               or ticket only as the PR title, description or a linked issue writes it; never make
-              up a key.
+              up a key. pr_purpose never states that a claim is unconfirmed or not shown: that is a
+              description gap's wording, and the gap states it. It never says how the summary was
+              checked, and never names its inputs ("the list of changed files", "declared names",
+              "the author's stated intent").
             - description_gaps: when a PR description is provided, an array of concrete mismatches
               between what the author claims and what the change does — including a description
               whose scope is narrower than the change itself (it covers one component, or far fewer

@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkus.logging.Log;
 import java.util.ArrayList;
@@ -202,8 +203,8 @@ final class PriorOverviewCarryover {
     if (cuts.leadCut() && Objects.equals(filled.prPurpose(), prior.prPurpose())) {
       // #1626: logged here, where the carried purpose is posted, by place and never by its text.
       Log.info(
-          "Carried purpose lost its first sentence to the count screen; the paragraph opens with a"
-              + " lead computed from the changed files");
+          "Carried purpose lost its first sentence to a screen; the paragraph opens with a lead"
+              + " computed from the changed files");
     }
     return filled;
   }
@@ -436,8 +437,9 @@ final class PriorOverviewCarryover {
   /**
    * The previous round's summary ({@link #previousRoundSummary}) as this round may carry it: its
    * purpose and assessment without the sentences that state a count or a size ({@link
-   * CountStatements}, #1323). A round stored before that screen ran wrote such sentences, and they
-   * would be posted again on the head that round reviewed. A purpose whose first sentence goes
+   * CountStatements}, #1323), and its purpose without what says how a claim was checked ({@link
+   * UnconfirmedClaims}, #1703). A round stored before those screens ran wrote such sentences, and
+   * they would be posted again on the head that round reviewed. A purpose whose first sentence goes
    * opens with a lead computed from the changed files ({@link PurposeLead}, #1626), so what is left
    * does not open mid-thought.
    */
@@ -447,15 +449,21 @@ final class PriorOverviewCarryover {
 
   /**
    * As {@link #previousOverview(ReviewContextLoader.ReviewContext)}, recording in {@code cuts}
-   * whether the screen cut the purpose's first sentence.
+   * whether a screen cut the purpose's first sentence.
    */
   private static ReviewResponse.Summary previousOverview(
       ReviewContextLoader.ReviewContext ctx, PurposeCuts cuts) {
     var screened =
-        CountStatements.screen(
-            previousRoundSummary(ctx.priorAiResponses()), cuts, ctx.reviewLanguage());
-    // #1626: a lead the screen cut gives way to one computed from the changed files.
-    return PurposeLead.opened(screened, cuts.leadCut(), ctx.files());
+        UnconfirmedClaims.screen(
+            CountStatements.screen(
+                previousRoundSummary(ctx.priorAiResponses()), cuts, ctx.reviewLanguage()),
+            cuts);
+    // #1626: a lead a screen cut gives way to one computed from the changed files.
+    return cuts.emptied()
+        ? PurposeLead.withPurpose(
+            screened,
+            PurposeLead.standingAlone(ctx.files().stream().map(FileDiff::filename).toList()))
+        : PurposeLead.opened(screened, cuts.leadCut(), ctx.files());
   }
 
   /**

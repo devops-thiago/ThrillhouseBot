@@ -460,6 +460,14 @@ Check these before you upgrade an existing installation:
   contradicts only when another one was left, so a one-sentence paragraph was posted as written,
   above a section saying the opposite. The sentence is now cut, and the paragraph names the main
   areas the pull request changes instead. A finding alone still never cuts a sentence.
+- **"What this PR does" no longer says how the summary checked a claim** (#1703): the paragraph
+  could end with "the flag itself is unconfirmed by the files listed" or "treat it as the author's
+  stated intent only", above the section and the thread reporting that the behaviour is missing.
+  The summary call is now told to leave that out, and an English sentence that is only such a
+  remark is cut, or only its closing clause after a plain statement such as "Adds a queue". When
+  nothing else is left, the paragraph names the main areas the pull request changes. Description
+  vs. Implementation keeps reporting the claim. The rule is narrow: a remark in other words, one
+  that does not name what was looked at, and one the text around it depends on stay as written.
 - **A `declined` reply on a finding's thread no longer gets a generated answer** (#1710): the bot
   could reply "I'm marking this finding resolved" while the finding stayed open, because only
   `@thrillhousebot resolved` had a fixed answer on a thread. `@thrillhousebot declined` now has one
