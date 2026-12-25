@@ -20,7 +20,6 @@ import dev.thiagogonzaga.thrillhousebot.github.CommentBodyLimit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,13 +30,12 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * What the {@code resolved} and {@code declined} directives of a comment name among the findings on
  * record (#1463, #1760), as the comment's acknowledgement. Each directive is answered, matched or
  * not (#1652, #1714, #1724), and what did not match comes with directives ready to paste. For each
- * line one decision ({@link #answer(Line)}) says what stands at the place it names; what the next
+ * directive one decision ({@link #answer}) says what stands at the place it names; what the next
  * review will do is said of nothing but what the review's own reading matches. The review still
  * decides, and nothing here clears a finding.
  *
@@ -74,17 +72,14 @@ final class DirectiveFeedback {
           "\\P{L}{0,16}(?:\\[x])?\\P{L}{0,16}(?:(resolved|declined)\\P{L}{1,16})?\\S*",
           Pattern.CASE_INSENSITIVE);
 
-  /**
-   * What may stand before a path for it to be that file: nothing of a longer path, but the root, a
-   * side of a diff, or the address of the repository's files.
-   */
-  private static final Pattern PATH_START =
-      Pattern.compile(
-          "(?:^|[\\s\\p{Zs}`*\"'<>(\\[|,;=:])"
-              + "(?:_|\\.?/|[ab]/|https?://[^/\\s]+/[^/\\s]+/[^/\\s]+/blob/[^/\\s]+/)?$");
+  /** What may stand against a path that is still that file: the root, or a side of a diff. */
+  private static final Set<String> PATH_PREFIXES = Set.of("", "_", "/", "./", "a/", "b/");
 
-  /** Characters looked at before a path, more than the address of a repository's files has. */
-  private static final int MAX_PREFIX = 300;
+  /** The address of a repository's files, from its colon on. */
+  private static final Pattern FILES_ADDRESS = Pattern.compile("//[^/]+/[^/]+/[^/]+/blob/[^/]+/");
+
+  /** What sets a path off from the text before it, besides a blank that breaks a line. */
+  private static final String BEFORE_PATH = "\u00A0`*\"'<>([|,;=:";
 
   /** What a stored status means for a reader. A row does not keep how a finding was resolved. */
   private static final Map<String, String> STATUSES =
@@ -214,7 +209,16 @@ final class DirectiveFeedback {
     }
 
     private static boolean startsPath(String text, int at) {
-      return PATH_START.matcher(text.substring(Math.max(0, at - MAX_PREFIX), at)).find();
+      int start = at;
+      while (start > 0 && !endsWord(text.charAt(start - 1))) {
+        start--;
+      }
+      var prefix = text.substring(start, at);
+      return PATH_PREFIXES.contains(prefix) || FILES_ADDRESS.matcher(prefix).matches();
+    }
+
+    private static boolean endsWord(char c) {
+      return Character.isWhitespace(c) || BEFORE_PATH.indexOf(c) >= 0;
     }
 
     String posted() {
@@ -233,34 +237,6 @@ final class DirectiveFeedback {
     }
   }
 
-  /**
-   * A line of the comment that may name findings.
-   *
-   * @param read whether the review reads it as part of a directive
-   * @param own whether it is the directive's own, which is answered whatever it names. On another
-   *     one a place inside a sentence is answered only when it can be matched, and in a reason not
-   *     at all
-   */
-  private record Line(String word, boolean read, String text, boolean own) {
-
-    /** The word the line is about the place at {@code start} under, or null when it is not. */
-    String wordAt(int start) {
-      if (own) {
-        return word;
-      }
-      var lead = LEAD.matcher(text.substring(0, Math.max(0, start)));
-      if (!lead.matches()) {
-        return null;
-      }
-      return lead.group(1) == null ? word : lead.group(1).toLowerCase(Locale.ROOT);
-    }
-
-    /** Whether it is a line of a reason, which the review does not read for a finding. */
-    boolean isReason() {
-      return !read && !own;
-    }
-  }
-
   /** Why the directive for a finding is shown, and with which word. */
   private record Offer(Part part, String word) {}
 
@@ -274,9 +250,6 @@ final class DirectiveFeedback {
 
   /** The open findings the next review acts on. */
   private final Set<Known> matched = new LinkedHashSet<>();
-
-  /** Of those, the ones a single line names. */
-  private final Set<Known> matchedOnALine = new HashSet<>();
 
   private final Map<Known, Offer> offers = new LinkedHashMap<>();
   private final Map<Part, Set<String>> lists = new EnumMap<>(Part.class);
@@ -361,30 +334,39 @@ final class DirectiveFeedback {
         list(isDeclined(known) ? Part.DECLINE : Part.CLOSE, known.described());
       }
     }
-    uses.stream()
-        .flatMap(use -> Stream.concat(Stream.of(use.naming()), use.others().lines()))
-        .distinct()
-        .forEach(
-            line -> matched.stream().filter(k -> k.isNamedOn(line)).forEach(matchedOnALine::add));
-  }
-
-  private void answer(FollowUpAnalyzer.DirectiveUse use) {
-    boolean reads = use.read() && RESOLVED.equals(use.word());
-    boolean named = answer(new Line(use.word(), use.read(), use.naming(), true));
-    for (var line : use.others().lines().distinct().toList()) {
-      named |= answer(new Line(use.word(), reads, line.stripTrailing(), false)) && reads;
-    }
-    if (!named) {
-      answerWithoutLine(use);
-    }
   }
 
   /**
-   * Answers one line by what is on record at each place it names, and says whether it names one. A
-   * line of a reason is answered only when it opens with a place on record, as a directive would.
+   * Answers a directive: its own line in full, by what is on record at the first place it names,
+   * and every other place and line by no more than {@link #answerAside}.
    */
-  private boolean answer(Line line) {
-    var text = line.text();
+  private void answer(FollowUpAnalyzer.DirectiveUse use) {
+    var text = use.naming();
+    var others = use.others().lines().map(String::stripTrailing).distinct().toList();
+    var places = placesOn(text);
+    var named = FollowUpAnalyzer.firstPlaceIn(text);
+    var offer = new Offer(use.read() ? Part.OTHER_TITLE : Part.LISTED, use.word());
+    if (!places.isEmpty()) {
+      var first = places.firstEntry().getValue();
+      boolean matches = places.values().stream().anyMatch(place -> isMatchedBy(text, place));
+      for (var place : places.values()) {
+        if (!matches && place.equals(first)) {
+          answerFirst(text, place, offer);
+        } else {
+          answerAside(text, place, offer);
+        }
+      }
+    } else if (named.isPresent()) {
+      answerInFile(use.word(), named.get().locator());
+    } else if (DECLINED.equals(use.word())
+        || others.stream().noneMatch(line -> onRecord.stream().anyMatch(k -> k.isNamedOn(line)))) {
+      answerWithoutLine(use);
+    }
+    others.forEach(line -> answerBelow(use.word(), line));
+  }
+
+  /** The findings on record at each place {@code text} names, by where the place ends. */
+  private TreeMap<Integer, List<Known>> placesOn(String text) {
     var places = new TreeMap<Integer, List<Known>>();
     for (var known : onRecord) {
       int end = known.endIn(text);
@@ -392,23 +374,40 @@ final class DirectiveFeedback {
         places.computeIfAbsent(end, _ -> new ArrayList<>()).add(known);
       }
     }
-    if (places.isEmpty()) {
-      return answerElsewhere(line);
-    }
     places.replaceAll((_, place) -> ofLongestPath(place, text));
+    return places;
+  }
+
+  /**
+   * Answers a line around a directive of {@code word}, which is part of its reason or a note, by
+   * the place it opens with. A {@code resolved} comment names findings on every line.
+   */
+  private void answerBelow(String word, String line) {
+    var part = DECLINED.equals(word) ? Part.NOT_READ : Part.OTHER_TITLE;
+    var places = placesOn(line);
+    if (places.isEmpty() || line.endsWith("?")) {
+      return;
+    }
     var first = places.firstEntry();
-    var found = line.wordAt(first.getKey() - first.getValue().getFirst().posted().length());
-    if (line.isReason() && (found == null || text.endsWith("?"))) {
-      return false;
+    int start = Math.max(0, first.getKey() - first.getValue().getFirst().posted().length());
+    var lead = LEAD.matcher(line.substring(0, start));
+    if (lead.matches()) {
+      var own = lead.group(1) == null ? word : lead.group(1).toLowerCase(Locale.ROOT);
+      answerAside(line, first.getValue(), new Offer(part, own));
     }
-    var unmatched = places.values().stream().filter(place -> !isMatchedBy(text, place)).toList();
-    // A line is about its first place, and about none once it has named a finding.
-    boolean about = found != null && unmatched.size() == places.size();
-    var word = found == null ? line.word() : found;
-    for (var place : unmatched) {
-      answerUnmatched(line, word, place, about && place.equals(first.getValue()));
+  }
+
+  /**
+   * Offers the directive for an open finding at {@code place}, which a line names beside what it is
+   * about. Nothing is said against such a line: it may well be a sentence.
+   */
+  private void answerAside(String text, List<Known> place, Offer offer) {
+    boolean isReason = offer.part() == Part.NOT_READ;
+    if ((isReason || !listNotOpen(text, place, offer))
+        && place.stream().noneMatch(matched::contains)
+        && !place.getFirst().runsOnIn(text)) {
+      offer(place, offer);
     }
-    return true;
   }
 
   /** Those of the longest path, which leaves the least before it, and those {@code text} names. */
@@ -420,8 +419,9 @@ final class DirectiveFeedback {
   }
 
   /**
-   * Whether an open finding of {@code place} is what {@code text} names: it is matched, and by this
-   * line, by a comment that gives its title on another one, or the line gives no title.
+   * Whether an open finding of {@code place} is what the directive's own line names: it is matched,
+   * and by this line, or by no directive's line, when a {@code resolved} comment gives its title on
+   * another one, or the line gives no title.
    */
   private boolean isMatchedBy(String text, List<Known> place) {
     var named = place.stream().filter(known -> known.isNamedOn(text)).toList();
@@ -432,67 +432,56 @@ final class DirectiveFeedback {
         .filter(matched::contains)
         .anyMatch(
             known ->
-                !matchedOnALine.contains(known) || !hasLetters(text.substring(known.endIn(text))));
+                uses.stream().noneMatch(use -> known.isNamedOn(use.naming()))
+                    || text.substring(known.endIn(text))
+                        .codePoints()
+                        .noneMatch(Character::isLetter));
   }
 
-  private static boolean hasLetters(String text) {
-    return text.codePoints().anyMatch(Character::isLetter);
-  }
-
-  private void answerUnmatched(Line line, String word, List<Known> place, boolean about) {
-    var text = line.text();
-    var name = place.getFirst().name();
-    var closed = place.stream().filter(k -> !k.open() && k.isNamedOn(text)).toList();
+  /** Answers a directive by the findings at the place it is about, none of which it matched. */
+  private void answerFirst(String text, List<Known> place, Offer offer) {
+    var first = place.getFirst();
     var titled = place.stream().filter(Known::titled).toList();
-    boolean runsOn = place.getFirst().runsOnIn(text);
-    if (runsOn && !about) {
-      return;
-    }
-    if (place.getFirst().shared()) {
-      list(Part.AMBIGUOUS, MarkdownSafe.codeSpan(place.getFirst().posted()));
+    boolean runsOn = first.runsOnIn(text);
+    if (first.shared()) {
+      list(Part.AMBIGUOUS, MarkdownSafe.codeSpan(first.posted()));
     } else if (titled.isEmpty()) {
-      list(Part.WITHOUT_TITLE, name);
-    } else if (!closed.isEmpty()) {
-      closed.forEach(known -> list(notOpenPart(line, known), known.described()));
-    } else {
+      list(Part.WITHOUT_TITLE, first.name());
+    } else if (!listNotOpen(text, place, offer)) {
       if (runsOn) {
-        list(Part.RUNS_ON, name);
+        list(Part.RUNS_ON, first.name());
       }
-      if (about && titled.stream().noneMatch(Known::open)) {
+      if (titled.stream().noneMatch(Known::open)) {
         titled.forEach(known -> list(Part.NOT_OPEN_THERE, known.described()));
-      } else if (about && !runsOn && place.stream().anyMatch(matched::contains)) {
-        list(Part.TITLE_NOT_THERE, name);
+      } else if (!runsOn && place.stream().anyMatch(matched::contains)) {
+        list(Part.TITLE_NOT_THERE, first.name());
       }
     }
-    var shown = line.read() ? Part.OTHER_TITLE : Part.NOT_READ;
-    if (!offer(place, runsOn ? Part.LINE_ALONE : shown, word) && about) {
-      listOpenUnder(word);
+    if (!offer(place, runsOn ? new Offer(Part.LINE_ALONE, offer.word()) : offer)) {
+      listOpenUnder(offer.word());
     }
   }
 
-  private Part notOpenPart(Line line, Known known) {
-    if (!line.read()) {
-      return Part.NOT_OPEN_THERE;
+  /**
+   * Lists the closed findings of {@code place} that {@code text} names, and says whether there are
+   * any. One whose title is part of an open one's that the text names is not meant.
+   */
+  private boolean listNotOpen(String text, List<Known> place, Offer offer) {
+    var named = place.stream().filter(known -> known.isNamedOn(text)).toList();
+    if (named.stream().anyMatch(matched::contains)) {
+      return false;
     }
-    return isDeclined(known) ? Part.NOT_OPEN_DECLINED : Part.NOT_OPEN_RESOLVED;
+    var closed = named.stream().filter(known -> !known.open()).toList();
+    for (var known : closed) {
+      var part = isDeclined(known) ? Part.NOT_OPEN_DECLINED : Part.NOT_OPEN_RESOLVED;
+      list(offer.part() == Part.OTHER_TITLE ? part : Part.NOT_OPEN_THERE, known.described());
+    }
+    return !closed.isEmpty();
   }
 
   private boolean isDeclined(Known known) {
     var subject = known.subject();
     return directives.declines(subject.file(), subject.line(), subject.title());
-  }
-
-  /** Answers a line with no finding at a place, and says whether it names one. */
-  private boolean answerElsewhere(Line line) {
-    var place = FollowUpAnalyzer.firstPlaceIn(line.text());
-    if (line.isReason() || place.isEmpty()) {
-      return false;
-    }
-    var word = line.wordAt(place.get().start());
-    if (word != null) {
-      answerInFile(word, place.get().locator());
-    }
-    return true;
   }
 
   /** Answers a directive with no {@code path:line}, which may still name a file. */
@@ -513,7 +502,7 @@ final class DirectiveFeedback {
   private void answerInFile(String word, String named) {
     var inFile = ofLongestPath(onRecord.stream().filter(k -> k.isInFileOf(named)).toList(), "");
     list(inFile.isEmpty() ? Part.NOTHING : Part.OTHER_LINE, quoted(named));
-    if (!offer(inFile, Part.SAME_FILE, word)) {
+    if (!offer(inFile, new Offer(Part.SAME_FILE, word))) {
       listOpenUnder(word);
     }
   }
@@ -526,8 +515,7 @@ final class DirectiveFeedback {
    * Offers a directive for each of {@code findings} that is open and not matched, once, and says
    * whether there is one.
    */
-  private boolean offer(List<Known> findings, Part part, String word) {
-    var offer = new Offer(part == Part.NOT_READ && !anyRead ? Part.LISTED : part, word);
+  private boolean offer(List<Known> findings, Offer offer) {
     var open = findings.stream().filter(this::canBeOffered).toList();
     open.forEach(
         known ->
@@ -588,7 +576,7 @@ final class DirectiveFeedback {
     if (open.size() > MAX_DIRECTIVES) {
       section(open.size() + " findings not named here are open on record." + COPY_HINT);
     } else {
-      offer(open, Part.OPEN, word);
+      offer(open, new Offer(Part.OPEN, word));
       appendDirectives(Part.OPEN);
     }
   }

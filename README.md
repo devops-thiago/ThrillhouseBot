@@ -1444,8 +1444,9 @@ directive, so the reply shows the form and the directives for the findings the
 items name. With any other text beside the list, or an item that ends in a
 question mark, the comment is a question and gets a generated answer, for which
 the bot is given the open findings the comment names by `path:line`. A line below
-a `declined` directive that opens with the `path:line` of a finding is part of
-the reason, and the reply says so.
+a `declined` directive that opens with the `path:line` of an open finding is part
+of the reason, and the reply says so and shows the directive. Other text around a
+directive is not commented on.
 
 A title also matches as the summary comment's source holds it (`&#96;` for a backtick,
 `&lt;` for `<`, `\|` for `|`), so text copied through the API names its finding.

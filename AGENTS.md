@@ -879,38 +879,41 @@ also posts a finding through the publisher and finds its thread from the stored 
   anything.
 - **The acknowledgement on the conversation answers every directive and decides nothing**
   (`DirectiveFeedback`, #1652, #1714, #1724). What matched is asked of
-  `FollowUpAnalyzer.ConversationDirectives`, the review's own rule, for the comment and then for each
-  line on its own: which stored findings stand at the place it names? One decision (`answer(Line)`)
+  `FollowUpAnalyzer.ConversationDirectives`, the review's own rule, for the comment and then for
+  each line on its own: which stored findings stand at the place it names? One decision (`answer`)
   and one renderer say it, whatever the comment. "The next review will" is written only for what the
   review matches; the fixed text that promises it for "every finding this comment names" is posted
   only when no finding is stored or the rows could not be read. A place is a finding's when the path
   is its own, or behind `./`, `/`, `a/`, `b/` or the address of the repository's files: `docs/x.md`
-  is not `x.md`, unless the review reads the line as naming it. Only a line with no finding at a place
-  is read for one (`firstPlaceIn`), to say what was looked for. `directiveUses` tells which lines
-  those are, and only the acknowledgement reads it; do not clear or decline from it, or loosen the
-  match to make a reply simpler. A directive that names no open finding is told apart: another title at that
-  `path:line` (whose finding may be matched by another directive already), a line number that runs
-  on as in a range, a row that is not open (its status in words; a row does not keep whether `resolved`
-  was a fix or a clear, so the reply says "fixed or cleared"), a row without a title (the review
-  matches one by a description no row keeps), two rows posted as one name, the file only, nothing.
-  A `path:line` further along a sentence is answered only when an open finding is there, and never
-  in the reason of a `declined` directive. A line of a reason that opens with the place of a finding,
-  after a bullet or the word, gets the directive to paste, since the review reads it as reason. So
-  does a list of `resolved` or `declined` items under a mention that stands alone. Any other text of
-  the author's beside that list, or an item that ends in a question mark, makes the comment a
-  question for the model, which is given the open findings the comment names
+  is not `x.md`, unless the review reads the line as naming it. Only a line with no finding at a
+  place is read for one (`firstPlaceIn`), to say what was looked for. `directiveUses` tells which
+  lines those are, and only the acknowledgement reads it; do not clear or decline from it, or loosen
+  the match to make a reply simpler. A directive that names no open finding is told apart: another
+  title at that `path:line` (whose finding may be matched by another directive already), a line
+  number that runs on as in a range, a row that is not open (its status in words; a row does not
+  keep whether `resolved` was a fix or a clear, so the reply says "fixed or cleared"), a row without
+  a title (the review matches one by a description no row keeps), two rows posted as one name, the
+  file only, nothing. All of that is said of a directive's own line, and of the first place on it.
+  Every other line, a reason or a note, may be plain prose about a finding the comment matched, so
+  nothing is said against it (`answerAside`): it gets at most the directive for an open, unmatched
+  finding whose `path:line` it opens with, after a bullet or the word. In a `resolved` comment,
+  which the review reads whole, a closed finding it names is still listed. A list of `resolved` or
+  `declined` items under a mention that stands alone is answered item by item like directives. Any
+  other text of the author's beside that list, or an item that ends in a question mark, makes the
+  comment a question for the model, which is given the open findings the comment names
   (`MaintainerReplyService.findingsNamedIn`, only for an author with write access).
-  - The directives shown stand in fenced blocks, one each, so neither the reply nor a `>`
-    quote of it is one (one pasted without its fence is, as intended). Each finding is shown once,
-    under the first heading that fits it. Each is written so that pasting it names its finding: the locator is a `codeSpan`, and
-    the title is as stored when `proseLine` leaves it unchanged, else `inline`. A title or path cut
-    to its column is never shown as one, because the review looks for the whole title. The line for
-    the reason, pasted as shown, is no reason (`FollowUpAnalyzer.REASON_PLACEHOLDER`): the decline
-    counts as a bare one and is not remembered as a learning.
+  - The directives shown stand in fenced blocks, one each, so neither the reply nor a `>` quote of
+    it is one (one pasted without its fence is, as intended). Each finding is shown once, under the
+    first heading that fits it. Each is written so that pasting it names its finding: the locator is
+    a `codeSpan`, and the title is as stored when `proseLine` leaves it unchanged, else `inline`. A
+    title or path cut to its column is never shown as one, because the review looks for the whole
+    title. The line for the reason, pasted as shown, is no reason
+    (`FollowUpAnalyzer.REASON_PLACEHOLDER`): the decline counts as a bare one and is not remembered
+    as a learning.
   - Rows that cannot be read are not "nothing on record": the reply is the one that needs no rows,
     with a word on it. `theReplyToAGeneratedCommentSaysOfEachDirectiveWhatIsTrue` checks whole
-    replies against a small model of the rows; a new kind of answer needs its case there. Someone without write access gets the same refusal as before, and no row is
-    read for them.
+    replies against a small model of the rows; a new kind of answer needs its case there. Someone
+    without write access gets the same refusal as before, and no row is read for them.
   - Each opening of a reply is in `OutdatedOutputHider`, so the next review hides it.
 - **Every finding carried in gets a status, and an earlier round's close is recorded once**
   (#957, #959, #1066). **An open finding is the unit that is listed, counted and closed**
