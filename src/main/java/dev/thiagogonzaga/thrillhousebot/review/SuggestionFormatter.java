@@ -53,7 +53,7 @@ public class SuggestionFormatter {
 
   /** What opens or joins text over several lines, in which a comment is none. */
   private static final Pattern MAY_NOT_BE_CODE =
-      Pattern.compile("\"\"\"|'''|`|<<|\\\\[ \\t]*+$", Pattern.MULTILINE);
+      Pattern.compile("\"\"\"|'''|`|<<|(?:\\\\[ \\t]*+$)", Pattern.MULTILINE);
 
   /** What a code-fence info string may look like — a language tag, nothing else. */
   private static final Pattern LANGUAGE_TAG_PATTERN = Pattern.compile("[a-z0-9+#._-]{1,20}");
