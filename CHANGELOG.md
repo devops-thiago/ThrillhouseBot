@@ -115,6 +115,14 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A check of a `pull_request_target` run that a newer run replaced no longer holds approval**
+  (#1766): the bot judges a cancelled or failed check by the newer run of the same workflow, event,
+  head repository and branch, but it read the event of a `pull_request_target` run as unknown, so
+  such a check always counted as reported. Each run listed that way also logged the warning
+  `Unknown value pull_request_target for enum class org.kohsuke.github.GHEvent`. The event is now
+  read by the name GitHub gives it, so these runs are judged like the others and nothing is logged.
+  The same goes for an event GitHub adds later. A run GitHub lists without an event is still judged
+  by no other run.
 - **A partial review that finds nothing says that approval is held** (#1813): when a review found
   nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens
