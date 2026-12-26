@@ -41,6 +41,7 @@ import java.util.stream.IntStream;
  * @param raisedAgain as {@link ReviewContextLoader.ReviewContext#raisedAgain}
  * @param raisedHeads as {@link ReviewContextLoader.ReviewContext#raisedHeads}
  * @param raisedBefore as {@link ReviewContextLoader.ReviewContext#raisedBefore}
+ * @param firstClosedOn as {@link ReviewContextLoader.ReviewContext#firstClosedOn}
  * @param posted what the bot posted on the pull request
  */
 record ConversationComments(
@@ -49,12 +50,13 @@ record ConversationComments(
     Map<String, Instant> raisedAgain,
     Map<String, String> raisedHeads,
     Map<String, Instant> raisedBefore,
+    Map<String, String> firstClosedOn,
     PostedOutput posted) {
 
   /** A pull request nobody commented on. */
   static final ConversationComments NONE =
       new ConversationComments(
-          List.of(), List.of(), Map.of(), Map.of(), Map.of(), PostedOutput.none());
+          List.of(), List.of(), Map.of(), Map.of(), Map.of(), Map.of(), PostedOutput.none());
 
   /**
    * A prior round. Every stored review has its start, so one without is a round only a stored row
@@ -82,7 +84,16 @@ record ConversationComments(
         ctx.raisedAgain(),
         ctx.raisedHeads(),
         ctx.raisedBefore(),
+        ctx.firstClosedOn(),
         PostedOutput.of(ctx, bot));
+  }
+
+  /**
+   * The head {@code finding}, which a stored round closed, was closed on by a review before that
+   * round; empty when none is known to have closed it.
+   */
+  Optional<String> firstClosedOn(ReviewResponse.Finding finding) {
+    return Optional.ofNullable(firstClosedOn.get(FindingLedger.Subject.of(finding).key()));
   }
 
   private static List<Round> roundsOf(ReviewContextLoader.ReviewContext ctx) {
