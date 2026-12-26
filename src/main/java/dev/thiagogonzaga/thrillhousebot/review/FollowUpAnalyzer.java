@@ -1068,7 +1068,9 @@ public class FollowUpAnalyzer {
    *
    * <p>The round that raised the finding may not be stored (#1437). The round that closed it then
    * stands in for it, when it recorded that a directive on the conversation closed it ({@link
-   * #isRecordedCleared}): that round read which directives covered it.
+   * #isRecordedCleared}): that round read which directives covered it. When it only closed the
+   * finding again, the files must be unchanged since the first close too ({@link
+   * #unchangedSinceFirstClose}).
    *
    * @param priorRounds every completed prior round's parsed response, newest first, the order
    *     {@link DiffLineResolver#fileChangeSince} reads
@@ -1141,7 +1143,8 @@ public class FollowUpAnalyzer {
                       .filter(
                           prior ->
                               namedByClearDirective(
-                                  prior, conversation.all(), botIdentity, writers)))
+                                  prior, conversation.all(), botIdentity, writers))
+                      .filter(prior -> unchangedSinceFirstClose(prior, conversation, lineResolver)))
               // The file comparisons come last: they are the checks that can call GitHub.
               .filter(prior -> unchangedSince(position, prior, lineResolver))
               .filter(prior -> !NamedFiles.changedSince(position, prior, lineResolver))
@@ -1151,6 +1154,25 @@ public class FollowUpAnalyzer {
       }
     }
     return null;
+  }
+
+  /**
+   * Whether the files {@code prior} is about are as they were when it was first closed. The round
+   * that recorded its close may have closed it again, for a review that was not stored, on files
+   * pushed since: the directive is then about the files before that push (#1915).
+   */
+  private static boolean unchangedSinceFirstClose(
+      ReviewResponse.Finding prior,
+      ConversationComments conversation,
+      DiffLineResolver lineResolver) {
+    return conversation
+        .firstClosedOn(prior)
+        .map(
+            head ->
+                lineResolver.fileChangeSince(head, prior.file())
+                        == DiffLineResolver.FileChange.UNCHANGED
+                    && !NamedFiles.changedSince(head, prior, lineResolver))
+        .orElse(true);
   }
 
   /**

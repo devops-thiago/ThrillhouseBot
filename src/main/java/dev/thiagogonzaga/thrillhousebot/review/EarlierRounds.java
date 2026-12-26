@@ -41,6 +41,7 @@ import org.jboss.logging.Logger;
  * @param raisedAgain as {@link ReviewContextLoader.ReviewContext#raisedAgain}
  * @param raisedHeads as {@link ReviewContextLoader.ReviewContext#raisedHeads}
  * @param raisedBefore as {@link ReviewContextLoader.ReviewContext#raisedBefore}
+ * @param firstClosedOn as {@link ReviewContextLoader.ReviewContext#firstClosedOn}
  */
 record EarlierRounds(
     PriorRounds rounds,
@@ -51,7 +52,8 @@ record EarlierRounds(
     boolean rowsRead,
     Map<String, Instant> raisedAgain,
     Map<String, String> raisedHeads,
-    Map<String, Instant> raisedBefore) {
+    Map<String, Instant> raisedBefore,
+    Map<String, String> firstClosedOn) {
 
   /**
    * The category of every line this class logs: {@link ReviewContextLoader}'s, which these lines
@@ -110,7 +112,8 @@ record EarlierRounds(
         rows.isPresent(),
         storedRounds.raisedAgain(known, sessions::findStartTime),
         storedRounds.raisedHeads(known),
-        storedRounds.raisedBefore(known, sessions::findStartTime));
+        storedRounds.raisedBefore(known, sessions::findStartTime),
+        storedRounds.firstClosedOn(known));
   }
 
   /** The stored text of the round at {@code index}; {@code null} when no round is stored. */

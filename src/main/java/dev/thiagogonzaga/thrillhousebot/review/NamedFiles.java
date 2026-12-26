@@ -21,6 +21,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * The other changed files a finding names in its title or description (#1316). A finding that says
@@ -37,13 +38,22 @@ final class NamedFiles {
    */
   static boolean changedSince(
       int round, ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
-    for (var path : named(text(finding), lineResolver.changedFiles())) {
-      if (!path.equals(finding.file())
-          && lineResolver.fileChangeSince(round, path) == DiffLineResolver.FileChange.CHANGED) {
-        return true;
-      }
-    }
-    return false;
+    return anyChanged(finding, lineResolver, path -> lineResolver.fileChangeSince(round, path));
+  }
+
+  /** As {@link #changedSince(int, ReviewResponse.Finding, DiffLineResolver)}, since a commit. */
+  static boolean changedSince(
+      String head, ReviewResponse.Finding finding, DiffLineResolver lineResolver) {
+    return anyChanged(finding, lineResolver, path -> lineResolver.fileChangeSince(head, path));
+  }
+
+  private static boolean anyChanged(
+      ReviewResponse.Finding finding,
+      DiffLineResolver lineResolver,
+      Function<String, DiffLineResolver.FileChange> change) {
+    return named(text(finding), lineResolver.changedFiles()).stream()
+        .filter(path -> !path.equals(finding.file()))
+        .anyMatch(path -> change.apply(path) == DiffLineResolver.FileChange.CHANGED);
   }
 
   /**

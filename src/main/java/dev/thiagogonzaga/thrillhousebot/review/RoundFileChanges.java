@@ -140,10 +140,13 @@ final class RoundFileChanges implements DiffLineResolver.RoundChanges {
 
   @Override
   public FileChange since(int round, String path) {
-    if (round < 0 || round >= roundHeads.size()) {
-      return FileChange.UNKNOWN;
-    }
-    var base = roundHeads.get(round);
+    return round < 0 || round >= roundHeads.size()
+        ? FileChange.UNKNOWN
+        : sinceHead(roundHeads.get(round), path);
+  }
+
+  @Override
+  public FileChange sinceHead(String base, String path) {
     if (base == null || base.isBlank()) {
       return FileChange.UNKNOWN;
     }

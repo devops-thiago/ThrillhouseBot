@@ -110,6 +110,11 @@ public final class DiffLineResolver {
 
     FileChange since(int round, String path);
 
+    /** Whether {@code path} changed since the commit {@code head}, a head an earlier round had. */
+    default FileChange sinceHead(String head, String path) {
+      return FileChange.UNKNOWN;
+    }
+
     /**
      * How the finding with marker key {@code key} was anchored in the round that raised it, as
      * stored with it (#1319); empty when that is not known.
@@ -207,6 +212,14 @@ public final class DiffLineResolver {
    */
   public FileChange fileChangeSince(int round, String file) {
     return file == null ? FileChange.UNKNOWN : roundChanges.since(round, file);
+  }
+
+  /**
+   * Whether {@code file} changed since the commit {@code head}, which an earlier round reviewed;
+   * {@link FileChange#UNKNOWN} when that cannot be told.
+   */
+  public FileChange fileChangeSince(String head, String file) {
+    return file == null ? FileChange.UNKNOWN : roundChanges.sinceHead(head, file);
   }
 
   /**
