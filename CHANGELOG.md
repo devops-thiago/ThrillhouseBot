@@ -115,6 +115,11 @@ Check these before you upgrade an existing installation:
 
 ### Fixed
 
+- **A finding that ends on "the code is actually correct" is rejected by the second pass** (#1718):
+  a finding could work its own case through, conclude that the code is correct and only wish for a
+  comment, and still open a thread the author had to answer. The second pass is now told to reject a
+  finding whose own text reaches that conclusion about the code it flags. One that calls another
+  part correct, or names the case that fails, is judged on the defect it names.
 - **A partial review that finds nothing says that approval is held** (#1813): when a review found
   nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
   a banner announcing "the findings and verdict below", with nothing below it. The body now opens
@@ -481,15 +486,6 @@ Check these before you upgrade an existing installation:
   it, and shows the directive to post on the pull request's conversation. When the finding was
   raised again on a newer thread, it says to reply there. How a review weighs the reply is
   unchanged.
-- **A finding that ends on "the code is actually correct" is no longer posted as a defect** (#1718):
-  a finding could work its own case through, conclude that the code is correct and only wish for a
-  comment, and still open a thread the author had to answer. The second pass is now told to reject a
-  finding whose own text reaches that conclusion. A medium or low finding whose last sentence is one
-  of a short fixed list of such endings ("The code is actually correct but the logic is subtle and
-  could benefit from a comment.") is dropped before the second pass, with it on or off, when the
-  sentence before it ends in ", which is correct." and its suggestion, if any, only adds comment lines.
-  The list is English only. A finding that names a defect and calls only another part correct is
-  left to the second pass.
 
 ### Security
 

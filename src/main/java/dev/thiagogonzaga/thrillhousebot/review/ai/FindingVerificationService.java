@@ -201,53 +201,6 @@ public class FindingVerificationService {
       Pattern.compile(
           "(?:\\W++|(?:here|at|all|whatsoever|anymore)\\b)*+", Pattern.CASE_INSENSITIVE);
 
-  /** Where a sentence starts inside a paragraph: after a full stop, on a capital. */
-  private static final Pattern SENTENCE_START = Pattern.compile("(?<=[.!?])\\s++(?=\\p{Lu})");
-
-  /**
-   * How the sentence before that ending closes: the case the finding works through comes out right.
-   * Without it the ending may call only one part correct, beside a defect the analysis names.
-   */
-  private static final String CONCESSION = ", which is correct.";
-
-  /**
-   * The opening of a last sentence that takes the finding back by calling the code correct (#1718).
-   * With {@link #COMMENT_WISH} it is a closed form, matched from the sentence's first word to the
-   * full stop that ends the description: any other word keeps the finding, "the logic" and "the
-   * calculation" among them, which may be one part beside another that is wrong.
-   */
-  private static final Pattern CORRECT_CODE =
-      Pattern.compile(
-          "(?:(?:So|Thus|In fact|However),? )?"
-              + "the (?:code|implementation) is (?:actually |in fact )?correct",
-          Pattern.CASE_INSENSITIVE);
-
-  /**
-   * What must follow {@link #CORRECT_CODE}: the one thing left to ask for is a comment. "The code
-   * is correct" alone is not enough, because a finding about a wrong comment or description ends on
-   * it ("The code is correct; the javadoc sentence is a false statement").
-   */
-  private static final Pattern COMMENT_WISH =
-      Pattern.compile(
-          ",? but (?:it |(?:it|the logic) is subtle and )?(?:could|would) benefit from"
-              + " a(?: clarifying| short| brief|n inline|n explanatory)? comment\\.",
-          Pattern.CASE_INSENSITIVE);
-
-  /** A word before that ending, or in the title, that brings in a second problem. */
-  private static final Pattern SECOND_PROBLEM =
-      Pattern.compile(
-          "\\b(?:also|additionally|moreover|furthermore|besides|another|second|secondly|as well)\\b",
-          Pattern.CASE_INSENSITIVE);
-
-  /** A text the finding may call wrong beside code that is correct. */
-  private static final Pattern NAMED_TEXT =
-      Pattern.compile(
-          "comment|\\bdoc|javadoc|kdoc|readme|changelog|description", Pattern.CASE_INSENSITIVE);
-
-  /** A title that joins two claims. */
-  private static final Pattern JOINED_TITLE =
-      Pattern.compile("\\band\\b|;", Pattern.CASE_INSENSITIVE);
-
   /**
    * A clause that asks the reader to check something rather than hedging the defect itself. The
    * review prompt REQUIRES this clause on a finding whose sink and tainted value are both in the
@@ -1158,10 +1111,6 @@ public class FindingVerificationService {
    * conclusion is wrong"), and an asserting continuation ("no defect on the happy path, but/so the
    * error path leaks") all keep the finding. Under-fire is the safe direction — a retraction this
    * scan misses still reaches the verifier, which is today's behavior.
-   *
-   * <p>A finding whose last sentence calls the code correct and only asks for a comment goes the
-   * same way, under the narrower test of {@link #endsOnCorrectCode} and {@link #mayBeDropped}
-   * (#1718).
    */
   static ReviewResponse dropSelfRetractedFindings(ReviewResponse response) {
     if (response.findings().isEmpty()) {
@@ -1169,8 +1118,7 @@ public class FindingVerificationService {
     }
     var kept = new ArrayList<ReviewResponse.Finding>(response.findings().size());
     for (ReviewResponse.Finding finding : response.findings()) {
-      if (retractsItself(finding)
-          && (concludesNoDefect(finding.description()) || mayBeDropped(finding))) {
+      if (concludesNoDefect(finding.description())) {
         Log.infof(
             "Dropping finding '%s' (%s:%d): its own description concludes no defect exists",
             LogSafe.oneLine(finding.title()), LogSafe.oneLine(finding.file()), finding.line());
@@ -1188,62 +1136,11 @@ public class FindingVerificationService {
         .build();
   }
 
-  /**
-   * Whether the finding's own text takes back the defect its title asserts, whatever its risk: the
-   * reading a merge leaves a copy out by, since the merged finding can end at another risk.
-   */
-  public static boolean retractsItself(ReviewResponse.Finding finding) {
-    return finding.description() != null
-        && !finding.description().isBlank()
-        && (concludesNoDefect(finding.description()) || endsOnCorrectCode(finding));
-  }
-
-  /**
-   * Whether a finding that {@linkplain #endsOnCorrectCode ends on correct code} is dropped without
-   * the verifier: its risk is medium or low, and its suggestion, when it still has one, changes no
-   * code. An earlier step can remove the suggestion, so having none says nothing.
-   */
-  private static boolean mayBeDropped(ReviewResponse.Finding finding) {
-    var grade = strictRisk(finding.risk());
-    return (grade == RiskLevel.MEDIUM || grade == RiskLevel.LOW)
-        && (finding.suggestionNew() == null
-            || SuggestionFormatter.addsOnlyComments(
-                finding.file(), finding.suggestionOld(), finding.suggestionNew()));
-  }
-
-  /**
-   * Whether the description ends on "..., which is correct. The code is correct, but could benefit
-   * from a comment" (#1718), read in English only. It is a closed form, not a reading of the text,
-   * so everything it does not hold word for word keeps the finding: a description of more than one
-   * paragraph, a title or an analysis with a word that brings in a second problem or a text that
-   * may be the wrong part, and an injection sink the finding says nothing neutralizes.
-   */
-  private static boolean endsOnCorrectCode(ReviewResponse.Finding finding) {
-    var text = finding.description().strip();
-    var start = 0;
-    var sentences = SENTENCE_START.matcher(text);
-    while (sentences.find()) {
-      start = sentences.end();
-    }
-    var analysis = text.substring(0, start).stripTrailing();
-    var opening = CORRECT_CODE.matcher(text).region(start, text.length());
-    if (!analysis.endsWith(CONCESSION)
-        || !opening.lookingAt()
-        || !COMMENT_WISH.matcher(text).region(opening.end(), text.length()).matches()) {
-      return false;
-    }
-    if (text.lines().count() > 1 || assertsUnmitigatedSink(finding)) {
-      return false;
-    }
-    var title = Objects.requireNonNullElse(finding.title(), "");
-    var rest = title + "\n" + analysis;
-    return !JOINED_TITLE.matcher(title).find()
-        && !SECOND_PROBLEM.matcher(rest).find()
-        && !NAMED_TEXT.matcher(rest).find();
-  }
-
   /** Whether the text's last non-blank clause is an unretracted no-defect conclusion. */
   private static boolean concludesNoDefect(String description) {
+    if (description == null || description.isBlank()) {
+      return false;
+    }
     // The text is stripped first, so split (which drops trailing empty strings) always leaves the
     // clause holding the final non-whitespace character in the last slot.
     String[] clauses = CLAUSE_BOUNDARY.split(description.strip());

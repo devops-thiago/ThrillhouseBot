@@ -25,7 +25,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.Set;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
@@ -42,18 +41,6 @@ public class SuggestionFormatter {
           "<!--\\s*thrillhousebot:finding=(\\d+)(?:\\s+key=([0-9a-f]{8}))?(?:\\s+line=(\\d{1,9}))?"
               + "\\s*-->");
 
-  /**
-   * The types of files whose line comments open with {@code //}, and whose strings over several
-   * lines all open as {@link #MAY_NOT_BE_CODE} knows. In a shell script, C# or Rust any quote can
-   * hold several lines, so those are not here.
-   */
-  private static final Set<String> SLASH_COMMENTS =
-      Set.of("java", "kt", "kts", "scala", "js", "mjs", "cjs", "ts", "go", "c", "swift", "dart");
-
-  /** What opens or joins text over several lines, in which a comment is none. */
-  private static final Pattern MAY_NOT_BE_CODE =
-      Pattern.compile("\"\"\"|'''|`|\\\\[ \\t]*+(?![^\\r\\n])");
-
   /** What a code-fence info string may look like — a language tag, nothing else. */
   private static final Pattern LANGUAGE_TAG_PATTERN = Pattern.compile("[a-z0-9+#._-]{1,20}");
 
@@ -68,40 +55,6 @@ public class SuggestionFormatter {
   public String formatSuggestionBlock(String suggestionOld, String suggestionNew) {
     if (suggestionOld == null || suggestionNew == null) return "";
     return MarkdownSafe.suggestionBlock(suggestionNew);
-  }
-
-  /**
-   * Whether {@code newCode} is {@code oldCode} with nothing but lines added that hold only a line
-   * comment: {@code //} or {@code #} and a space, as the file's type opens one, and nothing in a
-   * file of another type. Any other difference is a change. So is a comment beside a line that ends
-   * in a backslash, which can cut a command, and beside text over several lines, which can be part
-   * of it.
-   */
-  public static boolean addsOnlyComments(String file, String oldCode, String newCode) {
-    if (MAY_NOT_BE_CODE.matcher(newCode).find()) {
-      return false;
-    }
-    var marker = lineCommentMarker(file);
-    var old = Objects.requireNonNullElse(oldCode, "").lines().map(String::stripTrailing).toList();
-    var matched = 0;
-    for (var line : newCode.lines().map(String::stripTrailing).toList()) {
-      if (matched < old.size() && line.equals(old.get(matched))) {
-        matched++;
-      } else if (!line.stripLeading().startsWith(marker)) {
-        return false;
-      }
-    }
-    return matched == old.size();
-  }
-
-  /** What opens a line comment in {@code file}, or a line break, which no line holds. */
-  private static String lineCommentMarker(String file) {
-    var path = Objects.requireNonNullElse(file, "");
-    var extension = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-    if (SLASH_COMMENTS.contains(extension)) {
-      return "// ";
-    }
-    return "py".equals(extension) ? "# " : "\n";
   }
 
   /**

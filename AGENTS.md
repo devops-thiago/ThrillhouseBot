@@ -248,24 +248,11 @@ same diff.
   candidates. `FindingVerificationService.markUnscreened` caps them at medium confidence and
   appends the unverified note (#885), and `VerificationCoverage` discloses the round's coverage. Do
   not make a verifier failure drop findings or block a review.
-- **A finding that takes itself back is dropped before the verifier, by a closed form only**
-  (`FindingVerificationService.dropSelfRetractedFindings`, with the verifier on, off or failing).
-  Two endings count: a last clause that says there is no defect (#635), and a last sentence that
-  calls the code correct and asks for nothing but a comment (#1718, `endsOnCorrectCode`: the
-  wordings of `CORRECT_CODE` and `COMMENT_WISH`, whole, from the sentence's first word to the full
-  stop that ends the description). The second one counts only when the sentence before it closes on
-  `CONCESSION` (", which is correct."), and when a suggestion still on the finding does nothing but
-  add line comments (`SuggestionFormatter.addsOnlyComments`). Do not loosen it into a reading of
-  the text: "The code is correct" alone is how findings about a wrong comment, javadoc or PR
-  description end, and the ending without the concession also follows a real defect in a test, a
-  lock or an unclosed handle. It keeps a finding that is critical, high or of an unreadable risk,
-  that names an injection sink nothing neutralizes, whose description has a line break, or whose
-  title or analysis has a word for a second problem or for a text that may be the wrong part. The
-  drop is logged and remembered on the head like a verifier rejection, and closes nothing an
-  earlier round posted. A merge (`FindingDeduplicator.merge`) leaves out a copy whose text takes
-  itself back, whatever its risk, while another stands, so the screen never drops a real finding
-  under its copy's text. Everything else is the verifier's, whose prompt names the same ground.
-  English only, both endings.
+- **A finding whose own text concludes that its code is correct is the verifier's to reject**
+  (#1718, a ground in `FindingVerifierPrompts` with live cases on both sides). Do not drop one by a
+  screen over its text: "the code is correct" also ends findings about a wrong comment, javadoc or
+  test, and every closed form tried for it could still take a real defect named in an earlier
+  sentence.
 - **Scanner matching is bounded by compatible identities** (#1031). Model duplicates read only
   detections in the same file's three-line window, or identifiers their text names at a distant use
   site, never every detection in the file. Environment-key aliases belong only to the simple
@@ -2007,8 +1994,7 @@ sentence `ReviewPublisher` adds above the footer is placed by it. A reader
   purpose once where it starts reading, #1815; the language gate composes the mark onto the letter
   before the marker lists), and read an English review exactly as
   before, so the setting is passed to them from `ReviewContext.reviewLanguage()`, never assumed;
-  `OverviewScreen`, `InventedArtifacts`, `PromptLabelScrubber`,
-  `FindingVerificationService.retractsItself` and `DescriptionClaims` (its
+  `OverviewScreen`, `InventedArtifacts`, `PromptLabelScrubber` and `DescriptionClaims` (its
   `DescriptionGapScreen.namesPrText` and `prTextQuotes` cues) read English only: a finding about
   the PR text written in Portuguese keeps the content check on its file (#1701).
   `PromptLanguageRuleTest` pins the section and that no system prompt carries it.

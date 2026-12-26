@@ -261,17 +261,11 @@ public class FindingDeduplicator {
    * severe of the two central values, so a single hedged duplicate cannot downgrade a blocking
    * finding). When the richest copy carries no suggestion (for example after quote validation
    * stripped it), the suggestion of another cluster member is kept instead of being lost in the
-   * merge. A copy that takes its own defect back is left out while another one stands by it: were
-   * its text the longest, the screen before the verifier would drop the merged finding (#1718).
+   * merge.
    */
   private static ReviewResponse.Finding merge(List<ReviewResponse.Finding> cluster) {
     if (cluster.size() == 1) {
       return cluster.get(0);
-    }
-    var standing =
-        cluster.stream().filter(f -> !FindingVerificationService.retractsItself(f)).toList();
-    if (!standing.isEmpty() && standing.size() < cluster.size()) {
-      return merge(standing);
     }
     ReviewResponse.Finding richest =
         cluster.stream()

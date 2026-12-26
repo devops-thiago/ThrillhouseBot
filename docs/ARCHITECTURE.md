@@ -335,12 +335,7 @@ ribbon's excerpt of it do not start mid-thought.
 The verifier (`FindingVerifier`, on the concise model) gets the diff and each candidate finding,
 and confirms, downgrades or drops it. It is on by default (`REVIEW_VERIFIER_ENABLED`). Before the
 call, a deterministic pass drops findings that retract themselves and demotes hedged blocking
-claims. That pass still runs with the verifier off. A finding retracts itself when its description
-ends by saying that there is no defect, or that the code is correct and could only benefit from a
-comment. The second ending is a short fixed list of English sentences. It counts only when the
-sentence before it also ends by calling the case correct and the suggested change, if any, only
-adds comments, and it never drops a critical or high finding. Any other wording goes to the
-verifier.
+claims. That pass still runs with the verifier off.
 
 The same call judges each kept finding's suggested fix and its side claims (`FindingRevisions`).
 For a suggestion the verdict says `keep`, `replace` with corrected code, or `drop`: a replacement
