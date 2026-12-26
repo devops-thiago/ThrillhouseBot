@@ -307,7 +307,10 @@ class FollowUpReviewNoiseTest {
             .build());
     var body = postedReview().body();
     assertTrue(body.contains(ClosedFindingNames.REVIEW_BODY_LEAD_IN), body);
-    assertTrue(body.contains(ReviewResult.TRUNCATION_NOTICE_LEAD_IN), body);
+    assertTrue(
+        body.contains(
+            ReviewResult.truncationDisclosure(1, ReviewResult.TruncationDetail.EMPTY).strip()),
+        body);
     assertFalse(body.contains(FollowUpDeltaSummary.DELTA_HEADING), body);
     assertFalse(body.contains(FollowUpDeltaSummary.BRANDED_DELTA_HEADING), body);
   }

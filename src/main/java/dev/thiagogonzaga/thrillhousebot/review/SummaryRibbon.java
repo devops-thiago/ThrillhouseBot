@@ -211,6 +211,8 @@ record SummaryRibbon(
     }
     if (round.heldOnCiOnly()) {
       parts.add("CI hold");
+    } else if (round.heldOnCoverageOnly()) {
+      parts.add("partial review");
     }
     return String.join(" · ", parts);
   }
