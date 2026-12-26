@@ -76,6 +76,13 @@ has two minutes for its body once the headers arrive (`BoundedCall`). Model call
 notifications have their own limits (`AI_TIMEOUT`, `NOTIFICATIONS_WEBHOOK_TIMEOUT`). The bot does
 not start with a time limit of zero or below (`OutboundTimeouts`).
 
+A rate-limited GitHub call is repeated (`GitHubTokenRefresh.retrying`, and `GitHubWriteRetry` for
+the comment and review writes), except the reads made through hub4j's `GitHubClientProvider`. A
+read or an edit that is safe to run twice is also repeated on a server error, or when GitHub had
+closed the pooled connection (`GitHubIdempotentRetry`). A write that creates a comment or a review
+is not repeated on a server error, since it may have landed. The waits of one review share
+`GITHUB_WRITE_RETRY_BUDGET` (default `5m`).
+
 ## Request flow
 
 ```mermaid
@@ -114,7 +121,7 @@ installation client is built on the ack path: the observers receive the raw even
 | `pull_request` `opened`, `reopened`, `synchronize`, `ready_for_review` | An automatic review, unless the PR is paused, filtered out by the `WEBHOOK_*` trigger settings (drafts, labels, base branches), or reviewed less than `AUTO_REVIEW_MIN_INTERVAL` ago (default `1m`; `0` turns the window off). A new head pushed inside that window is kept (`DeferredReviews`, the latest head only) and reviewed when the window closes, unless a restart or the store's bounds lose it. `ready_for_review` clears the window once per head commit. `synchronize` and `reopened` also queue the withdrawal of the bot's approval of an earlier head. |
 | `pull_request` `converted_to_draft`, `closed` | `converted_to_draft` drops a review a limit held back when drafts are skipped. `closed` (and `reopened`) update the stored findings' retention ([Stored finding state](#stored-finding-state)). |
 | `issue_comment` with `/review` or `@thrillhousebot review` | A manual review. It bypasses the trigger filters and the rate-limit window, and needs write access. On a closed or merged PR it posts a notice instead of reviewing. |
-| `issue_comment` with another command | For a commenter with write access, the command: `/help`, `/summary`, `/describe`, `/changelog`, `/add-docs`, `/improve`, `/generate-tests`, `/resolve`, `/pause`, `/resume`, `/learnings`, `/remember`, `/forget`. `/summary` runs a review that posts a new summary comment. Anyone else gets only `/help`, once per pull request per hour (`HelpReplyLimiter`). |
+| `issue_comment` with another command | For a commenter with write access, the command: `/help`, `/summary`, `/describe`, `/changelog`, `/add-docs`, `/improve`, `/generate-tests`, `/resolve`, `/pause`, `/resume`, `/learnings`, `/remember`, `/forget`. `/summary` runs a review that posts the summary comment when the PR has none, and otherwise replies that it is already there. Anyone else gets only `/help`, once per pull request per hour (`HelpReplyLimiter`). |
 | `issue_comment` mentioning the bot without a command | A conversational reply in the PR conversation. No 👀 reaction. |
 | `pull_request_review_comment` | A reply in the review thread when it mentions the bot, and finding-feedback capture when it answers a finding. `/fix` on a finding thread starts a fix pull request for a commenter with write access when `REVIEW_FIX_ENABLED` is on ([Fix pull requests](#fix-pull-requests)). |
 | `check_suite` `completed`, `status` | A recheck of any verdict held on pending CI for that commit. |
@@ -142,7 +149,7 @@ queued, and it runs even when the pause, a trigger filter or the rate window sto
 2. Load the context (`ReviewContextLoader.load`):
    - the PR files, filtered by the deployment's and the repository's ignore globs;
    - `.github/thrillhousebot.yml` (ignore globs, path-scoped instructions, the coverage artifact
-     name and the review language);
+     name, the review language and the check-run failure threshold);
    - every earlier round of this PR, read back from the stored `ReviewSession` responses;
    - on a follow-up, the review comments and the PR conversation;
    - the instructions file (the first of `.github/thrillhousebot.md`,
@@ -557,8 +564,10 @@ first round posts it. Every later round finds the newest bot comment whose first
 replaces its body. A comment that only quotes the marker or the heading further down is not the
 summary, and the hidden lines inside a summary are read where the bot writes them, never from a
 block of code the summary quotes. An unchanged body is
-not rewritten. A new comment is posted when the old one was deleted or the edit failed, and when
-`/summary` asks for one. Under the marker, a hidden `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
+not rewritten. A new comment is posted when the old one was deleted or the bot may not edit it, and
+when `/summary` asks for one and there is none. When the edit fails for another reason, such as a
+GitHub outage, the old comment stays and the round's review says that the summary could not be
+updated for its head (#1799). Under the marker, a hidden `<!-- thrillhousebot:findings v=1 head=<sha> [...] -->`
 line names the reviewed commit and lists the open findings the summary renders (key, file, line, risk, confidence, thread,
 suggestion, carried, and `threadRead` on an entry whose thread could not be looked for) for other tools to read; the bot never reads it back (`FindingsManifest`).
 On its own opt-in, the outcome webhook sends the same entries (`OpenFindings`).
@@ -571,6 +580,7 @@ part has its own setting, and all are on by default:
 | Ribbon under the title: verdict as a GitHub Alert, open findings by severity, change facts, the purpose's first sentence, estimated review time | `SummaryRibbon` | `REVIEW_SUMMARY_RIBBON_ENABLED`, `REVIEW_SUMMARY_IMPACT_LINE_ENABLED`, `REVIEW_SUMMARY_REVIEW_TIME_ENABLED` |
 | Review confidence, a 1 to 5 score with the reason that caps it; it changes neither verdict nor check run | `ReviewConfidence` | `REVIEW_CONFIDENCE_ENABLED` |
 | Folded sections, the sections kept open, and a file count above which the Changed Files table is left out | `SummaryLayout` | `REVIEW_SUMMARY_COLLAPSE_ENABLED`, `REVIEW_SUMMARY_OPEN_SECTIONS`, `REVIEW_SUMMARY_WALKTHROUGH_MAX_FILES` |
+| Folded Merge Risk section: risk level, affected path prefixes, size of the change and open findings | `MergeRiskSection` | `REVIEW_SUMMARY_MERGE_RISK_ENABLED`, `REVIEW_SUMMARY_MERGE_RISK_MIN_FILES` |
 | Folded list of the findings the round closed | `ClosedThisRound` | `REVIEW_SUMMARY_CLOSED_LIST_ENABLED` |
 | Next steps for coding agents | `AgentNextSteps` | `REVIEW_AGENT_NEXT_STEPS_ENABLED` |
 | Note on a large pull request that came back clean | `LargePrNudge` | `REVIEW_LARGE_PR_NUDGE_ENABLED` |
@@ -704,6 +714,11 @@ critical finding that is still open requests changes even when every new finding
 finding with high confidence, `strict` on any critical or high finding, `lenient` only on a
 critical finding with high confidence. APPROVE drops to COMMENT when an earlier finding is still
 `unresolved`, when files went unreviewed, or when CI holds it.
+
+The table shows the check run under the default `REVIEW_CHECK_FAIL_ON=blocking`. With `medium` or
+`any`, or `review.check-fail-on` in the repository's settings file, the check run also ends
+`failure` for open findings below that bar, and its title names the threshold (`CheckFailOn`). The
+review state does not change.
 
 `REVIEW_CI_GATING` decides how CI counts. `strict` (default) holds approval while a required check
 is pending, failing, missing or unreadable; `warn` approves and notes the CI state; `off` ignores
@@ -862,8 +877,11 @@ about 5 s. If the database cannot be read for 30 s, live events stop until it an
 events sent in between are not replayed — reload the page.
 
 The summary comment is found by its marker each round, not by an id held in memory, so a restart
-does not lose it. On startup `InterruptedSessionReconciler` marks every session still
-`in_progress` as failed, and [the interrupted reviews run again](#interrupted-reviews). Most of this state is per process, so the bot is designed to run as a
+does not lose it. On shutdown `ReviewExecutorDrain` waits `REVIEW_SHUTDOWN_DRAIN_TIMEOUT` (default
+`30s`) for the reviews still running, then interrupts them and leaves them 10 seconds to record
+their failure. On startup `InterruptedSessionReconciler` marks every session still
+`in_progress` as failed, and [the interrupted reviews run again](#interrupted-reviews). Most of
+this state is per process, so the bot is designed to run as a
 single replica; webhook delivery dedup and dashboard login sessions work across instances.
 
 ### Interrupted reviews
@@ -891,7 +909,7 @@ to run again goes through `ReviewDispatcher.dispatchRerun` like any other review
 
 | Entity | Table | Holds |
 |---|---|---|
-| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, what started it, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
+| `ReviewSession` | `ReviewSession` | One row per review round: PR, head commit, model, tokens, cost, elapsed time, failed model calls, finding counts, status, failure category, degradation reasons, what started it, and the final response (`aiResponseJson`) that later rounds read their earlier findings from. |
 | `PausedPr` | `PausedPr` | PRs paused with `/pause`. |
 | `FindingFeedback` | `finding_feedback` | 👍/👎 reactions and reply signals on findings. See [Finding feedback](https://devops-thiago.github.io/ThrillhouseBot/feedback/). |
 | `ReviewLearning` | `review_learning` | Review learnings, scoped to installation and repository. A retracted row stays, with `active` cleared. |
@@ -930,7 +948,8 @@ GitHub OAuth login whose tokens stay on the server, REST endpoints under `/api/d
 `/ws/dashboard`. Quarkus also serves the App install page (`/install.html`), which reads the GitHub
 host to create the App on from `GET /api/install/github` (`InstallResource`). The
 WebSocket carries `review.started`, `review.phase`, `review.stream`, `review.reasoning`,
-`review.batch`, `review.progress`, `review.retry`, `review.completed` and `review.failed` events,
+`review.batch`, `review.progress`, `review.retry`, `review.completed`, `review.failed`,
+`review.superseded` and `review.skipped` events,
 and replays an active session's events to a client that connects late; of the two text streams,
 `review.stream` and `review.reasoning`, only the latest event is kept, since each carries the
 text's tail. `review.phase` names the step a review is on: `context` and `review` from
@@ -979,8 +998,8 @@ from the collaborator-permission `permission` field (GitHub reports maintain, an
 built on write, as `write`), and `/review`, decline learnings and
 finding feedback all use it. The dashboard has no endpoint that changes state.
 
-With `NOTIFICATIONS_WEBHOOK_URL` set, `ReviewNotifier` posts each final outcome (completed or
-failed) once, as JSON, Slack or Discord, off the review thread. Requests can be signed with
+With `NOTIFICATIONS_WEBHOOK_URL` set, `ReviewNotifier` posts each final outcome (completed,
+completed with a degradation, or failed) once, as JSON, Slack or Discord, off the review thread. Requests can be signed with
 HMAC-SHA256 and are retried on timeouts, 429 and 5xx. A superseded run and the approval posted
 when held CI turns green send nothing.
 
@@ -1034,7 +1053,7 @@ to the repository it is installed on, and so is a closed or merged one. With the
 | `webhook/` | The webhook entry: the Quarkiverse GitHub App extension verifies the signature and parses deliveries, then applies trigger filters, pause state and the auto-review window, drops redeliveries, checks a commenter's write access before acking a command with 👀, routes commands and replies, starts CI-hold rechecks | `WebhookEvents`, `WebhookDeduplicator`, `SeenDeliveries`, `DeliveryPurge`, `TriggerDetector`, `ReviewTriggerFilter`, `ManualReviewAuthorizer`, `AckReactionService`, `HelpReplyLimiter`, `CommentCommandService`, `LearningCommands`, `PrPauseService` |
 | `review/` | Everything from "a review was requested" to "the result is on GitHub": dispatch, context, prompt assembly, budgeting, the finding chain, the security scan, follow-up reconciliation, verdict, publishing, CI gating, learnings, replies, the on-request commands and the opt-in `/fix` pull request | `ReviewDispatcher`, `ReviewOrchestrator`, `ReviewContextLoader`, `ReviewPromptAssembler`, `DiffBudgetPlanner`, `FindingPipeline`, `FindingScreen`, `SecurityScan`, `FollowUpAnalyzer`, `VerdictBuilder`, `ReviewPublisher`, `FindingsManifest`, `PrSummaryGenerator`, `SummaryRibbon`, `BrandChrome`, `CiStatusEvaluator`, `CiHoldRevisit`, `DeferredReviews`, `ApprovalOnPush`, `OutdatedOutputHider`, `TicketContextResolver`, `ReviewLearnings`, `MaintainerReplyService`, `FixService` |
 | `review/ai/` | The LangChain4j layer: AI service interfaces and prompts, streaming and retries, response parsing and salvage, the verifier, the token ledger and the call gate | `AiReviewService`, `PrReviewer`, `PrSummarizer`, `FindingVerifier`, `FindingVerificationService`, `ReviewResponseParser`, `ReplyAssistant`, `ModelCallGate`, `ReviewTokenLedger`, `FixGenerator` |
-| `github/` | GitHub REST and GraphQL clients, hub4j reads and their bounded transport, Git Data writes (blobs, trees, commits and refs, used only by `/fix`), app auth, write pacing and retry, web links, the instructions file and repository settings | `GitHubAuthClient`, `GitHubReviewClient`, `GitHubCheckRunClient`, `GitHubTokenReads`, `GitHubAppConnector`, `GitHubWritePacer`, `GitHubWriteRetry`, `GitHubUrls`, `InstructionsResolver`, `RepoSettingsResolver`, `ReviewLanguage`, `ReviewThreadService`, `GitHubGitDataClient` |
+| `github/` | GitHub REST and GraphQL clients, hub4j reads and their bounded transport, Git Data writes (blobs, trees, commits and refs, used only by `/fix`), app auth, write pacing and retry, web links, the instructions file and repository settings | `GitHubAuthClient`, `GitHubReviewClient`, `GitHubCheckRunClient`, `GitHubTokenReads`, `GitHubAppConnector`, `GitHubWritePacer`, `GitHubWriteRetry`, `GitHubIdempotentRetry`, `GitHubUrls`, `InstructionsResolver`, `RepoSettingsResolver`, `ReviewLanguage`, `ReviewThreadService`, `GitHubGitDataClient` |
 | `observability/` | Metrics export and the OpenTelemetry resource | `PrometheusMetricsResource`, `ReviewOutcomeMetrics`, `ServiceInstanceResource` |
 | `dashboard/` | OAuth sessions (stored in PostgreSQL, #23), per-repository access, the WebSocket broadcaster, review session persistence, dashboard REST, session links and the install page's host | `AuthResource`, `DashboardResource`, `DashboardAccessChecker`, `DashboardSessionStore`, `DashboardSessionValidator`, `DashboardSessionPurge`, `SessionEventBroadcaster`, `SessionLinkResource`, `InstallResource`, `ReviewSession`, `ReviewSessionPersistence`, `InterruptedSessionReconciler` |
 | `notification/` | The opt-in outgoing review-outcome webhook | `ReviewNotifier`, `NotificationSettings`, `NotificationPayloads`, `WebhookDelivery` |

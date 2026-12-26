@@ -8,7 +8,7 @@ backup if you need to return to an older version.
 
 ## What is stored, and what is not
 
-The bot keeps eight tables in PostgreSQL:
+The bot keeps eight tables in PostgreSQL, version 16 or later:
 
 | Table | Contents |
 |---|---|

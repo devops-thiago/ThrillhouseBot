@@ -1,8 +1,12 @@
 {
   "current": {
-    "label": "v0.10.0"
+    "label": "v0.11.0"
   },
   "versions": [
+    {
+      "slug": "0.10.0",
+      "label": "v0.10.0"
+    },
     {
       "slug": "0.9.3",
       "label": "v0.9.3"

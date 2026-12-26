@@ -32,7 +32,7 @@ up. Security reports are the exception: they are handled privately, as
 | Role | Who | Responsibilities |
 |------|-----|------------------|
 | Maintainer | @devops-thiago | Triage issues and discussions, review and merge pull requests, keep CI, dependencies and the docs site working, set the roadmap |
-| Release manager | @devops-thiago | Prepare release branches, sign and push release tags, and check the release workflow, following [docs/RELEASING.md](docs/RELEASING.md) |
+| Release manager | @devops-thiago | Prepare releases, sign and push release tags, and check the release workflow, following [docs/RELEASING.md](docs/RELEASING.md) |
 | Security contact | @devops-thiago | Receive private vulnerability reports and handle them as [SECURITY.md](SECURITY.md) describes |
 | Code owner | @devops-thiago | Required reviewer for `.github/workflows/` and `CODEOWNERS` (see [.github/CODEOWNERS](.github/CODEOWNERS)) |
 | Contributor | Anyone | Open issues, discussions and pull requests that follow [CONTRIBUTING.md](CONTRIBUTING.md), with each commit signed off under the Developer Certificate of Origin |

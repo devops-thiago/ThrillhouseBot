@@ -268,7 +268,8 @@ This starts the bot and a PostgreSQL database. The bot listens on
 file sets `ALLOW_PLAIN_HTTP=true` for that layout; without a proxy, give the
 bot a certificate instead (see [TLS](#tls)). Set `DB_USER`
 and `DB_PASSWORD` in `.env` before you expose the database, or `DATABASE_URL`
-to use a managed PostgreSQL.
+to use a managed PostgreSQL. The server has to be PostgreSQL 16 or later: the
+bot refuses to start against an older one.
 
 ## GitHub App setup
 
@@ -1182,8 +1183,10 @@ Each PR has one summary comment. The first round posts it; every later round
 finds it by its `<!-- thrillhousebot:summary -->` marker (or, for a summary
 posted before 0.7.0, by its heading) and replaces its body, so it always
 describes the current head. A round that renders the same body makes no write.
-If the summary was deleted, the round posts a new one; if an edit fails, it
-posts a new one and logs a WARN. GitHub keeps the edit history. Inline
+If the summary was deleted, or GitHub does not let the bot edit it, the round
+posts a new one. If the edit fails for another reason, such as a GitHub outage,
+the old comment stays and the review of that round says that the summary could
+not be updated for its head. GitHub keeps the edit history. Inline
 findings and review bodies stay per round. When a follow-up round raises or closes
 findings, its review body also carries new, resolved and still-open counts and names each closed finding
 once, with no separate delta comment (`REVIEW_FOLLOW_UP_SUMMARY_ENABLED`, default
@@ -2026,7 +2029,7 @@ again. Commands such as `/describe` or `/improve` send nothing.
   "event": "review.completed",
   "outcome": "completed",
   "timestamp": "2026-09-29T12:00:00Z",
-  "bot": { "name": "thrillhousebot", "version": "0.10.0" },
+  "bot": { "name": "thrillhousebot", "version": "0.11.0" },
   "repository": "octo/repo",
   "pull_request": { "number": 42, "head_sha": "0123abc…", "url": "https://github.com/octo/repo/pull/42" },
   "session_url": "https://bot.example/session/…",
@@ -2374,12 +2377,6 @@ are never reported. Uploading the whole `target/site/jacoco/` tree is fine: only
 refused (more `.xml` entries than that, or more than 128 MB unpacked) is named
 in the summary's scope note.
 
-**Review language (`review.language`).** Set `language` to a supported BCP 47 tag
-(currently `pt-BR` or `pt` for Brazilian Portuguese, or `en` / `en-*` for the
-default English) to ask the model to write its review prose in that language
-while keeping JSON fields, code, and internal parser markers in English.
-Blank, missing, or English values leave prompts unchanged; an unknown or
-malformed tag falls back to English with a single warning.
 **Check-run failure threshold.** `review.check-fail-on` overrides the
 deployment's `REVIEW_CHECK_FAIL_ON` (`blocking`, `medium`, or `any`) without
 changing the pull request review event. `medium` fails when an open finding's
@@ -2389,6 +2386,13 @@ finding record; `any` also fails for that status-only case. Because the file is
 read from the default branch, a pull request cannot loosen the threshold for
 itself; an unrecognized value logs a warning and falls back to the deployment
 setting.
+
+**Review language (`review.language`).** Set `language` to a supported BCP 47 tag
+(currently `pt-BR` or `pt` for Brazilian Portuguese, or `en` / `en-*` for the
+default English) to ask the model to write its review prose in that language
+while keeping JSON fields, code, and internal parser markers in English.
+Blank, missing, or English values leave prompts unchanged; an unknown or
+malformed tag falls back to English with a single warning.
 
 The setting reaches the review call and the summary call only. Finding titles
 and descriptions, the overview, the description gap explanations and the file
@@ -2479,8 +2483,9 @@ notifications:
   key error), `provider_unavailable` (provider 5xx, 429 throttle, or network failure after
   retries), `ai_timeout`, `ai_context_window_exceeded`, `ai_response_truncated`,
   `token_spend_ceiling`, `ai_error`, `github_auth`, `publish_failed`, `github_api`,
-  `interrupted_shutdown` (reconciled on restart), `interrupted_after_posting` (session only: an
-  interrupted review that had started posting its result), `superseded` (session/metric only, never sent
+  `interrupted_shutdown` (interrupted by a shutdown, or found unfinished on the next start),
+  `interrupted_after_posting` (session only: an interrupted review that had started posting its
+  result), `superseded` (session/metric only, never sent
   on `review.failed`), `budget_skipped` (metric-only for auto-review rate window or repository
   queue full), `internal`.
 - **`reason` (`degraded_reasons` / `degradedreasons`):** `verifier_failed_open`,
@@ -2768,21 +2773,21 @@ workflow or from another branch.
 ```bash
 # Signature: signed by the release workflow, for this tag
 cosign verify \
-  --certificate-identity-regexp='^https://github\.com/devops-thiago/ThrillhouseBot/\.github/workflows/release\.yml@refs/(tags/v0\.10\.0|heads/main)$' \
+  --certificate-identity-regexp='^https://github\.com/devops-thiago/ThrillhouseBot/\.github/workflows/release\.yml@refs/(tags/v0\.11\.0|heads/main)$' \
   --certificate-oidc-issuer='https://token.actions.githubusercontent.com' \
-  ghcr.io/devops-thiago/thrillhousebot:v0.10.0
+  ghcr.io/devops-thiago/thrillhousebot:v0.11.0
 
 # Provenance (image)
-gh attestation verify oci://ghcr.io/devops-thiago/thrillhousebot:v0.10.0 \
+gh attestation verify oci://ghcr.io/devops-thiago/thrillhousebot:v0.11.0 \
   --repo devops-thiago/ThrillhouseBot \
   --signer-workflow devops-thiago/ThrillhouseBot/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.10.0
+  --source-ref refs/tags/v0.11.0
 
 # Provenance (a downloaded binary)
-gh attestation verify thrillhousebot-v0.10.0-linux-amd64.tar.gz \
+gh attestation verify thrillhousebot-v0.11.0-linux-amd64.tar.gz \
   --repo devops-thiago/ThrillhouseBot \
   --signer-workflow devops-thiago/ThrillhouseBot/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.10.0
+  --source-ref refs/tags/v0.11.0
 ```
 
 Put the version you are checking in all three places it appears in each command.
@@ -2929,7 +2934,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Framework | Quarkus 4.0 (REST) |
 | LLM | Quarkus LangChain4j 2.0 (OpenAI-compatible API) |
 | Frontend | Next.js 16 + React 19 (static export) |
-| Database | H2 (dev) / PostgreSQL (prod) + Panache |
+| Database | H2 (dev) / PostgreSQL 16 or later (prod) + Panache |
 | Observability | OpenTelemetry |
 | Native | GraalVM / Mandrel |
 | Container | UBI9-micro (default) / distroless (`-distroless`) |
@@ -2940,7 +2945,7 @@ Both images are built from the same native binary and published to GHCR:
 
 - `ghcr.io/devops-thiago/thrillhousebot:latest`: UBI9-micro (default).
 - `ghcr.io/devops-thiago/thrillhousebot:latest-distroless`: distroless base
-  (`:v0.10.0-distroless`, and so on).
+  (`:v0.11.0-distroless`, and so on).
 - Snapshot tags: `:snapshot`, `:v<version>-<short-sha>-snapshot` and
   `:<full-sha>`, each with a `-distroless` variant.
   A weekly job keeps the 10 newest snapshot builds of each variant and
