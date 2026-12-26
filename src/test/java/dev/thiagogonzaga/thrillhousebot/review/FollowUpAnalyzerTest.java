@@ -4631,7 +4631,7 @@ class FollowUpAnalyzerTest {
     var directives = FollowUpAnalyzer.ConversationDirectives.of(comment, BOT_ID);
 
     assertTrue(directives.clears("src/A.java", 10, title));
-    assertTrue(directives.namesPathAndLine("src/A.java", 10, title));
+    assertTrue(directives.namesPathAndLine(FollowUpAnalyzer.Locator.of("src/A.java", 10), title));
   }
 
   @ParameterizedTest
@@ -9316,7 +9316,8 @@ class FollowUpAnalyzerTest {
     var empty = FollowUpAnalyzer.ConversationDirectives.of(null, BOT_ID);
     assertTrue(empty.clears().isEmpty());
     assertTrue(empty.declines().isEmpty());
-    assertFalse(empty.namesPathAndLine("src/R.java", 10, "Resolved one"));
+    assertFalse(
+        empty.namesPathAndLine(FollowUpAnalyzer.Locator.of("src/R.java", 10), "Resolved one"));
 
     var wrappedBeforeDeclined =
         "@thrillhousebot resolved\n"
