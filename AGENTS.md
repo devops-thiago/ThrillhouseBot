@@ -2126,8 +2126,11 @@ what fits one call does not depend on the draw. A bound decides and cuts on that
 result whole: `DiffBudgetPlanner` counts each kept previous-findings line with the line break that
 joins it, then sizes the assembled block and drops tail lines until it fits; `PrContextBudget.bound`
 sizes each candidate inside its fence, checks the block with its notice, and under a cap too small
-for the fences and notice keeps them around an empty body as a documented floor. Either way a
-bounded block bounded again is returned as it is.
+for the fences and notice keeps them around an empty body as a documented floor.
+`boundPreviousFindings` has the same floor (#1637). Either way a block bounded again under the same
+budget is returned as it is: it is within the cap, or it is exactly the floor (`isFloor`,
+`PREVIOUS_FINDINGS_FLOOR`). Under a smaller budget the second bound reads the notice as part of the
+block and does not see its fence, so never bound a block for one budget and then for a smaller one.
 
 ### Guards
 
