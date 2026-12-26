@@ -1,0 +1,130 @@
+### client/runtime/src/main/java/dev/omatheusmesmo/qlawkus/tool/shell/JobOutputFile.java (added, +126 -0)
+```diff
+@@ -0,0 +1,126 @@
++package dev.omatheusmesmo.qlawkus.tool.shell;
++
++import io.quarkus.logging.Log;
++
++import java.io.IOException;
++import java.nio.ByteBuffer;
++import java.nio.channels.FileChannel;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.StandardOpenOption;
++import java.util.Arrays;
++
++/**
++ * The output of one background job, kept in a file so memory stays bounded and a long build can be read in slices.
++ * Offsets count bytes of the whole stream, not of the file: when the file passes its cap the oldest half is dropped
++ * and the offsets keep growing, so an offset the agent already holds stays meaningful. What is written has already
++ * been redacted, so the file never holds a secret the job printed.
++ */
++final class JobOutputFile {
++
++    static final String DROPPED_MARKER = "[earlier output dropped: ";
++
++    private final Path file;
++    private final long cap;
++    private final Object lock = new Object();
++    private long dropped;
++    private long size;
++
++    JobOutputFile(Path file, long cap) throws IOException {
++        this.file = file;
++        this.cap = cap;
++        Files.write(file, new byte[0], StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
++    }
++
++    private JobOutputFile(Path file, long cap, long dropped, long size) {
++        this.file = file;
++        this.cap = cap;
++        this.dropped = dropped;
++        this.size = size;
++    }
++
++    /** Opens the output a previous run left, keeping what it dropped so the offsets stay what they were. */
++    static JobOutputFile reopen(Path file, long cap, long dropped) throws IOException {
++        return new JobOutputFile(file, cap, dropped, Files.size(file));
++    }
++
++    long dropped() {
++        synchronized (lock) {
++            return dropped;
++        }
++    }
++
++    /** One slice of the stream: its text, the offset it starts at, the offset to ask for next and the stream size. */
++    record Slice(String text, long from, long next, long total) {
++    }
++
++    void append(byte[] bytes) throws IOException {
++        synchronized (lock) {
++            Files.write(file, bytes, StandardOpenOption.APPEND);
++            size += bytes.length;
++            if (size > cap) {
++                dropOldestHalf();
++            }
++        }
++    }
++
++    long total() {
++        synchronized (lock) {
++            return dropped + size;
++        }
++    }
++
++    /**
++     * Reads at most {@code max} bytes from {@code from}, or the last {@code max} bytes when {@code from} is null.
++     * An offset inside the dropped part starts at the first byte still kept, and the text says how much was lost.
++     */
++    Slice read(Long from, int max) throws IOException {
++        synchronized (lock) {
++            long total = dropped + size;
++            long start = from == null ? Math.max(total - max, 0) : Math.min(Math.max(from, 0), total);
++            String note = "";
++            if (start < dropped) {
++                note = DROPPED_MARKER + (dropped - start) + " bytes]\n";
++                start = dropped;
++            }
++            int length = (int) Math.min(max, total - start);
++            byte[] bytes = new byte[length];
++            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
++                ByteBuffer buffer = ByteBuffer.wrap(bytes);
++                channel.position(start - dropped);
++                while (buffer.hasRemaining()) {
++                    if (channel.read(buffer) < 0) {
++                        break;
++                    }
++                }
++            }
++            return new Slice(note + new String(bytes, StandardCharsets.UTF_8), start, start + length, total);
++        }
++    }
++
++    void delete() {
++        synchronized (lock) {
++            try {
++                Files.deleteIfExists(file);
++            } catch (IOException e) {
++                Log.warnf("Jobs: could not delete the output file %s: %s", file.getFileName(), e.getMessage());
++            }
++        }
++    }
++
++    private void dropOldestHalf() throws IOException {
++        byte[] all = Files.readAllBytes(file);
++        int from = all.length - (int) (cap / 2);
++        for (int i = from; i < all.length; i++) {
++            if (all[i] == '\n' && i + 1 < all.length) {
++                from = i + 1;
++                break;
++            }
++        }
++        byte[] kept = Arrays.copyOfRange(all, from, all.length);
++        Files.write(file, kept, StandardOpenOption.TRUNCATE_EXISTING);
++        dropped += from;
++        size = kept.length;
++    }
++}
+```
