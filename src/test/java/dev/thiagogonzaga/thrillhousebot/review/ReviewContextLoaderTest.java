@@ -2857,6 +2857,25 @@ class ReviewContextLoaderTest {
       assertEquals(Map.of(again.keySet().iterator().next(), "lost"), held.raisedHeads());
     }
 
+    /** #1915: review 11 was not stored and closed the finding, and review 12 closed it again. */
+    @Test
+    void aFindingAStoredRoundClosedAgainHasTheHeadItWasFirstClosedOn() {
+      var open = openRow("raised", CARRIED_TITLE).values().iterator().next();
+      var closed = open.withStatus(FindingLedger.RESOLVED, "closed", 11L);
+      when(findingStates.load(any(), eq(1))).thenReturn(Map.of(closed.key(), closed));
+      when(sessionPersistence.findAllPriorIds(any(), eq(1), anyLong())).thenReturn(List.of(12L));
+
+      var ctx =
+          loadRoundThree(
+              List.of(
+                  "{\"findings\":[],\"previous_findings_status\":[],\"closed_earlier_round\":["
+                      + findingJson(CARRIED_FILE, 166, CARRIED_TITLE)
+                      + "],\"summary\":null}"));
+
+      assertEquals(Map.of(closed.key(), "closed"), ctx.firstClosedOn());
+      assertEquals(Map.of(), ctx.raisedHeads());
+    }
+
     /** #1916: a finding only a row knows is handed on in a round of its own, which has no end. */
     @Test
     void theRoundsEndsAreReadBesideTheirStarts() {

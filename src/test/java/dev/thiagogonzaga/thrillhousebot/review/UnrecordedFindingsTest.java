@@ -246,6 +246,28 @@ class UnrecordedFindingsTest {
         "a reply closed it, and the row names the review that raised it");
   }
 
+  /**
+   * A row names the review that closed its finding first, and a stored one that ran later closed it
+   * again (#1915). When the stored one is the first, or its row names none, its own head tells.
+   */
+  @Test
+  void aRowClosedBeforeAStoredRoundClosedItAgainTellsWhereItWasClosedFirst() {
+    var again =
+        stored(List.of(ReviewResponse.builder().closedEarlierRound(List.of(RACE)).build()), 3L);
+    var first = row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "first", 2L);
+
+    assertEquals(Map.of(first.key(), "first"), again.firstClosedOn(List.of(first)));
+    for (var silent :
+        List.of(
+            row(RACE, 2L),
+            closedByReply(RACE, 2L),
+            row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "own", 3L),
+            row(RACE, 1L).withStatus(FindingLedger.RESOLVED, "old", null),
+            row(LEAK, 1L).withStatus(FindingLedger.RESOLVED, "other", 2L))) {
+      assertEquals(Map.of(), again.firstClosedOn(List.of(silent)));
+    }
+  }
+
   private static Map<String, Instant> raisedAgain(StoredRounds rounds, FindingLedger.Row row) {
     return rounds.raisedAgain(List.of(row), STARTS::get);
   }

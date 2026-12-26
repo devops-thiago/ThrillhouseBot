@@ -517,6 +517,10 @@ also posts a finding through the publisher and finds its thread from the stored 
     (`closedForUnstored`). `withoutConversationCleared` counts a comment for it only when that round
     recorded that a comment closed it: a round stores the closes of older findings among its
     statuses too, under id 0, with the key and the note (`ReviewResult.recordedResponse`).
+    When the review that closed it first was not stored either, that round only closed it again, on
+    files that may have been pushed since. The row still names the first close, so the files must be
+    unchanged since that head too (`StoredRounds.firstClosedOn`, #1915): the comment is about the
+    files before the push.
 - **A finding cleared from the PR conversation is not raised again while its code is unchanged**
   (#1430). `FollowUpAnalyzer.withoutConversationCleared` needs the earlier finding's file, and
   every other changed file its text names (`NamedFiles`, #1316), unchanged since the round that
