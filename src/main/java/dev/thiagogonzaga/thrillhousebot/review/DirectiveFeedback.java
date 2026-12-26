@@ -90,6 +90,9 @@ final class DirectiveFeedback {
       Pattern.compile(
           "[^\\n]*?:(\\d{1,9})(?:[ \\t]*(?:[-\u2010-\u2013\u2015\u2212\uFE63\uFF0D]|\\.{2,3})[ \\t]*|\u2014)(\\d{1,9})");
 
+  /** An em dash that sets a title off: beside a digit with no blank it is a range's. */
+  private static final Pattern TITLE_FOLLOWS = Pattern.compile("—(?!\\d)|\\s++—");
+
   /** What a stored status means for a reader. A row does not keep how a finding was resolved. */
   private static final Map<String, String> STATUSES =
       Map.of(
@@ -205,7 +208,7 @@ final class DirectiveFeedback {
     /** Whether the line number goes on in {@code text}, so that the review reads no line. */
     boolean runsOnIn(String text) {
       return !reading(text).namesPathAndLine(locator, titled() ? subject().title() : "")
-          && !text.substring(endIn(text)).stripLeading().startsWith("—");
+          && !TITLE_FOLLOWS.matcher(text.substring(endIn(text))).lookingAt();
     }
 
     /** Whether {@code place}, a {@code path:line} or a file, is in its file. */

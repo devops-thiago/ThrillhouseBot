@@ -1366,7 +1366,10 @@ class DirectiveFeedbackTest {
       var file = "|".repeat(FindingStates.FILE_LENGTH - 10) + i;
       rows.add(row(file, 7, "|".repeat(400), FindingLedger.RESOLVED));
       body.append("@thrillhousebot declined ").append(file).append(":7 — x\n");
-      body.append("@thrillhousebot declined ").append("y".repeat(5_000)).append(i).append(":7\n");
+      body.append("@thrillhousebot declined ")
+          .append("y".repeat(5_000))
+          .append(i)
+          .append(".md:7\n");
     }
     var ack = DirectiveFeedback.ack(body.toString(), BOT, rows).orElseThrow();
 
@@ -1672,6 +1675,7 @@ class DirectiveFeedbackTest {
       strings = {
         "src/A.java:10 - 12 — SQL injection",
         "src/A.java:10-12 — SQL injection",
+        "src/A.java:10—12 — SQL injection",
         "src/A.java:10 - 2 call sites",
         "_src/A.java:10_ — SQL injection"
       })
@@ -1856,6 +1860,8 @@ class DirectiveFeedbackTest {
         "@thrillhousebot declined\n\nIt is guarded in the caller, see the log at 10:30",
         "@thrillhousebot resolved the leak fixed at 10:30",
         "@thrillhousebot resolved localhost:8080 — it works",
+        "@thrillhousebot resolved app01:8080 — it works",
+        "@thrillhousebot resolved fe80::1:8080 — it works",
         "@thrillhousebot resolved the null check thing"
       })
   void aDirectiveThatNamesNoPlaceIsToldThatItMatchedNothing(String body) {
