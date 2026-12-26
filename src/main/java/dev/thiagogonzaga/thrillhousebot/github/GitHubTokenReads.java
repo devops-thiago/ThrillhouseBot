@@ -200,18 +200,18 @@ public class GitHubTokenReads {
 
   /**
    * One workflow run of a commit in any state, with what telling which run replaced which needs
-   * (#1575). {@code event} is the client's name for the event, "UNKNOWN" for one it has none for
-   * ({@code pull_request_target} among them). {@code succeededOrFailed} is false while the run goes
-   * on and for any other conclusion. {@code headRepository} and {@code headBranch} are what the run
-   * was started for, the nearest the listing comes to naming a pull request: its {@code
-   * pull_requests} are "pull requests that are open with a head_sha or head_branch that matches the
-   * workflow run" and "do not necessarily indicate pull requests that triggered the run", and are
-   * empty for a fork. {@code startedAt} is when the run last started, in epoch milliseconds:
-   * GitHub's {@code run_started_at} is "the start time of the latest run" and "resets on re-run",
-   * while the run number stays. {@code createdAt} is GitHub's {@code created_at}, which a run keeps
-   * when it is started again; it orders two runs that started at the same moment. Both are zero
-   * when not given. The head repository is not given for a run from a fork that has since been
-   * deleted.
+   * (#1575). {@code event} is GitHub's own name for the event ({@code pull_request_target}),
+   * whether or not the client has a constant for it (#1766), and {@link #UNKNOWN_EVENT} when GitHub
+   * gave none. {@code succeededOrFailed} is false while the run goes on and for any other
+   * conclusion. {@code headRepository} and {@code headBranch} are what the run was started for, the
+   * nearest the listing comes to naming a pull request: its {@code pull_requests} are "pull
+   * requests that are open with a head_sha or head_branch that matches the workflow run" and "do
+   * not necessarily indicate pull requests that triggered the run", and are empty for a fork.
+   * {@code startedAt} is when the run last started, in epoch milliseconds: GitHub's {@code
+   * run_started_at} is "the start time of the latest run" and "resets on re-run", while the run
+   * number stays. {@code createdAt} is GitHub's {@code created_at}, which a run keeps when it is
+   * started again; it orders two runs that started at the same moment. Both are zero when not
+   * given. The head repository is not given for a run from a fork that has since been deleted.
    */
   public record CommitRun(
       long workflowId,
@@ -225,7 +225,7 @@ public class GitHubTokenReads {
       long startedAt,
       long createdAt) {
 
-    /** What {@code event} holds when the client has no name for the event or GitHub gave none. */
+    /** What {@code event} holds when GitHub gave none. */
     public static final String UNKNOWN_EVENT = "UNKNOWN";
   }
 
@@ -482,7 +482,7 @@ public class GitHubTokenReads {
     var created = run.getCreatedAt();
     return new CommitRun(
         run.getWorkflowId(),
-        Objects.toString(run.getEvent(), CommitRun.UNKNOWN_EVENT),
+        eventOf(run),
         run.getRunNumber(),
         Long.parseLong(suite.substring(suite.lastIndexOf('/') + 1)),
         run.getStatus() == GHWorkflowRun.Status.COMPLETED,
@@ -492,6 +492,24 @@ public class GitHubTokenReads {
         Objects.requireNonNullElse(run.getHeadBranch(), ""),
         started == null ? 0L : started.toEpochMilli(),
         created == null ? 0L : created.toEpochMilli());
+  }
+
+  /**
+   * The event as GitHub names it. {@code getEvent()} gives a constant instead, and for an event
+   * hub4j has none for, {@code pull_request_target} among them, it logs a warning and gives {@code
+   * UNKNOWN} (#1766). The run keeps the name in a field no getter returns, and hub4j's own writer,
+   * which it names as the one supported way to turn its objects back into JSON, gives it out. No
+   * request is made. That JSON is not a fixed format: with the name gone from it every run would
+   * read as unknown, and replaced checks would hold approval.
+   *
+   * <p>The writer follows the run's repository, and what that has cached. A commit or a milestone
+   * read through the shared {@link #repository} points back to it, and the listing could then not
+   * be read: read those through another object.
+   */
+  private static String eventOf(GHWorkflowRun run) throws IOException {
+    var json = GitHub.getMappingObjectWriter().writeValueAsString(run);
+    var event = GitHub.getMappingObjectReader().readTree(json).path("event").asText("");
+    return event.isBlank() ? CommitRun.UNKNOWN_EVENT : event;
   }
 
   private WorkflowRun workflowRun(String auth, String slug, GHWorkflowRun run) {

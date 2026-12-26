@@ -1,0 +1,140 @@
+{
+  "id": 42,
+  "name": "Released history",
+  "node_id": "WFR_42",
+  "head_branch": "feat/x",
+  "head_sha": "abc",
+  "path": ".github/workflows/released-history.yml",
+  "display_title": "feat: x",
+  "run_number": 3,
+  "event": "pull_request_target",
+  "status": "completed",
+  "conclusion": "success",
+  "workflow_id": 7,
+  "check_suite_id": 10,
+  "check_suite_node_id": "CS_10",
+  "url": "https://api.github.com/repos/o/r/actions/runs/42",
+  "html_url": "https://github.com/o/r/actions/runs/42",
+  "pull_requests": [
+    {
+      "url": "https://api.github.com/repos/o/r/pulls/5",
+      "id": 500,
+      "number": 5,
+      "head": {
+        "ref": "feat/x",
+        "sha": "abc",
+        "repo": {
+          "id": 1,
+          "url": "https://api.github.com/repos/o/r",
+          "name": "r"
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "fed",
+        "repo": {
+          "id": 1,
+          "url": "https://api.github.com/repos/o/r",
+          "name": "r"
+        }
+      }
+    }
+  ],
+  "created_at": "2026-12-26T10:00:00Z",
+  "updated_at": "2026-12-26T10:01:00Z",
+  "actor": {
+    "login": "o",
+    "id": 101,
+    "node_id": "U_101",
+    "avatar_url": "https://avatars.githubusercontent.com/u/101?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/o",
+    "html_url": "https://github.com/o",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "run_attempt": 1,
+  "referenced_workflows": [],
+  "run_started_at": "2026-12-26T10:00:00Z",
+  "triggering_actor": {
+    "login": "o",
+    "id": 101,
+    "node_id": "U_101",
+    "avatar_url": "https://avatars.githubusercontent.com/u/101?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/o",
+    "html_url": "https://github.com/o",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "jobs_url": "https://api.github.com/repos/o/r/actions/runs/42/jobs",
+  "logs_url": "https://api.github.com/repos/o/r/actions/runs/42/logs",
+  "check_suite_url": "https://api.github.com/repos/o/r/check-suites/10",
+  "artifacts_url": "https://api.github.com/repos/o/r/actions/runs/42/artifacts",
+  "cancel_url": "https://api.github.com/repos/o/r/actions/runs/42/cancel",
+  "rerun_url": "https://api.github.com/repos/o/r/actions/runs/42/rerun",
+  "previous_attempt_url": null,
+  "workflow_url": "https://api.github.com/repos/o/r/actions/workflows/7",
+  "head_commit": {
+    "id": "abc",
+    "tree_id": "def",
+    "message": "feat: x",
+    "timestamp": "2026-12-26T09:59:00Z",
+    "author": {
+      "name": "O",
+      "email": "o@example.com"
+    },
+    "committer": {
+      "name": "O",
+      "email": "o@example.com"
+    }
+  },
+  "repository": {
+    "id": 1,
+    "node_id": "R_1",
+    "name": "r",
+    "full_name": "o/r",
+    "private": false,
+    "owner": {
+      "login": "o",
+      "id": 101,
+      "node_id": "U_101",
+      "avatar_url": "https://avatars.githubusercontent.com/u/101?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/o",
+      "html_url": "https://github.com/o",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "html_url": "https://github.com/o/r",
+    "description": null,
+    "fork": false,
+    "url": "https://api.github.com/repos/o/r"
+  },
+  "head_repository": {
+    "id": 1,
+    "node_id": "R_1",
+    "name": "r",
+    "full_name": "o/r",
+    "private": false,
+    "owner": {
+      "login": "o",
+      "id": 101,
+      "node_id": "U_101",
+      "avatar_url": "https://avatars.githubusercontent.com/u/101?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/o",
+      "html_url": "https://github.com/o",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "html_url": "https://github.com/o/r",
+    "description": null,
+    "fork": false,
+    "url": "https://api.github.com/repos/o/r"
+  }
+}
