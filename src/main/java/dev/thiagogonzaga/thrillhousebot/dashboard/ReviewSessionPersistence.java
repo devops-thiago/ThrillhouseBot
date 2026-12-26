@@ -22,7 +22,9 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -113,6 +115,44 @@ public class ReviewSessionPersistence {
     return priorRounds(scope, prNumber, excludeSessionId).stream()
         .map(ReviewSession::getTimestamp)
         .toList();
+  }
+
+  /**
+   * End times of the same sessions {@link #findAllPriorAiResponseJsons} returns, in the same
+   * newest-first order, so a follow-up can tell what each of them posted (#1916): the start and the
+   * stored duration, which is taken once the review is posted. A pull request's reviews run one
+   * after the other, so none ended after the next one started, stored or not. A release before
+   * v0.10.0 stored the summed time of its model calls, which can be longer than the review. {@code
+   * null} for a session with no duration.
+   */
+  @Transactional
+  public List<Instant> findAllPriorEndTimes(RepoScope scope, int prNumber, long excludeSessionId) {
+    var starts =
+        repository
+            .find(
+                "installationId = ?1 and repositoryId = ?2 and prNumber = ?3",
+                scope.installationId(),
+                scope.repositoryId(),
+                prNumber)
+            .stream()
+            .map(ReviewSession::getTimestamp)
+            .filter(Objects::nonNull)
+            .toList();
+    return priorRounds(scope, prNumber, excludeSessionId).stream()
+        .map(session -> endOf(session, starts))
+        .toList();
+  }
+
+  private static Instant endOf(ReviewSession session, List<Instant> starts) {
+    var start = session.getTimestamp();
+    if (start == null || session.getDurationMs() <= 0) {
+      return null;
+    }
+    var end = start.plusMillis(session.getDurationMs());
+    return starts.stream()
+        .filter(next -> next.isAfter(start) && next.isBefore(end))
+        .min(Comparator.naturalOrder())
+        .orElse(end);
   }
 
   /**

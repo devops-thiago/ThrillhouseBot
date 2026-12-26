@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient.IssueComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
@@ -58,6 +59,8 @@ class PostedOutputTest {
   private Map<String, String> raisedHeads = Map.of();
   private Map<String, Instant> raisedBefore = Map.of();
   private List<Instant> starts = List.of(START);
+  private List<Instant> ends = List.of();
+  private List<ReviewResponse> responses = List.of();
 
   /** A thread opened at {@code time} and posted alone, which GitHub wraps in a review. */
   private void thread(ReviewResponse.Finding finding, String head, String time) {
@@ -110,6 +113,8 @@ class PostedOutputTest {
         .conversationComments(conversation)
         .priorRoundHeads(heads)
         .priorRoundStarts(starts)
+        .priorRoundEnds(ends)
+        .priorAiResponses(responses)
         .raisedAgain(raisedAgain)
         .raisedHeads(raisedHeads)
         .raisedBefore(raisedBefore)
@@ -388,6 +393,58 @@ class PostedOutputTest {
     assertEquals(every, counting(RACE), "the head the round reviewed");
     review("head", "2026-01-01T13:00:00Z");
     assertEquals(List.of("between", "after"), counting(RACE), "and reviewed again");
+  }
+
+  /**
+   * What a stored round posted from its start to its end is that round's, and says nothing of a
+   * finding it did not raise (#1916). Anything else on that head may be of a round that is lost.
+   */
+  @Test
+  void whatAStoredRoundPostedWithoutTheFindingIsLeftOut() {
+    var second = Instant.parse("2026-01-01T13:00:00Z");
+    says(MAINTAINER, "while the second ran", "2026-01-01T13:01:00Z");
+    review("head", "2026-01-01T12:05:00Z");
+    review("head", "2026-01-01T13:05:00Z");
+    raisedHeads = Map.of(KEY, "head");
+    heads = List.of("head", "head");
+    starts = List.of(second, START);
+    responses = List.of(raising(OTHER), raising(RACE));
+    assertEquals(List.of(), countingFrom(1), "nothing says when the second ended");
+
+    ends = Arrays.asList(null, null);
+    assertEquals(List.of(), countingFrom(1), "nor here");
+    ends = Arrays.asList(Instant.parse("2026-01-01T13:04:59Z"), null);
+    assertEquals(List.of(), countingFrom(1), "it had ended before");
+    for (var end : List.of("2026-01-01T13:05:00Z", "2026-01-01T13:06:00Z")) {
+      ends = Arrays.asList(Instant.parse(end), null);
+      assertEquals(List.of("while the second ran"), countingFrom(1));
+    }
+
+    responses = List.of(raising(RACE), raising(RACE));
+    assertEquals(List.of(), countingFrom(1), "the second raised it");
+    responses =
+        List.of(
+            new FollowUpAnalyzer(TestMappers.strict())
+                .parsePreviousResponses(List.of("not json"))
+                .getFirst(),
+            raising(RACE));
+    assertEquals(List.of(), countingFrom(1), "nothing says what the second raised");
+    responses = List.of(raising(OTHER));
+    assertEquals(List.of(), countingFrom(1), "nor which round is which");
+    responses = List.of(raising(OTHER), raising(RACE));
+    starts = List.of(Instant.parse("2026-01-01T13:05:01Z"), START);
+    assertEquals(List.of(), countingFrom(1), "it started later");
+  }
+
+  private static ReviewResponse raising(ReviewResponse.Finding finding) {
+    return ReviewResponse.builder().findings(List.of(finding)).build();
+  }
+
+  /** The comments counting for {@link #RACE} as the round at {@code round} raised it. */
+  private List<String> countingFrom(int round) {
+    return ConversationComments.of(context(), BOT).since(round, RACE).after().stream()
+        .map(IssueComment::body)
+        .toList();
   }
 
   /** The row was first listed by a review that started before the later of the two. */

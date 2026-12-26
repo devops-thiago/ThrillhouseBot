@@ -27,10 +27,15 @@ import java.util.List;
  * @param heads the head each round reviewed
  * @param starts when each round started; {@code null} for a finding only a row holds and whose
  *     round is not known
+ * @param ends when each round ended, after it posted its review; {@code null} when not known
  * @param ids the review session each round ran as, which is the order they ran in
  */
 record PriorRounds(
-    List<ReviewResponse> responses, List<String> heads, List<Instant> starts, List<Long> ids) {
+    List<ReviewResponse> responses,
+    List<String> heads,
+    List<Instant> starts,
+    List<Instant> ends,
+    List<Long> ids) {
 
   /** What {@code known} says of the round at {@code index}; {@code null} when it is not known. */
   <T> T of(List<T> known, int index) {
@@ -43,6 +48,7 @@ record PriorRounds(
         unrecorded.before(responses, UnrecordedFindings.Round::response),
         unrecorded.before(heads, UnrecordedFindings.Round::head),
         unrecorded.before(starts, UnrecordedFindings.Round::start),
+        unrecorded.before(ends, unknown -> null),
         unrecorded.before(ids, UnrecordedFindings.Round::id));
   }
 }

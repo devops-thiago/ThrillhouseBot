@@ -172,7 +172,9 @@ Check these before you upgrade an existing installation:
   It was posted again, and the review after that closed it by the old comment and could approve with
   the defect still there. A `resolved` comment now closes only what was on the pull request when it
   was written, so a finding that came back stays open until it is fixed or cleared by a new comment.
-  That includes one posted after the comment by a review that was already running. Editing the old
+  That includes one posted after the comment by a review that was already running. For a finding
+  posted before this release, a comment written while a second review of the same commit ran still
+  counts when that review did not raise the finding again (#1916). Editing the old
   comment is not enough, since its date stays. A `declined` comment still covers the same finding
   when it is raised again later.
 - **The dashboard's feedback endpoint works on the native image for a repository with feedback**
