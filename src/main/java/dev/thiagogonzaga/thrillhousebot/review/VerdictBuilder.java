@@ -1022,10 +1022,7 @@ public class VerdictBuilder {
           + truncationSuffix;
     }
     if (result.truncated()) {
-      return "No new issues found, but the diff was too large to review in full ("
-          + result.coverageGapBrief()
-          + ") — this is a partial review, so approval is held."
-          + openSuffix;
+      return result.partialReviewHold() + openSuffix;
     }
     var unresolved = result.unresolvedPreviousCount();
     if (unresolved == 0) {

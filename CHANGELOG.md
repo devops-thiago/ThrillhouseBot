@@ -137,6 +137,12 @@ This release needs no new GitHub App permission or webhook event.
 
 ### Fixed
 
+- **A partial review that finds nothing says that approval is held** (#1813): when a review found
+  nothing, nothing was open and CI was green, but part of the diff was not reviewed, its body was only
+  a banner announcing "the findings and verdict below", with nothing below it. The body now opens
+  with the sentence the check run carries, which says that approval is held because the review is
+  partial, and the banner under it names the files and the reason. The verdict line of the summary
+  comment says "partial review" as well.
 - **A finding placed on another line keeps its description's citation of the code it left** (#1706):
   when a finding cited one line and its suggestion quoted another, the thread was posted on the
   quoted line and every `file:line` mention of the first line was changed to match, so the text and
