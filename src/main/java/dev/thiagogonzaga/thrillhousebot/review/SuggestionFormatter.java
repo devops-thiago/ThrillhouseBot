@@ -42,18 +42,17 @@ public class SuggestionFormatter {
           "<!--\\s*thrillhousebot:finding=(\\d+)(?:\\s+key=([0-9a-f]{8}))?(?:\\s+line=(\\d{1,9}))?"
               + "\\s*-->");
 
-  /** The types of files whose line comments open with {@code //}, which divides in others. */
+  /**
+   * The types of files whose line comments open with {@code //}, and whose strings over several
+   * lines all open as {@link #MAY_NOT_BE_CODE} knows. In a shell script, C# or Rust any quote can
+   * hold several lines, so those are not here.
+   */
   private static final Set<String> SLASH_COMMENTS =
-      Set.of(
-          "java", "kt", "kts", "scala", "groovy", "gradle", "js", "mjs", "cjs", "ts", "go", "rs",
-          "c", "h", "cc", "cpp", "hpp", "cs", "swift", "dart");
-
-  /** The types of files whose line comments open with {@code #}. */
-  private static final Set<String> HASH_COMMENTS = Set.of("py", "rb", "sh");
+      Set.of("java", "kt", "kts", "scala", "js", "mjs", "cjs", "ts", "go", "c", "swift", "dart");
 
   /** What opens or joins text over several lines, in which a comment is none. */
   private static final Pattern MAY_NOT_BE_CODE =
-      Pattern.compile("\"\"\"|'''|`|<<|\\\\[ \\t]*+(?![^\\r\\n])");
+      Pattern.compile("\"\"\"|'''|`|\\\\[ \\t]*+(?![^\\r\\n])");
 
   /** What a code-fence info string may look like — a language tag, nothing else. */
   private static final Pattern LANGUAGE_TAG_PATTERN = Pattern.compile("[a-z0-9+#._-]{1,20}");
@@ -102,7 +101,7 @@ public class SuggestionFormatter {
     if (SLASH_COMMENTS.contains(extension)) {
       return "// ";
     }
-    return HASH_COMMENTS.contains(extension) ? "# " : "\n";
+    return "py".equals(extension) ? "# " : "\n";
   }
 
   /**
