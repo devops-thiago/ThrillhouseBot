@@ -2007,15 +2007,17 @@ class ReviewOrchestratorTest {
       when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
           .thenReturn(
               List.of(
-                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                      77L,
-                      "unit-tests",
-                      "completed",
-                      "failure",
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
-                          1L, "github-actions", "GitHub Actions"),
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
-                          "1 test failed", "FooTest.bar expected 1 but was 2", 0))));
+                  GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(77L)
+                      .name("unit-tests")
+                      .status("completed")
+                      .conclusion("failure")
+                      .app(
+                          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                              1L, "github-actions", "GitHub Actions"))
+                      .output(
+                          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
+                              "1 test failed", "FooTest.bar expected 1 but was 2", 0))
+                      .build()));
     }
 
     @Test
@@ -2404,15 +2406,17 @@ class ReviewOrchestratorTest {
       when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
           .thenReturn(
               List.of(
-                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                      88L,
-                      "CodeQL",
-                      "completed",
-                      "success",
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
-                          2L, "github-advanced-security", "GitHub Advanced Security"),
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
-                          "1 new alert", "", 1))));
+                  GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(88L)
+                      .name("CodeQL")
+                      .status("completed")
+                      .conclusion("success")
+                      .app(
+                          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                              2L, "github-advanced-security", "GitHub Advanced Security"))
+                      .output(
+                          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
+                              "1 new alert", "", 1))
+                      .build()));
       when(checkRunClient.listAnnotations(any(), any(), any(), any(), eq(88L), anyInt()))
           .thenReturn(
               List.of(
@@ -10806,8 +10810,11 @@ class ReviewOrchestratorTest {
       return new GitHubCheckRunClient.CheckRunsResponse(
           1,
           List.of(
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                  1L, "build", status, conclusion, null)));
+              GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                  .name("build")
+                  .status(status)
+                  .conclusion(conclusion)
+                  .build()));
     }
 
     private ReviewSession sessionWithPublicId() {
@@ -11053,10 +11060,16 @@ class ReviewOrchestratorTest {
     private List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> buildPassedTest(
         String status, String conclusion) {
       return List.of(
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "completed", "success", null),
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "test", status, conclusion, null));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion("success")
+              .build(),
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("test")
+              .status(status)
+              .conclusion(conclusion)
+              .build());
     }
 
     /**
@@ -11109,15 +11122,17 @@ class ReviewOrchestratorTest {
       when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
           .thenReturn(
               List.of(
-                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                      88L,
-                      "CodeQL",
-                      "completed",
-                      "success",
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
-                          2L, "github-advanced-security", "GitHub Advanced Security"),
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
-                          "1 new alert", "", 1))));
+                  GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(88L)
+                      .name("CodeQL")
+                      .status("completed")
+                      .conclusion("success")
+                      .app(
+                          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                              2L, "github-advanced-security", "GitHub Advanced Security"))
+                      .output(
+                          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
+                              "1 new alert", "", 1))
+                      .build()));
       when(checkRunClient.listAnnotations(any(), any(), any(), any(), eq(88L), anyInt()))
           .thenReturn(
               List.of(
@@ -11289,10 +11304,17 @@ class ReviewOrchestratorTest {
           .thenReturn(
               buildPassedTest("in_progress", null),
               List.of(
-                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                      1L, "build", "completed", "success", null),
-                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                      2L, "test", "completed", "failure", actions)));
+                  GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                      .name("build")
+                      .status("completed")
+                      .conclusion("success")
+                      .build(),
+                  GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+                      .name("test")
+                      .status("completed")
+                      .conclusion("failure")
+                      .app(actions)
+                      .build()));
       var logUri = java.net.URI.create("https://blob.example/log");
       var logReads = mock(dev.thiagogonzaga.thrillhousebot.github.GitHubTokenReads.class);
       when(logReads.jobLogLocation(any(), any(), any(), eq(2L)))
@@ -11697,8 +11719,11 @@ class ReviewOrchestratorTest {
             new GitHubCheckRunClient.CheckRunsResponse(
                 1,
                 List.of(
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        1L, "build", "completed", "success", null))));
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                        .name("build")
+                        .status("completed")
+                        .conclusion("success")
+                        .build())));
 
         orchestrator.review(request());
 
@@ -11730,8 +11755,11 @@ class ReviewOrchestratorTest {
             new GitHubCheckRunClient.CheckRunsResponse(
                 1,
                 List.of(
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        1L, "build", "completed", "success", null))));
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                        .name("build")
+                        .status("completed")
+                        .conclusion("success")
+                        .build())));
         when(reviewClient.listReviews(anyString(), anyString(), anyString(), anyString(), anyInt()))
             .thenReturn(
                 List.of(
@@ -11800,8 +11828,11 @@ class ReviewOrchestratorTest {
             new GitHubCheckRunClient.CheckRunsResponse(
                 1,
                 List.of(
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        1L, "build", "completed", "failure", null))));
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                        .name("build")
+                        .status("completed")
+                        .conclusion("failure")
+                        .build())));
         when(summaryGenerator.generate(any(PrSummaryGenerator.SummaryRequest.class), any()))
             .thenReturn("## Summary\nNo new issues, but required check **build** failed.");
 
@@ -11842,8 +11873,11 @@ class ReviewOrchestratorTest {
             new GitHubCheckRunClient.CheckRunsResponse(
                 1,
                 List.of(
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        1L, "build", "completed", "success", null))));
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                        .name("build")
+                        .status("completed")
+                        .conclusion("success")
+                        .build())));
         var noBaseRef =
             ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
                 .commitSha("abcdefgh")
@@ -11890,8 +11924,11 @@ class ReviewOrchestratorTest {
             new GitHubCheckRunClient.CheckRunsResponse(
                 1,
                 List.of(
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        1L, "build", "completed", "success", null))));
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                        .name("build")
+                        .status("completed")
+                        .conclusion("success")
+                        .build())));
         when(checkRunClient.getRequiredStatusChecks(
                 anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn(null);
@@ -11926,10 +11963,16 @@ class ReviewOrchestratorTest {
             new GitHubCheckRunClient.CheckRunsResponse(
                 2,
                 List.of(
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        1L, "build", "completed", "success", null),
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        2L, "flaky", "completed", "failure", null))));
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                        .name("build")
+                        .status("completed")
+                        .conclusion("success")
+                        .build(),
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+                        .name("flaky")
+                        .status("completed")
+                        .conclusion("failure")
+                        .build())));
         when(checkRunClient.getRequiredStatusChecks(
                 anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenThrow(new RuntimeException("Not Found, status code 404"));
@@ -11967,8 +12010,11 @@ class ReviewOrchestratorTest {
             new GitHubCheckRunClient.CheckRunsResponse(
                 1,
                 List.of(
-                    new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                        1L, "build", "completed", "success", null))));
+                    GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                        .name("build")
+                        .status("completed")
+                        .conclusion("success")
+                        .build())));
         when(checkRunClient.getRequiredStatusChecks(
                 anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenThrow(new RuntimeException("Not Found, status code 404"));
@@ -12252,7 +12298,11 @@ class ReviewOrchestratorTest {
           new GitHubCheckRunClient.CheckRunsResponse(
               1,
               List.of(
-                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(1L, "n", "s", "c", null)));
+                  GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                      .name("n")
+                      .status("s")
+                      .conclusion("c")
+                      .build()));
       assertFalse(checkRunsVal.checkRuns().isEmpty());
 
       var statusNull = new GitHubCheckRunClient.CombinedStatus("pending", 0, null);
@@ -15024,14 +15074,19 @@ class ReviewOrchestratorTest {
 
     private static List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> passingChecks() {
       return List.of(
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "completed", "success", null));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion("success")
+              .build());
     }
 
     private static List<GitHubCheckRunClient.CheckRunsResponse.CheckRun> pendingChecks() {
       return List.of(
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "in_progress", null, null));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("in_progress")
+              .build());
     }
   }
 
@@ -15158,8 +15213,10 @@ class ReviewOrchestratorTest {
       when(checkRunClient.getAllCheckRuns(any(), any(), any(), any(), any()))
           .thenReturn(
               List.of(
-                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                      99L, "ci-build", "in_progress", null, null, null, null)));
+                  GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(99L)
+                      .name("ci-build")
+                      .status("in_progress")
+                      .build()));
 
       runCheckFailOnReview(
           ReviewResponse.builder().build(),
