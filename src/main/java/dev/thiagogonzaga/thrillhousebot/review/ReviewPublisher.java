@@ -1360,10 +1360,17 @@ public class ReviewPublisher {
 
   private static String reviewNotice(ReviewResult result, PostReviewRequest post) {
     // The delta already includes its partial/verification disclosure; do not repeat it.
-    var truncation =
-        result.truncated() && post.followUpDeltaSection().isBlank()
-            ? result.truncationNotice()
-            : "";
+    var truncation = "";
+    if (result.truncated() && post.followUpDeltaSection().isBlank()) {
+      // The banner announces findings and a verdict below it, and a round held for its coverage
+      // alone has none: it names the same files in the delta's words.
+      truncation =
+          result.heldOnCoverageOnly()
+              ? ReviewResult.truncationDisclosure(result.omittedFiles(), result.truncation())
+                      .strip()
+                  + "\n\n"
+              : result.truncationNotice();
+    }
     // A round held because an earlier stored round could not be read has nothing else to say why
     // it did not approve, and a follow-up posts no new summary comment to carry the banner.
     var priorRounds = result.priorRoundsNotice();
@@ -1743,9 +1750,10 @@ public class ReviewPublisher {
 
   /**
    * Body for a no-new-findings COMMENT review: failing/pending CI checks, unresolved previous
-   * findings, and/or a truncated diff — whichever held the verdict back from APPROVE. The
-   * unresolved message is emitted only when there actually are unresolved findings (never a bogus
-   * "0 … unresolved"), and truncation is disclosed here on follow-up reviews, which post no summary
+   * findings, and/or a truncated diff — whichever held the verdict back from APPROVE. A round the
+   * truncated diff alone held opens with the check run's sentence for it (#1813). The unresolved
+   * message is emitted only when there actually are unresolved findings (never a bogus "0 …
+   * unresolved"), and truncation is disclosed here on follow-up reviews, which post no summary
    * comment to carry the first-review banner.
    *
    * <p>When anything is still open the body leads with that, names each open finding (#1436), and
@@ -1762,6 +1770,9 @@ public class ReviewPublisher {
       appendReopenedDeclineNotes(rest, result);
     }
     appendSection(rest, ciHoldSection(result, unresolved > 0));
+    if (result.heldOnCoverageOnly()) {
+      appendSection(rest, result.partialReviewHold());
+    }
     appendSection(rest, previousOutcomeSection(result, post));
     appendSection(rest, reviewNotice(result, post));
     var opening =

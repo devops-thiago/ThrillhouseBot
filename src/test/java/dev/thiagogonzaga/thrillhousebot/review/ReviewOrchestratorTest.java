@@ -56,6 +56,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -2171,6 +2172,15 @@ class ReviewOrchestratorTest {
     private String[] roundOnTheLinkedPullRequest(
         String head, List<String> earlier, List<ReviewResponse.CriterionVerdict> verdicts)
         throws Exception {
+      return roundOnTheLinkedPullRequest(head, earlier, verdicts, List.of());
+    }
+
+    private String[] roundOnTheLinkedPullRequest(
+        String head,
+        List<String> earlier,
+        List<ReviewResponse.CriterionVerdict> verdicts,
+        List<GitHubPullRequestClient.FileDiff> files)
+        throws Exception {
       try (var mockedStatic = mockStatic(ReviewSession.class)) {
         var session = mock(ReviewSession.class);
         session.id = 1L;
@@ -2200,7 +2210,7 @@ class ReviewOrchestratorTest {
             .thenReturn(new GitHubCheckRunClient.CheckRunResponse(1L, "http://check"));
         when(prClient.getPullRequestFiles(
                 anyString(), anyString(), anyString(), anyString(), anyInt()))
-            .thenReturn(List.of());
+            .thenReturn(files);
         when(checkRunClient.getRequiredStatusChecks(
                 anyString(), anyString(), anyString(), anyString(), anyString()))
             .thenReturn(
@@ -2242,6 +2252,71 @@ class ReviewOrchestratorTest {
           stored.getAllValues().getLast(), result.getAllValues().getLast().summaryMarkdown()
         };
       }
+    }
+
+    private static final List<GitHubPullRequestClient.FileDiff> A_FILE_WITHOUT_A_DIFF =
+        List.of(
+            GitHubPullRequestClient.FileDiff.builder("src/FindingPipelineTest.java")
+                .status("modified")
+                .additions(900)
+                .changes(900)
+                .build());
+
+    /** #1813, the third review of #1812: a file with no diff content, CI green, nothing found. */
+    @Test
+    void aSecondRoundHeldForAFileWithoutADiffSaysSoInItsReviewBody() throws Exception {
+      var earlier = mapper.writeValueAsString(ReviewResponse.builder().build());
+      when(commentClient.listComments(anyString(), anyString(), anyString(), anyString(), anyInt()))
+          .thenReturn(
+              List.of(
+                  IssueComments.of(
+                      5L,
+                      PrSummaryGenerator.SUMMARY_MARKER + "\nround one",
+                      new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))));
+
+      roundOnTheLinkedPullRequest("a3851900", List.of(earlier), List.of(), A_FILE_WITHOUT_A_DIFF);
+
+      assertTheReviewBodySaysWhatTheCheckRunSays();
+    }
+
+    /** #1813: a first review with nothing found posts its summary and this body beside it. */
+    @ParameterizedTest
+    @EnumSource(BlockingStrictness.class)
+    void aFirstReviewHeldForAFileWithoutADiffSaysSoOnEverySurface(BlockingStrictness mode)
+        throws Exception {
+      when(reviewConfig.blockingStrictness()).thenReturn(mode.name().toLowerCase(Locale.ROOT));
+      verdictBuilder =
+          new VerdictBuilder(new PrSummaryGenerator(false), followUpAnalyzer, BOT_ID, mode);
+      orchestrator = newOrchestrator();
+
+      roundOnTheLinkedPullRequest("a3851900", List.of(), List.of(), A_FILE_WITHOUT_A_DIFF);
+
+      assertTheReviewBodySaysWhatTheCheckRunSays();
+      var summary = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+      verify(commentClient)
+          .createComment(
+              anyString(), anyString(), anyString(), anyString(), anyInt(), summary.capture());
+      var posted = summary.getValue().body();
+      assertTrue(posted.contains("`First review`"), posted);
+      assertTrue(posted.contains("> **Comment** · partial review\n"), posted);
+    }
+
+    private void assertTheReviewBodySaysWhatTheCheckRunSays() {
+      var checkRun = ArgumentCaptor.forClass(GitHubCheckRunClient.UpdateCheckRunRequest.class);
+      verify(checkRunClient, atLeastOnce())
+          .updateCheckRun(
+              anyString(), anyString(), anyString(), anyString(), anyLong(), checkRun.capture());
+      var held = checkRun.getValue().output();
+      assertEquals("Held: partial review", held.title());
+      assertTrue(held.summary().endsWith("so approval is held."), held.summary());
+      var review = ArgumentCaptor.forClass(GitHubReviewClient.CreateReviewRequest.class);
+      verify(reviewClient)
+          .createReview(
+              anyString(), anyString(), anyString(), anyString(), anyInt(), review.capture());
+      var body = review.getValue().body();
+      assertTrue(body.startsWith(ReadBackMarkers.STATUS + "\n" + held.summary() + "\n\n"), body);
+      assertTrue(body.contains("`src/FindingPipelineTest.java`"), body);
+      assertFalse(body.contains("findings and verdict below"), body);
     }
 
     @Test
