@@ -499,7 +499,12 @@ public class GitHubTokenReads {
    * hub4j has none for, {@code pull_request_target} among them, it logs a warning and gives {@code
    * UNKNOWN} (#1766). The run keeps the name in a field no getter returns, and hub4j's own writer,
    * which it names as the one supported way to turn its objects back into JSON, gives it out. No
-   * request is made.
+   * request is made. That JSON is not a fixed format: with the name gone from it every run would
+   * read as unknown, and replaced checks would hold approval.
+   *
+   * <p>The writer follows the run's repository, and what that has cached. A commit or a milestone
+   * read through the shared {@link #repository} points back to it, and the listing could then not
+   * be read: read those through another object.
    */
   private static String eventOf(GHWorkflowRun run) throws IOException {
     var json = GitHub.getMappingObjectWriter().writeValueAsString(run);
