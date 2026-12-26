@@ -83,7 +83,7 @@ record EarlierRounds(
     var pr = req.prNumber();
     var storedJsons = sessions.findAllPriorAiResponseJsons(scope, pr, sessionId);
     // Each response is parsed once for the whole review: the context, the unresolved gate, the
-    // approve backstop and the thread matching all reuse these objects. The heads, starts and ids
+    // approve backstop and the thread matching all reuse these objects. The heads, times and ids
     // come from the same history in the same order; the supersede guard needs the head of the round
     // this review reports on (#932).
     var stored =
@@ -91,6 +91,7 @@ record EarlierRounds(
             analyzer.parsePreviousResponses(storedJsons),
             sessions.findAllPriorCommitShas(scope, pr, sessionId),
             sessions.findAllPriorStartTimes(scope, pr, sessionId),
+            sessions.findAllPriorEndTimes(scope, pr, sessionId),
             sessions.findAllPriorIds(scope, pr, sessionId));
     var rows = rowsToRead(states, req);
     var hasContext = !storedJsons.isEmpty() || rows.filter(read -> !read.isEmpty()).isPresent();

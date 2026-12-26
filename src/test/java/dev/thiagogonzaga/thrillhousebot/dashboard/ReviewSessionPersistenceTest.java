@@ -184,6 +184,39 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
         persistence.findAllPriorAiResponseJsons(TestScopes.scope("owner/repo"), 9, current.id));
   }
 
+  /**
+   * A round ended its duration after it started, and no later than the next review of the pull
+   * request started, whatever became of that one (#1916).
+   */
+  @Test
+  void aRoundsEndIsItsDurationAfterItsStartAndNoLaterThanTheNextReview() throws Exception {
+    var start = java.time.Instant.parse("2026-01-01T12:00:00Z");
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start, 60_000);
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start.plusSeconds(600), 90_000);
+    persistTimed(4, ReviewSession.STATUS_FAILED, null, start.plusSeconds(610), 0);
+    persistTimed(3, ReviewSession.STATUS_FAILED, null, start.plusSeconds(630), 0);
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start.plusSeconds(900), 0);
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", null, 60_000);
+    var current =
+        persistTimed(3, ReviewSession.STATUS_IN_PROGRESS, null, start.plusSeconds(1200), 0);
+
+    assertEquals(
+        java.util.Arrays.asList(null, null, start.plusSeconds(630), start.plusSeconds(60)),
+        persistence.findAllPriorEndTimes(TestScopes.scope("owner/repo"), 3, current.id));
+  }
+
+  private ReviewSession persistTimed(
+      int prNumber, String status, String json, java.time.Instant start, long durationMs)
+      throws Exception {
+    var session = persistSessionWith("owner/repo", prNumber, status, json);
+    tx.begin();
+    ReviewSession stored = ReviewSession.findById(session.id);
+    stored.setTimestamp(start);
+    stored.setDurationMs(durationMs);
+    tx.commit();
+    return session;
+  }
+
   /** The start time as the database holds it, which may be coarser than the one set. */
   private static java.time.Instant startedAt(ReviewSession session) {
     ReviewSession stored = ReviewSession.findById(session.id);

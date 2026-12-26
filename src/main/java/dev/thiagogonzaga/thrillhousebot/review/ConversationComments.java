@@ -131,15 +131,16 @@ record ConversationComments(
 
   /**
    * The comments since a copy raised on {@code head} by a review that is not known: later than the
-   * last thing the bot posted there, and than the finding's newest thread, which may be that of a
-   * copy nothing else tells of. Without output there nothing tells.
+   * last thing the bot posted there, leaving out the stored rounds that did not raise it, and than
+   * the finding's newest thread, which may be that of a copy nothing else tells of. Without output
+   * there nothing tells.
    */
   private Since sinceNoStart(String head, String key) {
     var last =
         head == null
             ? null
             : posted
-                .appearedOn(head, Instant.MIN, raisedBefore.get(key))
+                .appearedOn(key, head, Instant.MIN, raisedBefore.get(key))
                 .map(PostedOutput.Appeared::by)
                 .map(by -> posted.newestThread(key).map(at -> later(by, at.by())).orElse(by))
                 .orElse(null);
@@ -157,7 +158,7 @@ record ConversationComments(
       return appeared;
     }
     return posted
-        .appearedOn(head, start, raisedBefore.get(key))
+        .appearedOn(key, head, start, raisedBefore.get(key))
         .map(newer -> new PostedOutput.Appeared(appeared.from(), later(appeared.by(), newer.by())))
         .orElse(appeared);
   }

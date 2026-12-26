@@ -502,6 +502,14 @@ also posts a finding through the publisher and finds its thread from the stored 
     comment has to be later than the bot's last output there from before the review that first
     listed the row (`ReviewContext.raisedBefore`), or than that review's start when the read was
     not full. A stored round whose response cannot be read counts as not stored in `StoredRounds`.
+    What a stored, readable round posted without raising the finding is left out (#1916): with a row
+    from before v0.11.0, a comment written while a second review of the head ran was otherwise lost.
+    A round's output is what the bot posted between its start and its end
+    (`ReviewContext.priorRoundEnds`, `ReviewSessionPersistence.findAllPriorEndTimes`), since a pull
+    request's rounds run one after the other. The end is the stored duration, taken after the review
+    was posted, and never later than the next session's start, stored or not: releases before
+    v0.10.0 stored the summed time of the model calls. A round with no known end, a lost one or one
+    that cannot be read leaves nothing out.
   - Known limit: a review that lost both its rows and its response leaves only its thread to tell
     that it raised a finding again. A "Things to double-check" item has none, so an old comment can
     still close the older copy of one.
