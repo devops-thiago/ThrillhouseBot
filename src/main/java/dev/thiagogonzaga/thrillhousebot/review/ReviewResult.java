@@ -678,6 +678,30 @@ public record ReviewResult(
         && !priorRoundsUnreadable();
   }
 
+  /**
+   * True when a diff not reviewed in full was the only thing between this verdict and APPROVE
+   * (#1813): no finding, nothing open, no check to name and every earlier round readable. The round
+   * then states the hold with {@link #partialReviewHold()}.
+   */
+  public boolean heldOnCoverageOnly() {
+    return reviewState() == ReviewState.COMMENT
+        && truncated()
+        && !ciHoldsApproval()
+        && !hasIssues()
+        && unresolvedPreviousCount() == 0
+        && !priorRoundsUnreadable();
+  }
+
+  /**
+   * The sentence that says approval is held because the review is partial. The check run and the
+   * review body of a round {@linkplain #heldOnCoverageOnly() held for that alone} both carry it.
+   */
+  String partialReviewHold() {
+    return "No new issues found, but the diff was too large to review in full ("
+        + coverageGapBrief()
+        + ") — this is a partial review, so approval is held.";
+  }
+
   /** True when the line budget dropped whole files, so this review covers only part of the diff. */
   public boolean truncated() {
     return omittedFiles > 0;

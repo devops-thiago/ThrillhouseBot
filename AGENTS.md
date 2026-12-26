@@ -774,6 +774,14 @@ also posts a finding through the publisher and finds its thread from the stored 
 - **No "no issues" wording while anything is open** (#933). Every surface reads
   `ReviewResult.unresolvedPreviousCount()`; `ReviewPublisher.noIssuesBody` leads with the
   unresolved-previous message and `LargePrNudge` stays silent.
+- **A round held for its coverage alone says so** (#1813), a first review or a follow-up.
+  `ReviewResult.heldOnCoverageOnly` is the one test for it: nothing new, nothing open, no check to
+  name, every earlier round readable, and part of the diff not reviewed. The review body then opens
+  with `ReviewResult.partialReviewHold`, the sentence the check run carries
+  (`VerdictBuilder.verdictSummaryFor`); the files are named by `truncationDisclosure`, as in the
+  delta section, since `truncationNotice` announces findings and a verdict below it; and the
+  summary's verdict line ends with "partial review". A round with findings and a round anything else
+  holds keep their text.
 - **A check that has not passed is named on every surface that states a verdict, whatever else
   the round holds.** The summary comment has its CI table; the review body of a round without
   findings has `ReviewPublisher.ciHoldSection`; the body of a round with findings carries the same
