@@ -33,6 +33,7 @@ import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import io.quarkiverse.githubapp.GitHubClientProvider;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -2854,6 +2855,19 @@ class ReviewContextLoaderTest {
       assertEquals(2, held.priorAiResponses().size());
       assertEquals(Map.of(again.keySet().iterator().next(), started), held.raisedAgain());
       assertEquals(Map.of(again.keySet().iterator().next(), "lost"), held.raisedHeads());
+    }
+
+    /** #1916: a finding only a row knows is handed on in a round of its own, which has no end. */
+    @Test
+    void theRoundsEndsAreReadBesideTheirStarts() {
+      var ended = Instant.parse("2026-01-02T00:05:00Z");
+      when(sessionPersistence.findAllPriorEndTimes(any(), eq(1), anyLong()))
+          .thenReturn(Arrays.asList(ended, null));
+      when(findingStates.load(any(), eq(1))).thenReturn(unrecordedRow("lost"));
+
+      var ctx = loadRoundThree(List.of(ROUND_TWO_JSON, ROUND_ONE_JSON));
+
+      assertEquals(Arrays.asList(null, ended, null), ctx.priorRoundEnds());
     }
 
     @Test

@@ -79,7 +79,7 @@ class UnrecordedFindingsTest {
   }
 
   private static PriorRounds rounds(List<ReviewResponse> newestFirst, Long... ids) {
-    return new PriorRounds(newestFirst, List.of(), List.of(), Arrays.asList(ids));
+    return new PriorRounds(newestFirst, List.of(), List.of(), List.of(), Arrays.asList(ids));
   }
 
   private static StoredRounds stored(List<ReviewResponse> newestFirst, Long... ids) {
@@ -432,7 +432,7 @@ class UnrecordedFindingsTest {
   /** What holds the approval for a finding with no file, over {@code rounds} at {@code heads}. */
   private static List<String> unplaced(
       Long setBy, List<ReviewResponse> newestFirst, List<String> heads, Long... ids) {
-    var prior = new PriorRounds(newestFirst, heads, List.of(), Arrays.asList(ids));
+    var prior = new PriorRounds(newestFirst, heads, List.of(), List.of(), Arrays.asList(ids));
     return UnrecordedFindings.of(
             List.of(row(finding(null, "Nowhere"), setBy)),
             new StoredRounds(prior, List.of(), BOT),
@@ -558,6 +558,7 @@ class UnrecordedFindingsTest {
             List.of(reporting(1, "resolved", "n"), raising(RACE)),
             List.of(),
             Arrays.asList(start, Instant.EPOCH),
+            List.of(),
             List.of(2L, 1L)),
         List.of(),
         BOT);
