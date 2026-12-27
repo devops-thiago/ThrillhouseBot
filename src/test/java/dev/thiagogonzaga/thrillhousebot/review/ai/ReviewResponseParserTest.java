@@ -533,6 +533,27 @@ class ReviewResponseParserTest {
   }
 
   @Test
+  void shouldNameTheFieldWhoseNumberIsOutOfRange() {
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                parser.parse(
+                    """
+                    {"findings": [{"risk": "low", "file": "f", "line": 99999999999,
+                      "title": "t", "description": "d"}]}
+                    """));
+
+    assertEquals(
+        "Model response was valid JSON but did not match the review schema at "
+            + ReviewResponse.class.getName()
+            + "[\"findings\"]->java.util.ArrayList[0]->"
+            + ReviewResponse.Finding.class.getName()
+            + "[\"line\"]",
+        ex.getMessage());
+  }
+
+  @Test
   void shouldNotSalvageWhenFailureIsOutsideSummaryEvenIfSummaryPresent() {
     // Findings themselves are broken: dropping the summary cannot save the mapping, so the
     // original schema-mismatch error must surface instead of a silently degraded response.

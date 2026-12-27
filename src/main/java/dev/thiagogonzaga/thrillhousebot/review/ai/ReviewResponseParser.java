@@ -523,13 +523,14 @@ public class ReviewResponseParser {
    * A Jackson databind failure means the JSON itself was valid but did not fit the review schema —
    * a (near-)deterministic model-output shape problem, not a transient parse failure. Keep the
    * exception type callers catch, but say so in the message (with the failing path) so the two
-   * failure classes are distinguishable in the logs.
+   * failure classes are distinguishable in the logs. A number too large for its field is the
+   * parser's own exception, not a databind one, but carries the path of the field like one.
    */
   static IllegalArgumentException schemaMismatch(JacksonException cause) {
-    if (cause instanceof DatabindException mapping) {
+    if (cause instanceof DatabindException || !cause.getPath().isEmpty()) {
       return new IllegalArgumentException(
           "Model response was valid JSON but did not match the review schema at "
-              + mapping.getPathReference(),
+              + cause.getPathReference(),
           cause);
     }
     return new IllegalArgumentException("Model response is not valid review JSON", cause);
