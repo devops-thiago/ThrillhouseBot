@@ -481,6 +481,17 @@ Check these before you upgrade an existing installation:
   it, and shows the directive to post on the pull request's conversation. When the finding was
   raised again on a newer thread, it says to reply there. How a review weighs the reply is
   unchanged.
+- **The reply to a `resolved` or `declined` comment answers every directive in it** (#1652, #1714,
+  #1724): one that matched no open finding was left out of the reply, or got a line that did not say
+  why. The reply now says whether the title is not the one on record, the finding is no longer open
+  (fixed or cleared, declined, its code left the diff), only the file is known, or nothing is on
+  record there. It shows the directive to paste for each finding at the `path:line` named, with the
+  title on record and a line for the reason. When a directive names nothing that is open, it lists
+  up to five open findings the same way, or points to the summary comment when there are more. A
+  comment that is only a mention and a list of `resolved` or `declined` items, which no review
+  reads, gets the same help instead of a generated answer. A question that names open findings by
+  `path:line` still gets one, which now sees those findings. When the stored findings cannot be
+  read, the reply says so. What a comment clears or declines is unchanged.
 
 ### Security
 

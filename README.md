@@ -1427,9 +1427,42 @@ clear it again with a new comment. That includes one a review posts after you
 wrote, though it was already running. Editing an old comment does not count,
 since it keeps its date.
 
-The bot's reply says which open findings on record the comment matched, and for
-a `path:line` named with a different title it shows the title on record. A title
-also matches as the summary comment's source holds it (`&#96;` for a backtick,
+The bot replies at once, and answers each directive in the comment:
+
+| The directive names | The reply |
+|---|---|
+| An open finding, by `path:line` and title | Says what the next review will do with it |
+| The `path:line` of an open finding, with another title | Shows the directive to paste, with the title on record and, for `declined`, a line for the reason. When the comment already matched the finding at that line, it says that the title is not on record there |
+| A range of lines, such as `Widget.java:42-45` | Says that a range is not matched. When the first line has a finding, shows the directive with that line alone; otherwise the directives for the open findings in the file. A finding in the range that is no longer open is listed with its status |
+| A finding that is no longer open | Says so, with its status: fixed or cleared, declined, its code left the diff, or raised again as another finding |
+| A file on record, but no finding at that line | Says so, and shows the directives for the open findings in that file |
+| Nothing on record, or no `path:line` | Says so. For `declined`, it adds that the lines below the directive are its reason |
+
+When a directive names nothing that is open, the reply also shows the directives
+for the other open findings, or points to the summary comment when there are more
+than five. The directives it shows are in code blocks, so a *Quote reply* of it
+clears nothing. The line for the reason, pasted as shown, counts as no reason.
+When the bot could not read its stored findings, the reply says that instead of
+what matched.
+
+Each directive starts with the mention. A comment that is only a mention and a
+list of `resolved` or `declined` items, each with a `path:line`, holds no
+directive, so the reply shows the form and the directives for the findings the
+items name. With any other text beside the list, or an item that ends in a
+question mark, the comment is a question and gets a generated answer, for which
+the bot is given the open findings the comment names by `path:line`.
+
+When the line of a `resolved` directive has no `path:line`, the first line of its
+text that gives one is answered as if it were that line. Of the other lines around
+a directive, the reply answers only these:
+
+- One that opens with the `path:line` of an open finding the comment did not
+  match: the reply shows the directive for that finding. Below a `declined`
+  directive, it says that the line was read as part of the reason.
+- In a `resolved` comment, one that names a finding no longer open by `path:line`
+  and title: the reply lists it with its status.
+
+A title also matches as the summary comment's source holds it (`&#96;` for a backtick,
 `&lt;` for `<`, `\|` for `|`), so text copied through the API names its finding.
 
 **On a finding's own review thread**, reply `@thrillhousebot resolved` (the
@@ -1441,11 +1474,10 @@ review records the finding resolved either way. The same write-access rule
 applies, and a reply whose `path:line` is not that finding's own (another file,
 or another line of the same file) closes nothing on that thread.
 
-The bot answers the directive when it sees it, but it has no findings loaded
-then, so it says what the next review will evaluate. The exception is a
-directive with no `path:line` at all, which clears nothing; the reply says so and
-shows the format. A locator that is present but wrong gets the general reply,
-and the review reports the finding still unresolved.
+The bot answers the directive when it sees it, from its stored findings, and
+clears nothing itself: the next review does. With no finding stored for the pull
+request, the reply says what that review will evaluate, and shows the format when
+the directive has no `path:line`.
 
 **Conversation read limit.** A review reads at most 1000 PR conversation
 comments (10 pages of 100). GitHub returns them oldest first, so on a longer PR

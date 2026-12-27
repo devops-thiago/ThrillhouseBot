@@ -1005,15 +1005,22 @@ sequenceDiagram
     Note over TB: Async, after a write-access check
     alt resolved or declined directive
         TB->>GH: fixed acknowledgement (the next review reads the directive)
+    else only a list of resolved or declined items under the mention
+        TB->>GH: fixed reply with the directives to paste
     else question
         TB->>AI: reply call (concise model)
         TB->>GH: reply in the thread or a PR comment
     end
 ```
 
+In the PR conversation the acknowledgement answers each directive from the stored findings: matched,
+another title at that line, a range of lines, no longer open (with its status), only the file known,
+or nothing on record. For what did not match it shows directives to paste, in code blocks. It changes no finding.
+
 `REVIEW_CONVERSATIONAL_REPLIES_ENABLED` (default on) controls these replies. A thread reply sends
 the model the finding, its diff hunk and the thread. A mention in the PR conversation sends the
-diff, filtered by the ignore globs.
+diff, filtered by the ignore globs, and, when its author has write access, the open findings it
+names by `path:line`.
 
 ## Fix pull requests
 
