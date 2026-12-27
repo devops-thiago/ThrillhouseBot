@@ -635,6 +635,12 @@ also posts a finding through the publisher and finds its thread from the stored 
   constructor and its `@JsonProperty` names
   (`CheckRunBuilderTest.gitHubsAnswerIsReadAndWrittenBackUnchanged`).
   `CheckRunBuilderTest.aCopyThroughTheBuilderKeepsEveryComponent` is its copy check.
+- **A workflow run with the event `dynamic` is in no group of `SupersededCheckRuns`**
+  (`Trigger.known`), like a run whose event is not known: its checks replace nothing and nothing
+  replaces them. GitHub gives that event to every run it starts itself (CodeQL default setup,
+  Dependabot updates), so it does not say whether a push or a schedule was behind the run, which
+  the grouping relies on. The name is compared without its case, since hub4j's constant is
+  `DYNAMIC`.
 - **A clean round is held once for every stored earlier round that cannot be read.**
   `ReviewContext.priorRoundsUnreadable` reads the stored rounds from the newest back and is true
   when it meets one that is not a persisted response (`FollowUpAnalyzer.isPersistedResponse`)

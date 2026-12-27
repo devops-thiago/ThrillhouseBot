@@ -25,6 +25,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SupersededCheckRunsTest {
 
@@ -1119,6 +1120,26 @@ class SupersededCheckRunsTest {
         commitRun(CI, "UNKNOWN", 2, NEW_SUITE, true, true, "o/r", "feat/x", at(19).toEpochMilli());
 
     assertEquals(checks, SupersededCheckRuns.judge(checks, List.of(unknownOld, unknownNew)));
+  }
+
+  /**
+   * GitHub starts some runs itself (CodeQL default setup, Dependabot updates) and gives every one
+   * of them the event {@code dynamic}, whether a push or a schedule was behind it. Two such runs
+   * are not known to stand for each other, so each check counts as reported, by the name of the
+   * client's constant and by GitHub's own.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"DYNAMIC", "dynamic"})
+  void aRunGitHubStartedItselfReplacesNothingAndIsNotReplaced(String event) {
+    var checks =
+        List.of(
+            check(OLD_SUITE, "Analyze (java)", "failure"),
+            check(OLD_SUITE, "Analyze (go)", "cancelled"),
+            check(NEW_SUITE, "Analyze (java)", "success"));
+    long first = at(9).toEpochMilli();
+    var failed = commitRun(CI, event, 1, OLD_SUITE, true, false, "o/r", "feat/x", first);
+
+    assertEquals(checks, SupersededCheckRuns.judge(checks, List.of(failed, otherRun(CI, event))));
   }
 
   /**
