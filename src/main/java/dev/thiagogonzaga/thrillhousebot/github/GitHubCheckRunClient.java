@@ -358,40 +358,98 @@ public interface GitHubCheckRunClient {
         @JsonProperty("started_at") String startedAt,
         @JsonProperty("details_url") String detailsUrl) {
 
-      /** A check run whose details page is not known. */
-      public CheckRun(
-          long id,
-          String name,
-          String status,
-          String conclusion,
-          App app,
-          CheckRunOutput output,
-          CheckSuite checkSuite,
-          String startedAt) {
-        this(id, name, status, conclusion, app, output, checkSuite, startedAt, null);
+      /**
+       * Starts a check run with the id GitHub gave it and nothing else known: no name, no status,
+       * no conclusion, as a run that has not completed has none, no app, no output panel, no check
+       * suite, no start time and no details page. The name, the status and the conclusion are
+       * adjacent strings, so each is set by name. The component names are GitHub's field names.
+       */
+      public static Builder builder(long id) {
+        return new Builder(id);
       }
 
-      /** A check run whose start time is not known. */
-      public CheckRun(
-          long id,
-          String name,
-          String status,
-          String conclusion,
-          App app,
-          CheckRunOutput output,
-          CheckSuite checkSuite) {
-        this(id, name, status, conclusion, app, output, checkSuite, null);
+      /**
+       * A builder holding every component of this check run, for a copy that changes some of them.
+       * A component added to the record must be added here too, or a copy carries its default.
+       */
+      public Builder toBuilder() {
+        return new Builder(id)
+            .name(name)
+            .status(status)
+            .conclusion(conclusion)
+            .app(app)
+            .output(output)
+            .checkSuite(checkSuite)
+            .startedAt(startedAt)
+            .detailsUrl(detailsUrl);
       }
 
-      /** A check run with no output panel and no known check suite. */
-      public CheckRun(long id, String name, String status, String conclusion, App app) {
-        this(id, name, status, conclusion, app, null);
-      }
+      /** Builds a {@link CheckRun} by component name; see {@link CheckRun#builder}. */
+      public static final class Builder {
+        private final long id;
+        private String name;
+        private String status;
+        private String conclusion;
+        private App app;
+        private CheckRunOutput output;
+        private CheckSuite checkSuite;
+        private String startedAt;
+        private String detailsUrl;
 
-      /** A check run with no known check suite. */
-      public CheckRun(
-          long id, String name, String status, String conclusion, App app, CheckRunOutput output) {
-        this(id, name, status, conclusion, app, output, null);
+        private Builder(long id) {
+          this.id = id;
+        }
+
+        public Builder name(String name) {
+          this.name = name;
+          return this;
+        }
+
+        /** GitHub's word for where the run is: queued, in_progress or completed. */
+        public Builder status(String status) {
+          this.status = status;
+          return this;
+        }
+
+        /** GitHub's word for how a completed run ended, such as success or failure. */
+        public Builder conclusion(String conclusion) {
+          this.conclusion = conclusion;
+          return this;
+        }
+
+        public Builder app(App app) {
+          this.app = app;
+          return this;
+        }
+
+        /** The run's own report panel (#59). */
+        public Builder output(CheckRunOutput output) {
+          this.output = output;
+          return this;
+        }
+
+        /** The check suite that ties a GitHub Actions check run to its workflow run (#1575). */
+        public Builder checkSuite(CheckSuite checkSuite) {
+          this.checkSuite = checkSuite;
+          return this;
+        }
+
+        /** GitHub's {@code started_at}, an ISO 8601 instant (#1578). */
+        public Builder startedAt(String startedAt) {
+          this.startedAt = startedAt;
+          return this;
+        }
+
+        /** The page the app that made the run links it to (#1879). */
+        public Builder detailsUrl(String detailsUrl) {
+          this.detailsUrl = detailsUrl;
+          return this;
+        }
+
+        public CheckRun build() {
+          return new CheckRun(
+              id, name, status, conclusion, app, output, checkSuite, startedAt, detailsUrl);
+        }
       }
 
       @JsonInclude(JsonInclude.Include.NON_NULL)

@@ -242,7 +242,10 @@ class GitHubReadTokenRefreshTest {
         .getNamedCheckRuns(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     var run =
-        new GitHubCheckRunClient.CheckRunsResponse.CheckRun(1L, "Name", "completed", null, null);
+        GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+            .name("Name")
+            .status("completed")
+            .build();
     when(client.getNamedCheckRunsOnce(DEAD, "json", "o", "r", "sha", "Name", "all", 100))
         .thenThrow(badCredentials());
     when(client.getNamedCheckRunsOnce(FRESH, "json", "o", "r", "sha", "Name", "all", 100))

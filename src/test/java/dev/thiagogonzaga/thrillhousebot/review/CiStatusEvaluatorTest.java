@@ -75,16 +75,16 @@ class CiStatusEvaluatorTest {
 
     private GitHubCheckRunClient.CheckRunsResponse.CheckRun check(
         long id, String name, String conclusion, long suite) {
-      return new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-          id,
-          name,
-          "completed",
-          conclusion,
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
-              15368L, "github-actions", "GitHub Actions"),
-          null,
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite),
-          "2026-11-29T10:" + suite + ":00Z");
+      return GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(id)
+          .name(name)
+          .status("completed")
+          .conclusion(conclusion)
+          .app(
+              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                  15368L, "github-actions", "GitHub Actions"))
+          .checkSuite(new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(suite))
+          .startedAt("2026-11-29T10:" + suite + ":00Z")
+          .build();
     }
 
     private void givenCheckRuns(GitHubCheckRunClient.CheckRunsResponse.CheckRun... runs) {
@@ -257,14 +257,11 @@ class CiStatusEvaluatorTest {
       givenCheckRuns(
           check(1, "test", "success", 10),
           check(2, "docs", "skipped", 10),
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              3L,
-              "lint",
-              "in_progress",
-              null,
-              null,
-              null,
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(10L)));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(3L)
+              .name("lint")
+              .status("in_progress")
+              .checkSuite(new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckSuite(10L))
+              .build());
 
       replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
 
@@ -282,20 +279,33 @@ class CiStatusEvaluatorTest {
           new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
               5L, "sonarqubecloud", "SonarQube Cloud");
       givenCheckRuns(
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "SonarCloud Code Analysis", "completed", "failure", sonar, null, suite),
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "codecov/patch", "completed", "cancelled", sonar, null, suite),
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              3L, "unnamed-app", "completed", "failure", null, null, suite),
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              4L,
-              "no-slug",
-              "completed",
-              "failure",
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(6L, null, "Other"),
-              null,
-              suite));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("SonarCloud Code Analysis")
+              .status("completed")
+              .conclusion("failure")
+              .app(sonar)
+              .checkSuite(suite)
+              .build(),
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("codecov/patch")
+              .status("completed")
+              .conclusion("cancelled")
+              .app(sonar)
+              .checkSuite(suite)
+              .build(),
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(3L)
+              .name("unnamed-app")
+              .status("completed")
+              .conclusion("failure")
+              .checkSuite(suite)
+              .build(),
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(4L)
+              .name("no-slug")
+              .status("completed")
+              .conclusion("failure")
+              .app(new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(6L, null, "Other"))
+              .checkSuite(suite)
+              .build());
 
       var result = replacing.evaluateCiChecks("auth", "owner", "repo", "sha", null);
 
@@ -349,25 +359,36 @@ class CiStatusEvaluatorTest {
           new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
               1L, "thrillhousebot", "ThrillhouseBot");
       var tbRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "ThrillhouseBot Review", "completed", "failure", app);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("ThrillhouseBot Review")
+              .status("completed")
+              .conclusion("failure")
+              .app(app)
+              .build();
       var appSlugRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              10L,
-              "Some Checks",
-              "completed",
-              "failure",
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(2L, "thrillhousebot", null));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(10L)
+              .name("Some Checks")
+              .status("completed")
+              .conclusion("failure")
+              .app(
+                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                      2L, "thrillhousebot", null))
+              .build();
       var appNameRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              11L,
-              "Other Checks",
-              "completed",
-              "failure",
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(3L, null, "ThrillhouseBot"));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(11L)
+              .name("Other Checks")
+              .status("completed")
+              .conclusion("failure")
+              .app(
+                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                      3L, null, "ThrillhouseBot"))
+              .build();
       var otherRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "build", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(
               new GitHubCheckRunClient.CheckRunsResponse(
@@ -396,16 +417,20 @@ class CiStatusEvaluatorTest {
     void usesConfiguredBotIdentityToIgnoreItsOwnChecks() {
       var custom = new CiStatusEvaluator(checkRunClient, BotIdentity.of("acme-reviewer[bot]"));
       var botRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L,
-              "Some Check",
-              "completed",
-              "failure",
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
-                  1L, "acme-reviewer", "Acme Reviewer"));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("Some Check")
+              .status("completed")
+              .conclusion("failure")
+              .app(
+                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(
+                      1L, "acme-reviewer", "Acme Reviewer"))
+              .build();
       var otherRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "build", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(2, List.of(botRun, otherRun)));
       when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
@@ -421,11 +446,17 @@ class CiStatusEvaluatorTest {
     void botTokenMatchingHandlesAConfiguredLoginWithoutTheBotSuffix() {
       var custom = new CiStatusEvaluator(checkRunClient, BotIdentity.of("acme-bot-login"));
       var botRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "acme-bot-login check", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("acme-bot-login check")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       var otherRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "build", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(2, List.of(botRun, otherRun)));
       when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
@@ -441,11 +472,17 @@ class CiStatusEvaluatorTest {
     @Test
     void shouldExcludePassingChecksFromOffendingList() {
       var passRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "completed", "success", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion("success")
+              .build();
       var skippedRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "docs", "completed", "skipped", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("docs")
+              .status("completed")
+              .conclusion("skipped")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(2, List.of(passRun, skippedRun)));
       var passStatus =
@@ -494,8 +531,11 @@ class CiStatusEvaluatorTest {
               new GitHubCheckRunClient.CheckRunsResponse(
                   1,
                   List.of(
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                          1L, "build", "completed", "success", null))));
+                      GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                          .name("build")
+                          .status("completed")
+                          .conclusion("success")
+                          .build())));
       when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CombinedStatus("success", 0, List.of()));
 
@@ -512,8 +552,11 @@ class CiStatusEvaluatorTest {
               new GitHubCheckRunClient.CheckRunsResponse(
                   1,
                   List.of(
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                          1L, "build", "completed", "success", null))));
+                      GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                          .name("build")
+                          .status("completed")
+                          .conclusion("success")
+                          .build())));
       when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CombinedStatus("success", 0, List.of()));
 
@@ -543,8 +586,11 @@ class CiStatusEvaluatorTest {
     @Test
     void shouldHoldApprovalWhenAStatusStateIsUnrecognized() {
       var passRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "completed", "success", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion("success")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(passRun)));
       var unknownStatus =
@@ -565,11 +611,17 @@ class CiStatusEvaluatorTest {
     @Test
     void shouldFilterByRequiredContextsWhenProvided() {
       var run1 =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       var run2 =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "test", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("test")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(2, List.of(run1, run2)));
 
@@ -612,14 +664,22 @@ class CiStatusEvaluatorTest {
     @Test
     void shouldEvaluateStatusesAndConclusionsCorrectly() {
       var runPending =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "in_progress", null, null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("in_progress")
+              .build();
       var runFailed =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "test", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("test")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       var runSkipped =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              3L, "docs", "completed", "skipped", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(3L)
+              .name("docs")
+              .status("completed")
+              .conclusion("skipped")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(
               new GitHubCheckRunClient.CheckRunsResponse(
@@ -674,13 +734,19 @@ class CiStatusEvaluatorTest {
       var fullPage = new java.util.ArrayList<GitHubCheckRunClient.CheckRunsResponse.CheckRun>();
       for (int i = 0; i < 100; i++) {
         fullPage.add(
-            new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                i, "check-" + i, "completed", "failure", null));
+            GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(i)
+                .name("check-" + i)
+                .status("completed")
+                .conclusion("failure")
+                .build());
       }
       var lastPage =
           List.of(
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                  100L, "check-100", "completed", "failure", null));
+              GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(100L)
+                  .name("check-100")
+                  .status("completed")
+                  .conclusion("failure")
+                  .build());
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(101, fullPage))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(101, lastPage));
@@ -725,8 +791,11 @@ class CiStatusEvaluatorTest {
           new java.util.ArrayList<GitHubCheckRunClient.CombinedStatus.StatusDetail>();
       for (int i = 0; i < GitHubCheckRunClient.CI_PER_PAGE; i++) {
         fullRuns.add(
-            new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                i, "run-" + i, "completed", "failure", null));
+            GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(i)
+                .name("run-" + i)
+                .status("completed")
+                .conclusion("failure")
+                .build());
         fullStatuses.add(
             new GitHubCheckRunClient.CombinedStatus.StatusDetail(i, "failure", "status-" + i, "d"));
       }
@@ -759,7 +828,11 @@ class CiStatusEvaluatorTest {
     @Test
     void shouldTreatCompletedRunWithNullConclusionAsFailing() {
       var run =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(1L, "build", "completed", null, null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion(null)
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(run)));
       when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
@@ -774,11 +847,17 @@ class CiStatusEvaluatorTest {
     @Test
     void shouldDeduplicateContextReportedAsBothCheckRunAndStatus() {
       var run =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       var dupRun =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, "build", "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(2, List.of(run, dupRun)));
       var status =
@@ -800,14 +879,25 @@ class CiStatusEvaluatorTest {
               9L, "github-actions", "GitHub Actions");
       var appNoName = new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(8L, "circleci", null);
       var named =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              1L, "build", "completed", "failure", appWithName);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .app(appWithName)
+              .build();
       var namelessApp =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              3L, "deploy", "completed", "failure", appNoName);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(3L)
+              .name("deploy")
+              .status("completed")
+              .conclusion("failure")
+              .app(appNoName)
+              .build();
       var nullNamed =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              2L, null, "completed", "failure", null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(2L)
+              .name(null)
+              .status("completed")
+              .conclusion("failure")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(
               new GitHubCheckRunClient.CheckRunsResponse(
@@ -987,8 +1077,11 @@ class CiStatusEvaluatorTest {
               new GitHubCheckRunClient.CheckRunsResponse(
                   1,
                   List.of(
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                          1L, "build", "completed", "failure", null))));
+                      GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                          .name("build")
+                          .status("completed")
+                          .conclusion("failure")
+                          .build())));
       when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CombinedStatus("failure", 0, List.of()));
 
@@ -1035,8 +1128,11 @@ class CiStatusEvaluatorTest {
       when(review.ciContext()).thenReturn(ciContext);
       when(ciContext.enabled()).thenReturn(true);
       var build =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              5L, "build", "completed", "failure", null, null);
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(5L)
+              .name("build")
+              .status("completed")
+              .conclusion("failure")
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(build)));
 
@@ -1066,14 +1162,14 @@ class CiStatusEvaluatorTest {
       when(review.staticAnalysis()).thenReturn(staticAnalysis);
       when(staticAnalysis.enabled()).thenReturn(true);
       var codeql =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              7L,
-              "CodeQL",
-              "completed",
-              "success",
-              null,
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
-                  "1 alert", "s", 1));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(7L)
+              .name("CodeQL")
+              .status("completed")
+              .conclusion("success")
+              .output(
+                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
+                      "1 alert", "s", 1))
+              .build();
       when(checkRunClient.getCheckRuns(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CheckRunsResponse(1, List.of(codeql)));
 
@@ -1097,8 +1193,11 @@ class CiStatusEvaluatorTest {
               new GitHubCheckRunClient.CheckRunsResponse(
                   1,
                   List.of(
-                      new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-                          1L, "build", "completed", "failure", null))));
+                      GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(1L)
+                          .name("build")
+                          .status("completed")
+                          .conclusion("failure")
+                          .build())));
       when(checkRunClient.getCombinedStatus(any(), any(), any(), any(), any(), anyInt(), anyInt()))
           .thenReturn(new GitHubCheckRunClient.CombinedStatus("failure", 0, List.of()));
 
@@ -1114,18 +1213,20 @@ class CiStatusEvaluatorTest {
 
     private GitHubCheckRunClient.CheckRunsResponse.CheckRun run(
         long id, String name, String status, String conclusion, String slug, String title) {
-      return new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-          id,
-          name,
-          status,
-          conclusion,
-          slug == null
-              ? null
-              : new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(1L, slug, slug),
-          title == null
-              ? null
-              : new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
-                  title, "summary of " + name, 3));
+      return GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(id)
+          .name(name)
+          .status(status)
+          .conclusion(conclusion)
+          .app(
+              slug == null
+                  ? null
+                  : new GitHubCheckRunClient.CheckRunsResponse.CheckRun.App(1L, slug, slug))
+          .output(
+              title == null
+                  ? null
+                  : new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput(
+                      title, "summary of " + name, 3))
+          .build();
     }
 
     private void stubCi(
@@ -1197,13 +1298,13 @@ class CiStatusEvaluatorTest {
     @Test
     void capturesCompletedCheckRunsWithAnnotationsButNotTheBotsOwnPendingOrUnannotatedOnes() {
       var unannotated =
-          new GitHubCheckRunClient.CheckRunsResponse.CheckRun(
-              9L,
-              "format",
-              "completed",
-              "success",
-              null,
-              new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput("ok", "", 0));
+          GitHubCheckRunClient.CheckRunsResponse.CheckRun.builder(9L)
+              .name("format")
+              .status("completed")
+              .conclusion("success")
+              .output(
+                  new GitHubCheckRunClient.CheckRunsResponse.CheckRun.CheckRunOutput("ok", "", 0))
+              .build();
       stubCi(
           List.of(
               run(1L, "CodeQL", "completed", "success", "github-advanced-security", "1 alert"),

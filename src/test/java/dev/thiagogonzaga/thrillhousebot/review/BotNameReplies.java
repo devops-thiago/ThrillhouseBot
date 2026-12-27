@@ -349,6 +349,7 @@ final class BotNameReplies {
         MaintainerReplyService.declineDirectiveUnauthorizedAck(identity),
         MaintainerReplyService.mixedDirectiveNoLocatorAck(identity),
         MaintainerReplyService.mixedDirectiveUnauthorizedAck(identity),
+        DirectiveFeedback.unreadDirectiveAck(identity),
         ReviewPublisher.clearedThreadReply(identity),
         FollowUpAnalyzer.conversationClearedNote(identity),
         FollowUpAnalyzer.conversationDeclinedNote(identity),

@@ -87,11 +87,17 @@ class LeftOverCheckRunsTest {
   }
 
   private static CheckRun run(long id, String name, String status, App app, String startedAt) {
-    return new CheckRun(id, name, status, null, app, null, null, startedAt, null);
+    return CheckRun.builder(id).name(name).status(status).app(app).startedAt(startedAt).build();
   }
 
   private static CheckRun linkedTo(String page) {
-    return new CheckRun(11, NAME, RUNNING, null, OWN, null, null, BEFORE, page);
+    return CheckRun.builder(11)
+        .name(NAME)
+        .status(RUNNING)
+        .app(OWN)
+        .startedAt(BEFORE)
+        .detailsUrl(page)
+        .build();
   }
 
   private String concludedAs() {
@@ -113,7 +119,13 @@ class LeftOverCheckRunsTest {
   }
 
   private static CheckRun ownRun(long id) {
-    return new CheckRun(id, NAME, RUNNING, null, OWN, null, null, BEFORE, OWN_PAGE);
+    return CheckRun.builder(id)
+        .name(NAME)
+        .status(RUNNING)
+        .app(OWN)
+        .startedAt(BEFORE)
+        .detailsUrl(OWN_PAGE)
+        .build();
   }
 
   private void failToConclude(long id, int status) {
@@ -174,7 +186,13 @@ class LeftOverCheckRunsTest {
   }
 
   private static CheckRun started(String at, String page) {
-    return new CheckRun(11, NAME, RUNNING, null, OWN, null, null, at, page);
+    return CheckRun.builder(11)
+        .name(NAME)
+        .status(RUNNING)
+        .app(OWN)
+        .startedAt(at)
+        .detailsUrl(page)
+        .build();
   }
 
   /** This host's clock ahead of GitHub's makes such a check run look older than the process. */
@@ -244,7 +262,13 @@ class LeftOverCheckRunsTest {
   @Test
   void theReviewsOwnRunIsLeftOverWhateverTheClocksSay() {
     onHead(
-        new CheckRun(11, NAME, RUNNING, null, OWN, null, null, "2026-12-22T10:00:40Z", OWN_PAGE));
+        CheckRun.builder(11)
+            .name(NAME)
+            .status(RUNNING)
+            .app(OWN)
+            .startedAt("2026-12-22T10:00:40Z")
+            .detailsUrl(OWN_PAGE)
+            .build());
 
     leftOver.conclude(AUTH, session(HEAD), NOTHING, RESTART);
 
