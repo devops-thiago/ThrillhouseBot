@@ -15,92 +15,41 @@
  */
 package dev.thiagogonzaga.thrillhousebot.config;
 
-import jakarta.annotation.Priority;
 import jakarta.ws.rs.ConstrainedTo;
-import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.RuntimeType;
 import jakarta.ws.rs.ext.Provider;
 import jakarta.ws.rs.ext.ReaderInterceptor;
 import jakarta.ws.rs.ext.ReaderInterceptorContext;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /**
- * Drops a payload-less server-sent event from the AI provider's streaming response instead of
- * letting it reach the JSON mapper.
+ * Keeps a frame that carries nothing from ending the model's stream (#552, #1935).
  *
- * <p>During long reasoning pauses (high/xhigh/max effort) providers emit filler frames — a
- * keep-alive comment ({@code : ping}), a bare {@code data:} with nothing after it, or a stray blank
- * line. RESTEasy Reactive's {@code SseParser} dispatches those as an {@code InboundSseEvent} whose
- * data is the empty string, and quarkus-langchain4j's {@code @SseEventFilter(DoneFilter)} only
- * drops the terminal {@code [DONE]} sentinel, so the empty frame goes on to {@code
- * InboundSseEventImpl.readData(ChatCompletionResponse.class)} and Jackson fails it with {@code
- * MismatchedInputException: No content to map due to end-of-input}. That throw happens inside the
- * SSE event handler on a Vert.x event-loop thread, outside every retry and truncation guard the
- * review pipeline has, so it surfaces only as {@code VertxCoreRecorder: Uncaught exception received
- * by Vert.x} at ERROR — the exact log line an operator scans for when a review really did fail
- * (#552). Nothing is actually lost: the frame carried no payload and the stream survives.
+ * <p>While a model reasons, a provider holds the connection open with a comment ({@code : ping}), a
+ * bare {@code data:} or a stray blank line. RESTEasy hands each to quarkus-langchain4j as an event
+ * whose data is the empty string, and its client parses the data of every event as JSON. An event
+ * cannot be dropped from here, so a blank one is read as a chunk that says nothing: the id is there
+ * because the client takes a chunk without one for an error, and it is blank because a blank id is
+ * the one the client does not copy into the response.
  *
- * <p>Neither throwing layer is ours: the interceptor lives in quarkus-langchain4j's {@code
- * OpenAiRestApi} and the parser in RESTEasy Reactive, and the SSE event filter that could have
- * dropped the frame is fixed by annotation on that third-party interface. What is reachable is the
- * reader-interceptor chain: {@code InboundSseEventImpl} builds it from the REST client's
- * configuration, and Quarkus auto-registers every {@code @Provider} as a global REST client
- * provider, so this interceptor is inserted into the AI client's chain. Its priority puts it ahead
- * of {@code OpenAiRestApi.OpenAiRestApiReaderInterceptor} ({@link Priorities#USER}), so it sees the
- * frame first. Returning {@code null} rather than calling {@code proceed()} skips the frame the way
- * {@code MultiInvoker} already expects — it emits an item only when the read returns non-null — so
- * the stream continues untouched.
+ * <p>Every REST client gets this interceptor, so it changes only a {@code String} read with no
+ * response headers, which is how a single server-sent event is read; the model's client is the only
+ * one that streams. The body of a whole response is read with its headers and is left as it is.
  *
- * <p>The guard is deliberately narrow, because the point of #552 is to stop masking real failures,
- * not to add masking of our own. All three conditions must hold:
- *
- * <ul>
- *   <li>the target type is one of the OpenAI wire types ({@value #OPENAI_WIRE_TYPE_PACKAGE}), so
- *       reads for the GitHub REST clients and every other client are untouched;
- *   <li>the reader context carries no headers, which is only true of the per-event SSE read path
- *       ({@code InboundSseEventImpl} passes an empty map, while a whole-response read always passes
- *       the response headers) — an empty body on a non-streaming AI call therefore still fails
- *       loudly instead of turning into a silent null;
- *   <li>the frame body is blank. A frame with any JSON in it is handed on unread-from, and a
- *       malformed non-blank frame still raises the mapping error it should.
- * </ul>
+ * <p>quarkus-langchain4j filters these frames itself from 2.1.0; remove this class with that
+ * upgrade.
  */
 @Provider
 @ConstrainedTo(RuntimeType.CLIENT)
-@Priority(EmptyAiStreamFrameInterceptor.PRIORITY)
 public class EmptyAiStreamFrameInterceptor implements ReaderInterceptor {
 
-  /**
-   * Ahead of {@code OpenAiRestApi.OpenAiRestApiReaderInterceptor}, which is registered without a
-   * {@link Priority} and so sorts at {@link Priorities#USER}; the chain runs in ascending priority.
-   */
-  static final int PRIORITY = Priorities.USER - 100;
-
-  /**
-   * Package holding the OpenAI-compatible response types the AI client deserializes frames into.
-   */
-  static final String OPENAI_WIRE_TYPE_PACKAGE = "dev.langchain4j.model.openai.internal.";
+  static final String CHUNK_WITH_NOTHING_IN_IT = "{\"id\":\"\"}";
 
   @Override
   public Object aroundReadFrom(ReaderInterceptorContext context) throws IOException {
-    if (!isAiStreamFrame(context)) {
-      return context.proceed();
-    }
-    byte[] frame = context.getInputStream().readAllBytes();
-    if (new String(frame, StandardCharsets.UTF_8).isBlank()) {
-      return null;
-    }
-    context.setInputStream(new ByteArrayInputStream(frame));
-    return context.proceed();
-  }
-
-  /** True only for a single server-sent event read into an AI response type. */
-  private static boolean isAiStreamFrame(ReaderInterceptorContext context) {
-    Class<?> type = context.getType();
-    return type != null
-        && type.getName().startsWith(OPENAI_WIRE_TYPE_PACKAGE)
-        && context.getHeaders().isEmpty();
+    var read = context.proceed();
+    var emptyFrame =
+        read instanceof String data && data.isBlank() && context.getHeaders().isEmpty();
+    return emptyFrame ? CHUNK_WITH_NOTHING_IN_IT : read;
   }
 }
