@@ -705,7 +705,7 @@ public class ReviewResponseParser {
    * whether anything needed flattening — {@code false} means the array already conformed and the
    * caller should keep the original node untouched.
    */
-  private static boolean flattenInto(ArrayNode normalized, JsonNode gaps) {
+  private boolean flattenInto(ArrayNode normalized, JsonNode gaps) {
     var changed = false;
     for (var gap : gaps) {
       if (gap.isString() || gap.isNull()) {
@@ -724,11 +724,13 @@ public class ReviewResponseParser {
    * production shape led with), then the rest in emission order; non-string scalars flatten via
    * {@code asString()}; arrays, and objects without any string-valued field, degrade to their JSON
    * text. Non-string members of an object that does have string-valued fields (e.g. {@code line:
-   * 42}) are dropped by design — the gap list renders prose, and the string fields carry it.
+   * 42}) are dropped by design — the gap list renders prose, and the string fields carry it. The
+   * text is written by the mapper, since {@code toString()} throws for a node nested deeper than
+   * Jackson's own default.
    */
-  private static String flattenGap(JsonNode gap) {
+  private String flattenGap(JsonNode gap) {
     if (!gap.isObject()) {
-      return gap.isValueNode() ? gap.asString() : gap.toString();
+      return gap.isValueNode() ? gap.asString() : mapper.writeValueAsString(gap);
     }
     var parts = new ArrayList<String>();
     var claim = gap.get("claim");
@@ -740,7 +742,7 @@ public class ReviewResponseParser {
             .filter(entry -> entry.getValue().isString() && !"claim".equals(entry.getKey()))
             .map(entry -> entry.getValue().asString())
             .toList());
-    return parts.isEmpty() ? gap.toString() : String.join(": ", parts);
+    return parts.isEmpty() ? mapper.writeValueAsString(gap) : String.join(": ", parts);
   }
 
   /**
@@ -1069,7 +1071,9 @@ public class ReviewResponseParser {
    * character inside a string is escaped before the real parse, so the probe must not fail on one.
    */
   private static final JsonFactory PROBE_FACTORY =
-      JsonFactory.builder().enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS).build();
+      JsonMappers.configure(JsonFactory.builder())
+          .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+          .build();
 
   /**
    * Reads an array candidate's tree, to tell whether it is finding-shaped. The array is one

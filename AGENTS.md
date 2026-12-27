@@ -2779,9 +2779,11 @@ structured command replies, and generator output) must preserve these invariants
   not a bean.
 - Never write `new ObjectMapper()`. `config/JsonMappers` holds the settings every mapper shares
   (declaration-order properties, enums by name, no failure on trailing text or on `null` for a
-  primitive) and applies them to the injected mapper; code that is not handed that one calls
-  `JsonMappers.create()`, and a test calls `TestMappers.strict()`, which also fails on an unknown
-  property.
+  primitive, 1000 levels of nesting) and applies them to the injected mapper; code that is not
+  handed that one calls `JsonMappers.create()`, and a test calls `TestMappers.strict()`, which
+  also fails on an unknown property. The nesting limit sits on the `JsonFactory` a mapper is built
+  on, so code with a factory of its own passes that builder through `JsonMappers.configure` too.
+  `JsonNode.toString()` keeps Jackson's limit of 500: write a model's node with the mapper.
 - A Jackson failure is a `JacksonException`, which is unchecked: a `catch (IOException e)` no
   longer catches it. On a `JsonNode`, `asString()` throws for an object or an array; pass a
   default (`asString("")`) where the value comes from a model or a repository file.

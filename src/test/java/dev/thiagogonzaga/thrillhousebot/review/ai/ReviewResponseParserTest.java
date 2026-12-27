@@ -554,6 +554,31 @@ class ReviewResponseParserTest {
   }
 
   @Test
+  void shouldReadAnAnswerNestedAThousandLevelsDeep() {
+    // The root object is the first level. Prose ahead of the answer sends it through the probe.
+    var deep = "[".repeat(999) + "]".repeat(999);
+
+    var parsed =
+        parser.parse(
+            "The review:\n{\"findings\": [], \"linked_issue_criteria\": "
+                + deep
+                + ", \"summary\": null}\nDone.");
+
+    assertEquals(List.of(), parsed.findings());
+  }
+
+  @Test
+  void shouldWriteADeeplyNestedGapBackAsItsJsonText() {
+    // The root, the summary and the gap list are the first three levels.
+    var gap = "[".repeat(997) + "]".repeat(997);
+
+    var parsed =
+        parser.parse("{\"findings\": [], \"summary\": {\"description_gaps\": [" + gap + "]}}");
+
+    assertEquals(List.of(gap), parsed.summary().descriptionGaps());
+  }
+
+  @Test
   void shouldNotSalvageWhenFailureIsOutsideSummaryEvenIfSummaryPresent() {
     // Findings themselves are broken: dropping the summary cannot save the mapping, so the
     // original schema-mismatch error must surface instead of a silently degraded response.
