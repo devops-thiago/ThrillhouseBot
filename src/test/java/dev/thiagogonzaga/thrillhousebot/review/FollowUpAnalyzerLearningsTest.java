@@ -503,4 +503,34 @@ class FollowUpAnalyzerLearningsTest {
 
     assertTrue(surviving.isEmpty());
   }
+
+  /** The block the bot shows, pasted with the line for the reason left as it was. */
+  @Test
+  void aDeclinePastedWithThePlaceholderLeftInHasNoReason() {
+    var naming = "@thrillhousebot declined `" + NESTED_FILE + ":156` — " + NESTED_TITLE;
+    var pasted = naming + "\r\n  <why this is not a problem>\r\n";
+
+    assertEquals(
+        FollowUpAnalyzer.conversationDeclines(naming, BOT_ID),
+        FollowUpAnalyzer.conversationDeclines(pasted.replace("\r", ""), BOT_ID),
+        "it counts as the bare directive does");
+    assertEquals("", FollowUpAnalyzer.conversationDeclines(pasted, BOT_ID).getFirst().reason());
+    assertEquals(
+        "Replies are flat.",
+        FollowUpAnalyzer.conversationDeclines(pasted + "Replies are flat.", BOT_ID)
+            .getFirst()
+            .reason());
+    assertTrue(
+        analyzer
+            .survivingDeclines(
+                List.of(NESTED),
+                List.of(1),
+                List.of(),
+                List.of(conversation(902L, pasted)),
+                BOT_ID,
+                KnownWriters.ALL,
+                () -> PLAIN_DIFF)
+            .isEmpty(),
+        "a placeholder is not a reason to remember");
+  }
 }
