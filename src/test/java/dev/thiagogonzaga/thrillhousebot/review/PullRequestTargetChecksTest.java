@@ -101,15 +101,14 @@ class PullRequestTargetChecksTest {
 
   /** A check of {@code suite} that started a minute after its run. */
   private static CheckRun check(long suite, String conclusion) {
-    return new CheckRun(
-        suite,
-        "history",
-        conclusion == null ? "in_progress" : "completed",
-        conclusion,
-        new CheckRun.App(15368L, "github-actions", "GitHub Actions"),
-        null,
-        new CheckRun.CheckSuite(suite),
-        "2026-12-26T10:%02d:00Z".formatted(suite - 9));
+    return CheckRun.builder(suite)
+        .name("history")
+        .status(conclusion == null ? "in_progress" : "completed")
+        .conclusion(conclusion)
+        .app(new CheckRun.App(15368L, "github-actions", "GitHub Actions"))
+        .checkSuite(new CheckRun.CheckSuite(suite))
+        .startedAt("2026-12-26T10:%02d:00Z".formatted(suite - 9))
+        .build();
   }
 
   /**
