@@ -123,11 +123,12 @@ import java.util.stream.Stream;
  * such as "module A" is not a dangling article. Bare {@code body}, {@code title} and {@code
  * description} name a source only immediately after {@code the} or {@code its}; otherwise the
  * source needs PR or issue context. Facts holding an unclosed parenthesis do not stand on their
- * own, so the sentence goes. When a whole numbered list item goes, its list number goes with it so
- * no bare list number is posted; an item with text left keeps its number (#1886). When the first
- * sentence goes, "What this PR does" opens with a lead computed from the changed files ({@link
- * PurposeLead}), also when no sentence is left (#1844). Nothing else in the summary is touched:
- * findings, gaps and file summaries are carried through as they were.
+ * own, so the sentence goes. When a whole numbered list item goes, its list number (including any
+ * blockquote markers before it) goes with it so no bare list number is posted; an item with text
+ * left keeps its number (#1886). When the first sentence goes, "What this PR does" opens with a
+ * lead computed from the changed files ({@link PurposeLead}), also when no sentence is left
+ * (#1844). Nothing else in the summary is touched: findings, gaps and file summaries are carried
+ * through as they were.
  */
 final class PurposeConformity {
 
@@ -635,14 +636,17 @@ final class PurposeConformity {
 
   /**
    * A numbered list marker ({@code 1.}, {@code 2)}, up to 9 digits as in Markdown and {@link
-   * PurposeLead}) opening a sentence or a line inside it, followed either by the end of the
-   * sentence (when the sentence splitter already broke after it) or by horizontal space and text.
+   * PurposeLead}), with optional leading blockquote markers ({@code >}), opening a sentence or a
+   * line inside it, followed either by the end of the sentence (when the sentence splitter already
+   * broke after it) or by horizontal space and text.
    */
   private static final Pattern LINE_LIST_NUMBER =
       Pattern.compile(
           "(?:^|\\R)"
               + HORIZONTAL_SPACE
-              + "*+(\\d{1,9}[.)])(?=\\z|"
+              + "*+((?:>"
+              + HORIZONTAL_SPACE
+              + "*+)*+\\d{1,9}[.)])(?=\\z|"
               + HORIZONTAL_SPACE
               + "++[^\\s\\p{Zs}])");
 

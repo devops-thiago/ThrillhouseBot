@@ -1929,6 +1929,9 @@ class PurposeConformityTest {
             .prPurpose());
   }
 
+  private static final String COMPUTED_LEAD =
+      "This pull request changes files under src/main/ and src/test/.";
+
   /**
    * Cutting a whole numbered item drops its list number too, in English and in pt-BR (#1886): a
    * purpose that would leave only a list number comes back blank so the section gets the computed
@@ -1945,360 +1948,420 @@ class PurposeConformityTest {
         "en|2. It implements what the issue asks. It delivers everything the issue requires.",
         "en|2. `Foo` implements what the issue asks.",
         "en|* It implements what the issue asks.",
+        "en|> 2. It implements what the issue asks.",
+        "en|>2. It implements what the issue asks.",
+        "en|> > 2. It implements what the issue asks.",
+        "en|> 2) It implements what the issue asks.",
+        "en|> 2. implements what the issue asks.",
         "pt-BR|2. Implementa o que a issue pede.",
         "pt-BR|2. Implementa como a issue pede.",
-        "pt-BR|2) Implementa o que a issue pede."
+        "pt-BR|2) Implementa o que a issue pede.",
+        "pt-BR|> 2. Implementa o que a issue pede."
       })
   void aCutNumberedItemLeavesNoBareListNumber(String language, String purpose) {
     assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
   }
 
   /**
-   * Multi-line, tab/NBSP-spaced and decomposed-accent numbered items cut whole leave no bare list
-   * number either (#1886).
+   * Multi-line, tab/NBSP-spaced, blockquoted and decomposed-accent numbered items cut whole leave
+   * no bare list number either (#1886).
    */
-  @Test
-  void multiLineAndSpecialSpaceNumberedItemsCutWholeLeaveBlank() {
+  @ParameterizedTest
+  @MethodSource("multiLineAndSpecialSpaceCutWholeItems")
+  void multiLineAndSpecialSpaceNumberedItemsCutWholeLeaveBlank(String language, String purpose) {
+    assertEquals("", PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> multiLineAndSpecialSpaceCutWholeItems() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2. It delivers everything the issue requires."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It implements what the issue asks.
+               It delivers everything the issue requires."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It implements what the issue asks.
+            > 2. It delivers everything the issue requires."""),
+        Arguments.of(ReviewLanguage.ENGLISH, "  2. It implements what the issue asks."),
+        Arguments.of(ReviewLanguage.ENGLISH, "2.\tIt implements what the issue asks."),
+        Arguments.of(ReviewLanguage.ENGLISH, "2)\tIt implements what the issue asks."),
+        Arguments.of(ReviewLanguage.ENGLISH, "2.\u00A0It implements what the issue asks."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa tudo o que a descrição do PR afirma.
+            2. Implementa todas as alterações que a issue pede."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR, "2. Implementa o que a descric\u0327a\u0303o do PR afirma."));
+  }
+
+  /** An item with text left keeps its list number and any blockquote prefix (#1886). */
+  @ParameterizedTest
+  @MethodSource("numberedItemsKeepingTheirNumber")
+  void aNumberedItemWithTextLeftKeepsItsNumber(String language, String purpose, String expected) {
     assertEquals(
-        "",
-        PurposeConformity.screen(
-                answer(
-                    "1. It implements what the issue asks.\n"
-                        + "2. It delivers everything the issue requires."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "",
-        PurposeConformity.screen(
-                answer(
-                    "2. It implements what the issue asks.\n"
-                        + "   It delivers everything the issue requires."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "",
-        PurposeConformity.screen(answer("  2. It implements what the issue asks."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "",
-        PurposeConformity.screen(answer("2.\tIt implements what the issue asks."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "",
-        PurposeConformity.screen(answer("2)\tIt implements what the issue asks."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "",
-        PurposeConformity.screen(answer("2.\u00A0It implements what the issue asks."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "",
-        PurposeConformity.screen(
-                answer(
-                    "1. Implementa tudo o que a descrição do PR afirma.\n"
-                        + "2. Implementa todas as alterações que a issue pede."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
-    assertEquals(
-        "",
-        PurposeConformity.screen(
-                answer("2. Implementa o que a descric\u0327a\u0303o do PR afirma."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> numberedItemsKeepingTheirNumber() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It implements what the issue asks. It adds the tests.",
+            "2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. implements what the issue asks. It adds the tests.",
+            "2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            "2. Implementa o que a issue pede. Adiciona os testes.",
+            "2. Adiciona os testes."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It adds the store. It implements what the issue asks.",
+            "2. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It adds the store. It implements what the issue asks. It adds the tests.",
+            "2. It adds the store. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It adds the store, as the issue asks.",
+            "2. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            "2. Adiciona o cache, como a issue pede.",
+            "2. Adiciona o cache."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2) It implements what the issue asks. It adds the tests.",
+            "2) It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2)\tIt implements what the issue asks. It adds the tests.",
+            "2)\tIt adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2) It adds the store, as the issue asks.",
+            "2) It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "2. It implements what the issue asks. It adds the tests. It delivers everything the"
+                + " issue requires.",
+            "2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "> 2. It implements what the issue asks. It adds the tests.",
+            "> 2. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "> > 2. It implements what the issue asks. It adds the tests.",
+            "> > 2. It adds the tests."));
   }
 
   /**
-   * An item with text left keeps its number, items around a cut item keep theirs, and clean line
-   * breaks and indentation are preserved (#1886).
+   * Items around a cut item keep their numbers, clean line breaks and indentation stay, and a lead
+   * before a surviving block opens its own paragraph (#1886).
    */
+  @ParameterizedTest
+  @MethodSource("numberedListsWithCutItems")
+  void aNumberedListDropsOnlyTheNumberOfAnItemCutWhole(
+      String language, String purpose, String expected) {
+    assertEquals(
+        expected, PurposeConformity.screen(answer(purpose), true, PATHS, language).prPurpose());
+  }
+
+  static Stream<Arguments> numberedListsWithCutItems() {
+    return Stream.of(
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+            3. It adds the tests.""",
+            """
+            1. It adds the store.
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Adiciona o cache.
+            2. Implementa o que a issue pede.
+            3. Adiciona os testes.""",
+            """
+            1. Adiciona o cache.
+            3. Adiciona os testes."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "1. It adds the store. 2. It implements what the issue asks. 3. It adds the tests.",
+            "1. It adds the store. 3. It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.""",
+            "1. It adds the store."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+              2. It implements what the issue asks.
+              3. It adds the tests.""",
+            """
+            1. It adds the store.
+              3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+
+            2. It implements what the issue asks.
+
+            3. It adds the tests.""",
+            """
+            1. It adds the store.
+
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            withBlockLead("2. It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1.\tIt implements what the issue asks.
+            2.\tIt adds the tests.""",
+            withBlockLead("2.\tIt adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa o que a issue pede.
+            2. Adiciona os testes.""",
+            withBlockLead("2. Adiciona os testes.")),
+        Arguments.of(
+            ReviewLanguage.PT_BR,
+            """
+            1. Implementa o que a issue pede.
+            2.\tAdiciona os testes.""",
+            withBlockLead("2.\tAdiciona os testes.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+            3. It delivers everything the issue requires.
+            4. It adds the tests.""",
+            """
+            1. It adds the store.
+            4. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It adds the store.
+
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            It adds the store.
+
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks
+            2. Adds the tests""",
+            withBlockLead("2. Adds the tests")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1) It adds the store.
+            2) It implements what the issue asks.
+            3) It adds the tests.""",
+            """
+            1) It adds the store.
+            3) It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               It adds the tests.
+            3. It updates docs.""",
+            """
+            1. It adds the store.
+            2. It adds the tests.
+            3. It updates docs."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            2. It implements what the issue asks.
+
+            It adds the tests.""",
+            COMPUTED_LEAD + " It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            It adds the tests.""",
+            COMPUTED_LEAD + " It adds the tests."),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It implements what the issue asks.
+            - It adds the tests.""",
+            withBlockLead("- It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               - It adds the tests.""",
+            """
+            1. It adds the store.
+               - It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. It adds the store.
+            2. It implements what the issue asks.
+               -\tIt adds the tests.""",
+            """
+            1. It adds the store.
+               -\tIt adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            Changes:
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            Changes:
+
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:\u00A0
+            1. It implements what the issue asks.
+            2. It adds the tests.""",
+            """
+            Changes:
+            2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1. Adds the store
+            2. It implements what the issue asks.
+            3. Adds the tests""",
+            """
+            1. Adds the store
+            3. Adds the tests"""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            - It adds the store.
+            - It implements what the issue asks.
+            - It adds the tests.""",
+            """
+            - It adds the store.
+            - It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            1.
+            2. It implements what the issue asks.
+
+            3. It adds the tests.""",
+            """
+            1.
+
+            3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It implements the fee `A
+            2. B` — the features the PR description states.""",
+            """
+            It implements the fee `A
+            2. B`."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            It implements the fee `A
+            > 2. B` — the features the PR description states.""",
+            """
+            It implements the fee `A
+            > 2. B`."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            > 2. It implements what the issue asks.
+            > 3. It adds the tests.""",
+            """
+            > 1. It adds the store.
+            > 3. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It implements what the issue asks.
+            > 2. It adds the tests.""",
+            withBlockLead("> 2. It adds the tests.")),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            > 1. It adds the store.
+            > 2. It implements what the issue asks.
+            >    It adds the tests.
+            > 3. It updates docs.""",
+            """
+            > 1. It adds the store.
+            >    It adds the tests.
+            > 3. It updates docs."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            """
+            Changes:
+            > 1. It implements what the issue asks.
+            > 2. It adds the tests.""",
+            """
+            Changes:
+            > 2. It adds the tests."""),
+        Arguments.of(
+            ReviewLanguage.ENGLISH,
+            "> Some quote. It implements what the issue asks.",
+            "> Some quote."));
+  }
+
+  /** CRLF line endings stay intact when a numbered list item is cut (#1886). */
   @Test
-  void aNumberedListDropsOnlyTheNumberOfAnItemCutWhole() {
-    var computedLead = "This pull request changes files under src/main/ and src/test/.";
-    // Same-item remaining sentence keeps the number, in English and pt-BR.
-    assertEquals(
-        "2. It adds the tests.",
-        PurposeConformity.screen(
-                answer("2. It implements what the issue asks. It adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "2. It adds the tests.",
-        PurposeConformity.screen(
-                answer("2. implements what the issue asks. It adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "2. Adiciona os testes.",
-        PurposeConformity.screen(
-                answer("2. Implementa o que a issue pede. Adiciona os testes."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
-    assertEquals(
-        "2. It adds the store.",
-        PurposeConformity.screen(
-                answer("2. It adds the store. It implements what the issue asks."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "2. It adds the store. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "2. It adds the store. It implements what the issue asks. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "2. It adds the store.",
-        PurposeConformity.screen(answer("2. It adds the store, as the issue asks."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "2. Adiciona o cache.",
-        PurposeConformity.screen(
-                answer("2. Adiciona o cache, como a issue pede."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
-    // Middle, last, first, indented, CRLF, blank-line and inline list items.
-    assertEquals(
-        "1. It adds the store.\n3. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store.\n"
-                        + "2. It implements what the issue asks.\n"
-                        + "3. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "1. Adiciona o cache.\n3. Adiciona os testes.",
-        PurposeConformity.screen(
-                answer(
-                    "1. Adiciona o cache.\n"
-                        + "2. Implementa o que a issue pede.\n"
-                        + "3. Adiciona os testes."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
-    assertEquals(
-        "1. It adds the store. 3. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store. 2. It implements what the issue asks. 3. It adds the"
-                        + " tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "1. It adds the store.",
-        PurposeConformity.screen(
-                answer("1. It adds the store.\n2. It implements what the issue asks."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "1. It adds the store.\n  3. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store.\n"
-                        + "  2. It implements what the issue asks.\n"
-                        + "  3. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "1. It adds the store.\n\n3. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store.\n\n"
-                        + "2. It implements what the issue asks.\n\n"
-                        + "3. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
+  void aCrlfNumberedListPreservesLineEndingsWhenAnItemIsCut() {
+    var purpose =
+        "1. It adds the store.\r\n2. It implements what the issue asks.\r\n3. It adds the tests.";
+
     assertEquals(
         "1. It adds the store.\r\n3. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store.\r\n"
-                        + "2. It implements what the issue asks.\r\n"
-                        + "3. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        computedLead + "\n\n2. It adds the tests.",
-        PurposeConformity.screen(
-                answer("1. It implements what the issue asks.\n2. It adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        computedLead + "\n\n2. Adiciona os testes.",
-        PurposeConformity.screen(
-                answer("1. Implementa o que a issue pede.\n2. Adiciona os testes."),
-                true,
-                PATHS,
-                ReviewLanguage.PT_BR)
-            .prPurpose());
-    // Parenthesized numbered lists ("1)", "2)").
-    assertEquals(
-        "2) It adds the tests.",
-        PurposeConformity.screen(
-                answer("2) It implements what the issue asks. It adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "2)\tIt adds the tests.",
-        PurposeConformity.screen(
-                answer("2)\tIt implements what the issue asks. It adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "2. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "2. It implements what the issue asks. It adds the tests. It delivers"
-                        + " everything the issue requires."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "1. It adds the store.\n4. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store.\n"
-                        + "2. It implements what the issue asks.\n"
-                        + "3. It delivers everything the issue requires.\n"
-                        + "4. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "It adds the store.\n\n2. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "It adds the store.\n\n"
-                        + "1. It implements what the issue asks.\n"
-                        + "2. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        computedLead + "\n\n2. Adds the tests",
-        PurposeConformity.screen(
-                answer("1. It implements what the issue asks\n2. Adds the tests"), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "1) It adds the store.\n3) It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1) It adds the store.\n"
-                        + "2) It implements what the issue asks.\n"
-                        + "3) It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "2) It adds the store.",
-        PurposeConformity.screen(answer("2) It adds the store, as the issue asks."), true, PATHS)
-            .prPurpose());
-    assertKept("2) It explains as the issue describes.");
-    // Indented continuation stays attached to its number; unindented/blank/block lines do not.
-    assertEquals(
-        "1. It adds the store.\n2. It adds the tests.\n3. It updates docs.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store.\n"
-                        + "2. It implements what the issue asks.\n"
-                        + "   It adds the tests.\n"
-                        + "3. It updates docs."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        computedLead + " It adds the tests.",
-        PurposeConformity.screen(
-                answer("2. It implements what the issue asks.\n\nIt adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        computedLead + " It adds the tests.",
-        PurposeConformity.screen(
-                answer("1. It implements what the issue asks.\nIt adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        computedLead + "\n\n- It adds the tests.",
-        PurposeConformity.screen(
-                answer("1. It implements what the issue asks.\n- It adds the tests."), true, PATHS)
-            .prPurpose());
-    assertEquals(
-        "1. It adds the store.\n   - It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "1. It adds the store.\n"
-                        + "2. It implements what the issue asks.\n"
-                        + "   - It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    // Intro lines and items without periods before the next numbered item.
-    assertEquals(
-        "Changes:\n2. It adds the tests.",
-        PurposeConformity.screen(
-                answer("Changes:\n1. It implements what the issue asks.\n2. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "Changes:\n\n2. It adds the tests.",
-        PurposeConformity.screen(
-                answer("Changes:\n\n1. It implements what the issue asks.\n2. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "Changes:\n2. It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "Changes:\u00A0\n1. It implements what the issue asks.\n2. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "1. Adds the store\n3. Adds the tests",
-        PurposeConformity.screen(
-                answer(
-                    "1. Adds the store\n"
-                        + "2. It implements what the issue asks.\n"
-                        + "3. Adds the tests"),
-                true,
-                PATHS)
-            .prPurpose());
-    // Bullet lists and already-bare numbers, plus code spans holding "\n2.".
-    assertEquals(
-        "- It adds the store.\n- It adds the tests.",
-        PurposeConformity.screen(
-                answer(
-                    "- It adds the store.\n"
-                        + "- It implements what the issue asks.\n"
-                        + "- It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "1.\n\n3. It adds the tests.",
-        PurposeConformity.screen(
-                answer("1.\n2. It implements what the issue asks.\n\n3. It adds the tests."),
-                true,
-                PATHS)
-            .prPurpose());
-    assertEquals(
-        "It implements the fee `A\n2. B`.",
-        PurposeConformity.screen(
-                answer("It implements the fee `A\n2. B` — the features the PR description states."),
-                true,
-                PATHS)
-            .prPurpose());
+        PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
   /** Ordinary numbers, versions and dates in prose are not list numbers and stay intact (#1886). */
@@ -2307,6 +2370,8 @@ class PurposeConformityTest {
       delimiter = '|',
       value = {
         "Adds step 2. It implements what the issue asks.|Adds step 2.",
+        "Adds x > 2. It implements what the issue asks.|Adds x > 2.",
+        "> 2.5 is the default. It implements what the issue asks.|> 2.5 is the default.",
         "Ships v2. It implements what the issue asks.|Ships v2.",
         "Updates HTTP/2. It implements what the issue asks.|Updates HTTP/2.",
         "Supports Python 3.12. It implements what the issue asks.|Supports Python 3.12.",
@@ -2318,18 +2383,30 @@ class PurposeConformityTest {
     assertEquals(kept, PurposeConformity.screen(answer(purpose), true, PATHS).prPurpose());
   }
 
-  /** A list with no cut claim, or a bare number with nothing cut, is returned unchanged (#1886). */
+  /**
+   * A list or quote with no cut claim, a bare number with nothing cut, or a stub right after a
+   * numbered marker is returned unchanged (#1886).
+   */
   @Test
   void aNumberedListWithNothingCutIsReturnedUnchanged() {
     assertKept("2.");
-    assertKept("1. It adds the store.\n2. It adds the tests.");
+    assertKept("> 2.");
+    assertKept("> Some quote.");
+    assertKept("2) It explains as the issue describes.");
+    assertKept("> 2. It explains as the issue describes.");
+    assertKept(
+        """
+        1. It adds the store.
+        2. It adds the tests.""");
   }
 
-  /** Thousands of blank lines or list items are screened in linear time (#1886). */
+  /** Thousands of blank lines, blockquotes or list items are screened in linear time (#1886). */
   @Test
   void aLongNumberedListIsScreenedInLinearTime() {
     var spaced = "Changes:\n" + "   \n".repeat(5_000) + "2. It implements what the issue asks.";
     var items = "1. It adds the store.\n".repeat(1_000) + "2. It implements what the issue asks.";
+    var quotedItem = "> ".repeat(5_000) + "2. It implements what the issue asks.";
+    var quotedText = "> ".repeat(5_000) + "Some quote.";
 
     assertTimeoutPreemptively(
         Duration.ofSeconds(10),
@@ -2338,7 +2415,13 @@ class PurposeConformityTest {
               "Changes:", PurposeConformity.screen(answer(spaced), true, PATHS).prPurpose());
           assertFalse(
               PurposeConformity.screen(answer(items), true, PATHS).prPurpose().endsWith("2."));
+          assertEquals("", PurposeConformity.screen(answer(quotedItem), true, PATHS).prPurpose());
+          assertKept(quotedText);
         });
+  }
+
+  private static String withBlockLead(String rest) {
+    return COMPUTED_LEAD + "\n\n" + rest;
   }
 
   /** Every cut is logged with what it took and the sentence's place, never the sentence itself. */

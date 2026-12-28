@@ -544,8 +544,12 @@ class PurposeLeadTest {
         "```java\nint a;\n```\nIt also adds a cache.",
         "~~~\nint a;\n~~~",
         "- It adds a cache.\n- It drops a flag.",
+        "-\tIt adds a cache.",
         "1. It adds a cache.",
+        "1.\tIt adds a cache.",
+        "2)\tIt adds a cache.",
         "## Cache\nIt adds a cache.",
+        "##\tCache",
         "> It adds a cache.",
         "| a | b |\n| - | - |"
       })
@@ -621,6 +625,13 @@ class PurposeLeadTest {
     assertEquals(
         "This pull request changes files under src/.\n\n- It drops a flag.",
         PurposeLead.openedFromPaths(answer("- It drops a flag."), true, List.of("src/a.c"))
+            .prPurpose());
+    assertEquals(
+        """
+        This pull request changes files under src/.
+
+        2.\tIt adds the tests.""",
+        PurposeLead.openedFromPaths(answer("2.\tIt adds the tests."), true, List.of("src/a.c"))
             .prPurpose());
     assertEquals(
         PurposeLead.GENERIC + " It adds a cache.",
