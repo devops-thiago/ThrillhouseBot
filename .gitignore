@@ -41,6 +41,7 @@ Thumbs.db
 frontend/node_modules/
 frontend/out/
 frontend/.next/
+frontend/coverage/
 
 # Generated frontend static export (built during CI/Docker image creation)
 src/main/resources/META-INF/resources/dashboard/

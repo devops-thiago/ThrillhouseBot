@@ -201,4 +201,63 @@ describe('OverviewPage', () => {
     });
     expect(screen.getByText('3 superseded · 1 skipped')).toBeInTheDocument();
   });
+
+  it('keeps stale summary visible with a refresh banner when a lifecycle refetch fails', async () => {
+    const summary = vi
+      .fn()
+      .mockResolvedValueOnce(mockSummary)
+      .mockRejectedValueOnce(new Error('Refresh timeout'))
+      .mockResolvedValueOnce({ ...mockSummary, totalReviews: 43 });
+    vi.mocked(api).mockReturnValue({ summary } as unknown as ReturnType<typeof api>);
+
+    const { rerender } = render(<OverviewPage />);
+    await screen.findByText('42');
+
+    socket([startedEvent({ sessionId: 20 })]);
+    rerender(<OverviewPage />);
+
+    await screen.findByText(/Could not refresh summary metrics: Refresh timeout/);
+    expect(screen.getByText('42')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('43');
+    expect(screen.queryByText(/Could not refresh summary metrics/)).not.toBeInTheDocument();
+  });
+
+  it('renders live stream output, failure reasons, normal completions and skipped events', async () => {
+    socket([
+      startedEvent({
+        type: 'review.stream',
+        sessionId: 30,
+        prNumber: 130,
+        data: { tail: '{"findings":[]}', totalChars: 15, attempt: 1, maxAttempts: 3 },
+      }),
+      startedEvent({
+        type: 'review.completed',
+        sessionId: 31,
+        prNumber: 131,
+        data: { critical: 0, high: 0, medium: 1, low: 0, totalTokens: 500, cost: 0.002 },
+      }),
+      startedEvent({
+        type: 'review.skipped',
+        sessionId: 32,
+        prNumber: 132,
+        data: {},
+      }),
+      startedEvent({
+        type: 'review.failed',
+        sessionId: 33,
+        prNumber: 133,
+        data: {},
+      }),
+    ]);
+
+    render(<OverviewPage />);
+
+    await screen.findByText(/\{"findings":\[\]\}/);
+    expect(screen.getByText(/15 characters received/)).toBeInTheDocument();
+    expect(screen.getByText(/0C \/ 0H \/ 1M \/ 0L/)).toBeInTheDocument();
+    expect(screen.getByText('Skipped')).toBeInTheDocument();
+    expect(screen.getByText('Error')).toBeInTheDocument();
+  });
 });

@@ -5,8 +5,30 @@ import TokensPage from './page';
 import { api } from '@/lib/api';
 import { mockTokenData } from '@/lib/mock-data';
 
+type TokenBarChartOptions = {
+  plugins: {
+    tooltip: {
+      callbacks: {
+        label: (ctx: { dataset: { label?: string }; parsed: { y: number | null } }) => string;
+      };
+    };
+  };
+  scales: {
+    y: {
+      ticks: {
+        callback: (value: string | number) => string;
+      };
+    };
+  };
+};
+
+let capturedBarOptions: TokenBarChartOptions | undefined;
+
 vi.mock('react-chartjs-2', () => ({
-  Bar: () => <div data-testid="bar-chart" />,
+  Bar: ({ options }: { options?: TokenBarChartOptions }) => {
+    capturedBarOptions = options;
+    return <div data-testid="bar-chart" />;
+  },
 }));
 
 vi.mock('@/lib/api', () => ({
@@ -84,5 +106,25 @@ describe('TokensPage', () => {
       'Model Breakdown',
     ]);
     expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+  });
+
+  it('formats token tooltip and y-axis tick numbers', async () => {
+    render(<TokensPage />);
+
+    await screen.findByTestId('bar-chart');
+
+    expect(
+      capturedBarOptions?.plugins.tooltip.callbacks.label({
+        dataset: { label: 'Input Tokens' },
+        parsed: { y: 120000 },
+      }),
+    ).toBe(`Input Tokens: ${(120000).toLocaleString()}`);
+    expect(
+      capturedBarOptions?.plugins.tooltip.callbacks.label({
+        dataset: { label: 'Output Tokens' },
+        parsed: { y: null },
+      }),
+    ).toBe('Output Tokens: 0');
+    expect(capturedBarOptions?.scales.y.ticks.callback(40000)).toBe((40000).toLocaleString());
   });
 });

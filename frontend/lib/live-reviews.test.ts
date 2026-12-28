@@ -93,4 +93,49 @@ describe('buildLiveReviews', () => {
     expect(reviews[0].status).toBe('failed');
     expect(reviews[0].reason).toBe('provider_key_rejected: bad key');
   });
+
+  it('tracks retry, stream_failed and uncategorized failed transitions after review.started', () => {
+    const reviews = buildLiveReviews([
+      event('review.retry', 1, { attempt: 2, maxAttempts: 4, reason: 'HTTP 429' }, '2026-07-07T12:00:05.000Z'),
+      event('review.stream.failed', 2, { attempt: 1, maxAttempts: 3, reason: 'socket reset' }, '2026-07-07T12:00:04.000Z'),
+      event('review.failed', 3, {}, '2026-07-07T12:00:03.000Z'),
+      event('review.started', 1, {}, '2026-07-07T12:00:01.000Z'),
+      event('review.started', 2, {}, '2026-07-07T12:00:01.000Z'),
+      event('review.started', 3, {}, '2026-07-07T12:00:01.000Z'),
+    ]);
+
+    expect(reviews.map((r) => [r.sessionId, r.status, r.reason])).toEqual([
+      [1, 'retrying', 'HTTP 429'],
+      [2, 'stream_failed', 'socket reset'],
+      [3, 'failed', 'Review failed'],
+    ]);
+    expect(liveReviewStatusLabel(reviews[0])).toBe('Retrying attempt 2/4');
+    expect(liveReviewStatusLabel(reviews[1])).toBe('Attempt 1/3 failed');
+    expect(liveReviewStatusLabel(reviews[2])).toBe('Review failed');
+    expect(liveReviewProgressMessage(reviews[0])).toBe('Waiting for model tokens…');
+  });
+
+  it('creates live reviews when mid-stream events arrive without review.started and caps at 5', () => {
+    const reviews = buildLiveReviews([
+      event('review.stream', 10, { tail: 'abc', totalChars: 3 }, '2026-07-07T12:00:06.000Z'),
+      event('review.batch', 11, { batchIndex: 1, batchCount: 0 }, '2026-07-07T12:00:05.000Z'),
+      event('review.retry', 12, { attempt: 2, reason: 'timeout' }, '2026-07-07T12:00:04.000Z'),
+      event('review.stream.failed', 13, { reason: 'eof' }, '2026-07-07T12:00:03.000Z'),
+      event('review.failed', 14, { failureCategory: 'timeout', errorType: '504' }, '2026-07-07T12:00:02.000Z'),
+      event('review.phase', 15, { phase: 'review' }, '2026-07-07T12:00:01.000Z'),
+    ]);
+
+    expect(reviews).toHaveLength(5);
+    expect(reviews.map((r) => r.sessionId)).toEqual([10, 11, 12, 13, 14]);
+    expect(liveReviewStatusLabel(reviews[0])).toBe('Streaming attempt 1/5');
+    expect(liveReviewStatusLabel(reviews[1])).toBe('Reviewing large PR');
+    expect(liveReviewProgressMessage(reviews[1])).toContain('map-reduce reviews');
+    expect(reviews[4].reason).toBe('timeout: 504');
+
+    const fallbackOnly = buildLiveReviews([
+      event('review.phase', 20, { phase: 'context' }, '2026-07-07T12:00:01.000Z'),
+    ]);
+    expect(fallbackOnly).toHaveLength(1);
+    expect(fallbackOnly[0].status).toBe('streaming');
+  });
 });

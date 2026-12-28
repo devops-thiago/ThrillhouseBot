@@ -1,12 +1,31 @@
 coverage:
   status:
     project:
-      default:
+      default: off
+      java:
         # Allow coverage to drop by up to 1% without failing
+        target: auto
         threshold: 1%
+        flags:
+          - java
+      frontend:
+        target: auto
+        threshold: 1%
+        flags:
+          - frontend
     patch:
       default:
         target: auto
+
+flags:
+  java:
+    paths:
+      - src/main/java/
+    carryforward: true
+  frontend:
+    paths:
+      - frontend/
+    carryforward: true
 
 ignore:
   # Config mapping — no logic to test

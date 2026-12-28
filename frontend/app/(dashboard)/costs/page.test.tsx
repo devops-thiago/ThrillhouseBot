@@ -5,8 +5,30 @@ import CostsPage from './page';
 import { api } from '@/lib/api';
 import { mockCostData } from '@/lib/mock-data';
 
+type BarChartOptions = {
+  plugins: {
+    tooltip: {
+      callbacks: {
+        label: (ctx: { parsed: { y: number | null } }) => string;
+      };
+    };
+  };
+  scales: {
+    y: {
+      ticks: {
+        callback: (value: string | number) => string;
+      };
+    };
+  };
+};
+
+let capturedBarOptions: BarChartOptions | undefined;
+
 vi.mock('react-chartjs-2', () => ({
-  Bar: () => <div data-testid="bar-chart" />,
+  Bar: ({ options }: { options?: BarChartOptions }) => {
+    capturedBarOptions = options;
+    return <div data-testid="bar-chart" />;
+  },
   Pie: () => <div data-testid="pie-chart" />,
 }));
 
@@ -88,5 +110,19 @@ describe('CostsPage', () => {
       'Model Distribution',
     ]);
     expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+  });
+
+  it('formats bar tooltip and y-axis ticks as dollar amounts', async () => {
+    render(<CostsPage />);
+
+    await screen.findByTestId('bar-chart');
+
+    expect(capturedBarOptions?.plugins.tooltip.callbacks.label({ parsed: { y: 0.0512 } })).toBe(
+      'Cost: $0.051200',
+    );
+    expect(capturedBarOptions?.plugins.tooltip.callbacks.label({ parsed: { y: null } })).toBe(
+      'Cost: $0.000000',
+    );
+    expect(capturedBarOptions?.scales.y.ticks.callback(0.05)).toBe('$0.05');
   });
 });
