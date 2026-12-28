@@ -40,6 +40,7 @@ describe('CostsPage', () => {
   afterEach(() => cleanup());
 
   beforeEach(() => {
+    capturedBarOptions = undefined;
     vi.mocked(api).mockReturnValue({
       costs: vi.fn().mockResolvedValue(mockCostData),
     } as unknown as ReturnType<typeof api>);

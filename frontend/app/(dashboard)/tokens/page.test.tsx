@@ -39,6 +39,7 @@ describe('TokensPage', () => {
   afterEach(() => cleanup());
 
   beforeEach(() => {
+    capturedBarOptions = undefined;
     vi.mocked(api).mockReturnValue({
       tokens: vi.fn().mockResolvedValue(mockTokenData),
     } as unknown as ReturnType<typeof api>);

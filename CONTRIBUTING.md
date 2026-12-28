@@ -46,7 +46,7 @@ Run the Java checks locally:
 ```
 
 If you changed the dashboard, also run
-`cd frontend && npm ci && npm test && npm run build`. If you changed the docs
+`cd frontend && npm ci --ignore-scripts && npm run test -- --coverage && npm run build`. If you changed the docs
 site or any page it includes (README, CONTRIBUTING, `docs/`), run
 `cd website && npm ci && npm run build`; the build fails on a broken link. If
 you changed one of the three installer pages, run
