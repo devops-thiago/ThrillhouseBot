@@ -2685,6 +2685,170 @@ class DirectiveFeedbackTest {
             openRow("src/A.java", 5, "SQL injection")));
   }
 
+  @Test
+  void aQuestionMarkLineBelowAResolvedDirectiveThatNamesAnOpenFindingIsMatched() {
+    var questionTitle = openRow("src/A.java", 5, "Should this return null?");
+    var other = openRow("src/B.java", 10, "Race");
+    var expectedQuestionTitle =
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — Should this return null?
+
+        Anything not matched stays open.""";
+    assertEquals(
+        expectedQuestionTitle,
+        ack(
+            "@thrillhousebot resolved\nsrc/A.java:5 — Should this return null?",
+            questionTitle,
+            other));
+    assertEquals(
+        expectedQuestionTitle,
+        ack(
+            "@thrillhousebot resolved these:\n- src/A.java:5 — Should this return null?",
+            questionTitle,
+            other));
+
+    var sql = openRow("src/A.java", 5, "SQL injection");
+    var expectedSql =
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — SQL injection
+
+        Anything not matched stays open.""";
+    assertEquals(
+        expectedSql,
+        ack("@thrillhousebot resolved\nsrc/A.java:5 — SQL injection, ok?", sql, other));
+    assertEquals(
+        expectedSql,
+        ack("@thrillhousebot resolved\nDid we clear src/A.java:5 — SQL injection?", sql, other));
+
+    // Even when another directive matched the same place, an unmatched question stays ignored.
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — SQL injection
+
+        Without a `path:line`, so matched to no finding:
+
+        - `resolved`
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            @thrillhousebot resolved src/A.java:5 — SQL injection
+            @thrillhousebot resolved
+            src/A.java:5 was fine?
+            """,
+            sql));
+  }
+
+  @Test
+  void aLineRightBelowABareResolvedDirectiveTakesPrecedenceOverProseAboveIt() {
+    var sql = openRow("src/A.java", 5, "SQL injection");
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — SQL injection
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            src/Z.java:99 is unrelated.
+
+            @thrillhousebot resolved
+            src/A.java:5 — SQL injection
+            """,
+            sql));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by `path:line` but not by title, so not matched. With the title on record:
+
+        ```
+        @thrillhousebot resolved `src/A.java:5` — SQL injection
+        ```
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            src/Z.java:99 is unrelated.
+
+            @thrillhousebot resolved
+            src/A.java:5 — wrong
+            """,
+            sql));
+
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:5` — SQL injection
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            - src/A.java:5 — SQL injection
+
+            @thrillhousebot resolved
+            src/B.java:10 was fine?
+            """,
+            sql,
+            openRow("src/B.java", 10, "Race")));
+  }
+
+  @Test
+  void aSecondDirectiveWithAWrongTitleAtAPlaceMatchedBelowABareResolvedIsAnswered() {
+    var race = openRow("src/A.java", 3, "Race");
+    var expected =
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/A.java:3` — Race
+
+        That title is not on record at:
+
+        - `src/A.java:3`
+
+        Anything not matched stays open.""";
+    assertEquals(
+        expected,
+        ack(
+            """
+            @thrillhousebot resolved
+            src/A.java:3 — Race
+
+            @thrillhousebot resolved src/A.java:3 — wrong title
+            """,
+            race));
+    assertEquals(
+        expected,
+        ack(
+            """
+            @thrillhousebot resolved
+            src/A.java:3 — Race
+
+            @thrillhousebot declined src/A.java:3 — wrong title
+            By design.
+            """,
+            race));
+    assertEquals(
+        expected,
+        ack(
+            """
+            @thrillhousebot resolved these:
+            - src/A.java:3 — Race
+
+            @thrillhousebot resolved src/A.java:3 — wrong title
+            """,
+            race));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"8-12", "8 - 12", "8..12", "8–12", "8—12"})
   void aRangeThatHoldsAFindingIsSaidToBeARange(String lines) {

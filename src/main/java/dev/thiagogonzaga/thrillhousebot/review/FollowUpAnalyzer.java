@@ -1795,18 +1795,20 @@ public class FollowUpAnalyzer {
       var raw = ownNaming(text, lineStarts, spans, i);
       var below = linesBelow(lines, spans, i);
       if (span.clear()) {
-        // Lines wrapped after a bare resolved belong to its body, so DirectiveFeedback.lineOf
-        // skips questions on them the same way it skips lines further down (#1924).
+        // Lines wrapped after a bare resolved belong to its body, ahead of anything above the
+        // directive, so DirectiveFeedback.lineOf skips questions on them without letting earlier
+        // prose shadow the line right below the directive (#1924).
         var split = nthLineFeed(raw, span.wordLine() - span.firstLine() + 1);
-        var naming = raw;
-        var rest = below;
+        String naming;
+        String others;
         if (split >= 0) {
           naming = raw.substring(0, split);
-          rest = raw.substring(split + 1) + "\n" + below;
+          others = namingText(raw.substring(split + 1) + "\n" + below) + "\n" + namingText(above);
+        } else {
+          naming = raw;
+          others = namingText(above + "\n" + below);
         }
-        uses.add(
-            new DirectiveUse(
-                CLEAR_WORD, true, namingText(naming), namingText(above + "\n" + rest)));
+        uses.add(new DirectiveUse(CLEAR_WORD, true, namingText(naming), others));
         above = "";
       } else {
         uses.add(new DirectiveUse(DECLINE_WORD, true, namingText(raw), namingText(below)));
