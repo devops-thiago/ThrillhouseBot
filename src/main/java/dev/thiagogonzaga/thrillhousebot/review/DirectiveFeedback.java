@@ -351,7 +351,8 @@ final class DirectiveFeedback {
   /**
    * Answers a directive: its own line in full, by what is on record at the first place it names,
    * and every other place and line by no more than {@link #answerAside}. For a {@code resolved} one
-   * whose line gives no place, the first line of its text that gives one stands for it.
+   * whose line gives no place, the first non-question line of its text that gives one stands for
+   * it.
    */
   private void answer(FollowUpAnalyzer.DirectiveUse use) {
     var others = use.others().lines().map(String::stripTrailing).distinct().toList();
@@ -379,16 +380,18 @@ final class DirectiveFeedback {
 
   /**
    * The line that names the finding of a {@code resolved} directive: its own, or, when that gives
-   * no place, the first of {@code others} that opens with one, or else has a finding at one.
+   * no place, the first non-question of {@code others} that opens with one, or else has a finding
+   * at one.
    */
   private String lineOf(String own, List<String> others) {
     if (FollowUpAnalyzer.firstPlaceIn(own).isPresent() || !placesOn(own).isEmpty()) {
       return own;
     }
-    return others.stream()
+    var statements = others.stream().filter(line -> !line.endsWith("?")).toList();
+    return statements.stream()
         .filter(DirectiveFeedback::opensWithAPlace)
         .findFirst()
-        .or(() -> others.stream().filter(line -> !placesOn(line).isEmpty()).findFirst())
+        .or(() -> statements.stream().filter(line -> !placesOn(line).isEmpty()).findFirst())
         .orElse(own);
   }
 

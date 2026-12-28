@@ -1647,7 +1647,7 @@ public class FollowUpAnalyzer {
    */
   record ConversationDecline(String naming, String reason) {}
 
-  private record DirectiveSpan(boolean clear, int firstLine, int lastLine, int at) {}
+  private record DirectiveSpan(boolean clear, int firstLine, int wordLine, int lastLine, int at) {}
 
   /**
    * All {@code resolved} and {@code declined} directives in one PR conversation comment. Each
@@ -1737,6 +1737,7 @@ public class FollowUpAnalyzer {
           new DirectiveSpan(
               clear,
               lineAt(lineStarts, at),
+              lineAt(lineStarts, matches.end() - 1),
               namingLine(text, lines, lineStarts, matches.end()),
               at));
     }
@@ -1790,16 +1791,40 @@ public class FollowUpAnalyzer {
     var above = String.join("\n", lines.subList(0, spans.getFirst().firstLine()));
     var uses = new ArrayList<DirectiveUse>();
     for (var i = 0; i < spans.size(); i++) {
-      var naming = namingText(ownNaming(text, lineStarts, spans, i));
+      var span = spans.get(i);
+      var raw = ownNaming(text, lineStarts, spans, i);
       var below = linesBelow(lines, spans, i);
-      if (spans.get(i).clear()) {
-        uses.add(new DirectiveUse(CLEAR_WORD, true, naming, namingText(above + "\n" + below)));
+      if (span.clear()) {
+        // Lines wrapped after a bare resolved belong to its body, so DirectiveFeedback.lineOf
+        // skips questions on them the same way it skips lines further down (#1924).
+        var split = nthLineFeed(raw, span.wordLine() - span.firstLine() + 1);
+        var naming = raw;
+        var rest = below;
+        if (split >= 0) {
+          naming = raw.substring(0, split);
+          rest = raw.substring(split + 1) + "\n" + below;
+        }
+        uses.add(
+            new DirectiveUse(
+                CLEAR_WORD, true, namingText(naming), namingText(above + "\n" + rest)));
         above = "";
       } else {
-        uses.add(new DirectiveUse(DECLINE_WORD, true, naming, namingText(below)));
+        uses.add(new DirectiveUse(DECLINE_WORD, true, namingText(raw), namingText(below)));
       }
     }
     return uses;
+  }
+
+  /** Index of the {@code count}-th line feed in {@code text}, or -1 when there are fewer. */
+  private static int nthLineFeed(String text, int count) {
+    int pos = -1;
+    for (var n = 0; n < count; n++) {
+      pos = text.indexOf('\n', pos + 1);
+      if (pos < 0) {
+        return -1;
+      }
+    }
+    return pos;
   }
 
   /**

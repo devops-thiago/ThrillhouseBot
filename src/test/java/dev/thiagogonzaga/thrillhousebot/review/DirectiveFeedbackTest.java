@@ -2121,12 +2121,17 @@ class DirectiveFeedbackTest {
         var word = random.nextBoolean() ? "resolved" : "declined";
         var one = said(random, word, files, titles, rows.values());
         said.add(one);
-        body.append("@thrillhousebot ").append(word).append(' ').append(one.naming()).append('\n');
-        // A resolved directive with no path:line takes the first line below that has one.
-        boolean mayHaveNotes = one.shown().contains(":") || "declined".equals(word);
-        while (mayHaveNotes && random.nextInt(3) == 0) {
+        body.append("@thrillhousebot ").append(word);
+        if (!one.naming().isEmpty()) {
+          body.append(' ').append(one.naming());
+        }
+        body.append('\n');
+        // A resolved directive with no path:line takes the first non-question line below that has
+        // one, so only questions stand as notes under it (#1924).
+        var pool = "resolved".equals(word) && !one.shown().contains(":") ? QUESTIONS : NOTES;
+        while (random.nextInt(3) == 0) {
           var file = files.get(random.nextInt(files.size()));
-          var form = NOTES.get(random.nextInt(NOTES.size()));
+          var form = pool.get(random.nextInt(pool.size()));
           var note = new Note(word, file + ":" + (10 + random.nextInt(4)), form);
           notes.add(note);
           body.append(form.formatted(note.place())).append('\n');
@@ -2139,6 +2144,9 @@ class DirectiveFeedbackTest {
 
   /** A line below a directive that speaks of a place, and is no directive. */
   private record Note(String word, String place, String form) {}
+
+  private static final List<String> QUESTIONS =
+      List.of("%s was fine?", "- %s was fine?", "Was %s fine?", "%s was fine?  ");
 
   private static final List<String> NOTES =
       List.of(
@@ -2237,6 +2245,9 @@ class DirectiveFeedbackTest {
     var title = titles.get(random.nextInt(titles.size()));
     var place = file + ":" + line;
     if (random.nextInt(8) == 0) {
+      if ("resolved".equals(word) && random.nextBoolean()) {
+        return new Said(word, "", "so matched to no finding", word);
+      }
       return new Said(word, "the null check", "so matched to no finding", word + " the null check");
     }
     var there = rows.stream().filter(r -> locatorOf(r).equals(place)).toList();
@@ -2598,6 +2609,80 @@ class DirectiveFeedbackTest {
         ack(
             "@thrillhousebot resolved the leak\nIt was at src/A.java:10 all along.",
             openRow("src/A.java", 10, "SQL injection")));
+  }
+
+  // #1924: a question below a bare resolved directive is not judged as its place.
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot resolved\nsrc/A.java:5 was fine?",
+        "@thrillhousebot resolved\nsrc/A.java:5 was fine?   ",
+        "@thrillhousebot resolved\n\nsrc/A.java:5 was fine?",
+        "@thrillhousebot\nresolved\nsrc/A.java:5 was fine?",
+        "@thrillhousebot resolved\n- src/A.java:5 was fine?",
+        "@thrillhousebot resolved\nWas src/A.java:5 fine?",
+        "@thrillhousebot resolved:\nsrc/A.java:5 was fine?",
+        "@thrillhousebot resolved\n```\nsrc/A.java:5 — SQL injection\n```"
+      })
+  void aQuestionBelowABareResolvedDirectiveIsNotAnsweredAsItsPlace(String body) {
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Without a `path:line`, so matched to no finding:
+
+        - `resolved`
+
+        Open on record and not named here:
+
+        ```
+        @thrillhousebot resolved `src/A.java:5` — SQL injection
+        ```
+
+        Anything not matched stays open.""",
+        ack(body, openRow("src/A.java", 5, "SQL injection")));
+  }
+
+  @Test
+  void aQuestionBelowABareResolvedDirectiveIsSkippedInFavorOfAListItemBelowIt() {
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by `path:line` but not by title, so not matched. With the title on record:
+
+        ```
+        @thrillhousebot resolved `src/B.java:10` — Race
+        ```
+
+        Anything not matched stays open.""",
+        ack(
+            """
+            @thrillhousebot resolved
+            src/A.java:5 was fine?
+            - src/B.java:10 — wrong
+            """,
+            openRow("src/A.java", 5, "SQL injection"),
+            openRow("src/B.java", 10, "Race")));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Without a `path:line`, so matched to no finding:
+
+        - `resolved the null check`
+
+        Open on record and not named here:
+
+        ```
+        @thrillhousebot resolved `src/A.java:5` — SQL injection
+        ```
+
+        Anything not matched stays open.""",
+        ack(
+            "@thrillhousebot resolved the null check\nsrc/A.java:5 was fine?",
+            openRow("src/A.java", 5, "SQL injection")));
   }
 
   @ParameterizedTest
