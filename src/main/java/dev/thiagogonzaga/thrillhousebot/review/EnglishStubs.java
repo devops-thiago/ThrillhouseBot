@@ -84,16 +84,14 @@ final class EnglishStubs {
   private static final Pattern PLAIN =
       Pattern.compile("\\p{L}[\\p{L}\\p{N}\\s\\p{Zs},#'’—–-]*+[.!?]?");
 
-  /** A list number, which would be left alone without the sentence after it. */
-  private static final Pattern NUMBERED = Pattern.compile("\\d\\.\\W*+\\z");
-
   private EnglishStubs() {}
 
   /**
    * What to post of {@code sentence}, of which the screen left {@code cut}: that, the sentence
-   * unchanged, or {@code null} when it goes. {@code before} is the text up to it.
+   * unchanged, or {@code null} when it goes. {@code afterListNumber} is true when a numbered list
+   * marker stands directly before {@code sentence}.
    */
-  static String settle(String before, String sentence, String cut, String language) {
+  static String settle(boolean afterListNumber, String sentence, String cut, String language) {
     if (cut == null || cut.equals(sentence)) {
       return cut;
     }
@@ -110,7 +108,7 @@ final class EnglishStubs {
           stub.start() == 0
               && AS_CLAIM.matcher(claim).lookingAt()
               && PLAIN.matcher(sentence).matches();
-      return whole && !NUMBERED.matcher(before).find() ? null : sentence;
+      return whole && !afterListNumber ? null : sentence;
     }
     return ending(COMPARISON, facts, claim).find() ? sentence : cut;
   }

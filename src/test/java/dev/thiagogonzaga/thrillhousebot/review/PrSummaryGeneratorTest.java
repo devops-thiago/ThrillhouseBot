@@ -3896,14 +3896,17 @@ class PrSummaryGeneratorTest {
   }
 
   /**
-   * A purpose the screen cuts whole leaves the computed lead as the paragraph (#1844). It is the
-   * bot's fixed text, so it is English in a pt-BR review too.
+   * A purpose the screen cuts whole leaves the computed lead as the paragraph (#1844, #1886). It is
+   * the bot's fixed text, so it is English in a pt-BR review too.
    */
   @ParameterizedTest
   @CsvSource({
     "en, It implements what the PR description states.",
     "en, It implements what the PR description states. It adds everything the issue requires.",
-    "pt-BR, Implementa o que a descrição do PR afirma."
+    "pt-BR, Implementa o que a descrição do PR afirma.",
+    "en, 2. It implements what the issue asks.",
+    "en, '1. It implements what the issue asks.\n2. It delivers everything the issue requires.'",
+    "pt-BR, 2. Implementa o que a issue pede."
   })
   void aPurposeTheScreenCutsWholeIsReplacedByTheComputedLead(String language, String purpose) {
     var summary = withGap(purpose, "", language, paths307());
