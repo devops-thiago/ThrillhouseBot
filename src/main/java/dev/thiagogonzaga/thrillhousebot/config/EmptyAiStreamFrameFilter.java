@@ -56,21 +56,27 @@ import org.jboss.resteasy.reactive.client.spi.ResteasyReactiveClientResponseFilt
  * a {@code ReaderInterceptor} (#552) can no longer skip them — the empty payload fails the whole
  * stream with {@code MismatchedInputException: No content to map due to end-of-input} (#1935).
  *
- * <p>This filter runs on the response chain right before {@code MultiInvoker} attaches {@code
- * SseParser} to the paused Vert.x {@link HttpClientResponse}. For successful {@code
- * text/event-stream} responses from {@link OpenAiRestApi} only, it wraps the underlying response so
- * incoming byte chunks pass through {@link SseFrameFilter}, forwarding only complete SSE blocks
- * that carry at least one non-blank {@code data:} field. Every non-blank frame — including
- * malformed JSON — passes through unchanged so real failures still fail the stream; non-SSE
- * responses, non-200 responses, and every other REST client are left untouched.
+ * <p>This filter runs early on the response chain — ahead of user-priority response filters and
+ * before {@code MultiInvoker} attaches {@code SseParser} to the paused Vert.x {@link
+ * HttpClientResponse}. For successful {@code text/event-stream} responses from {@link
+ * OpenAiRestApi} only, it wraps the underlying response (preserving any status, reason phrase, and
+ * header updates already applied by higher-priority response filters) so incoming byte chunks pass
+ * through {@link SseFrameFilter}, forwarding only complete SSE blocks that carry at least one
+ * non-blank {@code data:} field. Every non-blank frame — including malformed JSON — passes through
+ * unchanged so real failures still fail the stream; non-SSE responses, non-200 responses, and every
+ * other REST client are left untouched.
  */
 @Provider
 @ConstrainedTo(RuntimeType.CLIENT)
 @Priority(EmptyAiStreamFrameFilter.PRIORITY)
 public class EmptyAiStreamFrameFilter implements ResteasyReactiveClientResponseFilter {
 
-  /** Runs ahead of user-priority response filters so the wrapped stream is in place early. */
-  static final int PRIORITY = Priorities.USER - 100;
+  /**
+   * Client response filters run in descending {@link Priority} order (Jakarta REST §6.6), so {@code
+   * Priorities.USER + 100} runs ahead of user-priority response filters and before {@code
+   * MultiInvoker} attaches {@code SseParser}.
+   */
+  static final int PRIORITY = Priorities.USER + 100;
 
   @Override
   public void filter(
@@ -87,7 +93,15 @@ public class EmptyAiStreamFrameFilter implements ResteasyReactiveClientResponseF
     if (raw == null || raw instanceof FilteringHttpClientResponse) {
       return;
     }
+    int status = restContext.getResponseStatus();
+    String reasonPhrase = restContext.getResponseReasonPhrase();
+    var headers = restContext.getResponseHeaders();
     restContext.initialiseResponse(new FilteringHttpClientResponse(raw));
+    restContext.setResponseStatus(status);
+    restContext.setResponseReasonPhrase(reasonPhrase);
+    if (headers != null) {
+      restContext.setResponseHeaders(headers);
+    }
   }
 
   private static boolean isOpenAiClient(RestClientRequestContext restContext) {
@@ -191,7 +205,8 @@ public class EmptyAiStreamFrameFilter implements ResteasyReactiveClientResponseF
 
   /**
    * Delegating {@link HttpClientResponse} that runs incoming body buffers through {@link
-   * SseFrameFilter} before delivering them to the installed chunk handler.
+   * SseFrameFilter} before delivering them to the installed chunk handler, replenishing demand via
+   * {@link HttpClientResponse#fetch(long)} whenever a chunk yields no output.
    */
   static final class FilteringHttpClientResponse implements HttpClientResponse {
 
@@ -213,6 +228,8 @@ public class EmptyAiStreamFrameFilter implements ResteasyReactiveClientResponseF
                 byte[] filtered = filter.filter(buffer.getBytes());
                 if (filtered.length > 0) {
                   handler.handle(Buffer.buffer(filtered));
+                } else {
+                  var _ = delegate.fetch(1);
                 }
               }));
     }

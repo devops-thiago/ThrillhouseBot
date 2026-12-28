@@ -17,10 +17,13 @@ package dev.thiagogonzaga.thrillhousebot.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,16 +41,23 @@ import io.vertx.core.http.HttpFrame;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.StreamPriority;
 import io.vertx.core.net.NetSocket;
+import jakarta.annotation.Priority;
+import jakarta.ws.rs.Priorities;
+import jakarta.ws.rs.RuntimeType;
 import jakarta.ws.rs.client.ClientResponseContext;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jboss.resteasy.reactive.client.impl.RestClientRequestContext;
+import org.jboss.resteasy.reactive.client.spi.ClientRestHandler;
 import org.jboss.resteasy.reactive.client.spi.ResteasyReactiveClientRequestContext;
+import org.jboss.resteasy.reactive.common.jaxrs.ConfigurationImpl;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -56,19 +66,102 @@ class EmptyAiStreamFrameFilterTest {
   private final EmptyAiStreamFrameFilter filter = new EmptyAiStreamFrameFilter();
 
   @Test
-  void wrapsOpenAiEventStreamResponse() throws Exception {
+  void priorityRunsAheadOfUserPriorityResponseFilters() {
+    assertEquals(Priorities.USER + 100, EmptyAiStreamFrameFilter.PRIORITY);
+    assertEquals(
+        EmptyAiStreamFrameFilter.PRIORITY,
+        EmptyAiStreamFrameFilter.class.getAnnotation(Priority.class).value());
+  }
+
+  @Test
+  void wrapsOpenAiEventStreamResponseAndSkipsHeaderRestoreWhenNull() throws Exception {
     var restContext = mock(RestClientRequestContext.class);
     var raw = mock(HttpClientResponse.class);
     when(restContext.getInvokedMethod()).thenReturn(openAiStreamingRawMethod());
     when(restContext.getVertxClientResponse()).thenReturn(raw);
+    when(restContext.getResponseStatus()).thenReturn(200);
+    when(restContext.getResponseReasonPhrase()).thenReturn("OK");
+    when(restContext.getResponseHeaders()).thenReturn(null);
 
     filter.filter(
         requestContextReturning(restContext),
         responseContext(200, MediaType.valueOf("text/event-stream; charset=utf-8")));
 
     var captor = ArgumentCaptor.forClass(HttpClientResponse.class);
-    verify(restContext).initialiseResponse(captor.capture());
+    var order = inOrder(restContext);
+    order.verify(restContext).initialiseResponse(captor.capture());
+    order.verify(restContext).setResponseStatus(200);
+    order.verify(restContext).setResponseReasonPhrase("OK");
+    verify(restContext, never()).setResponseHeaders(any());
     assertInstanceOf(FilteringHttpClientResponse.class, captor.getValue());
+  }
+
+  @Test
+  void preservesStatusReasonPhraseAndHeadersModifiedByEarlierResponseFilter() throws Exception {
+    var raw = mock(HttpClientResponse.class);
+    when(raw.statusCode()).thenReturn(202);
+    when(raw.statusMessage()).thenReturn("Accepted");
+    when(raw.headers())
+        .thenReturn(
+            MultiMap.caseInsensitiveMultiMap()
+                .add("Content-Type", "text/event-stream; charset=utf-8")
+                .add("X-Keep", "raw")
+                .add("X-Drop", "remove-me"));
+
+    var restContext =
+        new RestClientRequestContext(
+            null,
+            null,
+            "POST",
+            null,
+            new ConfigurationImpl(RuntimeType.CLIENT),
+            null,
+            null,
+            null,
+            false,
+            Map.of(RestClientRequestContext.INVOKED_METHOD_PROP, openAiStreamingRawMethod()),
+            new ClientRestHandler[0],
+            new ClientRestHandler[0],
+            new ClientRestHandler[0],
+            null);
+    restContext.initialiseResponse(raw);
+
+    var responseContext = restContext.getOrCreateClientResponseContext();
+    responseContext.setStatusInfo(
+        new Response.StatusType() {
+          @Override
+          public int getStatusCode() {
+            return 200;
+          }
+
+          @Override
+          public Response.Status.Family getFamily() {
+            return Response.Status.Family.SUCCESSFUL;
+          }
+
+          @Override
+          public String getReasonPhrase() {
+            return "Custom OK";
+          }
+        });
+    responseContext.getHeaders().putSingle("X-Keep", "mutated");
+    responseContext.getHeaders().add("X-Added", "v1");
+    responseContext.getHeaders().add("X-Added", "v2");
+    responseContext.getHeaders().remove("X-Drop");
+
+    filter.filter(requestContextReturning(restContext), responseContext);
+
+    assertInstanceOf(FilteringHttpClientResponse.class, restContext.getVertxClientResponse());
+    assertEquals(200, restContext.getResponseStatus());
+    assertEquals("Custom OK", restContext.getResponseReasonPhrase());
+    assertEquals(200, responseContext.getStatus());
+    assertEquals("Custom OK", responseContext.getStatusInfo().getReasonPhrase());
+    assertEquals("mutated", restContext.getResponseHeaders().getFirst("x-keep"));
+    assertEquals(List.of("v1", "v2"), restContext.getResponseHeaders().get("X-Added"));
+    assertNull(restContext.getResponseHeaders().getFirst("X-Drop"));
+    assertEquals(
+        "text/event-stream; charset=utf-8",
+        restContext.getResponseHeaders().getFirst("Content-Type"));
   }
 
   @Test
@@ -222,18 +315,31 @@ class EmptyAiStreamFrameFilterTest {
     var received = new ArrayList<String>();
     assertSame(wrapped, wrapped.handler(buf -> received.add(buf.toString(StandardCharsets.UTF_8))));
 
-    // Keep-alive chunk produces nothing; downstream handler is not called.
+    // Keep-alive chunk produces nothing; downstream handler is not called and demand is refilled.
     installed.get().handle(Buffer.buffer(": ping\n\ndata:\n\n"));
     assertEquals(List.of(), received);
+    verify(delegate, times(1)).fetch(1L);
 
-    // Real frame is forwarded cleanly.
-    installed.get().handle(Buffer.buffer("data: {\"id\":\"1\"}\n\n"));
+    // Partial frame produces nothing yet; demand is refilled until the block completes.
+    installed.get().handle(Buffer.buffer("data: {\"id\":"));
+    assertEquals(List.of(), received);
+    verify(delegate, times(2)).fetch(1L);
+
+    // Completing the block forwards downstream without refilling demand.
+    installed.get().handle(Buffer.buffer("\"1\"}\n\n"));
     assertEquals(List.of("data: {\"id\":\"1\"}\n\n"), received);
+    verify(delegate, times(2)).fetch(1L);
 
-    // Null handler clears the delegate's handler without throwing.
+    // Full real frame is forwarded cleanly without refilling demand.
+    installed.get().handle(Buffer.buffer("data: {\"id\":\"2\"}\n\n"));
+    assertEquals(List.of("data: {\"id\":\"1\"}\n\n", "data: {\"id\":\"2\"}\n\n"), received);
+    verify(delegate, times(2)).fetch(1L);
+
+    // Null handler clears the delegate's handler without throwing or requesting more demand.
     when(delegate.handler(null)).thenReturn(delegate);
     assertSame(wrapped, wrapped.handler(null));
     verify(delegate).handler(null);
+    verify(delegate, times(2)).fetch(1L);
   }
 
   @Test
