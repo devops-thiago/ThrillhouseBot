@@ -92,7 +92,7 @@ final class SupersededCheckRuns {
    * pull request on the same commit apart, as far as the listing tells ({@link CommitRun}).
    */
   private record Trigger(long workflowId, String event, String headRepository, String headBranch) {
-    /** GitHub's event for a run it starts itself, which hub4j names in upper case. */
+    /** GitHub's event for a run it starts itself; hub4j's name for it is in upper case. */
     private static final String DYNAMIC_EVENT = "dynamic";
 
     static Trigger of(CommitRun run) {
