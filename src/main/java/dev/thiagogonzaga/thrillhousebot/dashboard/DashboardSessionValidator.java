@@ -19,6 +19,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.Optional;
 
+/**
+ * Says what a dashboard session may read, and whether it is still open. The session itself lives in
+ * the database ({@link DashboardSessionStore}, #23) and is read per request; what the login may
+ * read is GitHub's answer for the login's own token, served from {@link DashboardAccessChecker}'s
+ * cache, so GitHub is asked again only once that answer expires.
+ */
 @ApplicationScoped
 public class DashboardSessionValidator {
 
@@ -38,10 +44,21 @@ public class DashboardSessionValidator {
 
   /**
    * Whether the session still exists (not logged out or expired), without re-running the GitHub
-   * access check; cheap enough for a per-event check on an open connection.
+   * access check and without a database read: the store answers from the entries a live handshake
+   * recorded, re-confirmed by its own re-check loop. This is the per-event check of an open
+   * connection, so it never blocks; see {@link DashboardSessionStore#isLive}.
    */
   public boolean isSessionOpen(String sessionId) {
-    return sessionStore.findSession(sessionId).isPresent();
+    return sessionStore.isLive(sessionId);
+  }
+
+  /**
+   * Whether the session is live in the database, recording it as a live entry so it can receive
+   * events; a WebSocket handshake calls this once, so only sessions that opened a live socket are
+   * tracked. Never call on an event-loop thread.
+   */
+  public boolean trackLive(String sessionId) {
+    return sessionStore.trackLive(sessionId);
   }
 
   /**
@@ -88,8 +105,23 @@ public class DashboardSessionValidator {
 
   /**
    * Resolves the session's access with its login's own GitHub token. A token GitHub rejects
-   * (expired or revoked) ends the session, so the dashboard asks the user to sign in again instead
-   * of showing an empty page.
+   * (expired or revoked) ends the session through {@link DashboardSessionStore#endRejected}, so the
+   * dashboard asks the user to sign in again instead of showing an empty page. The token is dead
+   * whatever the database did, so the rejection is answered even when the row cannot be deleted at
+   * that moment:
+   *
+   * <ul>
+   *   <li>access is refused on every path that saw the rejection: REST answers 401, and the socket
+   *       closes at its access re-check;
+   *   <li>on the same replica, the session's other sockets stop receiving events at once;
+   *   <li>the row stays until a later check of that session deletes it, or until it expires and is
+   *       purged. There is no automatic retry;
+   *   <li>another replica learns of the rejection only when its own cached answer from GitHub
+   *       expires: within {@link DashboardAccessChecker#SCOPE_CACHE_TTL} (5 min), or, while GitHub
+   *       cannot be reached, up to {@link DashboardAccessChecker#STALE_SCOPE_LIMIT} (30 min) after
+   *       GitHub last answered plus one {@link DashboardAccessChecker#RETRY_AFTER_ERROR} (1 min),
+   *       so 31 min at most. That is the same bound as for detecting a revoked token at all.
+   * </ul>
    */
   private Optional<Resolved> resolve(String sessionId) {
     return sessionStore
@@ -98,7 +130,7 @@ public class DashboardSessionValidator {
             session -> {
               var resolution = accessChecker.resolve(session.login(), session.accessToken());
               if (resolution.decision() == DashboardAccessChecker.AccessDecision.TOKEN_REJECTED) {
-                sessionStore.invalidate(sessionId);
+                sessionStore.endRejected(sessionId);
               }
               return new Resolved(session.login(), resolution);
             });

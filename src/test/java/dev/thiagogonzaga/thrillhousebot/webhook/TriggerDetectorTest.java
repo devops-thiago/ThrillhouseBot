@@ -113,6 +113,17 @@ class TriggerDetectorTest {
   }
 
   @Test
+  void onlyTheSlashFormIsAFixOnAThread() {
+    assertTrue(detector.isSlashFix("/fix"));
+    assertTrue(detector.isSlashFix("Agreed, /fix please"));
+    assertFalse(detector.isSlashFix("@thrillhousebot fix the typo too?"));
+    // The first command wins, as everywhere else: this one is a /remember.
+    assertFalse(detector.isSlashFix("/remember never /fix generated files"));
+    assertFalse(detector.isSlashFix("`/fix`"));
+    assertFalse(detector.isSlashFix(null));
+  }
+
+  @Test
   void shouldNotMatchFixInsideAnotherWord() {
     // "/fix" needs its own token: a path segment or a word like "prefix" must not trigger it.
     assertEquals(CommentCommand.NONE, detector.detectCommand("see src/fixtures/data.json"));

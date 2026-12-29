@@ -72,8 +72,12 @@ class BaseCodeCitationsTest {
 
   /** A patch adding one line at {@code line}, a modified file's own change. */
   private static GitHubPullRequestClient.FileDiff modified(String path, int line) {
-    return new GitHubPullRequestClient.FileDiff(
-        path, "modified", 1, 0, 1, "@@ -" + line + ",0 +" + line + ",1 @@\n+  // new");
+    return GitHubPullRequestClient.FileDiff.builder(path)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -" + line + ",0 +" + line + ",1 @@\n+  // new")
+        .build();
   }
 
   /** The repository at #1141's head, as far as the description cites it. */
@@ -239,8 +243,12 @@ class BaseCodeCitationsTest {
 
     var addedFile = new ArrayList<>(pr1141Files());
     addedFile.add(
-        new GitHubPullRequestClient.FileDiff(
-            REVIEW + "VerdictBuilder.java", "added", 900, 0, 900, "@@ -0,0 +1,1 @@\n+x"));
+        GitHubPullRequestClient.FileDiff.builder(REVIEW + "VerdictBuilder.java")
+            .status("added")
+            .additions(900)
+            .changes(900)
+            .patch("@@ -0,0 +1,1 @@\n+x")
+            .build());
     assertEquals(
         List.of(CHECK_RUN_GAP),
         new Repository().citations(body, addedFile).split(List.of(CHECK_RUN_GAP)).unmet(),
@@ -248,8 +256,11 @@ class BaseCodeCitationsTest {
 
     var patchless = new ArrayList<>(pr1141Files());
     patchless.add(
-        new GitHubPullRequestClient.FileDiff(
-            REVIEW + "VerdictBuilder.java", "modified", 900, 0, 900, null));
+        GitHubPullRequestClient.FileDiff.builder(REVIEW + "VerdictBuilder.java")
+            .status("modified")
+            .additions(900)
+            .changes(900)
+            .build());
     assertEquals(
         List.of(CHECK_RUN_GAP),
         new Repository().citations(body, patchless).split(List.of(CHECK_RUN_GAP)).unmet(),
@@ -484,21 +495,11 @@ class BaseCodeCitationsTest {
 
   /** The summary of an empty review whose summary call listed {@code gaps}. */
   private static String summary(BaseCodeCitations citations, List<String> gaps) {
-    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), "", citations);
+    var sources = PrSummaryGenerator.DescriptionSources.builder().baseCode(citations).build();
     var empty =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            RiskLevel.LOW,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .highestRisk(RiskLevel.LOW)
+            .build();
 
     return new PrSummaryGenerator(false)
         .generate(
@@ -507,7 +508,12 @@ class BaseCodeCitationsTest {
             31,
             List.of(),
             new CiFailureOverview.Overview(
-                new ReviewResponse.Summary(0, 0, 0, 0, 0, "ok", "Fixes #952.", gaps), ""),
+                ReviewResponse.Summary.builder()
+                    .overallAssessment("ok")
+                    .prPurpose("Fixes #952.")
+                    .descriptionGaps(gaps)
+                    .build(),
+                ""),
             empty,
             sources);
   }
@@ -584,8 +590,12 @@ class BaseCodeCitationsTest {
     for (var patch : new String[] {null, " "}) {
       var files =
           List.of(
-              new GitHubPullRequestClient.FileDiff(
-                  REVIEW + "VerdictBuilder.java", "modified", 1, 0, 1, patch));
+              GitHubPullRequestClient.FileDiff.builder(REVIEW + "VerdictBuilder.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch(patch)
+                  .build());
       assertEquals(
           gaps,
           repository

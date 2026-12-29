@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -39,15 +40,20 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -66,10 +72,14 @@ public class FixService {
 
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String COMMAND = "/fix";
+  private static final String CLOSED = "closed";
   private static final String ASSISTANT = COMMAND + " assistant";
 
+  /** The start of every branch name this service pushes, inside the bot's own namespace. */
+  private static final String BRANCH_NAME_PREFIX = "fix-";
+
   /** Namespace of every branch this service pushes; never a branch a human owns. */
-  static final String BRANCH_PREFIX = "thrillhousebot/fix-";
+  static final String BRANCH_PREFIX = GitHubGitDataClient.BOT_BRANCH_NAMESPACE + BRANCH_NAME_PREFIX;
 
   // Bounds on the file contents handed to the model. The flagged file always goes first; further
   // changed files ride along until a cap is hit, so the single-shot call stays within budget.
@@ -86,58 +96,118 @@ public class FixService {
   /** How every reply to a failure a second attempt may get past ends. */
   private static final String TRY_AGAIN = "Please try `/fix` again.";
 
-  static final String NO_THREAD =
-      "🔧 ThrillhouseBot could not load this finding thread to draft a fix. " + TRY_AGAIN;
-  static final String NOT_A_FINDING =
-      "🔧 `/fix` works on a specific finding: reply `/fix` on a ThrillhouseBot finding thread (an"
-          + " inline review comment the bot opened). This thread was not opened by ThrillhouseBot,"
-          + " so there is no finding to fix here.";
-  static final String NO_PR_DETAILS =
-      "🔧 ThrillhouseBot could not load this pull request to draft a fix. " + TRY_AGAIN;
-  private static final String DECLINED =
-      "🔧 ThrillhouseBot declined to draft a fix for this finding.";
-  static final String DEFAULT_BRANCH_HEAD =
-      DECLINED
-          + " A fix pull request targets this pull request's head branch, which is the"
-          + " repository's default branch, and `/fix` does not open one against the default"
-          + " branch.";
-  static final String DEFAULT_BRANCH_UNKNOWN =
-      DECLINED
-          + " The repository's default branch is not known, and `/fix` does not open a pull request"
-          + " without knowing its base is not the default branch.";
-  static final String FORK_UNSUPPORTED =
-      "🔧 ThrillhouseBot cannot open fix PRs for pull requests from a fork — it can only push "
-          + "branches to this repository.";
-  static final String NO_FILE_CONTEXT =
-      "🔧 ThrillhouseBot could not load the affected file contents to draft a fix. " + TRY_AGAIN;
-  static final String GENERATION_FAILED =
-      "🔧 ThrillhouseBot could not draft a fix for this finding. " + TRY_AGAIN;
-  static final String EDIT_MISMATCH =
-      "🔧 ThrillhouseBot drafted a fix, but it no longer matches the current files — this usually "
-          + "happens after a new push to the PR. "
-          + TRY_AGAIN;
-  static final String PROTECTED_PATH =
-      "🔧 ThrillhouseBot drafted a fix that touches repository automation or ownership files "
-          + "(anything under `.github/`, or a `CODEOWNERS` file). `/fix` never writes those, so "
-          + "nothing was committed — that change needs a person.";
-  static final String DISABLED =
-      "🚫 `/fix` is disabled on this ThrillhouseBot deployment. An administrator can turn it on "
-          + "with `thrillhousebot.review.fix.enabled=true`.";
-  static final String PATH_CHECK_FAILED =
-      "🔧 ThrillhouseBot drafted a fix that adds a file, but could not confirm with GitHub that "
-          + "the path is free, so nothing was committed. "
-          + TRY_AGAIN;
-  static final String MODE_CHECK_FAILED =
-      "🔧 ThrillhouseBot drafted a fix, but could not confirm with GitHub that every edited file "
-          + "is a regular or executable file, so nothing was committed. "
-          + TRY_AGAIN;
-  static final String PUSH_FAILED =
-      "🔧 ThrillhouseBot drafted the fix but could not push the branch or open the PR. Check that "
-          + "the GitHub App has the **contents: write** permission, then try `/fix` again.";
+  /** How a reply of {@code botName}'s to a {@code /fix} opens. */
+  private static String opening(String botName) {
+    return "🔧 " + botName;
+  }
 
-  static final String PR_DISCLAIMER =
-      "> ⚠️ **AI-generated fix.** ThrillhouseBot's changes are advisory — review, test, and "
-          + "adjust before merging. Close this PR to discard the proposal.";
+  static String noThread(String botName) {
+    return opening(botName) + " could not load this finding thread to draft a fix. " + TRY_AGAIN;
+  }
+
+  static String notAFinding(String botName) {
+    return "🔧 `/fix` works on a specific finding: reply `/fix` on "
+        + BrandChrome.withArticle(botName)
+        + " finding thread (an inline review comment the bot opened). This thread was not opened"
+        + " by "
+        + botName
+        + ", so there is no finding to fix here.";
+  }
+
+  static String noPrDetails(String botName) {
+    return opening(botName) + " could not load this pull request to draft a fix. " + TRY_AGAIN;
+  }
+
+  private static String declined(String botName) {
+    return opening(botName) + " declined to draft a fix for this finding.";
+  }
+
+  static String defaultBranchHead(String botName) {
+    return declined(botName)
+        + " A fix pull request targets this pull request's head branch, which is the"
+        + " repository's default branch, and `/fix` does not open one against the default"
+        + " branch.";
+  }
+
+  static String defaultBranchUnknown(String botName) {
+    return declined(botName)
+        + " The repository's default branch is not known, and `/fix` does not open a pull request"
+        + " without knowing its base is not the default branch.";
+  }
+
+  static final String CLOSED_PR =
+      "🔒 This pull request is closed or merged, so `/fix` did nothing. Reopen it and reply `/fix`"
+          + " on the finding thread again to get a fix.";
+
+  static String notUtf8(String botName) {
+    return opening(botName)
+        + " cannot fix a file that is not valid UTF-8 text: `/fix` only commits a file it can read"
+        + " and write back byte for byte, so nothing was committed — that change needs a person.";
+  }
+
+  static String forkUnsupported(String botName) {
+    return opening(botName)
+        + " cannot open fix PRs for pull requests from a fork — it can only push branches to this"
+        + " repository.";
+  }
+
+  static String noFileContext(String botName) {
+    return opening(botName)
+        + " could not load the affected file contents to draft a fix. "
+        + TRY_AGAIN;
+  }
+
+  static String generationFailed(String botName) {
+    return opening(botName) + " could not draft a fix for this finding. " + TRY_AGAIN;
+  }
+
+  static String editMismatch(String botName) {
+    return opening(botName)
+        + " drafted a fix, but it no longer matches the current files — this usually happens after"
+        + " a new push to the PR. "
+        + TRY_AGAIN;
+  }
+
+  static String protectedPath(String botName) {
+    return opening(botName)
+        + " drafted a fix that touches repository automation or ownership files (anything under"
+        + " `.github/`, or a `CODEOWNERS` file). `/fix` never writes those, so nothing was"
+        + " committed — that change needs a person.";
+  }
+
+  static String disabled(String botName) {
+    return "🚫 `/fix` is disabled on this "
+        + botName
+        + " deployment. An administrator can turn it on with"
+        + " `thrillhousebot.review.fix.enabled=true`.";
+  }
+
+  static String pathCheckFailed(String botName) {
+    return opening(botName)
+        + " drafted a fix that adds a file, but could not confirm with GitHub that the path is"
+        + " free, so nothing was committed. "
+        + TRY_AGAIN;
+  }
+
+  static String modeCheckFailed(String botName) {
+    return opening(botName)
+        + " drafted a fix, but could not confirm with GitHub that every edited file is a regular"
+        + " or executable file, so nothing was committed. "
+        + TRY_AGAIN;
+  }
+
+  static String pushFailed(String botName) {
+    return opening(botName)
+        + " drafted the fix but could not push the branch or open the PR. Check that the GitHub App"
+        + " has the **contents: write** permission, then try `/fix` again.";
+  }
+
+  static String prDisclaimer(String botName) {
+    return "> ⚠️ **AI-generated fix.** "
+        + botName
+        + "'s changes are advisory — review, test, and adjust before merging. Close this PR to"
+        + " discard the proposal.";
+  }
 
   private final ExecutorService executor;
   private final GitHubAuthClient authClient;
@@ -153,6 +223,7 @@ public class FixService {
   private final ActiveModelSettings activeModel;
   private final ReviewTokenLedger tokenLedger;
   private final TriggerDetector triggerDetector;
+  private final BotIdentity botIdentity;
 
   @Inject
   public FixService(
@@ -169,7 +240,8 @@ public class FixService {
       ThrillhouseConfig config,
       ActiveModelSettings activeModel,
       ReviewTokenLedger tokenLedger,
-      TriggerDetector triggerDetector) {
+      TriggerDetector triggerDetector,
+      BotIdentity botIdentity) {
     this.executor = executor;
     this.authClient = authClient;
     this.prClient = prClient;
@@ -184,6 +256,12 @@ public class FixService {
     this.activeModel = activeModel;
     this.tokenLedger = tokenLedger;
     this.triggerDetector = triggerDetector;
+    this.botIdentity = botIdentity;
+  }
+
+  /** The bot's name as the replies and the fix pull request write it. */
+  private String botName() {
+    return BrandChrome.proseName(botIdentity);
   }
 
   /**
@@ -232,24 +310,25 @@ public class FixService {
    * commenter must not be able to make the bot post.
    */
   public boolean declineDisabled(FixTask task) {
-    return dispatch(task, () -> tryReply(task, DISABLED));
+    return dispatch(task, () -> tryReply(task, disabled(botName())));
   }
 
   /** Visible for tests: performs the whole fix on the calling thread. */
   @ActivateRequestContext
   void execute(FixTask task) {
+    var botName = botName();
     try {
       var auth = authClient.getAuthHeader(task.installationId(), task.repo());
 
       var root = loadThreadRoot(auth, task);
       if (root == null) {
-        reply(auth, task, NO_THREAD);
+        reply(auth, task, noThread(botName));
         return;
       }
       // A /fix that opens its own inline thread, or is replied on a person's thread, names no
       // finding: its root is the command text or someone's remark. Say so before any model call.
       if (root.user() == null || !triggerDetector.isBotComment(root.user().login())) {
-        reply(auth, task, NOT_A_FINDING);
+        reply(auth, task, notAFinding(botName));
         return;
       }
       var finding = findingBody(root, task);
@@ -258,40 +337,35 @@ public class FixService {
           SoftLoaders.pullRequest(
               prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
       if (pr == null || pr.head() == null || isBlank(pr.head().sha()) || isBlank(pr.head().ref())) {
-        reply(auth, task, NO_PR_DETAILS);
+        reply(auth, task, noPrDetails(botName));
         return;
       }
-      if (isForkPr(task, pr)) {
-        reply(auth, task, FORK_UNSUPPORTED);
-        return;
-      }
-      // The fix pull request's body carries the model's text, and GitHub acts on the closing
-      // keywords in the body of a pull request whose base is the default branch. With the default
-      // branch unknown, nothing shows that the base is not it.
-      if (isBlank(task.defaultBranch())) {
-        reply(auth, task, DEFAULT_BRANCH_UNKNOWN);
-        return;
-      }
-      if (pr.head().ref().equals(task.defaultBranch())) {
-        reply(auth, task, DEFAULT_BRANCH_HEAD);
+      var decline = declineBeforeDrafting(task, pr, botName);
+      if (decline != null) {
+        reply(auth, task, decline);
         return;
       }
 
       var files =
           SoftLoaders.files(prClient, auth, task.owner(), task.repo(), task.prNumber(), COMMAND);
       var reviewable = diffFormatter.reviewableFiles(files);
-      var contents = loadContext(auth, task, pr.head().sha(), reviewable);
-      if (contents.isEmpty()) {
-        reply(auth, task, NO_FILE_CONTEXT);
+      var context = loadContext(auth, task, pr.head().sha(), reviewable);
+      if (context.notUtf8().contains(task.path())) {
+        reply(auth, task, notUtf8(botName));
+        return;
+      }
+      if (context.text().isEmpty()) {
+        reply(auth, task, noFileContext(botName));
         return;
       }
 
-      var response = generateOrReportFailure(auth, task, finding, files, reviewable, contents, pr);
+      var response =
+          generateOrReportFailure(auth, task, finding, files, reviewable, context.text(), pr);
       if (response == null) {
         return;
       }
       if (response.edits().isEmpty()) {
-        reply(auth, task, declinedMessage(response));
+        reply(auth, task, declinedMessage(response, botName));
         return;
       }
       // The cap is in files, not edits: several replace edits on one path are one edited file.
@@ -314,11 +388,11 @@ public class FixService {
         return;
       }
 
-      applyAndOpenFixPr(auth, task, pr, response, contents);
+      applyAndOpenFixPr(auth, task, pr, response, context);
     } catch (RuntimeException e) {
       Log.warnf(
           e, "Failed to handle /fix on %s/%s #%d", task.owner(), task.repo(), task.prNumber());
-      tryReply(task, GENERATION_FAILED);
+      tryReply(task, generationFailed(botName));
     }
   }
 
@@ -331,12 +405,20 @@ public class FixService {
       FixTask task,
       GitHubPullRequestClient.PullRequestDetails pr,
       FixResponse response,
-      Map<String, String> contents) {
+      FileContext context) {
     Map<String, String> changed;
     Map<String, String> modes;
     try {
-      changed = applyEdits(auth, task, pr.head().sha(), contents, response.edits());
-      modes = fileModes(auth, task, pr.head().sha(), contents, changed);
+      for (var edit : response.edits()) {
+        if (edit.file() != null && context.notUtf8().contains(edit.file().strip())) {
+          throw new EditApplicationException(
+              "edit targets a file that is not UTF-8", notUtf8(botName()));
+        }
+      }
+      changed =
+          context.withOwnLineBreaks(
+              applyEdits(auth, task, pr.head().sha(), context.text(), response.edits()));
+      modes = fileModes(auth, task, pr.head().sha(), context.text(), changed);
     } catch (EditApplicationException e) {
       Log.infof(
           "/fix edits did not apply on %s/%s #%d: %s",
@@ -345,6 +427,31 @@ public class FixService {
       return;
     }
     openFixPr(auth, task, pr, response, changed, modes);
+  }
+
+  /**
+   * The reply that declines the fix before any file is read or the model is called, or {@code null}
+   * when the pull request may get one.
+   */
+  private static String declineBeforeDrafting(
+      FixTask task, GitHubPullRequestClient.PullRequestDetails pr, String botName) {
+    // A merged pull request is closed too. A state GitHub does not give is not taken for one.
+    if (CLOSED.equalsIgnoreCase(pr.state())) {
+      return CLOSED_PR;
+    }
+    if (isForkPr(task, pr)) {
+      return forkUnsupported(botName);
+    }
+    // The fix pull request's body carries the model's text, and GitHub acts on the closing
+    // keywords in the body of a pull request whose base is the default branch. With the default
+    // branch unknown, nothing shows that the base is not it.
+    if (isBlank(task.defaultBranch())) {
+      return defaultBranchUnknown(botName);
+    }
+    if (pr.head().ref().equals(task.defaultBranch())) {
+      return defaultBranchHead(botName);
+    }
+    return null;
   }
 
   /** The finding thread's root comment, or {@code null} when it cannot be read or is empty. */
@@ -373,15 +480,41 @@ public class FixService {
   }
 
   /**
-   * Whether the PR's head lives in another repository. The bot can only push branches to the
-   * repository it is installed on, so fork PRs are declined instead of failing on the ref write.
+   * Whether the PR's head may live in another repository. The bot can only push branches to the
+   * repository it is installed on, so fork PRs are declined instead of failing on the ref write. A
+   * head whose repository GitHub does not name (a deleted fork has none) is not known to be this
+   * repository, so it is declined the same way.
    */
   private static boolean isForkPr(FixTask task, GitHubPullRequestClient.PullRequestDetails pr) {
     var headRepo = pr.head().repo();
-    if (headRepo == null || isBlank(headRepo.fullName())) {
-      return false;
+    return headRepo == null
+        || isBlank(headRepo.fullName())
+        || !headRepo.fullName().equalsIgnoreCase(task.owner() + "/" + task.repo());
+  }
+
+  /**
+   * The files loaded for the prompt.
+   *
+   * @param text each file's text by path, in prompt order; a file whose line breaks are all CRLF is
+   *     held with LF ones, as the model sees it
+   * @param crlf the paths whose line breaks are all CRLF, written back with them
+   * @param notUtf8 the paths left out because they are not valid UTF-8 text: decoding them would
+   *     replace bytes the fix never meant to change, so they are never edited
+   */
+  private record FileContext(Map<String, String> text, Set<String> crlf, Set<String> notUtf8) {
+
+    /** {@code changed} with each CRLF file's line breaks turned back into CRLF. */
+    Map<String, String> withOwnLineBreaks(Map<String, String> changed) {
+      var written = new LinkedHashMap<String, String>();
+      changed.forEach(
+          (path, content) ->
+              written.put(
+                  path,
+                  crlf.contains(path)
+                      ? content.replace("\r\n", "\n").replace("\n", "\r\n")
+                      : content));
+      return written;
     }
-    return !headRepo.fullName().equalsIgnoreCase(task.owner() + "/" + task.repo());
   }
 
   /**
@@ -390,12 +523,53 @@ public class FixService {
    * #MAX_TOTAL_CONTEXT_CHARS}. Only files loaded here may be edited by a replace, so the applied
    * fix can never drift from what the model saw.
    */
-  private Map<String, String> loadContext(
+  private FileContext loadContext(
       String auth,
       FixTask task,
       String headSha,
       List<GitHubPullRequestClient.FileDiff> reviewable) {
-    // Insertion-ordered, so the flagged file stays first and a repeated path is kept once.
+    var candidates = contextCandidates(task, reviewable);
+    var contents = new LinkedHashMap<String, String>();
+    var crlf = new HashSet<String>();
+    var notUtf8 = new HashSet<String>();
+    int totalChars = 0;
+    for (var path : candidates) {
+      if (contents.size() >= MAX_CONTEXT_FILES || totalChars >= MAX_TOTAL_CONTEXT_CHARS) {
+        break;
+      }
+      var text = readContextFile(auth, task, path, headSha, notUtf8);
+      if (text != null) {
+        if (breaksAreAllCrlf(text)) {
+          crlf.add(path);
+          text = text.replace("\r\n", "\n");
+        }
+        if (text.length() <= MAX_FILE_CHARS) {
+          contents.put(path, text);
+          totalChars += text.length();
+        }
+      }
+    }
+    return new FileContext(contents, crlf, notUtf8);
+  }
+
+  /** The file's text, or {@code null} when it is missing or not valid UTF-8. */
+  private String readContextFile(
+      String auth, FixTask task, String path, String headSha, Set<String> notUtf8) {
+    try {
+      return loadFileContent(auth, task, path, headSha);
+    } catch (CharacterCodingException _) {
+      notUtf8.add(path);
+      return null;
+    }
+  }
+
+  /**
+   * The paths whose contents the prompt may carry, in prompt order: the flagged file first, then
+   * every changed file the pull request does not remove. Insertion-ordered, so a repeated path is
+   * kept once.
+   */
+  private static Set<String> contextCandidates(
+      FixTask task, List<GitHubPullRequestClient.FileDiff> reviewable) {
     var candidates = new LinkedHashSet<String>();
     if (!isBlank(task.path())) {
       candidates.add(task.path());
@@ -405,34 +579,51 @@ public class FixService {
         candidates.add(file.filename());
       }
     }
-
-    var contents = new LinkedHashMap<String, String>();
-    int totalChars = 0;
-    for (var path : candidates) {
-      if (contents.size() >= MAX_CONTEXT_FILES || totalChars >= MAX_TOTAL_CONTEXT_CHARS) {
-        break;
-      }
-      var text = loadFileContent(auth, task, path, headSha);
-      if (text != null && text.length() <= MAX_FILE_CHARS) {
-        contents.put(path, text);
-        totalChars += text.length();
-      }
-    }
-    return contents;
+    return candidates;
   }
 
-  /** One file's decoded UTF-8 content at {@code ref}, or {@code null} when it cannot be read. */
-  private String loadFileContent(String auth, FixTask task, String path, String ref) {
+  /**
+   * One file's text at {@code ref}, or {@code null} when it cannot be read.
+   *
+   * @throws CharacterCodingException when its bytes are not valid UTF-8
+   */
+  private String loadFileContent(String auth, FixTask task, String path, String ref)
+      throws CharacterCodingException {
+    byte[] bytes;
     try {
       var file = prClient.getFileContent(auth, ACCEPT, task.owner(), task.repo(), path, ref);
       if (file == null || file.content() == null) {
         return null;
       }
-      return new String(Base64.getMimeDecoder().decode(file.content()), StandardCharsets.UTF_8);
+      bytes = Base64.getMimeDecoder().decode(file.content());
     } catch (RuntimeException e) {
       Log.debugf(e, "Could not load %s@%s for /fix context (skipping)", LogSafe.oneLine(path), ref);
       return null;
     }
+    return decodeUtf8(bytes);
+  }
+
+  /**
+   * {@code bytes} as UTF-8 text, refused when they are not valid UTF-8: a lenient decode would
+   * replace each invalid byte, and the whole file is written back.
+   */
+  private static String decodeUtf8(byte[] bytes) throws CharacterCodingException {
+    return StandardCharsets.UTF_8
+        .newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString();
+  }
+
+  /**
+   * Whether {@code text} has line breaks and every one is CRLF, with no carriage return anywhere
+   * else. Only such a file is shown with LF breaks and written back with CRLF ones; any other file
+   * is edited as it is.
+   */
+  private static boolean breaksAreAllCrlf(String text) {
+    var rest = text.replace("\r\n", "");
+    return rest.length() < text.length() && rest.indexOf('\r') < 0 && rest.indexOf('\n') < 0;
   }
 
   /**
@@ -473,9 +664,9 @@ public class FixService {
                           PromptTemplateEscaper.fence(finding),
                           PromptTemplateEscaper.fence(contextBundle(contents)),
                           PromptTemplateEscaper.fence(diff),
-                          PromptTemplateEscaper.escape(
+                          PromptTemplateEscaper.fence(
                               PromptSections.prContext(pr.title(), pr.body())),
-                          PromptTemplateEscaper.escape(stack),
+                          PromptTemplateEscaper.fence(stack),
                           instructions),
                   config,
                   false,
@@ -487,7 +678,7 @@ public class FixService {
     } catch (RuntimeException e) {
       Log.warnf(
           e, "Fix generation failed for %s/%s #%d", task.owner(), task.repo(), task.prNumber());
-      reply(auth, task, GENERATION_FAILED);
+      reply(auth, task, generationFailed(botName()));
       return null;
     } finally {
       tokenLedger.clear(runKey);
@@ -503,8 +694,8 @@ public class FixService {
     return sb.toString();
   }
 
-  private static String declinedMessage(FixResponse response) {
-    var message = new StringBuilder(DECLINED);
+  private static String declinedMessage(FixResponse response, String botName) {
+    var message = new StringBuilder(declined(botName));
     if (!isBlank(response.notes())) {
       // The model's markdown, posted as prose: it notifies nobody it names and writes no tag.
       message.append("\n\n").append(MarkdownSafe.prose(response.notes().strip()));
@@ -535,11 +726,13 @@ public class FixService {
     var changed = new LinkedHashMap<String, String>();
     for (var edit : edits) {
       if (!edit.isApplicable()) {
-        throw new EditApplicationException("edit missing file/search/replace", EDIT_MISMATCH);
+        throw new EditApplicationException(
+            "edit missing file/search/replace", editMismatch(botName()));
       }
       var path = edit.file().strip();
       if (isProtectedPath(path)) {
-        throw new EditApplicationException("edit targets a protected path", PROTECTED_PATH);
+        throw new EditApplicationException(
+            "edit targets a protected path", protectedPath(botName()));
       }
       if (edit.isCreate()) {
         validateNewPath(auth, task, headSha, contents, changed, path);
@@ -548,11 +741,13 @@ public class FixService {
       }
       var current = changed.containsKey(path) ? changed.get(path) : contents.get(path);
       if (current == null) {
-        throw new EditApplicationException("replace targets unloaded file " + path, EDIT_MISMATCH);
+        throw new EditApplicationException(
+            "replace targets unloaded file " + path, editMismatch(botName()));
       }
       int first = current.indexOf(edit.search());
       if (first < 0 || current.indexOf(edit.search(), first + 1) >= 0) {
-        throw new EditApplicationException("search snippet not unique in " + path, EDIT_MISMATCH);
+        throw new EditApplicationException(
+            "search snippet not unique in " + path, editMismatch(botName()));
       }
       changed.put(
           path,
@@ -589,7 +784,7 @@ public class FixService {
       if (!GitHubGitDataClient.TreeEntry.REGULAR_FILE.equals(mode)
           && !GitHubGitDataClient.TreeEntry.EXECUTABLE_FILE.equals(mode)) {
         throw new EditApplicationException(
-            "edited file " + path + " has mode " + mode, MODE_CHECK_FAILED);
+            "edited file " + path + " has mode " + mode, modeCheckFailed(botName()));
       }
       modes.put(path, mode);
     }
@@ -602,14 +797,15 @@ public class FixService {
     try {
       tree = prClient.getTree(auth, ACCEPT, task.owner(), task.repo(), ref, "1");
     } catch (RuntimeException e) {
-      throw new EditApplicationException("could not read file modes: " + e, MODE_CHECK_FAILED);
+      throw new EditApplicationException(
+          "could not read file modes: " + e, modeCheckFailed(botName()));
     }
     var modes = new HashMap<String, String>();
     if (tree != null) {
+      // An entry without a path or a mode is kept as it is: no edited path reads it, and a path
+      // listed without a mode reads as having none.
       for (var entry : tree.tree()) {
-        if (entry.path() != null && entry.mode() != null) {
-          modes.put(entry.path(), entry.mode());
-        }
+        modes.put(entry.path(), entry.mode());
       }
     }
     return modes;
@@ -657,13 +853,15 @@ public class FixService {
     // segments are spellings git would fold away, so a path that needs them is not one the model
     // was shown.
     if (path.contains("\\") || hasEmptyOrDotSegment(path)) {
-      throw new EditApplicationException("unsafe created path " + path, EDIT_MISMATCH);
+      throw new EditApplicationException("unsafe created path " + path, editMismatch(botName()));
     }
     if (contents.containsKey(path) || changed.containsKey(path)) {
-      throw new EditApplicationException("created path already loaded: " + path, EDIT_MISMATCH);
+      throw new EditApplicationException(
+          "created path already loaded: " + path, editMismatch(botName()));
     }
     if (!isAbsent(auth, task, path, headSha)) {
-      throw new EditApplicationException("created path already exists: " + path, EDIT_MISMATCH);
+      throw new EditApplicationException(
+          "created path already exists: " + path, editMismatch(botName()));
     }
   }
 
@@ -680,9 +878,11 @@ public class FixService {
       if (e.getResponse().getStatus() == 404) {
         return true;
       }
-      throw new EditApplicationException("could not check created path: " + e, PATH_CHECK_FAILED);
+      throw new EditApplicationException(
+          "could not check created path: " + e, pathCheckFailed(botName()));
     } catch (RuntimeException e) {
-      throw new EditApplicationException("could not check created path: " + e, PATH_CHECK_FAILED);
+      throw new EditApplicationException(
+          "could not check created path: " + e, pathCheckFailed(botName()));
     }
   }
 
@@ -719,13 +919,10 @@ public class FixService {
               task.repo(),
               new GitHubGitDataClient.CreateCommitRequest(
                   commitMessage(task), tree.sha(), List.of(headSha)));
-      var branch =
-          BRANCH_PREFIX
-              + task.prNumber()
-              + "-"
-              + task.rootCommentId()
-              + "-"
-              + commit.sha().substring(0, 7);
+      var suffix =
+          task.prNumber() + "-" + task.rootCommentId() + "-" + commit.sha().substring(0, 7);
+      var name = BRANCH_NAME_PREFIX + suffix;
+      var branch = BRANCH_PREFIX + suffix;
       gitDataClient.createRef(
           auth,
           ACCEPT,
@@ -733,18 +930,14 @@ public class FixService {
           task.repo(),
           new GitHubGitDataClient.CreateRefRequest("refs/heads/" + branch, commit.sha()));
 
-      var created =
-          gitDataClient.createPullRequest(
-              auth,
-              ACCEPT,
-              task.owner(),
-              task.repo(),
-              new GitHubGitDataClient.CreatePullRequestRequest(
-                  prTitle(task),
-                  prBody(task, pr, response, changed),
-                  branch,
-                  pr.head().ref(),
-                  true));
+      var request =
+          new GitHubGitDataClient.CreatePullRequestRequest(
+              prTitle(task), prBody(task, pr, response, changed), branch, pr.head().ref(), true);
+      var created = openPullRequestOrDeleteBranch(auth, task, request, name);
+      if (created == null) {
+        reply(auth, task, pushFailed(botName()));
+        return;
+      }
 
       Log.infof(
           "/fix opened PR #%d (branch %s) for finding thread %d on %s/%s #%d",
@@ -769,13 +962,79 @@ public class FixService {
           task.owner(),
           task.repo(),
           task.prNumber());
-      reply(auth, task, PUSH_FAILED);
+      reply(auth, task, pushFailed(botName()));
     }
   }
 
-  private static String commitMessage(FixTask task) {
+  /**
+   * Opens the fix pull request from the branch just created, or returns {@code null} when that
+   * fails. The branch is deleted only when GitHub definitely refused the pull request, a
+   * response-carrying 4xx, so a failed {@code /fix} leaves no branch behind in that case. A timeout
+   * or a 5xx is left alone: the pull request may already exist, and deleting its branch would
+   * remove it. A failed delete is logged.
+   */
+  private GitHubGitDataClient.CreatedPullRequest openPullRequestOrDeleteBranch(
+      String auth,
+      FixTask task,
+      GitHubGitDataClient.CreatePullRequestRequest request,
+      String branchName) {
+    try {
+      return gitDataClient.createPullRequest(auth, ACCEPT, task.owner(), task.repo(), request);
+    } catch (RuntimeException e) {
+      Log.warnf(
+          e,
+          "/fix could not open the pull request from %s on %s/%s #%d",
+          request.head(),
+          task.owner(),
+          task.repo(),
+          task.prNumber());
+      if (pullRequestRefused(e)) {
+        deleteFixBranch(auth, task, request, branchName);
+      } else {
+        Log.warnf(
+            "/fix left branch %s on %s/%s #%d because opening the pull request may have succeeded",
+            request.head(), task.owner(), task.repo(), task.prNumber());
+      }
+      return null;
+    }
+  }
+
+  /** Whether GitHub's response shows the pull request was not created. */
+  private static boolean pullRequestRefused(RuntimeException failure) {
+    return ReviewPublisher.webApplicationFailure(failure)
+        .map(WebApplicationException::getResponse)
+        .map(jakarta.ws.rs.core.Response::getStatus)
+        .filter(status -> status >= 400 && status < 500)
+        .isPresent();
+  }
+
+  private void deleteFixBranch(
+      String auth,
+      FixTask task,
+      GitHubGitDataClient.CreatePullRequestRequest request,
+      String branchName) {
+    try {
+      gitDataClient.deleteBotBranch(auth, ACCEPT, task.owner(), task.repo(), branchName);
+    } catch (RuntimeException deleteFailure) {
+      Log.warnf(
+          deleteFailure,
+          "/fix could not delete branch %s after the pull request failed on %s/%s #%d",
+          request.head(),
+          task.owner(),
+          task.repo(),
+          task.prNumber());
+    }
+  }
+
+  /**
+   * The fix commit's message: the fixed subject over a line naming the bot, as plain text that Git
+   * keeps as written, so the name is the bot's display name with no markdown escape.
+   */
+  private String commitMessage(FixTask task) {
     return subjectLine(task)
-        + "\n\nProposed by ThrillhouseBot in response to a /fix request by @"
+        + "\n\nProposed by "
+        + botIdentity.displayName()
+        + " in response to a /fix request by @"
         + task.login()
         + " on "
         + task.owner()
@@ -814,7 +1073,9 @@ public class FixService {
             + "#discussion_r"
             + task.rootCommentId();
     var sb = new StringBuilder();
-    sb.append("This PR was opened by ThrillhouseBot in response to a `/fix` request by @")
+    sb.append("This PR was opened by ")
+        .append(botName())
+        .append(" in response to a `/fix` request by @")
         .append(task.login())
         .append(" on a review finding in #")
         .append(task.prNumber())
@@ -836,7 +1097,7 @@ public class FixService {
           .append(MarkdownSafe.prose(response.notes().strip()))
           .append('\n');
     }
-    sb.append('\n').append(PR_DISCLAIMER);
+    sb.append('\n').append(prDisclaimer(botName()));
     return sb.toString();
   }
 

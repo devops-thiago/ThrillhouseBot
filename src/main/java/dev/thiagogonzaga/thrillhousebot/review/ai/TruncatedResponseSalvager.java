@@ -15,17 +15,16 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Salvages the complete leading JSON elements out of a response the model cut mid-JSON — at its
@@ -170,7 +169,7 @@ public class TruncatedResponseSalvager {
   /** How a scan pass consumes one top-level field, positioned on its value token. */
   @FunctionalInterface
   private interface FieldHandler {
-    void handle(JsonParser parser, String field, JsonToken value) throws IOException;
+    void handle(JsonParser parser, String field, JsonToken value);
   }
 
   /**
@@ -198,14 +197,15 @@ public class TruncatedResponseSalvager {
       if (parser.nextToken() != JsonToken.START_OBJECT) {
         return;
       }
-      while (parser.nextToken() == JsonToken.FIELD_NAME) {
+      while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
         var field = parser.currentName();
-        // Never null: inside the root object, Jackson raises JsonEOFException at the cut instead
+        // Never null: inside the root object, Jackson raises UnexpectedEndOfInputException at the
+        // cut instead
         // of returning null, and the catch below ends the pass.
         var value = parser.nextToken();
         handler.handle(parser, field, value);
       }
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       // The cut point (or trailing garbage): everything that closed before it is already
       // collected, and the partial trailing value was never added. This is the expected way for
       // a truncated body's pass to end.
@@ -222,13 +222,14 @@ public class TruncatedResponseSalvager {
    * element that is not an object, or does not map onto {@code type}, is skipped individually.
    */
   private <T> void salvageArrayElements(
-      JsonParser parser, JsonToken value, Class<T> type, List<T> out) throws IOException {
+      JsonParser parser, JsonToken value, Class<T> type, List<T> out) {
     if (value != JsonToken.START_ARRAY) {
       parser.skipChildren();
       return;
     }
     while (out.size() < MAX_ELEMENTS_PER_ARRAY) {
-      // Never null: inside the array, Jackson raises JsonEOFException at the cut instead of
+      // Never null: inside the array, Jackson raises UnexpectedEndOfInputException at the cut
+      // instead of
       // returning null, ending the pass with the complete leading elements kept.
       var token = parser.nextToken();
       if (token == JsonToken.END_ARRAY) {
@@ -240,7 +241,7 @@ public class TruncatedResponseSalvager {
       }
     }
     // Element cap reached: runaway output. Stop the whole pass (the outer loop ends on the next
-    // non-FIELD_NAME token) rather than scanning the remainder.
+    // non-PROPERTY_NAME token) rather than scanning the remainder.
   }
 
   /**
@@ -254,7 +255,7 @@ public class TruncatedResponseSalvager {
     }
     try {
       parser.close();
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       Log.debugf("Ignoring a close failure on a string-backed parser: %s", e.getMessage());
     }
   }
@@ -265,14 +266,14 @@ public class TruncatedResponseSalvager {
    * parser stays element-aligned — and a value the cut split throws, ending the pass with the
    * partial value dropped.
    */
-  private <T> T objectOrNull(JsonParser parser, JsonToken token, Class<T> type) throws IOException {
+  private <T> T objectOrNull(JsonParser parser, JsonToken token, Class<T> type) {
     JsonNode node = parser.readValueAsTree();
     if (token != JsonToken.START_OBJECT) {
       return null;
     }
     try {
       return mapper.treeToValue(node, type);
-    } catch (JsonProcessingException _) {
+    } catch (JacksonException _) {
       Log.debugf("Skipping a salvaged element that does not map onto %s", type.getSimpleName());
       return null;
     }

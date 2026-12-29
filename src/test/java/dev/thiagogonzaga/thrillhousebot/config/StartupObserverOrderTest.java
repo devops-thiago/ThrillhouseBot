@@ -18,7 +18,9 @@ package dev.thiagogonzaga.thrillhousebot.config;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiagogonzaga.thrillhousebot.review.PromptBudgetCheck;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.event.Observes;
@@ -52,6 +54,9 @@ class StartupObserverOrderTest {
 
     assertNotNull(validator, "the scan did not find the validator's observer");
     assertFalse(priorities.isEmpty(), "the scan found no other start-up observer");
+    assertTrue(
+        priorities.containsKey(PromptBudgetCheck.class.getName()),
+        "the prompt budget check no longer observes the start, so its warning is never given");
     assertEquals(
         Map.of(),
         priorities.entrySet().stream()

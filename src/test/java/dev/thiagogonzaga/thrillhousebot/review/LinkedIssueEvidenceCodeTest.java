@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -61,11 +60,13 @@ class LinkedIssueEvidenceCodeTest {
   private static List<String> verdictBullets(String issue, String criterion, String note) {
     var verdicts = List.of(new ReviewResponse.CriterionVerdict(criterion, "unmet", note));
     var sources =
-        new PrSummaryGenerator.DescriptionSources(
-                "", Set.of(), issue, BaseCodeCitations.NONE, verdicts)
-            .withRecords(
+        PrSummaryGenerator.DescriptionSources.builder()
+            .linkedIssues(issue)
+            .criterionVerdicts(verdicts)
+            .records(
                 LinkedIssueRecords.standing(
-                    LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h"));
+                    LinkedIssueRecords.ofRound(verdicts, issue, "h"), List.of(), issue, "h"))
+            .build();
     // The line is a record's and ends in the bot's own marker, which is not model text.
     return bullets(render(List.of(), List.of(), sources)).stream()
         .map(bullet -> bullet.replace(ReadBackMarkers.GAP_CRITERION_RECORD, ""))
@@ -146,7 +147,7 @@ class LinkedIssueEvidenceCodeTest {
             new ReviewResponse.FileSummary(
                 "react/src/components/ShiftBoard.tsx",
                 "Renders the shift cards; no lockout for shifts in `card.tsx`"));
-    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_260);
+    var sources = PrSummaryGenerator.DescriptionSources.builder().linkedIssues(ISSUE_260).build();
 
     var bullet = bullets(render(summary(List.of(), rows), List.of(), sources)).getFirst();
 
@@ -160,7 +161,7 @@ class LinkedIssueEvidenceCodeTest {
             new ReviewResponse.FileSummary(
                 "react/src/components/ShiftBoard.tsx",
                 "Renders the shift cards; no lockout for shifts in `card`"));
-    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_260);
+    var sources = PrSummaryGenerator.DescriptionSources.builder().linkedIssues(ISSUE_260).build();
 
     var section = bullets(render(summary(List.of(), rows), List.of(), sources));
 
@@ -179,7 +180,7 @@ class LinkedIssueEvidenceCodeTest {
             new ReviewResponse.FileSummary(
                 "react/src/components/ShiftBoard.tsx",
                 "Renders the shift cards; no lockout for shifts in `card` @bob </details>"));
-    var sources = new PrSummaryGenerator.DescriptionSources("", Set.of(), ISSUE_260);
+    var sources = PrSummaryGenerator.DescriptionSources.builder().linkedIssues(ISSUE_260).build();
 
     var bullet = bullets(render(summary(List.of(), rows), List.of(), sources)).getFirst();
 

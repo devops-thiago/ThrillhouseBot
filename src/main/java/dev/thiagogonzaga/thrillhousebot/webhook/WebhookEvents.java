@@ -15,9 +15,9 @@
  */
 package dev.thiagogonzaga.thrillhousebot.webhook;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.AllowedAccounts;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import dev.thiagogonzaga.thrillhousebot.github.InstallationChange;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
@@ -45,11 +45,12 @@ import io.quarkiverse.githubapp.event.Repository;
 import io.quarkiverse.githubapp.event.Status;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The webhook entry: the Quarkiverse GitHub App extension verifies the {@code X-Hub-Signature-256}
@@ -207,8 +208,18 @@ public class WebhookEvents {
   /**
    * Routes one delivery from its observer: parse, dedupe against the delivery id, then business
    * handling. A ping never gets here: {@link #onPing} acknowledges it. Visible for tests.
+   *
+   * <p>A GitHub read made here, such as the label read of the gate, does not wait to repeat a
+   * server error (#1799). The extension fires the observers asynchronously and, in test mode, waits
+   * for them before it answers the delivery; either way a backoff here would hold the delivery's
+   * thread for its whole length. Such a read fails on its first 5xx, as it did before. The work
+   * handed to the dispatcher runs on its own threads and repeats as usual.
    */
   void routeEvent(String eventType, GitHubEvent event) {
+    GitHubWriteBudget.withoutServerErrorWaits(() -> route(eventType, event));
+  }
+
+  private void route(String eventType, GitHubEvent event) {
     WebhookPayload payload = parsePayload(event);
     if (payload == null) {
       return;
@@ -278,7 +289,7 @@ public class WebhookEvents {
   private WebhookPayload parsePayload(GitHubEvent event) {
     try {
       return mapper.readValue(event.getParsedPayload().encode(), WebhookPayload.class);
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       log.error("Failed to parse webhook payload", e);
       return null;
     }
@@ -349,7 +360,7 @@ public class WebhookEvents {
               repo.name(),
               pr.number(),
               "PR is paused via /pause");
-          reviewDispatcher.ruleOut(scope(payload), pr.number());
+          reviewDispatcher.ruleOut(scope(payload), pr.number(), ReviewSkipReason.PAUSED);
           yield withdrawalQueued;
         }
 
@@ -363,24 +374,21 @@ public class WebhookEvents {
               pr.number(),
               skipReason.get().detail());
           // The pull request is not to be reviewed now, so neither is a head a limit held back.
-          reviewDispatcher.ruleOut(scope(payload), pr.number());
+          reviewDispatcher.ruleOut(scope(payload), pr.number(), skipReason.get().reason());
           yield withdrawalQueued;
         }
 
         var request =
-            new ReviewOrchestrator.ReviewRequest(
-                repo.owner().login(),
-                repo.name(),
-                pr.number(),
-                pr.head().sha(),
-                pr.title(),
-                pr.body() != null ? pr.body() : "",
-                pr.base().sha(),
-                repo.defaultBranch(),
-                payload.installation().id(),
-                repo.id(),
-                false,
-                pr.base().ref());
+            ReviewOrchestrator.ReviewRequest.builder(repo.owner().login(), repo.name(), pr.number())
+                .commitSha(pr.head().sha())
+                .prTitle(pr.title())
+                .prDescription(pr.body() != null ? pr.body() : "")
+                .baseSha(pr.base().sha())
+                .defaultBranch(repo.defaultBranch())
+                .installationId(payload.installation().id())
+                .repositoryId(repo.id())
+                .baseRef(pr.base().ref())
+                .build();
         if (heldByRateWindow(action, request)) {
           yield withdrawalQueued;
         }
@@ -671,8 +679,9 @@ public class WebhookEvents {
     }
 
     // /fix is the one command that must be invoked on a finding thread — it names the finding
-    // being fixed — so it is routed here rather than through the issue-comment command path.
-    if (triggerDetector.detectCommand(comment.body()) == CommentCommand.FIX) {
+    // being fixed — so it is routed here rather than through the issue-comment command path. Only
+    // its slash form runs here; the mention form is a question for the conversational reply.
+    if (triggerDetector.isSlashFix(comment.body())) {
       return handleFixCommand(payload, comment, rootCommentId);
     }
 
@@ -717,26 +726,31 @@ public class WebhookEvents {
   }
 
   /**
-   * Handles {@code /fix} on a review finding thread: gated on the same write-access authorization
-   * as a manual {@code /review} (the fix both spends AI budget and pushes a branch), the opt-in
-   * {@code fix.enabled} switch and the pause state. The heavy work runs asynchronously in {@link
-   * FixService}; this only acks and dispatches.
+   * Handles {@code /fix} on a review finding thread: gated on the pause state, on write access
+   * confirmed by GitHub (the fix spends AI budget and pushes a branch, so the manual-trigger
+   * allowlist does not admit it), and on the opt-in {@code fix.enabled} switch. The heavy work runs
+   * asynchronously in {@link FixService}; this only acks and dispatches.
    *
-   * <p>Authorization comes first so that the "disabled" answer, like every other reply, is only
-   * ever given to someone allowed to run the command.
+   * <p>A paused pull request gets no answer at all, and authorization comes before the switch so
+   * that the "disabled" answer, like every other reply, is only ever given to someone allowed to
+   * run the command.
    */
   private boolean handleFixCommand(
       WebhookPayload payload, WebhookPayload.Comment comment, long rootCommentId) {
     var repo = payload.repository();
     var pr = payload.pullRequest();
-    if (!manualReviewAuthorizer.isAuthorized(
+    if (prPauseService.isPaused(scope(payload), repo.owner().login(), repo.name(), pr.number())) {
+      log.info("Ignoring /fix on paused PR #{} in {}", pr.number(), repo.fullName());
+      return true;
+    }
+    if (!manualReviewAuthorizer.holdsWriteAccess(
         repo.owner().login(),
         repo.name(),
         payload.installation().id(),
         comment.user().login(),
         comment.authorAssociation())) {
       log.info(
-          "Ignoring unauthorized /fix from @{} on PR #{}", comment.user().login(), pr.number());
+          "Ignoring /fix from @{} on PR #{}: no write access", comment.user().login(), pr.number());
       return true;
     }
     var task =
@@ -753,10 +767,6 @@ public class WebhookEvents {
       log.info("Declining /fix on PR #{} — the command is disabled", pr.number());
       ackFix(payload, comment);
       return fixService.declineDisabled(task);
-    }
-    if (prPauseService.isPaused(scope(payload), repo.owner().login(), repo.name(), pr.number())) {
-      log.info("Ignoring /fix on paused PR #{} in {}", pr.number(), repo.fullName());
-      return true;
     }
     ackFix(payload, comment);
     log.info(
@@ -862,18 +872,14 @@ public class WebhookEvents {
     }
     log.info("Manual review triggered by @{} on PR #{}", ctx.login(), ctx.prNumber());
     return reviewDispatcher.dispatch(
-        new ReviewOrchestrator.ReviewRequest(
-            ctx.owner(),
-            ctx.repo(),
-            ctx.prNumber(),
-            "",
-            "(manual review)",
-            "",
-            "",
-            ctx.defaultBranch(),
-            ctx.installationId(),
-            ctx.repositoryId(),
-            true));
+        ReviewOrchestrator.ReviewRequest.builder(ctx.owner(), ctx.repo(), ctx.prNumber())
+            .prTitle("(manual review)")
+            .prDescription("")
+            .defaultBranch(ctx.defaultBranch())
+            .installationId(ctx.installationId())
+            .repositoryId(ctx.repositoryId())
+            .manualTrigger(true)
+            .build());
   }
 
   /**

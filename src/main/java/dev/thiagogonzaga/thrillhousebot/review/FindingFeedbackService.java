@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import io.quarkus.runtime.annotations.RegisterForReflection;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -118,6 +119,7 @@ public class FindingFeedbackService {
    * One persisted feedback row for dashboard / ops inspection. Reads every stored column so the
    * entity fields stay live for static analysis and for a future {@code ContextProvider}.
    */
+  @RegisterForReflection
   public record FeedbackEvent(
       long id,
       String repository,

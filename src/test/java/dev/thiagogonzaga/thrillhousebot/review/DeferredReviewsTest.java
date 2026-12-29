@@ -491,17 +491,12 @@ class DeferredReviewsTest {
    */
   private static ReviewOrchestrator.ReviewRequest request(
       long installationId, long repositoryId, int prNumber, String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        sha,
-        "title",
-        null,
-        "",
-        "main",
-        installationId,
-        repositoryId,
-        false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .commitSha(sha)
+        .prTitle("title")
+        .defaultBranch("main")
+        .installationId(installationId)
+        .repositoryId(repositoryId)
+        .build();
   }
 }

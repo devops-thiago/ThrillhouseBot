@@ -15,7 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.eval;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -38,7 +38,7 @@ final class EvalCorpus {
   private EvalCorpus() {}
 
   static List<EvalCase> load() {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     var cases = new ArrayList<EvalCase>();
     try (Stream<Path> dirs = Files.list(CORPUS_DIR)) {
       for (Path dir : dirs.filter(Files::isDirectory).sorted(Comparator.naturalOrder()).toList()) {

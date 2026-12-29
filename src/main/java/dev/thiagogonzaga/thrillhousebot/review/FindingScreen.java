@@ -16,7 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -92,7 +92,7 @@ public class FindingScreen {
       ReviewSession session,
       ReviewResponse aiResponse,
       String quoteSource,
-      AiReviewService.PromptInputs promptInputs,
+      PromptInputs promptInputs,
       DiffBudgetPlanner.BudgetPlan plan,
       ReviewEvidence evidence) {
     return run(
@@ -110,7 +110,7 @@ public class FindingScreen {
       ReviewSession session,
       ReviewResponse batchResponse,
       String batchText,
-      AiReviewService.PromptInputs batchInputs,
+      PromptInputs batchInputs,
       DiffBudgetPlanner.BudgetPlan plan,
       ReviewEvidence evidence) {
     return run(

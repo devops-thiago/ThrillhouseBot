@@ -43,8 +43,16 @@ class CarriedFindingsReachTheNextReviewTest {
   private final SupersededFindingsCarryover carryover = new SupersededFindingsCarryover();
 
   private static ReviewResponse.Finding finding(String title) {
-    return new ReviewResponse.Finding(
-        "high", "high", "src/Main.java", 10, title, "d", "guard(x)", "guard(x, y)");
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file("src/Main.java")
+        .line(10)
+        .title(title)
+        .description("d")
+        .suggestionOld("guard(x)")
+        .suggestionNew("guard(x, y)")
+        .build();
   }
 
   private List<ReviewResponse.Finding> takenFor(String head) {

@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ActiveModelSettings;
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
@@ -61,30 +62,39 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
   private static final String ACCEPT = "application/vnd.github+json";
   private static final String COMMAND = "/improve";
 
-  static final String NO_CHANGES =
-      "✨ ThrillhouseBot found no reviewable changes to improve in this PR.";
-  static final String GENERATION_FAILED =
-      "✨ ThrillhouseBot could not generate improvements for this PR. Please try `/improve` again.";
+  /** A reply that names the install, the way {@link BrandChrome#displayName} renders it. */
+  static String noChanges(String botName) {
+    return "✨ " + botName + " found no reviewable changes to improve in this PR.";
+  }
+
+  static String generationFailed(String botName) {
+    return "✨ "
+        + botName
+        + " could not generate improvements for this PR. Please try `/improve` again.";
+  }
 
   /**
    * Posted when the token budget could fit no part of the diff: the plan is empty but the omitted
    * list is not, so "no reviewable changes" would be false — there were changes, they could not be
    * read. Mirrors the sibling generators, which all name the budget as the cause.
    */
-  static final String NOT_COVERED =
-      "✨ ThrillhouseBot could not fit any part of this PR into the per-call input-token budget,"
-          + " so it has nothing to improve. Raise the input-token budget and re-run `/improve`.";
+  static String notCovered(String botName) {
+    return "✨ "
+        + botName
+        + " could not fit any part of this PR into the per-call input-token budget,"
+        + " so it has nothing to improve. Raise the input-token budget and re-run `/improve`.";
+  }
 
-  static final String NOTHING_TO_IMPROVE =
-      "✨ ThrillhouseBot has no improvements to suggest for the changes in this PR.";
+  /** The reply when the model suggested nothing, naming the install rather than the product. */
+  static String nothingToImprove(String botName) {
+    return "✨ " + botName + " has no improvements to suggest for the changes in this PR.";
+  }
 
-  private static final String FOOTER =
-      """
+  private static final String TITLE_SUFFIX = "— suggested improvements";
 
-
-      ---
-      *Nothing was committed — review each suggestion and commit the ones you want. \
-      Re-run with `/improve`.*""";
+  private static final String DISCLAIMER =
+      "*Nothing was committed — review each suggestion and commit the ones you want. Re-run with"
+          + " `/improve`.*";
 
   private final GitHubReviewClient reviewClient;
   private final GitHubCommentClient commentClient;
@@ -106,7 +116,8 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
       DiffBudgetPlanner budgetPlanner,
       ActiveModelSettings activeModel,
       ThrillhouseConfig config,
-      ReviewTokenLedger tokenLedger) {
+      ReviewTokenLedger tokenLedger,
+      BotIdentity botIdentity) {
     super(
         new Shared(
             prClient,
@@ -116,7 +127,8 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
             budgetPlanner,
             activeModel,
             config,
-            tokenLedger));
+            tokenLedger),
+        botIdentity);
     this.reviewClient = reviewClient;
     this.commentClient = commentClient;
     this.suggestionFormatter = suggestionFormatter;
@@ -159,7 +171,7 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
               auth,
               COMMAND);
       if (inputs == null) {
-        postComment(auth, task, NO_CHANGES);
+        postComment(auth, task, noChanges(botDisplayName()));
         return;
       }
       // Resolved once and threaded downstream: the batches and the line map must agree on which
@@ -175,12 +187,17 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
               PrSuggestionPrompts.userPrompt(),
               0);
       if (plan.batches().isEmpty()) {
-        postComment(auth, task, plan.truncated() ? NOT_COVERED + disclosure(plan) : NO_CHANGES);
+        postComment(
+            auth,
+            task,
+            plan.truncated()
+                ? notCovered(botDisplayName()) + disclosure(plan)
+                : noChanges(botDisplayName()));
         return;
       }
       var generated = generate(inputs, plan);
       if (generated == null) {
-        postComment(auth, task, GENERATION_FAILED);
+        postComment(auth, task, generationFailed(botDisplayName()));
         return;
       }
       var outcome = post(auth, task, inputs, reviewable, generated.improvements());
@@ -423,13 +440,15 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
     if (outcome.committable() == 0 && outcome.copyPaste().isEmpty()) {
       String base =
           outcome.skippedByCap() > 0
-              ? "✨ ThrillhouseBot posted no improvements: the per-run comment cap was reached, so **"
+              ? "✨ "
+                  + botDisplayName()
+                  + " posted no improvements: the per-run comment cap was reached, so **"
                   + outcome.skippedByCap()
                   + "** improvement(s) were dropped. Raise the comment cap or re-run `/improve`."
-              : NOTHING_TO_IMPROVE;
+              : nothingToImprove(botDisplayName());
       return base + batchFailureNote(failedBatches) + disclosure(plan);
     }
-    var sb = new StringBuilder("## ✨ ThrillhouseBot — suggested improvements\n\n");
+    var sb = new StringBuilder(commentHeader(TITLE_SUFFIX));
     if (outcome.committable() > 0) {
       sb.append("Proposed **")
           .append(outcome.committable())
@@ -466,7 +485,7 @@ public class PrImprovementService extends AbstractPrSuggestionGenerator {
                   + " — re-run `/improve` after addressing these.");
     }
     return sb.append(batchFailureNote(failedBatches))
-        .append(FOOTER)
+        .append(commentFooter(DISCLAIMER))
         .append(disclosure(plan))
         .toString();
   }

@@ -24,7 +24,9 @@ export default function OverviewPage() {
         (e) =>
           e.type === 'review.started' ||
           e.type === 'review.completed' ||
-          e.type === 'review.failed',
+          e.type === 'review.failed' ||
+          e.type === 'review.superseded' ||
+          e.type === 'review.skipped',
       ).length,
     [events],
   );
@@ -47,7 +49,9 @@ export default function OverviewPage() {
       (e) =>
         e.type === 'review.started' ||
         e.type === 'review.completed' ||
-        e.type === 'review.failed',
+        e.type === 'review.failed' ||
+        e.type === 'review.superseded' ||
+        e.type === 'review.skipped',
     )
     .slice(0, 10);
 
@@ -84,8 +88,17 @@ export default function OverviewPage() {
             </div>
           )}
           <div style={styles.grid}>
-            <Card label="Total Reviews (30d)" value={summary?.totalReviews ?? '—'} />
-            <Card label="Completed" value={summary?.completedReviews ?? '—'} color="var(--green)" />
+            <Card
+              label="Total Reviews (30d)"
+              value={summary?.totalReviews ?? '—'}
+              subtitle={nonFailedSubtitle(summary)}
+            />
+            <Card
+              label="Completed"
+              value={summary?.completedReviews ?? '—'}
+              color="var(--green)"
+              subtitle={degradedSubtitle(summary)}
+            />
             <Card label="Failed" value={summary?.failedReviews ?? '—'} color="var(--red)" />
             <Card label="Total Cost" value={summary ? `$${summary.totalCost.toFixed(4)}` : '—'} color="var(--yellow)" />
             <Card label="Top Model" value={summary?.topModel ?? '—'} />
@@ -120,11 +133,41 @@ export default function OverviewPage() {
   );
 }
 
-function Card({ label, value, color }: { label: string; value: string | number; color?: string }) {
+function nonFailedSubtitle(summary: SessionSummary | null): string | undefined {
+  if (!summary) {
+    return undefined;
+  }
+  const parts: string[] = [];
+  if ((summary.supersededReviews ?? 0) > 0) {
+    parts.push(`${summary.supersededReviews} superseded`);
+  }
+  if ((summary.skippedReviews ?? 0) > 0) {
+    parts.push(`${summary.skippedReviews} skipped`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
+function degradedSubtitle(summary: SessionSummary | null): string | undefined {
+  const degraded = summary?.degradedReviews ?? 0;
+  return degraded > 0 ? `${degraded} degraded` : undefined;
+}
+
+function Card({
+  label,
+  value,
+  color,
+  subtitle,
+}: {
+  label: string;
+  value: string | number;
+  color?: string;
+  subtitle?: string;
+}) {
   return (
     <div style={styles.card}>
       <div style={styles.cardLabel}>{label}</div>
       <div style={{ ...styles.cardValue, color }}>{value}</div>
+      {subtitle && <div style={styles.cardSub}>{subtitle}</div>}
     </div>
   );
 }
@@ -168,16 +211,37 @@ function LiveReviewCard({ review }: { review: LiveReviewState }) {
 
 function EventCard({ event }: { event: SessionEvent }) {
   const isCompleted = event.type === 'review.completed';
+  const isDegraded = isCompleted && event.data?.status === 'completed_degraded';
   const isStarted = event.type === 'review.started';
+  const isSuperseded = event.type === 'review.superseded';
+  const isSkipped = event.type === 'review.skipped';
+  const degradedReasons = Array.isArray(event.data?.degradedReasons)
+    ? event.data.degradedReasons.map(String)
+    : [];
+  const icon = isDegraded
+    ? '⚠️'
+    : isCompleted
+      ? '✅'
+      : isStarted
+        ? '🔄'
+        : isSuperseded
+          ? '⏭️'
+          : isSkipped
+            ? '⊘'
+            : '❌';
+  const titleColor = isDegraded
+    ? 'var(--yellow)'
+    : isCompleted
+      ? 'var(--green)'
+      : isStarted
+        ? 'var(--accent)'
+        : isSuperseded || isSkipped
+          ? 'var(--text-muted)'
+          : 'var(--red)';
   return (
     <div style={styles.eventCard}>
-      <span
-        style={{
-          color: isCompleted ? 'var(--green)' : isStarted ? 'var(--accent)' : 'var(--red)',
-          fontWeight: 600,
-        }}
-      >
-        {isCompleted ? '✅' : isStarted ? '🔄' : '❌'} {event.repository}#{event.prNumber}
+      <span style={{ color: titleColor, fontWeight: 600 }}>
+        {icon} {event.repository}#{event.prNumber}
       </span>
       <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{event.prTitle}</span>
       {isStarted && (
@@ -188,10 +252,19 @@ function EventCard({ event }: { event: SessionEvent }) {
           {event.data.critical ?? 0}C / {event.data.high ?? 0}H / {event.data.medium ?? 0}M /{' '}
           {event.data.low ?? 0}L — {event.data.totalTokens ?? 0} tokens, $
           {Number(event.data.cost ?? 0).toFixed(5)}
+          {isDegraded && degradedReasons.length > 0
+            ? ` — degraded: ${degradedReasons.join(', ')}`
+            : ''}
         </span>
       )}
-      {!isCompleted && !isStarted && (
+      {(isSuperseded || isSkipped) && (
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          {String(event.data?.reason ?? (isSuperseded ? 'Superseded' : 'Skipped'))}
+        </span>
+      )}
+      {!isCompleted && !isStarted && !isSuperseded && !isSkipped && (
         <span style={{ fontSize: '0.8rem', color: 'var(--red)' }}>
+          {event.data?.failureCategory ? `[${String(event.data.failureCategory)}] ` : ''}
           {event.data?.errorType ?? 'Error'}
         </span>
       )}
@@ -257,6 +330,7 @@ const styles: Record<string, React.CSSProperties> = {
     textTransform: 'uppercase',
   },
   cardValue: { fontSize: '1.5rem', fontWeight: 700 },
+  cardSub: { fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.35rem' },
   feed: { display: 'flex', flexDirection: 'column', gap: '0.5rem' },
   eventCard: {
     display: 'flex',

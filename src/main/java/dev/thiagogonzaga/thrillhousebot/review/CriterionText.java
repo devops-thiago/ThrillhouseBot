@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.review.ai.SentenceBreaks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -90,6 +91,19 @@ final class CriterionText {
 
   /** What may end the criterion a gap states, besides a dash. */
   private static final List<String> GAP_SEPARATORS = List.of(": ", ", but ");
+
+  /**
+   * What ends a clause inside a criterion, followed by a blank: "; ", ": ", ", ", ". ". A period
+   * that closes an {@link #ABBREVIATION} ends none.
+   */
+  private static final String CLAUSE_BREAKS = ";:,.";
+
+  /**
+   * An abbreviation or a title a period closes ("e.g.", "etc.", "Dr."), read on the canonical form,
+   * where case is gone: {@link SentenceBreaks#ABBREVIATION} without its case.
+   */
+  private static final Pattern ABBREVIATION =
+      Pattern.compile(SentenceBreaks.ABBREVIATION.pattern(), Pattern.CASE_INSENSITIVE);
 
   /**
    * {@code text} as it is compared: blanks folded, emphasis and code marks at the edges of words
@@ -241,8 +255,8 @@ final class CriterionText {
    * {@code Linked issue #N:}, or -1. The gap opens with the whole of one criterion and a dash, the
    * longest such one; or what stands before its first dash, colon or ", but" names a criterion as a
    * verdict does ({@link #ofVerdict}); or what stands before its dash is the opening of exactly one
-   * criterion, at least {@value #MIN_PREFIX_WORDS} words of it, as the summary prompt's "criterion,
-   * shortened" is.
+   * criterion, at least {@value #MIN_PREFIX_WORDS} words of it and ending between two words or at a
+   * clause break ({@link #opening}), as the summary prompt's "criterion, shortened" is.
    */
   static int ofGap(String afterTheColon, List<String> criteria) {
     var whole = canonical(afterTheColon);
@@ -275,18 +289,62 @@ final class CriterionText {
     return opening(canonical(beforeTheDash), criteria);
   }
 
-  /** The one criterion that {@code form}, a few words long at least, is the opening words of. */
+  /**
+   * The position of the criterion a gap that does not open with {@code Linked issue #N:} states by
+   * quoting it, given the passages it quotes, or -1: each passage is the whole of one criterion in
+   * canonical form, and every one of them is the same criterion. A gap quoting only part of a
+   * criterion, even its first clause, may report another defect of the same feature ("'Staff can
+   * snooze a reminder for 1 to 14 days' but the snooze fires a day early"); one quoting anything
+   * else as well, or nothing, makes a claim of its own (#1770).
+   */
+  static int ofQuotes(List<String> passages, List<String> criteria) {
+    var named = -1;
+    for (var passage : passages) {
+      var same = sameForm(canonical(passage), criteria);
+      if (same.size() != 1 || (named >= 0 && named != same.getFirst())) {
+        return -1;
+      }
+      named = same.getFirst();
+    }
+    return named;
+  }
+
+  /**
+   * The one criterion that {@code form}, a few words long at least, is the opening words of: the
+   * criterion goes on after them with a blank, or with a clause break and a blank ("for 1 to 14
+   * days; snooze requests …", #1770). A mark with no blank after it is inside a number ("1.5",
+   * "1,500"), and a period closing an abbreviation or a title ("e.g. ", "Dr. ") is inside a
+   * sentence; a form ending before either opens no criterion.
+   */
   private static int opening(String form, List<String> criteria) {
     if (form.split(" ").length < MIN_PREFIX_WORDS) {
       return -1;
     }
     var opened = new ArrayList<Integer>();
     for (var at = 0; at < criteria.size(); at++) {
-      if (canonical(criteria.get(at)).startsWith(form + " ")) {
+      if (opens(form, canonical(criteria.get(at)))) {
         opened.add(at);
       }
     }
     return opened.size() == 1 ? opened.getFirst() : -1;
+  }
+
+  /** Whether {@code criterion} goes on after {@code form} with a blank or a clause break. */
+  private static boolean opens(String form, String criterion) {
+    if (criterion.startsWith(form + " ")) {
+      return true;
+    }
+    var next = form.length();
+    return criterion.startsWith(form)
+        && criterion.startsWith(" ", next + 1)
+        && CLAUSE_BREAKS.indexOf(criterion.charAt(next)) >= 0
+        && !closesAnAbbreviation(criterion, next);
+  }
+
+  /** Whether the mark at {@code at} in {@code criterion} is a period closing an abbreviation. */
+  private static boolean closesAnAbbreviation(String criterion, int at) {
+    var lead = criterion.substring(Math.max(0, at - SentenceBreaks.ABBREVIATION_CHARS), at + 1);
+    return criterion.charAt(at) == '.' && ABBREVIATION.matcher(lead).find();
   }
 
   /** The positions of the criteria whose canonical form is {@code form}. */

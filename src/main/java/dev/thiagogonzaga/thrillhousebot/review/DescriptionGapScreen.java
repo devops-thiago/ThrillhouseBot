@@ -129,6 +129,53 @@ final class DescriptionGapScreen {
       List.of(DESCRIPTION_SAYS, PR_TITLE_OR_BODY, PR_SAYS, LEADING_CLAIM_VERB);
 
   /**
+   * The verbs that put words in the PR text's mouth, inflected so none reads as a noun: states,
+   * stated, promises, claimed, says, said. Not "reads" or "mentions", which the PR does to a value.
+   */
+  private static final String CLAIM_VERBS = "(?:(?:state|promise)[sd]|claim(?:s|ed)|says|said)";
+
+  /**
+   * {@link #CLAIM_VERBS} and their plural forms, for two parts of the PR text named together: say,
+   * state, claim, promise. After such a subject none reads as a noun.
+   */
+  private static final String PLURAL_CLAIM_VERBS =
+      "(?:(?:state|promise)[sd]?|claim(?:s|ed)?|says?|said)";
+
+  /** A part of the pull request's own text. */
+  private static final String PR_TEXT_PART = "(?:description|title|body)";
+
+  /** The pull request named, or named as an owner: "PR", "pull request's". */
+  private static final String PR_NAME = "(?:pr|pull request)(?:['’]s)?";
+
+  /**
+   * What attributes a quote to the pull request's own text when a finding is held to that text
+   * (#1701): the PR, or its description, title or body, stating or claiming something, the verb
+   * right after the name ("the PR description says", "the pull request states"), or two of them
+   * named together with a plural verb ("the PR title and description say", "the PR's title and body
+   * state", "the PR and its description state"). Naming the text is not enough: "the PR description
+   * reaches the screen" or "the PR reads the value" is about code that handles it. Narrower than
+   * {@link #CLAIM_CUES}, which reads a gap bullet: a finding is no bullet under the section's intro
+   * line, so a claim verb opening a clause has no elided subject, and the author's words, or
+   * another document's description, can be a thread reply or a file of the change, not the PR text.
+   */
+  private static final List<Pattern> PR_TEXT_CUES =
+      List.of(
+          Pattern.compile(
+              "(?i)\\b" + PR_NAME + "(?:\\s++" + PR_TEXT_PART + ")?\\s++" + CLAIM_VERBS + "\\b"),
+          Pattern.compile(
+              "(?i)\\b"
+                  + PR_NAME
+                  + "(?:\\s++"
+                  + PR_TEXT_PART
+                  + ")?\\s++(?:and|or)\\s++(?:(?:its|the|"
+                  + PR_NAME
+                  + ")\\s++)?"
+                  + PR_TEXT_PART
+                  + "\\s++"
+                  + PLURAL_CLAIM_VERBS
+                  + "\\b"));
+
+  /**
    * The pull request's own text named in a clause, with or without a verb: what an omission gap
    * says lacks a passage ("the description never mentions '…'", "the PR says nothing about '…'").
    */
@@ -1230,19 +1277,61 @@ final class DescriptionGapScreen {
    * whole: a long run between the cue and the quote does not lose the cue.
    */
   static boolean misquotes(String gap, String normalizedSource) {
-    var text = foldQuotes(gap);
+    return attributedQuotes(gap, CLAIM_CUES).stream()
+        .anyMatch(quote -> judged(quote, normalizedSource) && !present(quote, normalizedSource));
+  }
+
+  /**
+   * Whether {@code text} has the pull request's own text, the PR or its description, title or body,
+   * stating or claiming something ({@link #PR_TEXT_CUES}). A finding about the PR text says so in
+   * its title (#1701).
+   */
+  static boolean namesPrText(String text) {
+    return text != null && anyFinds(PR_TEXT_CUES, text);
+  }
+
+  /**
+   * The quoted passages {@code text} attributes to the pull request's own text through a cue that
+   * names it ({@link #PR_TEXT_CUES}), in order, judged or not: what a finding about the PR text is
+   * held to ({@link DescriptionClaims}, #1701), read as {@link #misquotes} reads a gap's.
+   */
+  static List<String> prTextQuotes(String text) {
+    return attributedQuotes(text, PR_TEXT_CUES);
+  }
+
+  /**
+   * Whether a text still holds {@code quote}, given as {@code normalizedSource} (already
+   * {@linkplain #normalize normalised}) and as {@code text}: a quote that can be judged as {@link
+   * #misquotes} reads it; one too short to be judged (a single plain word) only as that whole word,
+   * so "bounded" is not held by "unbounded"; and one with no letter or digit, which normalising
+   * empties, only word for word in {@code text}, its blanks at either end aside.
+   */
+  static boolean holds(String quote, String normalizedSource, String text) {
+    if (normalize(quote).isEmpty()) {
+      var written = quote.strip();
+      return !written.isEmpty() && text.contains(written);
+    }
+    return judged(quote, normalizedSource)
+        ? present(quote, normalizedSource)
+        : appearsIn(quote, normalizedSource);
+  }
+
+  /**
+   * The quoted passages {@code text} attributes to the pull request's text through one of {@code
+   * cues}, in order, judged or not.
+   */
+  private static List<String> attributedQuotes(String text, List<Pattern> cues) {
+    var folded = foldQuotes(text);
+    var quotes = new ArrayList<String>();
     var since = 0;
-    for (var passage : QuotedPassages.in(text)) {
-      var lead = clauseOf(text.substring(since, passage.start()));
+    for (var passage : QuotedPassages.in(folded)) {
+      var lead = clauseOf(folded.substring(since, passage.start()));
       since = passage.end();
-      var quote = passage.body(text);
-      if ((attributedBefore(lead) || attributedAfter(text.substring(passage.end())))
-          && judged(quote, normalizedSource)
-          && !present(quote, normalizedSource)) {
-        return true;
+      if (attributedBefore(lead, cues) || attributedAfter(folded.substring(passage.end()), cues)) {
+        quotes.add(passage.body(folded));
       }
     }
-    return false;
+    return quotes;
   }
 
   /**
@@ -1270,7 +1359,12 @@ final class DescriptionGapScreen {
 
   /** Whether the clause before a quote attributes it to the pull request's text. */
   private static boolean attributedBefore(String lead) {
-    return anyFinds(CLAIM_CUES, lead) && !negated(lead);
+    return attributedBefore(lead, CLAIM_CUES);
+  }
+
+  /** Whether the clause before a quote attributes it to the pull request's text by {@code cues}. */
+  private static boolean attributedBefore(String lead, List<Pattern> cues) {
+    return anyFinds(cues, lead) && !negated(lead, cues);
   }
 
   /**
@@ -1278,11 +1372,11 @@ final class DescriptionGapScreen {
    * description promises". A negation there keeps the quote on the code's side ("'…' is what the
    * code does, not what the description says" ends its clause at the comma anyway).
    */
-  private static boolean attributedAfter(String rest) {
+  private static boolean attributedAfter(String rest, List<Pattern> cues) {
     var end = CLAUSE_BREAK.matcher(rest);
     var tail = end.find() ? rest.substring(0, end.start()) : rest;
     return WHAT_FOLLOWS_QUOTE.matcher(tail).find()
-        && anyFinds(CLAIM_CUES, tail)
+        && anyFinds(cues, tail)
         && !anyFinds(NEGATED_CUES, tail);
   }
 
@@ -1314,14 +1408,19 @@ final class DescriptionGapScreen {
    * '…'" does not.
    */
   private static boolean negated(String lead) {
-    var from = VERB_BEFORE_QUOTE.matcher(lead).find() ? lastCueEnd(lead) : 0;
+    return negated(lead, CLAIM_CUES);
+  }
+
+  /** {@link #negated(String)} with the attribution verb read after the last of {@code cues}. */
+  private static boolean negated(String lead, List<Pattern> cues) {
+    var from = VERB_BEFORE_QUOTE.matcher(lead).find() ? lastCueEnd(lead, cues) : 0;
     return anyFinds(NEGATED_CUES, lead.substring(from));
   }
 
-  /** Where the last claim cue in {@code lead} ends; 0 without one. */
-  private static int lastCueEnd(String lead) {
+  /** Where the last of {@code cues} in {@code lead} ends; 0 without one. */
+  private static int lastCueEnd(String lead, List<Pattern> cues) {
     var end = 0;
-    for (var cue : CLAIM_CUES) {
+    for (var cue : cues) {
       var found = cue.matcher(lead);
       while (found.find()) {
         end = Math.max(end, found.end());
@@ -1338,7 +1437,7 @@ final class DescriptionGapScreen {
    * Whether a quote can be judged: it has enough words, or it is one token that runs words together
    * ({@link #runTogether}).
    */
-  private static boolean judged(String quote, String normalizedSource) {
+  static boolean judged(String quote, String normalizedSource) {
     var joined = joinEditorialLetters(quote);
     var words = normalize(joined);
     return words.split(" ").length >= MIN_QUOTE_WORDS

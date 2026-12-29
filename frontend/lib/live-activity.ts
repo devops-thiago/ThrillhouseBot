@@ -17,7 +17,9 @@ export interface ActivityState {
   prNumber: number;
   prTitle: string;
   commitSha: string;
-  status: 'running' | 'retrying' | 'completed' | 'failed';
+  status: 'running' | 'retrying' | 'completed' | 'completed_degraded' | 'failed' | 'superseded' | 'skipped';
+  failureCategory?: string;
+  degradedReasons?: string[];
   /** The steps reached so far, with when the page learned each began. */
   phases: { phase: PhaseId; at: string }[];
   attempt: number;
@@ -164,10 +166,17 @@ function reduce(review: ActivityState, event: SessionEvent, receivedAt: string):
         cost: Number(data.cost ?? review.cost),
         pricingMissing: Boolean(data.pricingMissing ?? review.pricingMissing),
       };
-    case 'review.completed':
+    case 'review.completed': {
+      const degraded = data.status === 'completed_degraded';
+      const reasons = Array.isArray(data.degradedReasons)
+        ? data.degradedReasons.map((r) => String(r))
+        : undefined;
+      const rest = { ...review };
+      delete rest.reason;
       return {
-        ...review,
-        status: 'completed',
+        ...rest,
+        status: degraded ? 'completed_degraded' : 'completed',
+        ...(reasons && reasons.length > 0 ? { degradedReasons: reasons } : {}),
         inputTokens: Number(data.inputTokens ?? review.inputTokens),
         outputTokens: Number(data.outputTokens ?? review.outputTokens),
         cost: Number(data.cost ?? review.cost),
@@ -179,11 +188,31 @@ function reduce(review: ActivityState, event: SessionEvent, receivedAt: string):
           low: Number(data.low ?? 0),
         },
       };
+    }
     case 'review.failed':
       return {
         ...review,
         status: 'failed',
+        ...(typeof data.failureCategory === 'string'
+          ? { failureCategory: data.failureCategory }
+          : {}),
         reason: String(data.errorType ?? 'Review failed'),
+        durationMs: Number(data.durationMs ?? 0),
+      };
+    case 'review.superseded':
+      return {
+        ...review,
+        status: 'superseded',
+        failureCategory: String(data.category ?? 'superseded'),
+        reason: String(data.reason ?? 'Superseded by a newer commit'),
+        durationMs: Number(data.durationMs ?? 0),
+      };
+    case 'review.skipped':
+      return {
+        ...review,
+        status: 'skipped',
+        ...(typeof data.category === 'string' ? { failureCategory: data.category } : {}),
+        reason: String(data.reason ?? 'Review skipped'),
         durationMs: Number(data.durationMs ?? 0),
       };
     default:
@@ -193,7 +222,7 @@ function reduce(review: ActivityState, event: SessionEvent, receivedAt: string):
 
 function pruneEnded(reviews: Map<number, ActivityState>): Map<number, ActivityState> {
   const ended = [...reviews.values()]
-    .filter((r) => r.status === 'completed' || r.status === 'failed')
+    .filter((r) => r.status !== 'running' && r.status !== 'retrying')
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   for (const review of ended.slice(MAX_ENDED_REVIEWS)) {
     reviews.delete(review.sessionId);
@@ -234,8 +263,14 @@ export function statusLabel(review: ActivityState): string {
         : `Retrying, attempt ${review.attempt}`;
     case 'completed':
       return 'Completed';
+    case 'completed_degraded':
+      return 'Completed (degraded)';
+    case 'superseded':
+      return 'Superseded';
+    case 'skipped':
+      return 'Skipped';
     case 'failed':
-      return 'Failed';
+      return review.failureCategory ? `Failed (${review.failureCategory})` : 'Failed';
     default: {
       const current = review.phases.at(-1)?.phase;
       return PHASES.find((p) => p.id === current)?.label ?? 'Starting';

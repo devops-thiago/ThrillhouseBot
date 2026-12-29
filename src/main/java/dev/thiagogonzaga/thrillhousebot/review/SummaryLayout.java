@@ -16,7 +16,11 @@ import java.util.stream.Collectors;
  * disclosure ({@code <details>}) is active, which sections start expanded ({@code <details open>}),
  * and the optional file-count cap above which the Changed Files walkthrough table is omitted.
  */
-record SummaryLayout(boolean collapseSections, Set<Section> openSections, int walkthroughMaxFiles) {
+record SummaryLayout(
+    boolean collapseSections,
+    Set<Section> openSections,
+    int walkthroughMaxFiles,
+    boolean nestedFindingDetails) {
 
   static final SummaryLayout DEFAULT = new SummaryLayout(true, Set.of(), 0);
 
@@ -55,11 +59,17 @@ record SummaryLayout(boolean collapseSections, Set<Section> openSections, int wa
     walkthroughMaxFiles = Math.max(0, walkthroughMaxFiles);
   }
 
+  /** Visible for tests: a layout whose finding lists are flat bullets. */
+  SummaryLayout(boolean collapseSections, Set<Section> openSections, int walkthroughMaxFiles) {
+    this(collapseSections, openSections, walkthroughMaxFiles, false);
+  }
+
   static SummaryLayout from(ThrillhouseConfig.SummaryCollapseConfig config) {
     return new SummaryLayout(
         config.enabled(),
         parseOpenSections(config.openSections().orElse(List.of())),
-        config.walkthroughMaxFiles());
+        config.walkthroughMaxFiles(),
+        config.nestedFindingDetailsEnabled());
   }
 
   static Set<Section> parseOpenSections(List<String> raw) {

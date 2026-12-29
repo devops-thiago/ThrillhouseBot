@@ -104,7 +104,7 @@ public class LearningCommands {
     var active = learnings.list(ctx.scope());
     if (active.isEmpty()) {
       return "🧠 "
-          + MarkdownSafe.inline(BrandChrome.displayName(botIdentity))
+          + BrandChrome.proseName(botIdentity)
           + " has no active learnings for this repository.";
     }
     return renderList(BrandChrome.from(config), botIdentity, active, learnings.maxPerRepo());
@@ -121,8 +121,7 @@ public class LearningCommands {
             .append(active.size())
             .append(" of at most ")
             .append(cap)
-            .append(" active. Reviews of the files they concern are told about them.")
-            .append(" Retract one with `/forget <id>`.\n\n")
+            .append(" active. Reviews of the files they concern are told about them.\n\n")
             .append("| Id | Kind | About | Learning | Taught by |\n")
             .append("|----|------|-------|----------|-----------|\n");
     active.stream().limit(MAX_LISTED).forEach(l -> sb.append(row(l)).append('\n'));

@@ -153,19 +153,16 @@ class WebhookDraftConversionDeliveryTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest heldReview(int prNumber) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        "sha" + prNumber,
-        "Title",
-        "",
-        "basesha",
-        "main",
-        INSTALLATION_ID,
-        REPOSITORY_ID,
-        false,
-        "main");
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .commitSha("sha" + prNumber)
+        .prTitle("Title")
+        .prDescription("")
+        .baseSha("basesha")
+        .defaultBranch("main")
+        .installationId(INSTALLATION_ID)
+        .repositoryId(REPOSITORY_ID)
+        .baseRef("main")
+        .build();
   }
 
   private static String pullRequestPayload(String action, int prNumber, boolean draft) {

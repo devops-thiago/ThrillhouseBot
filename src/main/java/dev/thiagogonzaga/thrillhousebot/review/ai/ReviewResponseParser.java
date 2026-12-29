@@ -15,32 +15,32 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.json.JsonReadFeature;
-import com.fasterxml.jackson.databind.JsonMappingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.config.JsonMappers;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.json.JsonReadFeature;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.introspect.BeanPropertyDefinition;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 @ApplicationScoped
 public class ReviewResponseParser {
@@ -125,10 +125,12 @@ public class ReviewResponseParser {
   @Inject
   public ReviewResponseParser(ObjectMapper mapper) {
     this.mapper = mapper;
+    var summaryType = mapper.constructType(ReviewResponse.Summary.class);
+    var introspector = mapper.deserializationConfig().classIntrospectorInstance();
     this.summaryFields =
-        mapper
-            .getDeserializationConfig()
-            .introspect(mapper.constructType(ReviewResponse.Summary.class))
+        introspector
+            .introspectForDeserialization(
+                summaryType, introspector.introspectClassAnnotations(summaryType))
             .findProperties()
             .stream()
             .map(BeanPropertyDefinition::getName)
@@ -197,7 +199,7 @@ public class ReviewResponseParser {
     ReviewResponse response;
     try {
       response = mapper.treeToValue(root, ReviewResponse.class);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       response = parseWithoutSummary(root, e);
     }
     return verdicts.isEmpty() ? response : response.withLinkedIssueCriteria(verdicts);
@@ -227,7 +229,9 @@ public class ReviewResponseParser {
   /** {@code node}'s non-blank text field {@code name}, or {@code null}. */
   private static String textOf(JsonNode node, String name) {
     var value = node.get(name);
-    return value != null && value.isTextual() && !value.asText().isBlank() ? value.asText() : null;
+    return value != null && value.isString() && !value.asString().isBlank()
+        ? value.asString()
+        : null;
   }
 
   /**
@@ -322,7 +326,7 @@ public class ReviewResponseParser {
     try (var parser = mapper.createParser(json.substring(start))) {
       JsonNode node = mapper.readTree(parser);
       return new Document(node, start + (int) parser.currentLocation().getCharOffset());
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       throw new IllegalArgumentException("Model response is not valid review JSON", e);
     }
   }
@@ -496,7 +500,7 @@ public class ReviewResponseParser {
    * ReviewResponse#summary()} null-guards it. If the failure was not confined to the summary,
    * report the original mapping error.
    */
-  private ReviewResponse parseWithoutSummary(JsonNode root, JsonProcessingException cause) {
+  private ReviewResponse parseWithoutSummary(JsonNode root, JacksonException cause) {
     if (root instanceof ObjectNode rootObject && rootObject.hasNonNull(SUMMARY)) {
       var withoutSummary = rootObject.deepCopy();
       withoutSummary.remove(SUMMARY);
@@ -507,7 +511,7 @@ public class ReviewResponseParser {
                 + " kept %d finding(s). Mapping error: %s",
             salvaged.findings().size(), cause.getMessage());
         return salvaged;
-      } catch (JsonProcessingException _) {
+      } catch (JacksonException _) {
         // The failure was not confined to the summary — fall through to the original error.
       }
     }
@@ -518,13 +522,14 @@ public class ReviewResponseParser {
    * A Jackson databind failure means the JSON itself was valid but did not fit the review schema —
    * a (near-)deterministic model-output shape problem, not a transient parse failure. Keep the
    * exception type callers catch, but say so in the message (with the failing path) so the two
-   * failure classes are distinguishable in the logs.
+   * failure classes are distinguishable in the logs. A number too large for its field is the
+   * parser's own exception, not a databind one, but carries the path of the field like one.
    */
-  static IllegalArgumentException schemaMismatch(JsonProcessingException cause) {
-    if (cause instanceof JsonMappingException mapping) {
+  static IllegalArgumentException schemaMismatch(JacksonException cause) {
+    if (cause instanceof DatabindException || !cause.getPath().isEmpty()) {
       return new IllegalArgumentException(
           "Model response was valid JSON but did not match the review schema at "
-              + mapping.getPathReference(),
+              + cause.getPathReference(),
           cause);
     }
     return new IllegalArgumentException("Model response is not valid review JSON", cause);
@@ -583,7 +588,7 @@ public class ReviewResponseParser {
           || (value.isIntegralNumber() && value.canConvertToInt())) {
         continue;
       }
-      var number = value.isTextual() ? parseCount(value.asText()) : null;
+      var number = value.isString() ? parseCount(value.asString()) : null;
       if (number != null) {
         summary.put(field, number.intValue());
         coerced++;
@@ -643,7 +648,7 @@ public class ReviewResponseParser {
     if (value.isObject()) {
       item.setAll((ObjectNode) value);
     } else {
-      item.put(STATUS, value.asText());
+      item.put(STATUS, value.asString(""));
     }
     if (!item.has("id")) {
       item.put("id", parseFindingId(key));
@@ -686,7 +691,7 @@ public class ReviewResponseParser {
         // Already-conforming arrays stay untouched
         return;
       }
-    } else if (gaps.isTextual()) {
+    } else if (gaps.isString()) {
       normalized.add(gaps);
     } else {
       normalized.add(flattenGap(gaps));
@@ -699,10 +704,10 @@ public class ReviewResponseParser {
    * whether anything needed flattening — {@code false} means the array already conformed and the
    * caller should keep the original node untouched.
    */
-  private static boolean flattenInto(ArrayNode normalized, JsonNode gaps) {
+  private boolean flattenInto(ArrayNode normalized, JsonNode gaps) {
     var changed = false;
     for (var gap : gaps) {
-      if (gap.isTextual() || gap.isNull()) {
+      if (gap.isString() || gap.isNull()) {
         normalized.add(gap);
       } else {
         normalized.add(flattenGap(gap));
@@ -716,25 +721,27 @@ public class ReviewResponseParser {
    * Flattens one mis-shaped gap element to a string: objects join their string-valued fields {@code
    * ": "}-separated in a stable order — {@code "claim"} first when present (the field the
    * production shape led with), then the rest in emission order; non-string scalars flatten via
-   * {@code asText()}; arrays, and objects without any string-valued field, degrade to their JSON
+   * {@code asString()}; arrays, and objects without any string-valued field, degrade to their JSON
    * text. Non-string members of an object that does have string-valued fields (e.g. {@code line:
-   * 42}) are dropped by design — the gap list renders prose, and the string fields carry it.
+   * 42}) are dropped by design — the gap list renders prose, and the string fields carry it. The
+   * text is written by the mapper, since {@code toString()} throws for a node nested deeper than
+   * Jackson's own default.
    */
-  private static String flattenGap(JsonNode gap) {
+  private String flattenGap(JsonNode gap) {
     if (!gap.isObject()) {
-      return gap.isValueNode() ? gap.asText() : gap.toString();
+      return gap.isValueNode() ? gap.asString() : mapper.writeValueAsString(gap);
     }
     var parts = new ArrayList<String>();
     var claim = gap.get("claim");
-    if (claim != null && claim.isTextual()) {
-      parts.add(claim.asText());
+    if (claim != null && claim.isString()) {
+      parts.add(claim.asString());
     }
     parts.addAll(
         gap.properties().stream()
-            .filter(entry -> entry.getValue().isTextual() && !"claim".equals(entry.getKey()))
-            .map(entry -> entry.getValue().asText())
+            .filter(entry -> entry.getValue().isString() && !"claim".equals(entry.getKey()))
+            .map(entry -> entry.getValue().asString())
             .toList());
-    return parts.isEmpty() ? gap.toString() : String.join(": ", parts);
+    return parts.isEmpty() ? mapper.writeValueAsString(gap) : String.join(": ", parts);
   }
 
   /**
@@ -748,12 +755,12 @@ public class ReviewResponseParser {
    * the description gaps with it. Normalize to the array-of-{path, summary} form so a recoverable
    * shape still fills the walkthrough, and log what could not be recovered (#536).
    *
-   * <p>When nothing is recovered the warning also carries the shape that arrived, because by then
-   * nothing else does: the session row stores the response after this rewrite, so its {@code
-   * file_summaries} reads {@code []} and a blank Changed Files table cannot be explained after the
-   * fact (#872). The node itself stays out of the row — it is the whole walkthrough's worth of
-   * model prose on a row already holding the response, for a question the node type and the first
-   * entry's field names answer.
+   * <p>When nothing is recovered, or more is dropped than recovered (#1769), the warning also
+   * carries the shape that arrived, because by then nothing else does: the session row stores the
+   * response after this rewrite, so its {@code file_summaries} holds only what was recovered and a
+   * blank Changed Files table cannot be explained after the fact (#872). The node itself stays out
+   * of the row — it is the whole walkthrough's worth of model prose on a row already holding the
+   * response, for a question the node type and the first dropped entry's field names answer.
    *
    * <p>A string that holds the array or object itself, quoted as one JSON string, is read as what
    * it holds (#1079): react ThrillhouseBot-test#273's walkthrough lost 19 of 20 rows to a field
@@ -776,28 +783,28 @@ public class ReviewResponseParser {
       return;
     }
     var normalized = mapper.createArrayNode();
-    var seen = 1;
+    var dropped = new ArrayList<JsonNode>();
     if (fileSummaries.isArray()) {
       if (conformsToFileSummarySchema(fileSummaries)) {
         // Already-conforming arrays stay untouched
         return;
       }
-      seen = fileSummaries.size();
       for (var entry : fileSummaries) {
-        addFileSummary(normalized, null, entry);
+        addFileSummary(normalized, dropped, null, entry);
       }
     } else if (looksLikeFileSummary(fileSummaries)) {
       // A single entry emitted where the array belongs
-      addFileSummary(normalized, null, fileSummaries);
+      addFileSummary(normalized, dropped, null, fileSummaries);
     } else if (fileSummaries.isObject()) {
       // The map form: each property is one path and its summary
-      seen = fileSummaries.size();
       for (var entry : fileSummaries.properties()) {
-        addFileSummary(normalized, entry.getKey(), entry.getValue());
+        addFileSummary(normalized, dropped, entry.getKey(), entry.getValue());
       }
+    } else {
+      // A scalar where the walkthrough belongs: no (path, summary) pair at all
+      dropped.add(fileSummaries);
     }
-    // Anything else is a scalar where the walkthrough belongs: no (path, summary) pair at all.
-    logUnrecovered(fileSummaries, normalized, seen);
+    logUnrecovered(fileSummaries, normalized.size(), dropped);
     summary.set(FILE_SUMMARIES, normalized);
   }
 
@@ -806,17 +813,17 @@ public class ReviewResponseParser {
    * the node is not a string or its text is not such a document.
    */
   private JsonNode embeddedJson(JsonNode fileSummaries) {
-    if (!fileSummaries.isTextual()) {
+    if (!fileSummaries.isString()) {
       return null;
     }
-    var text = fileSummaries.asText().strip();
+    var text = fileSummaries.asString().strip();
     if (!text.startsWith("[") && !text.startsWith("{")) {
       return null;
     }
     try {
       // A document that opens on a bracket or a brace reads as an array or an object.
       return mapper.readTree(text);
-    } catch (JsonProcessingException _) {
+    } catch (JacksonException _) {
       return null;
     }
   }
@@ -842,57 +849,48 @@ public class ReviewResponseParser {
       if (field.isMissingNode()) {
         field = root.path(FILE_SUMMARIES);
       }
-      if (!field.isTextual() || field.asText().isBlank() || embeddedJson(field) != null) {
+      if (!field.isString() || field.asString().isBlank() || embeddedJson(field) != null) {
         return Optional.empty();
       }
-      return Optional.of(field.asText());
-    } catch (JsonProcessingException | RuntimeException _) {
+      return Optional.of(field.asString());
+    } catch (RuntimeException _) {
       return Optional.empty();
     }
   }
 
   /**
-   * What the recovery made of the {@code seen} entries it walked. A recovery that saved some of
-   * them logs the counts and no more: describing the miss would put a shape in the log of every
-   * review one stray entry appears in. A recovery that saved none describes what arrived, because
-   * by then this line is the only record of it (#872).
+   * What the recovery made of the entries it walked. A recovery that dropped no more than it saved
+   * logs the counts and no more: describing the miss would put a shape in the log of every review
+   * one stray entry appears in. One that saved none (#872), or dropped more than it saved (#1769),
+   * describes the first entry it dropped, because by then this line is the only record of it. A
+   * recovery whose entries name no changed file is not told apart here: the parser does not know
+   * the changed files, and {@code OverviewScreen} logs that case.
    */
-  private static void logUnrecovered(JsonNode fileSummaries, ArrayNode normalized, int seen) {
-    if (normalized.isEmpty()) {
+  private static void logUnrecovered(
+      JsonNode fileSummaries, int recovered, List<JsonNode> dropped) {
+    if (recovered == 0) {
       Log.warnf(
           "Review response file_summaries did not match the schema — recovered nothing from %d"
               + " entr%s, so the walkthrough renders with no summaries; it arrived as %s, first"
               + " entry %s",
-          seen,
-          seen == 1 ? "y" : "ies",
+          dropped.size(),
+          dropped.size() == 1 ? "y" : "ies",
           fileSummaries.getNodeType(),
-          describeEntry(firstEntry(fileSummaries)));
+          // An empty object walks no entry, so it is described itself.
+          describeEntry(dropped.isEmpty() ? fileSummaries : dropped.getFirst()));
       return;
     }
+    var shape =
+        dropped.size() > recovered
+            ? "; it arrived as "
+                + fileSummaries.getNodeType()
+                + ", first dropped entry "
+                + describeEntry(dropped.getFirst())
+            : "";
     Log.warnf(
         "Review response file_summaries did not match the schema — recovered %d entr%s and dropped"
-            + " %d; unrecovered entries render as blank walkthrough rows",
-        normalized.size(), normalized.size() == 1 ? "y" : "ies", seen - normalized.size());
-  }
-
-  /**
-   * The entry the drop diagnostic describes: element zero of an array, the first property's value
-   * of the map form, and the node itself for a single entry or for a scalar. It is read only when
-   * nothing was recovered, so whichever it returns is one of the dropped entries, and a
-   * non-conforming array always has the element zero it reads (a conforming one — an empty array
-   * among them — returns before this point).
-   */
-  private static JsonNode firstEntry(JsonNode fileSummaries) {
-    if (fileSummaries.isArray()) {
-      return fileSummaries.get(0);
-    }
-    if (looksLikeFileSummary(fileSummaries)) {
-      return fileSummaries;
-    }
-    return fileSummaries.properties().stream()
-        .findFirst()
-        .map(Map.Entry::getValue)
-        .orElse(fileSummaries);
+            + " %d; unrecovered entries render as blank walkthrough rows%s",
+        recovered, recovered == 1 ? "y" : "ies", dropped.size(), shape);
   }
 
   /**
@@ -938,7 +936,7 @@ public class ReviewResponseParser {
    */
   private static boolean conformsToFileSummarySchema(JsonNode fileSummaries) {
     for (var entry : fileSummaries) {
-      if (!entry.isObject() || !entry.path(PATH).isTextual() || !entry.path(SUMMARY).isTextual()) {
+      if (!entry.isObject() || !entry.path(PATH).isString() || !entry.path(SUMMARY).isString()) {
         return false;
       }
     }
@@ -958,27 +956,30 @@ public class ReviewResponseParser {
    * Appends one recovered {@code {path, summary}} entry. {@code key} is the property name when the
    * model emitted the map form (so the path lives in the key), else {@code null}. A textual value
    * without such a key is read as {@code "path: summary"}. An element carrying no usable path or no
-   * usable summary is dropped rather than mapped to a half-null entry the renderer would silently
-   * skip.
+   * usable summary goes to {@code dropped} rather than being mapped to a half-null entry the
+   * renderer would silently skip.
    */
-  private void addFileSummary(ArrayNode normalized, String key, JsonNode value) {
+  private void addFileSummary(
+      ArrayNode normalized, List<JsonNode> dropped, String key, JsonNode value) {
     var path = key;
     String summary = null;
     if (value.isObject()) {
       path = firstTextual(value, PATH_KEYS, path);
       summary = firstTextual(value, SUMMARY_KEYS, null);
-    } else if (value.isTextual() && key != null) {
-      summary = value.asText();
-    } else if (value.isTextual()) {
-      var separator = value.asText().indexOf(':');
+    } else if (value.isString() && key != null) {
+      summary = value.asString();
+    } else if (value.isString()) {
+      var separator = value.asString().indexOf(':');
       if (separator >= 0) {
-        path = value.asText().substring(0, separator);
-        summary = value.asText().substring(separator + 1);
+        path = value.asString().substring(0, separator);
+        summary = value.asString().substring(separator + 1);
       }
     }
     if (usable(path) && usable(summary)) {
       normalized.add(
           mapper.createObjectNode().put(PATH, path.strip()).put(SUMMARY, summary.strip()));
+    } else {
+      dropped.add(value);
     }
   }
 
@@ -993,8 +994,8 @@ public class ReviewResponseParser {
   private static String firstTextual(JsonNode node, List<String> keys, String fallback) {
     for (var key : keys) {
       var value = node.get(key);
-      if (value != null && value.isTextual()) {
-        return value.asText();
+      if (value != null && value.isString()) {
+        return value.asString();
       }
     }
     return fallback;
@@ -1063,10 +1064,16 @@ public class ReviewResponseParser {
    * character inside a string is escaped before the real parse, so the probe must not fail on one.
    */
   private static final JsonFactory PROBE_FACTORY =
-      JsonFactory.builder().enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS).build();
+      JsonMappers.configure(JsonFactory.builder())
+          .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+          .build();
 
-  /** Reads an array candidate's tree, to tell whether it is finding-shaped. */
-  private static final ObjectMapper PROBE_MAPPER = new ObjectMapper(PROBE_FACTORY);
+  /**
+   * Reads an array candidate's tree, to tell whether it is finding-shaped. The array is one
+   * document of a longer body, so what follows it is not an error.
+   */
+  private static final ObjectMapper PROBE_MAPPER =
+      JsonMappers.configure(JsonMapper.builder(PROBE_FACTORY)).build();
 
   /**
    * Like {@link #extractJson(String)}, but anchored on the answer rather than on the first bracket
@@ -1344,7 +1351,7 @@ public class ReviewResponseParser {
         var end = start + (int) parser.currentLocation().getCharOffset();
         charsParsed += end - start;
         return end;
-      } catch (IOException e) {
+      } catch (JacksonException e) {
         if (endsAtTheCut(e, chars, start)) {
           charsParsed += chars.length - start;
           return CUT;
@@ -1404,27 +1411,32 @@ public class ReviewResponseParser {
 
   /**
    * Where a failed parse that began at {@code start} stopped, as an index into the body; {@code
-   * start} itself when the failure carries no location, which only a non-parse failure lacks.
+   * start} itself when the failure names no place.
    */
-  static int failureOffset(IOException failure, int start) {
-    if (failure instanceof JsonProcessingException parseError && parseError.getLocation() != null) {
-      return start + (int) parseError.getLocation().getCharOffset();
-    }
-    return start;
+  static int failureOffset(JacksonException failure, int start) {
+    return start + (int) Math.max(0, charOffset(failure));
+  }
+
+  /**
+   * The character a parse failed at, or -1 when the failure names no place: one that is no parse
+   * failure, and one of text past a limit of the reader (a name, a number or a nesting too long),
+   * which has no location at all.
+   */
+  private static long charOffset(JacksonException failure) {
+    return failure.getLocation() == null ? -1 : failure.getLocation().getCharOffset();
   }
 
   /**
    * Whether a parse of the object at {@code start} failed only because the input ended. Jackson
    * says so in more than one way: an end inside a string or before a closing brace raises {@link
-   * com.fasterxml.jackson.core.io.JsonEOFException} at the end of input, an end just after a comma
-   * raises a plain parse error there, and an end inside {@code true}, {@code false} or {@code null}
-   * raises one at the start of the partial literal. So the test is what lies past the error's
+   * tools.jackson.core.exc.UnexpectedEndOfInputException} at the end of input, an end just after a
+   * comma raises a plain parse error there, and an end inside {@code true}, {@code false} or {@code
+   * null} raises one at the start of the partial literal. So the test is what lies past the error's
    * location: nothing, or the start of a literal. Anything but a parse error with a location is not
    * a cut; the probe's input is an in-memory array, so no other failure is expected.
    */
-  static boolean endsAtTheCut(IOException failure, char[] chars, int start) {
-    if (!(failure instanceof JsonProcessingException parseError)
-        || parseError.getLocation() == null) {
+  static boolean endsAtTheCut(JacksonException failure, char[] chars, int start) {
+    if (charOffset(failure) < 0) {
       return false;
     }
     var at = failureOffset(failure, start);

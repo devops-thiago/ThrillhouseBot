@@ -169,10 +169,11 @@ public class VerifierRejectionMemory {
     if (kept.size() == response.findings().size()) {
       return response;
     }
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   /**

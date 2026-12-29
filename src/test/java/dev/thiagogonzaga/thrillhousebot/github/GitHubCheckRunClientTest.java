@@ -21,17 +21,18 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 class GitHubCheckRunClientTest {
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   @Test
   void completedUpdateShouldOmitStatusAndNullOutputFields() throws Exception {
@@ -272,7 +273,7 @@ class GitHubCheckRunClientTest {
   @Test
   void aCheckRunIsReadWithTheCheckSuiteItBelongsTo() throws Exception {
     var run =
-        new ObjectMapper()
+        TestMappers.strict()
             .readValue(
                 "{\"id\":5,\"name\":\"test\",\"check_suite\":{\"id\":101}}",
                 GitHubCheckRunClient.CheckRunsResponse.CheckRun.class);

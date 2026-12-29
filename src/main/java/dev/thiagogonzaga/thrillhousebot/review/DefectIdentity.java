@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +26,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Whether two findings describe the same defect. One predicate answers it for every surface that
@@ -55,11 +58,13 @@ import java.util.regex.Pattern;
  *   <li>in the same file, titles that restate each other: a shared run of words and most of the
  *       shorter title's words ({@link SummarySurfaceDeduplicator#titlesRestate});
  *   <li>in any file, both titles name the same subject (a config key, a symbol, or the class the
- *       other finding's file is named after) and share another content word or a defect class: a
- *       restatement on the paired doc or code file (#956) or on the file that calls the code
- *       (#972);
+ *       other finding's file is named after) and share a claim about it, another content word or a
+ *       defect class ("What counts as a claim" below): a restatement on the paired doc or code file
+ *       (#956) or on the file that calls the code (#972);
  *   <li>in any file, one finding's description cites the other's {@code file:line} and names a
- *       symbol from its title, and the titles share two content words or a defect class;
+ *       symbol from its title, and the titles share two content words or a defect class that make a
+ *       claim as above (the words of a key both titles name are not a claim, #1634), or name
+ *       {@value #SHARED_IDENTIFIERS} of the same identifiers;
  *   <li>in the same file, both quote one line of code of at least {@link
  *       FollowUpAnalyzer#MIN_FIX_LINE_CHARS} characters in their {@code suggestion_old}, and the
  *       titles share two content words or a defect class: the same flagged code, raised again at a
@@ -76,6 +81,27 @@ import java.util.regex.Pattern;
  * empty-zone alerts the real WebhookSink rejects" names the type the fake stands in for, and so
  * does "WebhookSink never delivers alerts", but the two are separate defects (#1198).
  *
+ * <p>What counts as a claim (#1634), where two titles name one subject or one description cites the
+ * other finding: a shared word that says where a setting appears ("documented", "docs", "readme",
+ * "parsed", "defined", "read") counts only when both titles deny it, by a negator before it in the
+ * same clause or as "undocumented"; every other shared word counts, and the documentation class
+ * never does. The rule holds for two findings that together read as English, titles and
+ * descriptions; any others are compared on all their words, as before it.
+ *
+ * <p>The rule has a cost both ways. A gap one title puts without such a denial is listed twice:
+ * "README does not mention HOLD_TTL" or "HOLD_TTL is missing from the docs" beside "HOLD_TTL is not
+ * documented", "HOLD_TTL documentation is missing" beside "HOLD_TTL has no documentation", or a
+ * "dirty read" beside "reads uncommitted rows", where the word is the defect itself. And two
+ * defects still pair when both titles deny one place ("has no unit in the docs", "has no default in
+ * the docs"; "no code applies the documented KEY", "KEY is not documented") or share a word one of
+ * them denies ("never applied", "the default the code applies").
+ *
+ * <p>One question has a wider answer: whether a thread takes the place of a double-check item.
+ * There {@link #restatesCitedLines} is asked too, for a thread some lines from the item (#1630). It
+ * is not part of {@link #sameDefect}, because text alone does not always tell one defect cited by
+ * its lines from the same mistake in two places, and the other callers drop a finding on the
+ * answer.
+ *
  * <p>Two vetoes come first, whatever the arm. Two titles that each name identifiers (a backticked
  * span, an {@code UPPER_SNAKE} or {@code snake_case} name, a {@code camelCase} name) and share none
  * are never the same defect. Nor are two titles that each name a defect class (a race, an
@@ -90,6 +116,12 @@ final class DefectIdentity {
 
   /** Content words two same-line titles must share when neither names a common identifier. */
   static final int SHARED_TITLE_WORDS = 2;
+
+  /** Identifiers two titles must both name for a citation between the two to pair them (#1634). */
+  static final int SHARED_IDENTIFIERS = 2;
+
+  /** Claim words two titles must share when one finding cites the other's lines (#1630). */
+  static final int SHARED_CITED_WORDS = 4;
 
   /** Long code names two findings must both name before they name one set of sites (#1317). */
   static final int SHARED_SITES = 3;
@@ -129,6 +161,9 @@ final class DefectIdentity {
           Pattern.compile("\\b([A-Za-z_]\\w{1,63})\\(\\)"),
           Pattern.compile("\\b([A-Z][a-z0-9]{1,63}(?:[A-Z][a-z0-9]{0,63}){1,16})\\b"));
 
+  /** The word, and the defect class, that says no more than that a finding is about the docs. */
+  private static final String DOCUMENTATION = "documentation";
+
   /**
    * The defect classes a title can name, each by words that name nothing else. Generic words that
    * documentation findings use as often as the class would suggest ({@code lock}, {@code token},
@@ -148,7 +183,7 @@ final class DefectIdentity {
           classPattern("injection|injects?|injected"),
           "credential",
           classPattern("credentials?|secrets?|passwords?|hard-?coded"),
-          "documentation",
+          DOCUMENTATION,
           classPattern("documentation|documented|documents?|undocumented|docs?|readme|docstrings?"),
           "complexity",
           classPattern("quadratic|complexity|o\\(n[^)]{0,8}\\)"),
@@ -160,6 +195,49 @@ final class DefectIdentity {
           classPattern("unbounded|without bound|leaks?|leaking"),
           "nullness",
           classPattern("null|nil|npe|nullpointer\\w{0,9}|nullable|dereferenc\\w{0,4}"));
+
+  /**
+   * The words that say where a setting appears, not what is wrong with it, each with the place it
+   * names; every word for the docs names one place. "RAIL_ZONES and RAIL_API_TOKEN are parsed and
+   * documented but never applied" and "RAIL_API_TOKEN documented default is 'none' but the code
+   * falls back to a built-in token" are two defects of one key (#1634), while a place both titles
+   * deny ("undocumented", "has no docs"; "never read", "no code ever reads it") is one defect.
+   * Stemmed as {@link SummarySurfaceDeduplicator#claim} stems a word.
+   *
+   * <p>The words are English, as the negators {@code claim} knows are. Portuguese has neither here:
+   * "não" and "nunca" deny nothing, and "no" ("in the") reads as the English negator, so "não está
+   * no README" and "ausente do README" would share no claim. They are therefore used only for two
+   * findings that together read as English ({@link #readAsEnglish}).
+   */
+  private static final Map<String, String> LOCATION_WORDS =
+      Map.of(
+          stem("documented"), "docs",
+          stem(DOCUMENTATION), "docs",
+          stem("docs"), "docs",
+          stem("readme"), "docs",
+          stem("undocumented"), "docs",
+          stem("parsed"), "parser",
+          stem("defined"), "definition",
+          stem("read"), "reader");
+
+  /** The one location word that denies its place by itself. */
+  private static final String UNDOCUMENTED = stem("undocumented");
+
+  /** Where a negator stops reaching: "never applied, as documented" denies nothing of the docs. */
+  private static final Pattern CLAUSE_BREAK =
+      Pattern.compile(
+          "[.,;:]\\s|[()]|\\s[-\u2013\u2014]\\s|\\b(?:and|as|but|while|despite|though|although)\\b",
+          Pattern.CASE_INSENSITIVE);
+
+  /**
+   * Where a sentence of a description ends: a line of a list does too, and the dot of a file name
+   * has no space after it.
+   */
+  private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?;])\\s|\\n");
+
+  private static String stem(String word) {
+    return SummarySurfaceDeduplicator.claim(word).words().getFirst();
+  }
 
   private static Pattern classPattern(String words) {
     return Pattern.compile("(?<![a-z0-9_])(?:" + words + ")(?![a-z0-9_])");
@@ -214,6 +292,116 @@ final class DefectIdentity {
       return true;
     }
     return SummarySurfaceDeduplicator.titlesRestate(a.title(), b.title()) || sharesAnchor(a, b);
+  }
+
+  /**
+   * Whether one of two findings in one file cites the lines the other is on and says the same thing
+   * of them (#1630), asked only when a thread may take the place of a double-check item ({@link
+   * FollowUpAnalyzer#replaces}). "saveBucket assumes a buckets table that nothing in this change
+   * creates", on line 22 and citing "store.zig lines 25-31", is the thread on line 27, "INSERT
+   * targets a buckets table nothing in this change creates" (ThrillhouseBot-test#303). The two
+   * {@link #sameDefect vetoes} hold here too, only findings that read as English are compared, and
+   * all of these are needed:
+   *
+   * <ul>
+   *   <li>the titles share {@value #SHARED_CITED_WORDS} {@link #claimWords}, two thirds of the
+   *       shorter title's words. Neither a key both name nor "documented" counts: "{@code
+   *       FERRY_MAX_QUEUE} is parsed into MaxQueue but never applied" and "Invalid {@code
+   *       FERRY_HOLD_TTL} and {@code FERRY_MAX_QUEUE} values are silently ignored" share only the
+   *       key, under a range over the line (ThrillhouseBot-test#304);
+   *   <li>each description names a word that only the other's title has. The thread above says
+   *       "saveBucket", and the item quotes the INSERT;
+   *   <li>the descriptions {@link #descriptionsAgree agree};
+   *   <li>one of them {@link #restatesWhereItCites cites the other's line} in a sentence that says
+   *       what is wrong there and names its own subject.
+   * </ul>
+   *
+   * <p>The second and the last tell one defect from the same mistake in two places, which reads
+   * alike and is often cited to compare. They do not always: any sentence of either finding that
+   * cites the other place, says what is wrong there and names the citing finding's own subject
+   * passes. "Like the limit of a user (quota.ts:30-36), the team quota ignores pending uploads", in
+   * a finding on the team quota, replaces the item on the user limit when that one names the team
+   * quota too.
+   */
+  static boolean restatesCitedLines(Finding a, Finding b) {
+    if (!FilePaths.same(a.file(), b.file())
+        || namesDifferentIdentifiers(a.title(), b.title())
+        || classesConflict(a.title(), b.title())
+        || !titlesShareMostClaims(a, b)
+        || !readAsEnglish(a, b)) {
+      return false;
+    }
+    var onlyInA = wordsOnlyIn(a.title(), b.title());
+    var onlyInB = wordsOnlyIn(b.title(), a.title());
+    var textA = ownDescription(a);
+    var textB = ownDescription(b);
+    var wordsA = contentWords(textA);
+    var wordsB = contentWords(textB);
+    return namesAnyOf(onlyInA, wordsB)
+        && namesAnyOf(onlyInB, wordsA)
+        && descriptionsAgree(wordsA, wordsB)
+        && (restatesWhereItCites(textA, onlyInA, b, wordsB)
+            || restatesWhereItCites(textB, onlyInB, a, wordsA));
+  }
+
+  /**
+   * Whether the titles share {@value #SHARED_CITED_WORDS} {@link #claimWords}, the subjects both
+   * name aside, that are two thirds of the shorter title's content words.
+   */
+  private static boolean titlesShareMostClaims(Finding a, Finding b) {
+    var shared = sharedClaimWords(a, b, sharedSubjects(a, b), LOCATION_WORDS).size();
+    var shorter = Math.min(contentWords(a.title()).size(), contentWords(b.title()).size());
+    return shared >= SHARED_CITED_WORDS && shared * 3 >= shorter * 2;
+  }
+
+  /** The content words of {@code title} that {@code otherTitle} does not have. */
+  private static Set<String> wordsOnlyIn(String title, String otherTitle) {
+    var words = new HashSet<>(contentWords(title));
+    words.removeAll(contentWords(otherTitle));
+    return words;
+  }
+
+  private static boolean namesAnyOf(Set<String> subject, Set<String> words) {
+    return subject.stream().anyMatch(words::contains);
+  }
+
+  private static Set<String> contentWords(String text) {
+    return SummarySurfaceDeduplicator.claim(text).wordSet();
+  }
+
+  /**
+   * Whether a sentence of {@code description} that cites a {@link CitedLines#isShortRange short
+   * range} over {@code cited}'s line {@link #descriptionsAgree agrees} by itself with {@code
+   * citedWords}, those of what that finding says, and names one of {@code own}, the words only the
+   * title of the citing finding has. A sentence that compares another place mostly fails one of the
+   * two: "The credit note handler has the same gap (handlers.py:40-46)" says nothing of the gap,
+   * and "The primary (rds.tf:30-38) does not set storage_encrypted either, so its disk is in clear
+   * text too" says nothing of the replica the finding is on.
+   */
+  private static boolean restatesWhereItCites(
+      String description, Set<String> own, Finding cited, Set<String> citedWords) {
+    var citation = citationOf(cited.file());
+    return SENTENCE_END
+        .splitAsStream(description)
+        .filter(
+            sentence ->
+                citedLines(sentence, cited.file(), citation).stream()
+                    .anyMatch(lines -> lines.isShortRange() && lines.holds(cited.line(), 0)))
+        .map(DefectIdentity::contentWords)
+        .anyMatch(words -> namesAnyOf(own, words) && descriptionsAgree(words, citedWords));
+  }
+
+  /**
+   * Whether the content words of two {@link #ownDescription own descriptions}, or of a sentence of
+   * one, share the part of the shorter side's that {@link FindingDeduplicator#sharesContent} asks
+   * of one claim reworded. The titles are left out: they were compared, and would carry a
+   * description of a few words.
+   */
+  private static boolean descriptionsAgree(Set<String> words, Set<String> otherWords) {
+    var shorter = Math.min(words.size(), otherWords.size());
+    var shared = words.stream().filter(otherWords::contains).count();
+    return shorter >= FindingDeduplicator.MIN_CONTENT_TOKENS
+        && shared >= shorter * FindingDeduplicator.CONTENT_WORD_OVERLAP_THRESHOLD;
   }
 
   /**
@@ -289,10 +477,11 @@ final class DefectIdentity {
 
   /**
    * Whether both titles name one subject — a key, a symbol, or the class one finding's file is
-   * named after — and share a content word beyond that subject's own, or a defect class (#956,
-   * #972). The subject alone is not enough: a docs finding about {@code COLDCHAIN_MAX_BATCH}'s
-   * blank default and a code finding that it is never enforced name the same key and are two
-   * defects.
+   * named after — and share a claim about it: a content word beyond that subject's own that is not
+   * one of the {@link #LOCATION_WORDS}, or a defect class other than {@code documentation} (#956,
+   * #972, #1634). The subject alone is not enough: a docs finding about {@code
+   * COLDCHAIN_MAX_BATCH}'s blank default and a code finding that it is never enforced name the same
+   * key and are two defects, also when both titles say it is documented.
    *
    * <p>A subject that is only a file's class name is as common as prose ("Auth rejects valid tokens
    * when the cache is cold", "Auth always rejects the first valid token after startup"; "Main
@@ -303,17 +492,11 @@ final class DefectIdentity {
    * names).
    */
   private static boolean sharesSubject(Finding a, Finding b) {
-    var shared = new HashSet<String>();
-    collectNamed(subjects(a), b.title(), shared);
-    collectNamed(subjects(b), a.title(), shared);
+    var shared = sharedSubjects(a, b);
     if (shared.isEmpty()) {
       return false;
     }
-    var words = new HashSet<>(SummarySurfaceDeduplicator.claim(a.title()).wordSet());
-    words.retainAll(SummarySurfaceDeduplicator.claim(b.title()).wordSet());
-    shared.forEach(subject -> words.removeAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
-    var sharesClass = sharesClass(a.title(), b.title());
-    if (words.isEmpty() && !sharesClass) {
+    if (!sharesClaim(a, b, shared, 1)) {
       return false;
     }
     var symbols = symbols(a.title());
@@ -321,6 +504,80 @@ final class DefectIdentity {
     return shared.stream().anyMatch(symbols::contains)
         || namesSymbolOf(ownDescription(a), b)
         || namesSymbolOf(ownDescription(b), a);
+  }
+
+  /** The {@link #subjects} of either finding that both titles name. */
+  private static Set<String> sharedSubjects(Finding a, Finding b) {
+    var shared = new HashSet<String>();
+    collectNamed(subjects(a), b.title(), shared);
+    return collectNamed(subjects(b), a.title(), shared);
+  }
+
+  /**
+   * Whether the titles share {@code enough} {@link #claimWords}, the words of the {@code subjects}
+   * they both name aside, or a defect class that makes a claim: any but {@link #DOCUMENTATION}.
+   * Unless the two {@link #readAsEnglish read as English}, every word and class counts, as before
+   * #1634.
+   */
+  private static boolean sharesClaim(Finding a, Finding b, Set<String> subjects, int enough) {
+    var english = readAsEnglish(a, b);
+    var classes = sharedClasses(a.title(), b.title());
+    if (english) {
+      classes.remove(DOCUMENTATION);
+    }
+    if (!classes.isEmpty()) {
+      return true;
+    }
+    var locations = english ? LOCATION_WORDS : Map.<String, String>of();
+    return sharedClaimWords(a, b, subjects, locations).size() >= enough;
+  }
+
+  /** The {@link #claimWords} both titles have, those of the {@code subjects} left out. */
+  private static Set<String> sharedClaimWords(
+      Finding a, Finding b, Set<String> subjects, Map<String, String> locations) {
+    var subjectWords = new HashSet<String>();
+    subjects.forEach(
+        subject -> subjectWords.addAll(SummarySurfaceDeduplicator.claim(subject).wordSet()));
+    var words = claimWords(a.title(), subjectWords, locations);
+    words.retainAll(claimWords(b.title(), subjectWords, locations));
+    return words;
+  }
+
+  /** Whether the titles and own descriptions of the two, taken together, read as English. */
+  private static boolean readAsEnglish(Finding a, Finding b) {
+    var text =
+        Stream.of(a.title(), ownDescription(a), b.title(), ownDescription(b))
+            .filter(Objects::nonNull)
+            .collect(Collectors.joining("\n"));
+    return ProseLanguage.of(text) == ProseLanguage.ENGLISH;
+  }
+
+  /**
+   * What {@code title} says of the setting it names: its content words, except that one of the
+   * {@code locations} counts only where the title denies it, after a negator in the same clause or
+   * as "undocumented", and then as its place denied. So "is not documented" and "has no docs" say
+   * one thing, and "is documented" says nothing. The {@code subjectWords} are left out.
+   */
+  private static Set<String> claimWords(
+      String title, Set<String> subjectWords, Map<String, String> locations) {
+    var said = new HashSet<String>();
+    for (var clause : CLAUSE_BREAK.split(Objects.toString(title, ""))) {
+      var claim = SummarySurfaceDeduplicator.claim(clause);
+      var words = claim.words();
+      var deniedFrom = claim.negatedAt().stream().min(Integer::compare).orElse(words.size());
+      for (var i = 0; i < words.size(); i++) {
+        var word = words.get(i);
+        var place = locations.get(word);
+        var denied = i >= deniedFrom || UNDOCUMENTED.equals(word);
+        if (place == null) {
+          said.add(word);
+        } else if (denied && !subjectWords.contains(word)) {
+          said.add("not in " + place);
+        }
+      }
+    }
+    said.removeAll(subjectWords);
+    return said;
   }
 
   /** Whether {@code text} names a symbol of {@code other}'s title. */
@@ -332,41 +589,90 @@ final class DefectIdentity {
    * Whether {@code citing}'s description cites {@code cited}'s location — its file name followed by
    * a line, or a line range, within {@link FollowUpAnalyzer#DUPLICATE_LINE_TOLERANCE} of it — and
    * names a symbol of {@code cited}'s title, while the two titles share {@value
-   * #SHARED_TITLE_WORDS} content words or a defect class. A finding that explains its defect by
-   * quoting the earlier finding's own code is restating it from the caller's side (#972).
+   * #SHARED_TITLE_WORDS} words or a defect class that make a claim ({@link #claimWords}). A finding
+   * that explains its defect by quoting the earlier finding's own code is restating it from the
+   * caller's side (#972).
+   *
+   * <p>The words of a subject both titles name are not counted: {@code HIVE_IDS} alone brings two,
+   * and paired the docs finding on its missing separator with the one on the loaded value nothing
+   * uses, whose line it cites (#1634). Two titles that name {@value #SHARED_IDENTIFIERS} of the
+   * same identifiers do pair: the later thread on {@code hive_ids} and {@code flush_interval} is
+   * the earlier item on those two. Where the findings do not read as English, a key's own words
+   * count, as before #1634.
    */
   private static boolean citesLocation(Finding citing, Finding cited) {
     var description = ownDescription(citing);
     if (description == null || cited.title() == null) {
       return false;
     }
-    var name = cited.file().substring(cited.file().lastIndexOf('/') + 1);
-    if (name.isBlank()
-        || !citesLine(description, cited.file(), name, cited.line())
+    if (citedLines(description, cited.file(), citationOf(cited.file())).stream()
+            .noneMatch(
+                lines -> lines.holds(cited.line(), FollowUpAnalyzer.DUPLICATE_LINE_TOLERANCE))
         || collectNamed(subjects(cited), description, new HashSet<>()).isEmpty()) {
       return false;
     }
-    return sharedTitleWords(citing.title(), cited.title()) >= SHARED_TITLE_WORDS
-        || sharesClass(citing.title(), cited.title());
+    var aside = readAsEnglish(citing, cited) ? sharedSubjects(citing, cited) : Set.<String>of();
+    return sharesClaim(citing, cited, aside, SHARED_TITLE_WORDS)
+        || sharesIdentifiers(citing.title(), cited.title());
   }
 
-  /** Whether {@code text} cites {@code fileName}{@code :line} or a range covering {@code line}. */
-  private static boolean citesLine(String text, String file, String fileName, int line) {
-    var path = "((?:[^\\s`\"'(),;:<>]{1,200}/)?" + Pattern.quote(fileName) + ")";
+  /** Whether both titles name {@value #SHARED_IDENTIFIERS} of the same identifiers. */
+  private static boolean sharesIdentifiers(String title, String otherTitle) {
+    var names = identifiers(title);
+    names.retainAll(identifiers(otherTitle));
+    return names.size() >= SHARED_IDENTIFIERS;
+  }
+
+  /** The lines a text cites, {@code from} the lower; one line is a range of itself. */
+  private record CitedLines(int from, int to) {
+
+    boolean holds(int line, int tolerance) {
+      return line >= from - tolerance && line <= to + tolerance;
+    }
+
+    /**
+     * Whether these are two lines or more, and few enough to point at one place: a range over a
+     * whole file or table holds every finding in it. {@link FollowUpAnalyzer#REPEAT_WINDOW} is the
+     * reach within which a repeat is told by its content, and 152 of the 161 ranges the posted
+     * findings cite in their own file are no longer.
+     */
+    boolean isShortRange() {
+      return from < to && to - from < FollowUpAnalyzer.REPEAT_WINDOW;
+    }
+  }
+
+  private static String fileName(String file) {
+    return file.substring(file.lastIndexOf('/') + 1);
+  }
+
+  /**
+   * What a citation of lines of {@code file} looks like, by its path or its name alone. Groups 1 to
+   * 3 are the path and the lines after it, groups 4 to 6 the lines and the path after them.
+   */
+  private static Pattern citationOf(String file) {
+    var path = "((?:[^\\s`\"'(),;:<>]{1,200}/)?" + Pattern.quote(fileName(file)) + ")";
     var range = "(\\d{1,6})(?:\\s{0,2}(?:[-–]|\\.\\.|to)\\s{0,2}(\\d{1,6}))?";
-    var citation =
-        Pattern.compile(
-                "(?<![\\w/])"
-                    + path
-                    + "(?::|,?\\s{1,2}lines?\\s{1,2})"
-                    + range
-                    + "|\\blines?\\s{1,2}"
-                    + range
-                    + "\\s{1,2}(?:of|in)\\s{1,2}[`\"']?"
-                    + path,
-                Pattern.CASE_INSENSITIVE)
-            .matcher(text);
-    var tolerance = FollowUpAnalyzer.DUPLICATE_LINE_TOLERANCE;
+    return Pattern.compile(
+        "(?<![\\w/])"
+            + path
+            + "(?::|,?\\s{1,2}lines?\\s{1,2})"
+            + range
+            + "|\\blines?\\s{1,2}"
+            + range
+            + "\\s{1,2}(?:of|in)\\s{1,2}[`\"']?"
+            + path,
+        Pattern.CASE_INSENSITIVE);
+  }
+
+  /**
+   * The lines of {@code file} that {@code text} cites as {@code pattern}, {@link #citationOf} it.
+   */
+  private static List<CitedLines> citedLines(String text, String file, Pattern pattern) {
+    if (fileName(file).isBlank()) {
+      return List.of();
+    }
+    var citation = pattern.matcher(text);
+    var cited = new ArrayList<CitedLines>();
     while (citation.find()) {
       var pathGroup = citation.group(1) != null ? 1 : 6;
       var mentionedPath = citation.group(pathGroup).toLowerCase(Locale.ROOT);
@@ -378,11 +684,9 @@ final class DefectIdentity {
       var from = Integer.parseInt(citation.group(first));
       var to =
           citation.group(first + 1) == null ? from : Integer.parseInt(citation.group(first + 1));
-      if (line >= Math.min(from, to) - tolerance && line <= Math.max(from, to) + tolerance) {
-        return true;
-      }
+      cited.add(new CitedLines(Math.min(from, to), Math.max(from, to)));
     }
-    return false;
+    return cited;
   }
 
   /**
@@ -463,9 +767,13 @@ final class DefectIdentity {
   }
 
   private static boolean sharesClass(String title, String otherTitle) {
+    return !sharedClasses(title, otherTitle).isEmpty();
+  }
+
+  private static Set<String> sharedClasses(String title, String otherTitle) {
     var classes = defectClasses(title);
     classes.retainAll(defectClasses(otherTitle));
-    return !classes.isEmpty();
+    return classes;
   }
 
   /**

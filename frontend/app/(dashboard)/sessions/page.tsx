@@ -174,9 +174,19 @@ export default function SessionsPage() {
                         textAlign: 'center',
                         color: statusColor(s.status),
                       }}
-                      title={s.status}
+                      title={statusTitle(s)}
                     >
-                      {statusEmoji(s.status)}
+                      <span>{statusEmoji(s.status)}</span>
+                      {s.failureCategory && (
+                        <div style={styles.categoryChip}>
+                          <code>{s.failureCategory}</code>
+                        </div>
+                      )}
+                      {s.status === 'completed_degraded' && (
+                        <div style={{ ...styles.categoryChip, color: 'var(--yellow)' }}>
+                          <code>degraded</code>
+                        </div>
+                      )}
                     </td>
                     <td style={styles.tdRight}>{(s.inputTokens + s.outputTokens).toLocaleString()}</td>
                     <td style={{ ...styles.tdRight, color: 'var(--yellow)' }}>
@@ -273,6 +283,9 @@ export default function SessionsPage() {
                   />
                   <Meta label="Commit" value={detail.commitSha} />
                   <Meta label="Status" value={detail.status} />
+                  {detail.failureCategory && (
+                    <Meta label="Category" value={<code>{detail.failureCategory}</code>} />
+                  )}
                   <Meta label="Model" value={detail.model || '—'} />
                   <Meta
                     label="Tokens"
@@ -295,11 +308,37 @@ export default function SessionsPage() {
                     value={`${detail.criticalFindings}C / ${detail.highFindings}H / ${detail.mediumFindings}M / ${detail.lowFindings}L`}
                   />
                   <Meta label="Started" value={new Date(detail.timestamp).toLocaleString()} />
+                  {detail.startedBy === 'restart' && (
+                    <Meta label="Started by" value="The bot, after a restart interrupted the review" />
+                  )}
                 </div>
 
+                {detail.degradedReasons && detail.degradedReasons.length > 0 && (
+                  <div style={styles.degradedBox}>
+                    <strong>Degraded review</strong>
+                    <div style={styles.degradedReasonList}>
+                      {detail.degradedReasons.map((reason) => (
+                        <code key={reason} style={styles.reasonPill}>
+                          {reason}
+                        </code>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {detail.errorMessage && (
-                  <div style={styles.errorBox}>
-                    <strong>Error</strong>
+                  <div
+                    style={
+                      detail.status === 'superseded' || detail.status === 'skipped'
+                        ? styles.statusNoteBox
+                        : styles.errorBox
+                    }
+                  >
+                    <strong>
+                      {detail.status === 'superseded' || detail.status === 'skipped'
+                        ? 'Outcome'
+                        : 'Error'}
+                    </strong>
                     <p style={{ margin: '0.5rem 0 0' }}>{detail.errorMessage}</p>
                   </div>
                 )}
@@ -368,14 +407,29 @@ export default function SessionsPage() {
 
 function statusEmoji(status: string) {
   if (status === 'completed') return '✅';
+  if (status === 'completed_degraded') return '⚠️';
   if (status === 'failed') return '❌';
+  if (status === 'superseded') return '⏭️';
+  if (status === 'skipped') return '⊘';
   return '⏳';
 }
 
 function statusColor(status: string) {
   if (status === 'completed') return 'var(--green)';
+  if (status === 'completed_degraded') return 'var(--yellow)';
   if (status === 'failed') return 'var(--red)';
+  if (status === 'superseded' || status === 'skipped') return 'var(--text-muted)';
   return 'var(--yellow)';
+}
+
+function statusTitle(s: SessionListItem) {
+  if (s.failureCategory) {
+    return `${s.status}: ${s.failureCategory}`;
+  }
+  if (s.degradedReasons && s.degradedReasons.length > 0) {
+    return `${s.status}: ${s.degradedReasons.join(', ')}`;
+  }
+  return s.status;
 }
 
 function Meta({ label, value }: { label: string; value: React.ReactNode }) {
@@ -393,8 +447,9 @@ function Meta({ label, value }: { label: string; value: React.ReactNode }) {
  * session that did not complete posted no table, so its stored findings are counted instead.
  */
 function findingTotalLabel(detail: SessionDetail, findings?: unknown[]) {
+  const isCompleted = detail.status === 'completed' || detail.status === 'completed_degraded';
   const total =
-    detail.status === 'completed'
+    isCompleted
       ? detail.criticalFindings + detail.highFindings + detail.mediumFindings + detail.lowFindings
       : (findings?.length ?? 0);
   return `${total} ${total === 1 ? 'finding' : 'findings'}`;
@@ -542,6 +597,39 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 8,
     border: '1px solid var(--red)',
     background: 'rgba(248,81,73,0.08)',
+  },
+  statusNoteBox: {
+    marginTop: '1rem',
+    padding: '0.75rem 1rem',
+    borderRadius: 8,
+    border: '1px solid var(--border)',
+    background: 'var(--bg-secondary)',
+  },
+  degradedBox: {
+    marginTop: '1rem',
+    padding: '0.75rem 1rem',
+    borderRadius: 8,
+    border: '1px solid var(--yellow)',
+    background: 'rgba(210,153,34,0.08)',
+  },
+  degradedReasonList: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '0.4rem',
+    marginTop: '0.5rem',
+  },
+  reasonPill: {
+    padding: '0.15rem 0.45rem',
+    borderRadius: 4,
+    border: '1px solid var(--border)',
+    background: 'var(--bg-secondary)',
+    fontSize: '0.78rem',
+  },
+  categoryChip: {
+    marginTop: '0.2rem',
+    fontSize: '0.72rem',
+    color: 'var(--text-muted)',
+    whiteSpace: 'nowrap',
   },
   loadErrorBox: {
     display: 'flex',

@@ -15,8 +15,6 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkiverse.githubapp.GitHubClientProvider;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -31,6 +29,9 @@ import org.kohsuke.github.GHFileNotFoundException;
 import org.kohsuke.github.GHRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Builds a short "project stack" summary from the repository's dependency manifests so the reviewer
@@ -174,16 +175,17 @@ public class ProjectStackResolver {
   }
 
   /**
-   * Fetches and summarizes one manifest. A missing file (404), a null file or a blank payload is
-   * {@link ManifestRead#ABSENT}, which is a fact worth caching. Any other failure, such as a 5xx or
-   * the 403 secondary rate limit, is {@link ManifestRead#READ_FAILED}: nothing was learned about
-   * the repository, so the caller must not cache a stack that lacks this manifest.
+   * Fetches and summarizes one manifest. A missing file (404), a null file, a blank payload or a
+   * file over 1 MB is {@link ManifestRead#ABSENT}, which is a fact worth caching. Any other
+   * failure, such as a 5xx or the 403 secondary rate limit, is {@link ManifestRead#READ_FAILED}:
+   * nothing was learned about the repository, so the caller must not cache a stack that lacks this
+   * manifest.
    */
   private ManifestRead fetchManifestSection(
       GHRepository repository, String owner, String repo, String path, String defaultBranch) {
     try {
       var file = repository.getFileContent(path, defaultBranch);
-      if (file == null) {
+      if (file == null || InstructionsResolver.hasNoInlineContent(file)) {
         log.debug("No content for manifest at {} in {}/{}", path, owner, repo);
         return ManifestRead.ABSENT;
       }
@@ -277,11 +279,11 @@ public class ProjectStackResolver {
       for (String section : List.of("dependencies", "devDependencies")) {
         var node = root.path(section);
         for (Map.Entry<String, JsonNode> entry : node.properties()) {
-          dependencies.add(entry.getKey() + " " + entry.getValue().asText());
+          dependencies.add(entry.getKey() + " " + entry.getValue().asString(""));
         }
       }
       return dependencies.isEmpty() ? "" : "npm packages: " + String.join(", ", dependencies);
-    } catch (com.fasterxml.jackson.core.JacksonException e) {
+    } catch (JacksonException e) {
       log.debug("Unparseable package.json, falling back to raw excerpt", e);
       return "";
     }

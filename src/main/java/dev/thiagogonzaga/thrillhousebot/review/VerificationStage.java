@@ -52,12 +52,13 @@ class VerificationStage implements FindingStage {
         findingVerificationService.verify(
             ReviewTokenLedger.keyFor(context.session()),
             context.response(),
-            PrContextBudget.bound(
-                inputs.prContext(), budgetPlanner.perCallInputBudget(), tokenCounter),
-            inputs.diff(),
-            inputs.projectStack(),
-            inputs.previousFindings(),
-            context.attached(),
+            new FindingVerificationService.Material(
+                PrContextBudget.bound(
+                    inputs.prContext(), budgetPlanner.perCallInputBudget(), tokenCounter),
+                inputs.diff(),
+                inputs.projectStack(),
+                inputs.previousFindings(),
+                context.attached()),
             context.plan()::recordVerificationCoverage);
     return context.withVerified(verified);
   }

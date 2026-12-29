@@ -180,8 +180,11 @@ class FindingFeedbackCaptureServiceTest {
     when(reviewClient.getPullRequestComment(
             anyString(), anyString(), eq("owner"), eq("repo"), eq(99L)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                99L, null, "Main.java", "finding\n" + SuggestionFormatter.findingMarker(1), null));
+            GitHubReviewClient.PullRequestComment.builder(99L)
+                .path("Main.java")
+                .body("finding\n" + SuggestionFormatter.findingMarker(1))
+                .user(null)
+                .build());
 
     capture.captureOnReviewReply(
         new RepoScope(9L, TestScopes.REPOSITORY_ID),
@@ -267,7 +270,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void captureReactionsRecordsPlusAndMinusOneFromNonBotUsers() {
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(100), eq(1)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(1)))
         .thenReturn(
             List.of(
                 new GitHubReactionClient.Reaction(
@@ -278,7 +281,7 @@ class FindingFeedbackCaptureServiceTest {
                     new GitHubReactionClient.Reaction.User("thrillhousebot[bot]", 2),
                     "t")));
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("-1"), eq(100), eq(1)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("-1"), eq(1)))
         .thenReturn(
             List.of(
                 new GitHubReactionClient.Reaction(
@@ -320,7 +323,7 @@ class FindingFeedbackCaptureServiceTest {
   void captureReactionsIgnoresReadOnlyCollaborators() throws Exception {
     doReturn(GHPermissionType.READ).when(repository).getPermission("octocat");
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(100), eq(1)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(1)))
         .thenReturn(
             List.of(
                 new GitHubReactionClient.Reaction(
@@ -390,14 +393,13 @@ class FindingFeedbackCaptureServiceTest {
     when(reviewClient.getPullRequestComment(
             anyString(), anyString(), eq("owner"), eq("repo"), eq(99L)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                99L,
-                null,
-                "Main.java",
-                "**HIGH — Bug**\n" + SuggestionFormatter.findingMarker(1),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(99L)
+                .path("Main.java")
+                .body("**HIGH — Bug**\n" + SuggestionFormatter.findingMarker(1))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
     when(reactionClient.listReviewCommentReactions(
-            any(), any(), any(), any(), anyLong(), any(), anyInt(), anyInt()))
+            any(), any(), any(), any(), anyLong(), any(), anyInt()))
         .thenReturn(List.of());
 
     capture.captureOnReviewReply(
@@ -429,12 +431,11 @@ class FindingFeedbackCaptureServiceTest {
     when(reviewClient.getPullRequestComment(
             anyString(), anyString(), eq("owner"), eq("repo"), eq(99L)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                99L,
-                null,
-                "Main.java",
-                "human review note",
-                new GitHubReviewClient.ReviewResponse.User("alice")));
+            GitHubReviewClient.PullRequestComment.builder(99L)
+                .path("Main.java")
+                .body("human review note")
+                .user(new GitHubReviewClient.ReviewResponse.User("alice"))
+                .build());
 
     capture.captureOnReviewReply(
         new RepoScope(9L, TestScopes.REPOSITORY_ID),
@@ -454,12 +455,11 @@ class FindingFeedbackCaptureServiceTest {
     doThrow(new java.io.IOException("not found")).when(gitHub).getRepository("owner/repo");
     var comments =
         java.util.List.of(
-            new GitHubReviewClient.PullRequestComment(
-                10L,
-                null,
-                "A.java",
-                "old\n" + SuggestionFormatter.findingMarker(1),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(10L)
+                .path("A.java")
+                .body("old\n" + SuggestionFormatter.findingMarker(1))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
 
     assertDoesNotThrow(
         () ->
@@ -478,18 +478,16 @@ class FindingFeedbackCaptureServiceTest {
   void captureOnPriorFindingsAsksGitHubNothingWithoutABotFinding() {
     var comments =
         List.of(
-            new GitHubReviewClient.PullRequestComment(
-                10L,
-                null,
-                "A.java",
-                "a human note",
-                new GitHubReviewClient.ReviewResponse.User("alice")),
-            new GitHubReviewClient.PullRequestComment(
-                11L,
-                null,
-                "A.java",
-                "a bot note without a marker",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(10L)
+                .path("A.java")
+                .body("a human note")
+                .user(new GitHubReviewClient.ReviewResponse.User("alice"))
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(11L)
+                .path("A.java")
+                .body("a bot note without a marker")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
 
     capture.captureOnPriorFindings(
         "Bearer t", new RepoScope(9L, TestScopes.REPOSITORY_ID), "owner", "repo", 3, comments);
@@ -501,12 +499,11 @@ class FindingFeedbackCaptureServiceTest {
   void captureOnPriorFindingsStopsOnAnInterrupt() {
     var comments =
         List.of(
-            new GitHubReviewClient.PullRequestComment(
-                10L,
-                null,
-                "A.java",
-                "old\n" + SuggestionFormatter.findingMarker(1),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(10L)
+                .path("A.java")
+                .body("old\n" + SuggestionFormatter.findingMarker(1))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
 
     Thread.currentThread().interrupt();
     try {
@@ -531,7 +528,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void captureOnPriorFindingsScansAllBotFindingRootsAcrossRounds() {
     when(reactionClient.listReviewCommentReactions(
-            any(), any(), any(), any(), anyLong(), any(), anyInt(), anyInt()))
+            any(), any(), any(), any(), anyLong(), any(), anyInt()))
         .thenReturn(List.of());
     // Round-1 finding (id 10) plus a later-round finding (id 30); a human reply and a
     // non-finding bot root must be ignored. Empty previous-AI JSON is irrelevant — we scan
@@ -539,78 +536,55 @@ class FindingFeedbackCaptureServiceTest {
     var comments =
         java.util.Arrays.asList(
             null, // null entries must not abort the scan
-            new GitHubReviewClient.PullRequestComment(
-                10L,
-                null,
-                "A.java",
-                "old\n" + SuggestionFormatter.findingMarker(1),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")),
-            new GitHubReviewClient.PullRequestComment(
-                11L,
-                10L,
-                "A.java",
-                "human reply",
-                new GitHubReviewClient.ReviewResponse.User("octocat")),
-            new GitHubReviewClient.PullRequestComment(
-                20L,
-                null,
-                "B.java",
-                "summary without marker",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")),
-            new GitHubReviewClient.PullRequestComment(
-                25L,
-                null,
-                "B2.java",
-                "marker but null user\n" + SuggestionFormatter.findingMarker(2),
-                null),
-            new GitHubReviewClient.PullRequestComment(
-                30L,
-                null,
-                "C.java",
-                "new\n" + SuggestionFormatter.findingMarker(1),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")),
-            new GitHubReviewClient.PullRequestComment(
-                40L,
-                null,
-                "D.java",
-                "human\n" + SuggestionFormatter.findingMarker(9),
-                new GitHubReviewClient.ReviewResponse.User("alice")));
+            GitHubReviewClient.PullRequestComment.builder(10L)
+                .path("A.java")
+                .body("old\n" + SuggestionFormatter.findingMarker(1))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(11L)
+                .inReplyToId(10L)
+                .path("A.java")
+                .body("human reply")
+                .user(new GitHubReviewClient.ReviewResponse.User("octocat"))
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(20L)
+                .path("B.java")
+                .body("summary without marker")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(25L)
+                .path("B2.java")
+                .body("marker but null user\n" + SuggestionFormatter.findingMarker(2))
+                .user(null)
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(30L)
+                .path("C.java")
+                .body("new\n" + SuggestionFormatter.findingMarker(1))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build(),
+            GitHubReviewClient.PullRequestComment.builder(40L)
+                .path("D.java")
+                .body("human\n" + SuggestionFormatter.findingMarker(9))
+                .user(new GitHubReviewClient.ReviewResponse.User("alice"))
+                .build());
 
     capture.captureOnPriorFindings(
         "Bearer t", new RepoScope(9L, TestScopes.REPOSITORY_ID), "owner", "repo", 3, comments);
 
     verify(reactionClient, times(2))
         .listReviewCommentReactions(
-            eq("Bearer t"),
-            anyString(),
-            eq("owner"),
-            eq("repo"),
-            eq(10L),
-            anyString(),
-            eq(100),
-            anyInt());
+            eq("Bearer t"), anyString(), eq("owner"), eq("repo"), eq(10L), anyString(), anyInt());
     verify(reactionClient, times(2))
         .listReviewCommentReactions(
-            eq("Bearer t"),
-            anyString(),
-            eq("owner"),
-            eq("repo"),
-            eq(30L),
-            anyString(),
-            eq(100),
-            anyInt());
+            eq("Bearer t"), anyString(), eq("owner"), eq("repo"), eq(30L), anyString(), anyInt());
     verify(reactionClient, never())
-        .listReviewCommentReactions(
-            any(), any(), any(), any(), eq(11L), anyString(), anyInt(), anyInt());
+        .listReviewCommentReactions(any(), any(), any(), any(), eq(11L), anyString(), anyInt());
     verify(reactionClient, never())
-        .listReviewCommentReactions(
-            any(), any(), any(), any(), eq(20L), anyString(), anyInt(), anyInt());
+        .listReviewCommentReactions(any(), any(), any(), any(), eq(20L), anyString(), anyInt());
     verify(reactionClient, never())
-        .listReviewCommentReactions(
-            any(), any(), any(), any(), eq(25L), anyString(), anyInt(), anyInt());
+        .listReviewCommentReactions(any(), any(), any(), any(), eq(25L), anyString(), anyInt());
     verify(reactionClient, never())
-        .listReviewCommentReactions(
-            any(), any(), any(), any(), eq(40L), anyString(), anyInt(), anyInt());
+        .listReviewCommentReactions(any(), any(), any(), any(), eq(40L), anyString(), anyInt());
   }
 
   @Test
@@ -642,14 +616,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void listReactionsFailureIsSwallowed() {
     when(reactionClient.listReviewCommentReactions(
-            anyString(),
-            anyString(),
-            anyString(),
-            anyString(),
-            anyLong(),
-            anyString(),
-            anyInt(),
-            anyInt()))
+            anyString(), anyString(), anyString(), anyString(), anyLong(), anyString(), anyInt()))
         .thenThrow(new RuntimeException("api down"));
     capture.captureReactions(
         "Bearer t",
@@ -681,7 +648,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void captureReactionsSkipsNullOrIncompleteReactions() {
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(100), eq(1)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(1)))
         .thenReturn(
             java.util.Arrays.asList(
                 null,
@@ -691,7 +658,7 @@ class FindingFeedbackCaptureServiceTest {
                 new GitHubReactionClient.Reaction(
                     3L, "+1", new GitHubReactionClient.Reaction.User("bob", 3), "t")));
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("-1"), eq(100), eq(1)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("-1"), eq(1)))
         .thenReturn(List.of());
 
     capture.captureReactions(
@@ -726,15 +693,14 @@ class FindingFeedbackCaptureServiceTest {
     for (int i = max + 2; i >= 1; i--) {
       long id = 1000L + i;
       comments.add(
-          new GitHubReviewClient.PullRequestComment(
-              id,
-              null,
-              "A.java",
-              "x\n" + SuggestionFormatter.findingMarker(i),
-              new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+          GitHubReviewClient.PullRequestComment.builder(id)
+              .path("A.java")
+              .body("x\n" + SuggestionFormatter.findingMarker(i))
+              .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+              .build());
     }
     when(reactionClient.listReviewCommentReactions(
-            any(), any(), any(), any(), anyLong(), any(), anyInt(), anyInt()))
+            any(), any(), any(), any(), anyLong(), any(), anyInt()))
         .thenReturn(List.of());
 
     capture.captureOnPriorFindings(
@@ -742,20 +708,11 @@ class FindingFeedbackCaptureServiceTest {
 
     verify(reactionClient, times(max * 2))
         .listReviewCommentReactions(
-            eq("Bearer t"),
-            anyString(),
-            eq("owner"),
-            eq("repo"),
-            anyLong(),
-            anyString(),
-            eq(100),
-            anyInt());
+            eq("Bearer t"), anyString(), eq("owner"), eq("repo"), anyLong(), anyString(), anyInt());
     verify(reactionClient, never())
-        .listReviewCommentReactions(
-            any(), any(), any(), any(), eq(1001L), anyString(), anyInt(), anyInt());
+        .listReviewCommentReactions(any(), any(), any(), any(), eq(1001L), anyString(), anyInt());
     verify(reactionClient, never())
-        .listReviewCommentReactions(
-            any(), any(), any(), any(), eq(1002L), anyString(), anyInt(), anyInt());
+        .listReviewCommentReactions(any(), any(), any(), any(), eq(1002L), anyString(), anyInt());
     verify(reactionClient, times(2))
         .listReviewCommentReactions(
             eq("Bearer t"),
@@ -764,7 +721,6 @@ class FindingFeedbackCaptureServiceTest {
             eq("repo"),
             eq(1000L + max + 2),
             anyString(),
-            eq(100),
             anyInt());
   }
 
@@ -773,14 +729,13 @@ class FindingFeedbackCaptureServiceTest {
     when(authClient.getAuthHeader(9L, "repo")).thenReturn("Bearer t");
     when(reviewClient.getPullRequestComment(any(), any(), eq("owner"), eq("repo"), eq(99L)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                99L,
-                null,
-                "Main.java",
-                "x\n" + SuggestionFormatter.findingMarker(1),
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(99L)
+                .path("Main.java")
+                .body("x\n" + SuggestionFormatter.findingMarker(1))
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
     when(reactionClient.listReviewCommentReactions(
-            any(), any(), any(), any(), anyLong(), any(), anyInt(), anyInt()))
+            any(), any(), any(), any(), anyLong(), any(), anyInt()))
         .thenReturn(List.of());
 
     capture.scheduleCaptureOnReviewReply(
@@ -802,12 +757,11 @@ class FindingFeedbackCaptureServiceTest {
     when(authClient.getAuthHeader(9L, "repo")).thenReturn("Bearer t");
     when(reviewClient.getPullRequestComment(any(), any(), eq("owner"), eq("repo"), eq(99L)))
         .thenReturn(
-            new GitHubReviewClient.PullRequestComment(
-                99L,
-                null,
-                "Main.java",
-                "just a conversational reply, no marker",
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(99L)
+                .path("Main.java")
+                .body("just a conversational reply, no marker")
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
 
     capture.scheduleCaptureOnReviewReply(
         new RepoScope(9L, TestScopes.REPOSITORY_ID),
@@ -820,8 +774,7 @@ class FindingFeedbackCaptureServiceTest {
     verify(reviewClient, timeout(2000))
         .getPullRequestComment(any(), any(), eq("owner"), eq("repo"), eq(99L));
     verify(reactionClient, never())
-        .listReviewCommentReactions(
-            any(), any(), any(), any(), anyLong(), any(), anyInt(), anyInt());
+        .listReviewCommentReactions(any(), any(), any(), any(), anyLong(), any(), anyInt());
   }
 
   @Test
@@ -897,14 +850,7 @@ class FindingFeedbackCaptureServiceTest {
   @Test
   void nullReactionsListIsIgnored() {
     when(reactionClient.listReviewCommentReactions(
-            anyString(),
-            anyString(),
-            anyString(),
-            anyString(),
-            anyLong(),
-            anyString(),
-            anyInt(),
-            anyInt()))
+            anyString(), anyString(), anyString(), anyString(), anyLong(), anyString(), anyInt()))
         .thenReturn(null);
     capture.captureReactions(
         "Bearer t",
@@ -922,14 +868,13 @@ class FindingFeedbackCaptureServiceTest {
     var body = "x\n" + SuggestionFormatter.findingMarker(1);
     var comments =
         List.of(
-            new GitHubReviewClient.PullRequestComment(
-                50L,
-                null,
-                "A.java",
-                body,
-                new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]")));
+            GitHubReviewClient.PullRequestComment.builder(50L)
+                .path("A.java")
+                .body(body)
+                .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+                .build());
     when(reactionClient.listReviewCommentReactions(
-            any(), any(), any(), any(), anyLong(), any(), anyInt(), anyInt()))
+            any(), any(), any(), any(), anyLong(), any(), anyInt()))
         .thenReturn(List.of());
 
     capture.captureOnPriorFindings(
@@ -937,14 +882,7 @@ class FindingFeedbackCaptureServiceTest {
 
     verify(reactionClient, times(2))
         .listReviewCommentReactions(
-            eq("Bearer t"),
-            anyString(),
-            eq("owner"),
-            eq("repo"),
-            eq(50L),
-            anyString(),
-            eq(100),
-            anyInt());
+            eq("Bearer t"), anyString(), eq("owner"), eq("repo"), eq(50L), anyString(), anyInt());
   }
 
   @Test
@@ -961,13 +899,13 @@ class FindingFeedbackCaptureServiceTest {
             new GitHubReactionClient.Reaction(
                 101L, "+1", new GitHubReactionClient.Reaction.User("last", 101), "t"));
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(100), eq(1)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(1)))
         .thenReturn(page1);
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(100), eq(2)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(2)))
         .thenReturn(page2);
     when(reactionClient.listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("-1"), eq(100), eq(1)))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("-1"), eq(1)))
         .thenReturn(List.of());
 
     capture.captureReactions(
@@ -982,7 +920,7 @@ class FindingFeedbackCaptureServiceTest {
     verify(feedbackService, times(101)).recordFeedback(any());
     verify(reactionClient)
         .listReviewCommentReactions(
-            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(100), eq(2));
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), eq(2));
   }
 
   @Test
@@ -995,24 +933,10 @@ class FindingFeedbackCaptureServiceTest {
                         (long) i, "+1", new GitHubReactionClient.Reaction.User("u" + i, i), "t"))
             .toList();
     when(reactionClient.listReviewCommentReactions(
-            anyString(),
-            anyString(),
-            eq("owner"),
-            eq("repo"),
-            eq(99L),
-            eq("+1"),
-            eq(GitHubReactionClient.REACTIONS_PER_PAGE),
-            anyInt()))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), anyInt()))
         .thenReturn(fullPage);
     when(reactionClient.listReviewCommentReactions(
-            anyString(),
-            anyString(),
-            eq("owner"),
-            eq("repo"),
-            eq(99L),
-            eq("-1"),
-            anyInt(),
-            anyInt()))
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("-1"), anyInt()))
         .thenReturn(List.of());
 
     capture.captureReactions(
@@ -1026,14 +950,7 @@ class FindingFeedbackCaptureServiceTest {
 
     verify(reactionClient, times(GitHubReactionClient.MAX_REACTION_PAGES))
         .listReviewCommentReactions(
-            anyString(),
-            anyString(),
-            eq("owner"),
-            eq("repo"),
-            eq(99L),
-            eq("+1"),
-            eq(GitHubReactionClient.REACTIONS_PER_PAGE),
-            anyInt());
+            anyString(), anyString(), eq("owner"), eq("repo"), eq(99L), eq("+1"), anyInt());
     verify(reactionClient, never())
         .listReviewCommentReactions(
             anyString(),
@@ -1042,7 +959,6 @@ class FindingFeedbackCaptureServiceTest {
             anyString(),
             anyLong(),
             eq("+1"),
-            anyInt(),
             eq(GitHubReactionClient.MAX_REACTION_PAGES + 1));
   }
 

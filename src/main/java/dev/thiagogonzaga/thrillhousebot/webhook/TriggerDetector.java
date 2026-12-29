@@ -171,6 +171,21 @@ public class TriggerDetector {
   }
 
   /**
+   * Whether a reply on a review thread runs {@code /fix}: the comment's first command is {@link
+   * CommentCommand#FIX} and it is written in the slash form. On a thread, "@thrillhousebot fix the
+   * typo too?" is a question to the bot, answered as a conversational reply, not a command that
+   * pushes a branch.
+   */
+  public boolean isSlashFix(String commentBody) {
+    return detectCommand(commentBody) == CommentCommand.FIX
+        && commandPatterns
+            .get(CommentCommand.FIX)
+            .getFirst()
+            .matcher(stripQuotedContext(commentBody))
+            .matches();
+  }
+
+  /**
    * Checks whether a comment body contains a review trigger keyword. Triggers: "/review" or
    * "@Thrillhousebot review"
    */

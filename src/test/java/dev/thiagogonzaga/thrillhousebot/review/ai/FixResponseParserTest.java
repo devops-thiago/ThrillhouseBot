@@ -17,12 +17,12 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import org.junit.jupiter.api.Test;
 
 class FixResponseParserTest {
 
-  private final FixResponseParser parser = new FixResponseParser(new ObjectMapper());
+  private final FixResponseParser parser = new FixResponseParser(TestMappers.strict());
 
   @Test
   void parsesReplaceAndCreateEdits() {

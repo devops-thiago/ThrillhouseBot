@@ -383,16 +383,11 @@ class AuthResourceCallbackTest {
     var now =
         new java.util.concurrent.atomic.AtomicReference<java.time.Instant>(
             java.time.Instant.parse("2026-06-09T12:00:00Z"));
-    var timedStore = new DashboardSessionStore(now::get);
-    var timedResource =
-        new AuthResource(
-            fixtureContext.config,
-            fixtureContext.objectMapper,
-            fixtureContext.accessChecker,
-            timedStore,
-            fixtureContext.httpClient);
+    var timedContext = AuthResourceTestFixtures.newContext(now::get);
+    var timedResource = timedContext.build();
 
-    var sessionId = timedStore.createSession("testuser", "gho_secret", "https://a.co", "Test");
+    var sessionId =
+        timedContext.sessionStore.createSession("testuser", "gho_secret", "https://a.co", "Test");
     now.set(now.get().plus(DashboardSessionStore.SESSION_TTL).plusMillis(1));
 
     var response = timedResource.me(sessionId);
@@ -438,6 +433,11 @@ class AuthResourceCallbackTest {
     assertTrue(((Map<?, ?>) response.getEntity()).get("error").toString().contains("GitHub"));
   }
 
+  /**
+   * A token GitHub rejects answers 401 and ends the session through the store's {@code
+   * endRejected}, which never throws for a store failure; a bare invalidate, whose failure would
+   * turn the 401 into the store-failure 503, is never called.
+   */
   @Test
   void meEndsTheSessionWhenGitHubRejectsItsToken() {
     when(fixtureContext.accessChecker.checkAccess("testuser", "gho_secret"))
@@ -448,7 +448,23 @@ class AuthResourceCallbackTest {
     var response = resource.me(sessionId);
 
     assertEquals(401, response.getStatus());
-    assertTrue(fixtureContext.sessionStore.findSession(sessionId).isEmpty());
+    verify(fixtureContext.sessionStore).endRejected(sessionId);
+    verify(fixtureContext.sessionStore, never()).invalidate(any());
+  }
+
+  @Test
+  void socketTicketEndsTheSessionWhenGitHubRejectsItsToken() {
+    when(fixtureContext.accessChecker.checkAccess("testuser", "gho_secret"))
+        .thenReturn(DashboardAccessChecker.AccessDecision.TOKEN_REJECTED);
+    var sessionId =
+        fixtureContext.sessionStore.createSession("testuser", "gho_secret", "https://a.co", "Test");
+
+    var response = resource.socketTicket(sessionId);
+
+    assertEquals(401, response.getStatus());
+    verify(fixtureContext.sessionStore).endRejected(sessionId);
+    verify(fixtureContext.sessionStore, never()).invalidate(any());
+    verify(fixtureContext.sessionStore, never()).issueSocketTicket(any());
   }
 
   @Test

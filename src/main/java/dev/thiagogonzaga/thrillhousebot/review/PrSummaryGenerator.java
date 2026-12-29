@@ -18,6 +18,7 @@ package dev.thiagogonzaga.thrillhousebot.review;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
+import dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
@@ -51,8 +52,6 @@ public class PrSummaryGenerator {
 
   private final SummaryLayout layout;
 
-  private final boolean nestedFindingDetails;
-
   private final SummaryRibbon ribbon;
 
   // Named in the instruction for clearing a double-check item, which has no thread.
@@ -64,13 +63,21 @@ public class PrSummaryGenerator {
 
   private final boolean deepLinksEnabled;
 
+  /**
+   * The parts of the summary that each have their own switch: the walkthrough diagram, the large-PR
+   * note and the merge-risk section.
+   */
+  private record OptionalSections(
+      boolean diagramEnabled, LargePrNudge largePrNudge, MergeRiskSection mergeRisk) {}
+
   @Inject
   public PrSummaryGenerator(ThrillhouseConfig config) {
     this(
-        config.review().diagram().enabled(),
-        LargePrNudge.from(config.review().largePrNudge()),
+        new OptionalSections(
+            config.review().diagram().enabled(),
+            LargePrNudge.from(config.review().largePrNudge()),
+            MergeRiskSection.from(config.review().mergeRisk())),
         SummaryLayout.from(config.review().summaryCollapse()),
-        config.review().summaryCollapse().nestedFindingDetailsEnabled(),
         new SummaryRibbon(
             config.review().summaryRibbon().enabled(),
             config.review().summaryRibbon().impactLine(),
@@ -80,8 +87,7 @@ public class PrSummaryGenerator {
             config.review().summaryRibbon().reviewTimeEnabled()),
         BotIdentity.from(config.github().botLogins()),
         BrandChrome.from(config),
-        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled(),
-        MergeRiskSection.from(config.review().mergeRisk()));
+        config.review().summaryDeepLinks() != null && config.review().summaryDeepLinks().enabled());
   }
 
   /** Visible for tests; the large-PR nudge stays off, matching its shipped default. */
@@ -94,14 +100,12 @@ public class PrSummaryGenerator {
    */
   PrSummaryGenerator(boolean diagramEnabled, MergeRiskSection mergeRisk) {
     this(
-        diagramEnabled,
-        LargePrNudge.DISABLED,
+        new OptionalSections(diagramEnabled, LargePrNudge.DISABLED, mergeRisk),
         new SummaryLayout(true, Set.of(), 0),
         new SummaryRibbon(true, false),
-        BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
+        BotIdentity.from(null),
         BrandChrome.PLAIN,
-        false,
-        mergeRisk);
+        false);
   }
 
   /** Visible for tests: pins the diagram switch and the large-PR nudge policy together. */
@@ -115,49 +119,24 @@ public class PrSummaryGenerator {
         diagramEnabled,
         largePrNudge,
         new SummaryLayout(collapseSections, Set.of(), 0),
-        false,
-        new SummaryRibbon(true, false),
-        BrandChrome.PLAIN);
-  }
-
-  /**
-   * Visible for tests: also pins whether non-inline finding lists use per-finding {@code <details>}
-   * blocks.
-   */
-  PrSummaryGenerator(
-      boolean diagramEnabled,
-      LargePrNudge largePrNudge,
-      boolean collapseSections,
-      boolean nestedFindingDetails) {
-    this(
-        diagramEnabled,
-        largePrNudge,
-        new SummaryLayout(collapseSections, Set.of(), 0),
-        nestedFindingDetails,
         new SummaryRibbon(true, false),
         BrandChrome.PLAIN);
   }
 
   /** Visible for tests: pins custom {@link SummaryLayout} preferences. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryLayout layout) {
-    this(
-        diagramEnabled,
-        largePrNudge,
-        layout,
-        false,
-        new SummaryRibbon(true, false),
-        BrandChrome.PLAIN);
+    this(diagramEnabled, largePrNudge, layout, new SummaryRibbon(true, false), BrandChrome.PLAIN);
   }
 
   /** Visible for tests: also pins the ribbon, on without the impact line by default. */
   PrSummaryGenerator(boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon) {
-    this(diagramEnabled, largePrNudge, SummaryLayout.DEFAULT, false, ribbon, BrandChrome.PLAIN);
+    this(diagramEnabled, largePrNudge, SummaryLayout.DEFAULT, ribbon, BrandChrome.PLAIN);
   }
 
   /** Visible for tests: also pins the branding, plain by default in the other test constructors. */
   PrSummaryGenerator(
       boolean diagramEnabled, LargePrNudge largePrNudge, SummaryRibbon ribbon, BrandChrome brand) {
-    this(diagramEnabled, largePrNudge, SummaryLayout.DEFAULT, false, ribbon, brand);
+    this(diagramEnabled, largePrNudge, SummaryLayout.DEFAULT, ribbon, brand);
   }
 
   /** The bot's built-in logins stand in where a test pins everything else. */
@@ -165,7 +144,6 @@ public class PrSummaryGenerator {
       boolean diagramEnabled,
       LargePrNudge largePrNudge,
       SummaryLayout layout,
-      boolean nestedFindingDetails,
       SummaryRibbon ribbon,
       BrandChrome brand) {
     this(diagramEnabled, largePrNudge, layout, ribbon, brand, false);
@@ -198,35 +176,28 @@ public class PrSummaryGenerator {
       BrandChrome brand,
       boolean deepLinksEnabled) {
     this(
-        diagramEnabled,
-        largePrNudge,
+        new OptionalSections(diagramEnabled, largePrNudge, MergeRiskSection.DISABLED),
         layout,
-        nestedFindingDetails,
         ribbon,
-        BotIdentity.from(BotIdentity.DEFAULT_LOGINS),
+        BotIdentity.from(null),
         brand,
-        deepLinksEnabled,
-        MergeRiskSection.DISABLED);
+        deepLinksEnabled);
   }
 
   private PrSummaryGenerator(
-      boolean diagramEnabled,
-      LargePrNudge largePrNudge,
+      OptionalSections sections,
       SummaryLayout layout,
-      boolean nestedFindingDetails,
       SummaryRibbon ribbon,
       BotIdentity botIdentity,
       BrandChrome brand,
-      boolean deepLinksEnabled,
-      MergeRiskSection mergeRisk) {
-    this.diagramEnabled = diagramEnabled;
-    this.largePrNudge = largePrNudge;
+      boolean deepLinksEnabled) {
+    this.diagramEnabled = sections.diagramEnabled();
+    this.largePrNudge = sections.largePrNudge();
     this.layout = layout;
-    this.nestedFindingDetails = nestedFindingDetails;
     this.ribbon = ribbon;
     this.botIdentity = botIdentity;
     this.brand = brand;
-    this.mergeRisk = mergeRisk;
+    this.mergeRisk = sections.mergeRisk();
     this.deepLinksEnabled = deepLinksEnabled;
   }
 
@@ -486,7 +457,7 @@ public class PrSummaryGenerator {
       List<ReviewResponse.CriterionVerdict> records,
       CheckedScope checked) {
 
-    static final DescriptionSources NONE = new DescriptionSources("", Set.of());
+    static final DescriptionSources NONE = builder().build();
 
     DescriptionSources {
       claimText = claimText == null ? "" : claimText;
@@ -500,96 +471,127 @@ public class PrSummaryGenerator {
       checked = Objects.requireNonNullElse(checked, CheckedScope.NONE);
     }
 
-    /** Sources with no record of an earlier verdict and no checked scope attached. */
-    DescriptionSources(
-        String claimText,
-        Set<String> previouslyNamed,
-        String linkedIssues,
-        BaseCodeCitations baseCode,
-        List<ReviewResponse.CriterionVerdict> criterionVerdicts,
-        List<ReviewResponse.Finding> previousFindings,
-        String addedCode) {
-      this(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previousFindings,
-          addedCode,
-          List.of(),
-          CheckedScope.NONE);
+    /**
+     * Starts sources with nothing known: no claim text, no finding named by the previous round, no
+     * linked issue, no citation, verdict, previous finding, added code or record, and no checked
+     * scope. Every component has that empty value and {@link #NONE} is built from it, so none is an
+     * argument here; the two verdict lists share a type and are set by name.
+     */
+    static Builder builder() {
+      return new Builder();
+    }
+
+    /**
+     * A builder holding every component of these sources, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
+     */
+    Builder toBuilder() {
+      return new Builder()
+          .claimText(claimText)
+          .previouslyNamed(previouslyNamed)
+          .linkedIssues(linkedIssues)
+          .baseCode(baseCode)
+          .criterionVerdicts(criterionVerdicts)
+          .previousFindings(previousFindings)
+          .addedCode(addedCode)
+          .records(records)
+          .checked(checked);
+    }
+
+    /**
+     * Builds {@link DescriptionSources} by component name; see {@link DescriptionSources#builder}.
+     */
+    static final class Builder {
+      private String claimText = "";
+      private Set<String> previouslyNamed = Set.of();
+      private String linkedIssues = "";
+      private BaseCodeCitations baseCode = BaseCodeCitations.NONE;
+      private List<ReviewResponse.CriterionVerdict> criterionVerdicts = List.of();
+      private List<ReviewResponse.Finding> previousFindings = List.of();
+      private String addedCode = "";
+      private List<ReviewResponse.CriterionVerdict> records = List.of();
+      private CheckedScope checked = CheckedScope.NONE;
+
+      private Builder() {}
+
+      /** A null text is read as none, as the record reads it. */
+      Builder claimText(String claimText) {
+        this.claimText = claimText;
+        return this;
+      }
+
+      Builder previouslyNamed(Set<String> previouslyNamed) {
+        this.previouslyNamed = Set.copyOf(previouslyNamed);
+        return this;
+      }
+
+      Builder linkedIssues(String linkedIssues) {
+        this.linkedIssues = linkedIssues;
+        return this;
+      }
+
+      Builder baseCode(BaseCodeCitations baseCode) {
+        this.baseCode = baseCode;
+        return this;
+      }
+
+      /** A null list is read as no verdict, as the record reads it. */
+      Builder criterionVerdicts(List<ReviewResponse.CriterionVerdict> criterionVerdicts) {
+        this.criterionVerdicts =
+            criterionVerdicts == null ? List.of() : List.copyOf(criterionVerdicts);
+        return this;
+      }
+
+      /** A null list is read as no previous finding, as the record reads it. */
+      Builder previousFindings(List<ReviewResponse.Finding> previousFindings) {
+        this.previousFindings =
+            previousFindings == null ? List.of() : List.copyOf(previousFindings);
+        return this;
+      }
+
+      Builder addedCode(String addedCode) {
+        this.addedCode = addedCode;
+        return this;
+      }
+
+      /** A null list is read as no record, as the record reads it. */
+      Builder records(List<ReviewResponse.CriterionVerdict> records) {
+        this.records = records == null ? List.of() : List.copyOf(records);
+        return this;
+      }
+
+      Builder checked(CheckedScope checked) {
+        this.checked = checked;
+        return this;
+      }
+
+      DescriptionSources build() {
+        return new DescriptionSources(
+            claimText,
+            previouslyNamed,
+            linkedIssues,
+            baseCode,
+            criterionVerdicts,
+            previousFindings,
+            addedCode,
+            records,
+            checked);
+      }
     }
 
     /** These sources with {@code unmet} as the criteria the stored verdicts leave unmet. */
     DescriptionSources withRecords(List<ReviewResponse.CriterionVerdict> unmet) {
-      return new DescriptionSources(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previousFindings,
-          addedCode,
-          unmet,
-          checked);
-    }
-
-    /** Sources with no previous findings and no added code known. */
-    DescriptionSources(
-        String claimText,
-        Set<String> previouslyNamed,
-        String linkedIssues,
-        BaseCodeCitations baseCode,
-        List<ReviewResponse.CriterionVerdict> criterionVerdicts) {
-      this(claimText, previouslyNamed, linkedIssues, baseCode, criterionVerdicts, List.of(), "");
-    }
-
-    /** Sources with no criterion verdicts. */
-    DescriptionSources(
-        String claimText,
-        Set<String> previouslyNamed,
-        String linkedIssues,
-        BaseCodeCitations baseCode) {
-      this(claimText, previouslyNamed, linkedIssues, baseCode, List.of());
+      return toBuilder().records(unmet).build();
     }
 
     /** These sources with the round's previous findings and the pull request's added lines. */
     DescriptionSources withRound(List<ReviewResponse.Finding> previous, String added) {
-      return new DescriptionSources(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previous,
-          added,
-          records,
-          checked);
+      return toBuilder().previousFindings(previous).addedCode(added).build();
     }
 
     /** These sources with the round's deterministic checked scope (#1586). */
     DescriptionSources withChecked(CheckedScope checkedScope) {
-      return new DescriptionSources(
-          claimText,
-          previouslyNamed,
-          linkedIssues,
-          baseCode,
-          criterionVerdicts,
-          previousFindings,
-          addedCode,
-          records,
-          checkedScope);
-    }
-
-    /** Sources with no description citations read. */
-    DescriptionSources(String claimText, Set<String> previouslyNamed, String linkedIssues) {
-      this(claimText, previouslyNamed, linkedIssues, BaseCodeCitations.NONE);
-    }
-
-    /** Sources with no linked-issue section known. */
-    DescriptionSources(String claimText, Set<String> previouslyNamed) {
-      this(claimText, previouslyNamed, "");
+      return toBuilder().checked(checkedScope).build();
     }
 
     /** Whether {@code finding} quotes or paraphrases the claim text; always with none known. */
@@ -665,7 +667,7 @@ public class PrSummaryGenerator {
   }
 
   /**
-   * Optional provenance and navigation inputs for the summary footer (#1452), paired with the
+   * Optional provenance, navigation and language inputs for the summary (#1452), paired with the
    * description sources so {@link #generate(SummaryRequest, SummaryInputs)} stays within the
    * 7-parameter limit.
    *
@@ -673,24 +675,50 @@ public class PrSummaryGenerator {
    * @param sessionUrl public dashboard URL for the review session, or {@code null} / blank when
    *     unavailable
    * @param commitSha reviewed head commit SHA, or {@code null} / blank when unavailable
+   * @param reviewLanguage configured language for the review and summary prose
+   * @param purposePaths all changed paths, including files omitted from the rendered rows
    */
   public record SummaryInputs(
       DescriptionSources descriptionSources,
       String sessionUrl,
       String commitSha,
-      String ciSentences) {
+      String ciSentences,
+      String reviewLanguage,
+      List<String> purposePaths) {
 
     public static final SummaryInputs NONE =
-        new SummaryInputs(DescriptionSources.NONE, null, null, "");
+        new SummaryInputs(
+            DescriptionSources.NONE, null, null, "", ReviewLanguage.ENGLISH, List.of());
 
     public SummaryInputs {
       descriptionSources = Objects.requireNonNullElse(descriptionSources, DescriptionSources.NONE);
       ciSentences = Objects.requireNonNullElse(ciSentences, "");
+      reviewLanguage = Objects.requireNonNullElse(reviewLanguage, ReviewLanguage.ENGLISH);
+      purposePaths = purposePaths == null ? List.of() : List.copyOf(purposePaths);
+    }
+
+    /** Inputs with a configured prose language but no separate changed-path listing. */
+    public SummaryInputs(
+        DescriptionSources descriptionSources,
+        String sessionUrl,
+        String commitSha,
+        String ciSentences,
+        String reviewLanguage) {
+      this(descriptionSources, sessionUrl, commitSha, ciSentences, reviewLanguage, List.of());
+    }
+
+    /** Inputs without an explicit review language keep the default English behavior. */
+    public SummaryInputs(
+        DescriptionSources descriptionSources,
+        String sessionUrl,
+        String commitSha,
+        String ciSentences) {
+      this(descriptionSources, sessionUrl, commitSha, ciSentences, ReviewLanguage.ENGLISH);
     }
 
     /** Inputs carrying only footer deep links, with no description sources. */
     public SummaryInputs(String sessionUrl, String commitSha) {
-      this(DescriptionSources.NONE, sessionUrl, commitSha, "");
+      this(DescriptionSources.NONE, sessionUrl, commitSha, "", ReviewLanguage.ENGLISH);
     }
   }
 
@@ -750,7 +778,6 @@ public class PrSummaryGenerator {
             result.findings(),
             sources::echoedBy);
 
-    appendPrPurpose(sb, aiSummary, ciSentences);
     // #1093: every criterion of the one linked issue the round states unmet gets its own line; a
     // line pointing at a finding takes the place of that finding's bullet.
     // #1200: a criterion the review of the diff judged met leaves the list, carried or not.
@@ -779,6 +806,17 @@ public class PrSummaryGenerator {
         descriptionFindings(surfaces.gapFindings(), result.findings(), sources).stream()
             .filter(f -> !criteria.pointed().contains(f))
             .toList();
+    var purposePaths =
+        effectiveInputs.purposePaths().isEmpty()
+            ? changedPaths(changedFiles)
+            : effectiveInputs.purposePaths();
+    var screened =
+        PurposeConformity.screen(
+            aiSummary,
+            !split.unmet().isEmpty() || !gapFindings.isEmpty(),
+            purposePaths,
+            effectiveInputs.reviewLanguage());
+    appendPrPurpose(sb, postedPurpose(aiSummary, screened, purposePaths), ciSentences);
     sb.insert(
         underHeading,
         ribbon.render(
@@ -788,7 +826,7 @@ public class PrSummaryGenerator {
                 split.unmet().size() + gapFindings.size(),
                 changedFiles,
                 largePrNudge.overThreshold(filesChanged, additions, deletions),
-                aiSummary == null ? null : aiSummary.prPurpose(),
+                screened == null ? null : screened.prPurpose(),
                 new SummaryRibbon.DiffSize(
                     filesChanged, Math.max(0, additions) + Math.max(0, deletions)))));
     appendDescriptionGaps(sb, split.unmet(), gapFindings, criteria.records());
@@ -844,7 +882,7 @@ public class PrSummaryGenerator {
       sb.append(ClosedThisRound.ANCHOR);
     }
     appendFindingsOrCelebration(sb, result, carried, changedFiles, sources);
-    appendDoubleCheckFindings(sb, result, carried, botIdentity, nestedFindingDetails);
+    appendDoubleCheckFindings(sb, result, carried, botIdentity);
     // After the findings sections so the note can refer back to them, and so a reader meets the
     // celebration (or the double-check list) before the caveat about how much to trust it.
     largePrNudge.render(filesChanged, additions, deletions, round).ifPresent(sb::append);
@@ -869,7 +907,7 @@ public class PrSummaryGenerator {
       }
     }
     sb.append("---\n");
-    sb.append(brand.summaryFooter((String) null, segments)).append('\n');
+    sb.append(brand.summaryFooter(botIdentity, segments)).append('\n');
   }
 
   private static String shortSha(String commitSha) {
@@ -932,25 +970,15 @@ public class PrSummaryGenerator {
     }
     var highest = findings.stream().map(Finding::risk).min(Comparator.naturalOrder()).orElse(null);
     var result =
-        new ReviewResult(
-            findings,
-            counts.getOrDefault(RiskLevel.CRITICAL, 0),
-            counts.getOrDefault(RiskLevel.HIGH, 0),
-            counts.getOrDefault(RiskLevel.MEDIUM, 0),
-            counts.getOrDefault(RiskLevel.LOW, 0),
-            highest,
-            round.reviewState(),
-            round.isFirstReview(),
-            round.summaryMarkdown(),
-            round.previousStatuses(),
-            round.offendingCiChecks(),
-            round.omittedFiles(),
-            round.ciUnreadable(),
-            round.requiredContextsKnown(),
-            round.truncation(),
-            round.blockingWithheldByConfidence(),
-            open,
-            round.priorRoundsUnreadable());
+        round.toBuilder()
+            .findings(findings)
+            .criticalCount(counts.getOrDefault(RiskLevel.CRITICAL, 0))
+            .highCount(counts.getOrDefault(RiskLevel.HIGH, 0))
+            .mediumCount(counts.getOrDefault(RiskLevel.MEDIUM, 0))
+            .lowCount(counts.getOrDefault(RiskLevel.LOW, 0))
+            .highestRisk(highest)
+            .openPreviousFindings(open)
+            .build();
     return new CurrentState(result, carried);
   }
 
@@ -1005,15 +1033,15 @@ public class PrSummaryGenerator {
   }
 
   private void appendPreviousFindings(StringBuilder sb, ReviewResult result) {
-    // The record constructor guarantees a non-null status list.
-    if (result.previousStatuses().isEmpty()) {
-      return;
-    }
     // #1319: the counts the delta section and the check run read, each defect once.
     var resolved = result.resolvedPreviousCount();
     var unresolved = result.unresolvedPreviousCount();
-    var justified = result.previousCount("justified");
+    var justified = result.justifiedPreviousCount();
     var superseded = result.supersededPreviousCount();
+    // Every row counts what this round did, so declines of earlier rounds alone leave nothing.
+    if (resolved + unresolved + justified + superseded == 0) {
+      return;
+    }
     sb.append("### Previous Findings Status\n");
     var counts = new StringBuilder("Earlier rounds: ");
     counts.append(resolved).append(" resolved · ").append(unresolved).append(" open");
@@ -1306,11 +1334,7 @@ public class PrSummaryGenerator {
    * that clears one, since none of its items has a thread to reply on.
    */
   private void appendDoubleCheckFindings(
-      StringBuilder sb,
-      ReviewResult result,
-      Set<Finding> carried,
-      BotIdentity botIdentity,
-      boolean nestedDetails) {
+      StringBuilder sb, ReviewResult result, Set<Finding> carried, BotIdentity botIdentity) {
     var findings = result.doubleCheckFindings();
     if (findings.isEmpty()) {
       return;
@@ -1324,30 +1348,29 @@ public class PrSummaryGenerator {
         .append(" lower-confidence finding")
         .append(findings.size() == 1 ? "" : "s")
         .append("</summary>\n\n");
-    if (nestedDetails) {
+    if (layout.nestedFindingDetails()) {
       NestedFindingDetails.appendAll(sb, findings, f -> doubleCheckNotes(f, carried, inline));
-      sb.append('\n').append(OpenFindingNames.clearingInstruction(botIdentity)).append('\n');
-      sb.append("\n</details>\n\n");
-      return;
-    }
-    for (Finding f : findings) {
-      // By construction these findings are confidence LOW, so the disclaimer is always present.
-      // Model-supplied title/path is flattened and its break-outs neutralized so an embedded
-      // newline, "```", or "</details>" cannot escape this bullet or the enclosing <details>.
-      sb.append("- **")
-          .append(f.risk().name())
-          .append(":** ")
-          .append(MarkdownSafe.inline(f.title()))
-          .append(" (")
-          .append(ClosedFindingNames.locator(f.file(), f.line()))
-          .append(") ")
-          .append(doubleCheckNotes(f, carried, inline));
-      sb.append("\n");
+    } else {
+      for (Finding f : findings) {
+        // By construction these findings are confidence LOW, so the disclaimer is always present.
+        // Model-supplied title/path is flattened and its break-outs neutralized so an embedded
+        // newline, "```", or "</details>" cannot escape this bullet or the enclosing <details>.
+        sb.append("- **")
+            .append(f.risk().name())
+            .append(":** ")
+            .append(MarkdownSafe.inline(f.title()))
+            .append(" (")
+            .append(ClosedFindingNames.locator(f.file(), f.line()))
+            .append(") ")
+            .append(doubleCheckNotes(f, carried, inline));
+        sb.append("\n");
+      }
     }
     sb.append('\n').append(OpenFindingNames.clearingInstruction(botIdentity)).append('\n');
     sb.append("\n</details>\n\n");
   }
 
+  /** The disclaimer of a double-check item, and what ties it to an earlier or inline finding. */
   private static String doubleCheckNotes(Finding f, Set<Finding> carried, List<Finding> inline) {
     var notes = new StringBuilder(SuggestionFormatter.confidenceDisclaimer(Confidence.LOW));
     if (carried.contains(f)) {
@@ -1484,20 +1507,42 @@ public class PrSummaryGenerator {
   }
 
   /**
-   * The purpose paragraph: what the summary call wrote, escaped as prose, then {@code ciSentences}
-   * as they are. The two are told apart by where they come from, never by their words, since a
-   * purpose can hold the sentences' opening words itself. The ribbon's excerpt reads the call's
-   * purpose alone, so it never shows a computed sentence.
+   * The purpose the section posts: when {@link PurposeConformity} cut the whole purpose of {@code
+   * aiSummary}, a lead computed from {@code paths} ({@link PurposeLead#standingAlone}, #1844), and
+   * what {@code screened} holds otherwise. Only the section gets that lead: the ribbon's excerpt
+   * reads {@code screened}, which has no purpose left.
    */
-  private static void appendPrPurpose(
-      StringBuilder sb, ReviewResponse.Summary aiSummary, String ciSentences) {
-    var purpose = aiSummary == null ? "" : MarkdownSafe.proseLine(aiSummary.prPurpose());
-    var paragraph = (purpose + " " + ciSentences).strip();
+  private static String postedPurpose(
+      ReviewResponse.Summary aiSummary, ReviewResponse.Summary screened, List<String> paths) {
+    if (aiSummary == null) {
+      return "";
+    }
+    var emptied = !isBlank(aiSummary.prPurpose()) && isBlank(screened.prPurpose());
+    return emptied ? PurposeLead.standingAlone(paths) : screened.prPurpose();
+  }
+
+  private static boolean isBlank(String text) {
+    return text == null || text.isBlank();
+  }
+
+  /**
+   * The purpose paragraph: {@code purpose} ({@link #postedPurpose}), escaped as prose, then {@code
+   * ciSentences} as they are. The two are told apart by where they come from, never by their words,
+   * since a purpose can hold the sentences' opening words itself. The ribbon's excerpt is never
+   * given the CI sentences.
+   */
+  private static void appendPrPurpose(StringBuilder sb, String purpose, String ciSentences) {
+    var paragraph = (MarkdownSafe.proseLine(purpose) + " " + ciSentences).strip();
     if (paragraph.isEmpty()) {
       return;
     }
     sb.append("### What this PR does\n");
     sb.append(paragraph).append("\n\n");
+  }
+
+  /** The paths of {@code changedFiles}; none when the caller had no list of them to render. */
+  static List<String> changedPaths(List<ChangedFile> changedFiles) {
+    return changedFiles == null ? List.of() : changedFiles.stream().map(ChangedFile::path).toList();
   }
 
   /**
@@ -1729,7 +1774,9 @@ public class PrSummaryGenerator {
    *
    * <p>The trailing "…and N more file(s)" rollup is measured against {@code totalFilesChanged}
    * (GitHub's authoritative total), not the reviewable-row count, so it also accounts for files the
-   * ignore-glob dropped from the table — matching the "Changes Overview" total above it.
+   * ignore-glob dropped from the table — matching the "Changes Overview" total above it. The
+   * walkthrough-max-files cap is measured and reported on the same total, so a large PR whose
+   * review covered only a few files still has its table omitted.
    */
   private void appendChangedFiles(
       StringBuilder sb,
@@ -1740,9 +1787,9 @@ public class PrSummaryGenerator {
       return;
     }
     sb.append("### Changed Files\n");
-    if (layout.exceedsWalkthroughMaxFiles(changedFiles.size())) {
+    if (layout.exceedsWalkthroughMaxFiles(totalFilesChanged)) {
       sb.append("Changed Files table omitted (")
-          .append(changedFiles.size())
+          .append(totalFilesChanged)
           .append(" files exceeds limit of ")
           .append(layout.walkthroughMaxFiles())
           .append(").\n\n");

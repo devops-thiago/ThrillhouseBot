@@ -22,10 +22,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.Result;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.review.BlockingStrictness;
 import dev.thiagogonzaga.thrillhousebot.review.Finding;
@@ -73,7 +73,7 @@ class FindingVerificationServiceTest {
   }
 
   private FindingVerificationService serviceWith(ReviewTokenLedger ledger) {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     return new FindingVerificationService(
         KeyEchoingVerifier.around(verifier),
         config,
@@ -101,16 +101,29 @@ class FindingVerificationServiceTest {
   }
 
   private static ReviewResponse.Finding finding(String risk, String confidence, String title) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "src/Main.java", 10, title, "desc", "old", "new");
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("src/Main.java")
+        .line(10)
+        .title(title)
+        .description("desc")
+        .suggestionOld("old")
+        .suggestionNew("new")
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(
-        List.of(findings),
-        List.of(),
-        new ReviewResponse.Summary(
-            findings.length, 0, 0, 0, 0, "assessment", "purpose", List.of("gap")));
+    return ReviewResponse.builder()
+        .findings(List.of(findings))
+        .summary(
+            ReviewResponse.Summary.builder()
+                .totalFindings(findings.length)
+                .overallAssessment("assessment")
+                .prPurpose("purpose")
+                .descriptionGaps(List.of("gap"))
+                .build())
+        .build();
   }
 
   /**
@@ -201,11 +214,24 @@ class FindingVerificationServiceTest {
     assertEquals(once, FindingVerificationService.markUnscreened(once));
     var bare =
         FindingVerificationService.markUnscreened(
-            new ReviewResponse.Finding("high", "high", "a.java", 1, "t", null, null, null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("a.java")
+                .line(1)
+                .title("t")
+                .build());
     assertEquals(FindingVerificationService.UNVERIFIED_NOTE, bare.description());
     var blank =
         FindingVerificationService.markUnscreened(
-            new ReviewResponse.Finding("high", "high", "a.java", 1, "t", "  ", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("a.java")
+                .line(1)
+                .title("t")
+                .description("  ")
+                .build());
     assertEquals(FindingVerificationService.UNVERIFIED_NOTE, blank.description());
   }
 
@@ -272,8 +298,16 @@ class FindingVerificationServiceTest {
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(aiOk("{\"verdicts\": []}"));
     var docs =
-        new ReviewResponse.Finding(
-            "low", "medium", "README.md", 3, "Doc gap", "desc", "old", "new");
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("medium")
+            .file("README.md")
+            .line(3)
+            .title("Doc gap")
+            .description("desc")
+            .suggestionOld("old")
+            .suggestionNew("new")
+            .build();
 
     service.verify(SESSION, response(docs), "diff", "stack", "", c -> {});
 
@@ -354,15 +388,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "f",
-                1,
-                "Underscore variable may not compile",
-                "If the project targets Java 17, compilation could fail.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("Underscore variable may not compile")
+                .description("If the project targets Java 17, compilation could fail.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -375,18 +408,35 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "critical",
-                "high",
-                "f",
-                1,
-                "Breaks startup",
-                "This could fail under load.",
-                null,
-                null),
-            new ReviewResponse.Finding("high", "high", "g", 2, null, "Possibly wrong.", null, null),
-            new ReviewResponse.Finding("high", "high", "h", 3, "May break", null, null, null),
-            new ReviewResponse.Finding("high", "high", "i", 4, "Breaks startup", null, null, null));
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("Breaks startup")
+                .description("This could fail under load.")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("g")
+                .line(2)
+                .description("Possibly wrong.")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("h")
+                .line(3)
+                .title("May break")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("i")
+                .line(4)
+                .title("Breaks startup")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -402,19 +452,30 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "critical",
-                "high",
-                "f",
-                1,
-                "Will fail at runtime",
-                "Throws on startup.",
-                null,
-                null),
-            new ReviewResponse.Finding(
-                "low", "high", "g", 2, "Might be slow", "Could matter at scale.", null, null),
-            new ReviewResponse.Finding(
-                "critical", "medium", "h", 3, "May break", "Possibly wrong.", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("Will fail at runtime")
+                .description("Throws on startup.")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("g")
+                .line(2)
+                .title("Might be slow")
+                .description("Could matter at scale.")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("critical")
+                .confidence("medium")
+                .file("h")
+                .line(3)
+                .title("May break")
+                .description("Possibly wrong.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -422,8 +483,14 @@ class FindingVerificationServiceTest {
   }
 
   private static ReviewResponse.Finding described(String title, String description) {
-    return new ReviewResponse.Finding(
-        "medium", "medium", "src/Main.java", 10, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("medium")
+        .file("src/Main.java")
+        .line(10)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   @Test
@@ -543,7 +610,7 @@ class FindingVerificationServiceTest {
 
   @Test
   void shouldSkipVerificationWhenNoFindings() {
-    var original = new ReviewResponse(List.of(), List.of(), null);
+    var original = ReviewResponse.builder().build();
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -570,8 +637,14 @@ class FindingVerificationServiceTest {
     when(tokenLedger.ceilingReached(SESSION)).thenReturn(true);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "high", "high", "f", 1, "May break", "This could fail.", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("May break")
+                .description("This could fail.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -736,15 +809,16 @@ class FindingVerificationServiceTest {
     service.verify(
         SESSION,
         original,
-        "",
-        "diff",
-        "stack",
-        "",
-        new FindingVerificationService.FindingEvidence(
-            FindingVerificationService.CitedLocations.NONE,
-            FindingVerificationService.ContextEvidence.NONE,
-            FindingVerificationService.FailingChecks.NONE,
-            (finding, outcome) -> outcomes.put(finding.title(), outcome)),
+        new FindingVerificationService.Material(
+            "",
+            "diff",
+            "stack",
+            "",
+            new FindingVerificationService.FindingEvidence(
+                FindingVerificationService.CitedLocations.NONE,
+                FindingVerificationService.ContextEvidence.NONE,
+                FindingVerificationService.FailingChecks.NONE,
+                (finding, outcome) -> outcomes.put(finding.title(), outcome))),
         coverage -> {});
     return outcomes;
   }
@@ -752,15 +826,16 @@ class FindingVerificationServiceTest {
   @Test
   void recordsWhatTheVerifierDidWithEachFindingItKept() {
     var claims =
-        new ReviewResponse.Finding(
-            "low",
-            "low",
-            "src/Main.java",
-            10,
-            "Claim",
-            "The loop is off by one. The build passes anyway.",
-            "old",
-            "new");
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file("src/Main.java")
+            .line(10)
+            .title("Claim")
+            .description("The loop is off by one. The build passes anyway.")
+            .suggestionOld("old")
+            .suggestionNew("new")
+            .build();
     var original =
         response(
             finding("medium", "low", "Plain"),
@@ -1170,15 +1245,16 @@ class FindingVerificationServiceTest {
     // #1080, go ThrillhouseBot-test#247: the suggestion renamed the COPY destination while the
     // ENTRYPOINT kept the old path.
     var raised =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "go/Dockerfile",
-            10,
-            "Runtime stage copies an artifact the build stage never produces",
-            "No stage produces /out/pickbatchd. The image build fails.",
-            "COPY --from=build /out/pickbatchd /usr/local/bin/pickbatchd",
-            "COPY --from=build /out/pickbatch /usr/local/bin/pickbatch");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("go/Dockerfile")
+            .line(10)
+            .title("Runtime stage copies an artifact the build stage never produces")
+            .description("No stage produces /out/pickbatchd. The image build fails.")
+            .suggestionOld("COPY --from=build /out/pickbatchd /usr/local/bin/pickbatchd")
+            .suggestionNew("COPY --from=build /out/pickbatch /usr/local/bin/pickbatch")
+            .build();
     when(verifier.verify(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(
@@ -1203,15 +1279,16 @@ class FindingVerificationServiceTest {
   @Test
   void aDowngradedFindingCanLoseItsSuggestionAndASentence() {
     var raised =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/Main.java",
-            10,
-            "Loop never runs",
-            "The cursor starts empty. The constant MAX_PAGEZ is misspelt.",
-            "old",
-            "new");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/Main.java")
+            .line(10)
+            .title("Loop never runs")
+            .description("The cursor starts empty. The constant MAX_PAGEZ is misspelt.")
+            .suggestionOld("old")
+            .suggestionNew("new")
+            .build();
     when(verifier.verify(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(
@@ -1821,7 +1898,8 @@ class FindingVerificationServiceTest {
 
   @Test
   void shouldHandleNullSummaryWhenRecounting() {
-    var original = new ReviewResponse(List.of(finding("critical", "high", "Bug")), List.of(), null);
+    var original =
+        ReviewResponse.builder().findings(List.of(finding("critical", "high", "Bug"))).build();
     when(verifier.verify(
             anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
         .thenReturn(
@@ -1924,27 +2002,28 @@ class FindingVerificationServiceTest {
    * frameworks' HTML-injection escape hatches, each finding stating that no sanitizer is present.
    */
   private static ReviewResponse.Finding angularXss(String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        "src/app/incident-timeline/event-item/event-item.component.ts",
-        16,
-        "Stored XSS: responder note rendered via bypassSecurityTrustHtml without sanitization",
-        "The responder note is user-authored and reaches the sink with no sanitizer in the diff.",
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("src/app/incident-timeline/event-item/event-item.component.ts")
+        .line(16)
+        .title(
+            "Stored XSS: responder note rendered via bypassSecurityTrustHtml without sanitization")
+        .description(
+            "The responder note is user-authored and reaches the sink with no sanitizer in the diff.")
+        .build();
   }
 
   private static ReviewResponse.Finding reactXss(String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        "src/components/ResultItem.tsx",
-        23,
-        "Unsanitized API-supplied snippetHtml injected via dangerouslySetInnerHTML (XSS)",
-        "snippetHtml comes straight from the API response and is rendered as raw HTML.",
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("src/components/ResultItem.tsx")
+        .line(23)
+        .title("Unsanitized API-supplied snippetHtml injected via dangerouslySetInnerHTML (XSS)")
+        .description(
+            "snippetHtml comes straight from the API response and is rendered as raw HTML.")
+        .build();
   }
 
   @Test
@@ -1970,15 +2049,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/InvoiceExporter/Data/InvoiceRepository.cs",
-                27,
-                "Tenant filter is concatenated into SQL with no parameterization",
-                "The account code is interpolated into the command text.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/InvoiceExporter/Data/InvoiceRepository.cs")
+                .line(27)
+                .title("Tenant filter is concatenated into SQL with no parameterization")
+                .description("The account code is interpolated into the command text.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2034,16 +2112,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "src/main/java/Repo.java",
-                27,
-                "SQL injection in findPendingByChannel via unsanitized channel",
-                "The channel value is concatenated into the query text. Verify whether a layer"
-                    + " above this method might sanitize it; that layer is not shown here.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("src/main/java/Repo.java")
+                .line(27)
+                .title("SQL injection in findPendingByChannel via unsanitized channel")
+                .description(
+                    "The channel value is concatenated into the query text. Verify whether a layer"
+                        + " above this method might sanitize it; that layer is not shown here.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2058,15 +2136,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "high",
-                "high",
-                "f",
-                1,
-                "Query build",
-                "This could fail under load. Verify whether the pool size might be the cause.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .confidence("high")
+                .file("f")
+                .line(1)
+                .title("Query build")
+                .description(
+                    "This could fail under load. Verify whether the pool size might be the cause.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2083,16 +2161,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/InvoiceExporter/Data/InvoiceRepository.cs",
-                27,
-                "Tenant filter reads awkwardly",
-                "The user input is not concatenated but parameterized, so no SQL injection is"
-                    + " possible; the naming is just hard to follow.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/InvoiceExporter/Data/InvoiceRepository.cs")
+                .line(27)
+                .title("Tenant filter reads awkwardly")
+                .description(
+                    "The user input is not concatenated but parameterized, so no SQL injection is"
+                        + " possible; the naming is just hard to follow.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2108,16 +2186,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/main/java/Report.java",
-                31,
-                "Unescaped title in the offline CSV export",
-                "The value reaches document.write with no escaping, but the sheet is rendered by a"
-                    + " build step and served to nobody, so this is not exploitable.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/main/java/Report.java")
+                .line(31)
+                .title("Unescaped title in the offline CSV export")
+                .description(
+                    "The value reaches document.write with no escaping, but the sheet is rendered by a"
+                        + " build step and served to nobody, so this is not exploitable.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2133,16 +2211,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Profile.tsx",
-                12,
-                "Profile names are unvalidated before storage",
-                "React escapes them at render, so the XSS exposure is limited to the stored value"
-                    + " itself.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Profile.tsx")
+                .line(12)
+                .title("Profile names are unvalidated before storage")
+                .description(
+                    "React escapes them at render, so the XSS exposure is limited to the stored value"
+                        + " itself.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2156,20 +2234,21 @@ class FindingVerificationServiceTest {
    * the same sentence and concludes the class is critical.
    */
   private static ReviewResponse.Finding reactConditionalXss(String risk, String confidence) {
-    return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        "src/components/FeedbackItem.tsx",
-        37,
-        "Stored XSS: feedback body rendered via dangerouslySetInnerHTML with no sanitization",
-        "No sanitization, escaping, or validation of body is visible anywhere in the provided"
-            + " material. This is the stored-XSS defect class: user-authored stored content"
-            + " rendered back to other users via a raw-HTML sink. If the feedback API sanitizes"
-            + " body on write, the exploit is neutralized — verify that layer — but a"
-            + " sanitizer you cannot see is not a sanitizer, so severity stays at critical while"
-            + " confidence is medium.",
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("src/components/FeedbackItem.tsx")
+        .line(37)
+        .title(
+            "Stored XSS: feedback body rendered via dangerouslySetInnerHTML with no sanitization")
+        .description(
+            "No sanitization, escaping, or validation of body is visible anywhere in the provided"
+                + " material. This is the stored-XSS defect class: user-authored stored content"
+                + " rendered back to other users via a raw-HTML sink. If the feedback API sanitizes"
+                + " body on write, the exploit is neutralized — verify that layer — but a"
+                + " sanitizer you cannot see is not a sanitizer, so severity stays at critical while"
+                + " confidence is medium.")
+        .build();
   }
 
   @Test
@@ -2214,16 +2293,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Profile.tsx",
-                12,
-                "dangerouslySetInnerHTML receives an unsanitized note",
-                "If it were stored as plain text this would be moot, but React escapes it at"
-                    + " render, so the exposure is limited.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Profile.tsx")
+                .line(12)
+                .title("dangerouslySetInnerHTML receives an unsanitized note")
+                .description(
+                    "If it were stored as plain text this would be moot, but React escapes it at"
+                        + " render, so the exposure is limited.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2239,17 +2318,17 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "medium",
-                "src/components/FeedbackItem.tsx",
-                37,
-                "Stored XSS: feedback body rendered via dangerouslySetInnerHTML",
-                "No sanitization or escaping of body is visible in the provided material. If the"
-                    + " feedback API, per its own contract, always sanitizes the body on write, the"
-                    + " exploit is neutralized.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("medium")
+                .file("src/components/FeedbackItem.tsx")
+                .line(37)
+                .title("Stored XSS: feedback body rendered via dangerouslySetInnerHTML")
+                .description(
+                    "No sanitization or escaping of body is visible in the provided material. If the"
+                        + " feedback API, per its own contract, always sanitizes the body on write, the"
+                        + " exploit is neutralized.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2266,15 +2345,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/FeedbackItem.tsx",
-                37,
-                "Feedback body reaches dangerouslySetInnerHTML unsanitized in this component",
-                "It should be noted that the API sanitizes body on write.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/FeedbackItem.tsx")
+                .line(37)
+                .title(
+                    "Feedback body reaches dangerouslySetInnerHTML unsanitized in this component")
+                .description("It should be noted that the API sanitizes body on write.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2290,15 +2369,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing sanitizes the value before innerHTML receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing sanitizes the value before innerHTML receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2314,16 +2392,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "User text, HTML-escaped only in unit fixtures, reaches innerHTML; nothing"
-                    + " sanitizes it in production.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "User text, HTML-escaped only in unit fixtures, reaches innerHTML; nothing"
+                        + " sanitizes it in production.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2339,15 +2417,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing is sanitized before the value reaches innerHTML.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing is sanitized before the value reaches innerHTML.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2365,16 +2442,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing is sanitized before innerHTML receives it, but the framework does escape"
-                    + " the value at compile time.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing is sanitized before innerHTML receives it, but the framework does escape"
+                        + " the value at compile time.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2390,16 +2467,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing is sanitized on write, yet React escapes the value at render, so the"
-                    + " sink never sees live markup.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing is sanitized on write, yet React escapes the value at render, so the"
+                        + " sink never sees live markup.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2415,15 +2492,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/InvoiceExporter/Data/InvoiceRepository.cs",
-                27,
-                "Channel value concatenated into the SQL query text",
-                "Nothing escapes parameterization before the query runs.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/InvoiceExporter/Data/InvoiceRepository.cs")
+                .line(27)
+                .title("Channel value concatenated into the SQL query text")
+                .description("Nothing escapes parameterization before the query runs.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2438,16 +2514,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "React escapes the value at render because it is sanitized by the framework, so"
-                    + " unsanitized markup never reaches the sink.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "React escapes the value at render because it is sanitized by the framework, so"
+                        + " unsanitized markup never reaches the sink.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2463,15 +2539,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing can sanitize the value before innerHTML receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing can sanitize the value before innerHTML receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2487,15 +2562,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing can escape validation before the value reaches innerHTML.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing can escape validation before the value reaches innerHTML.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2510,16 +2584,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing is sanitized here, but the framework does always escape the value at"
-                    + " render.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing is sanitized here, but the framework does always escape the value at"
+                        + " render.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2535,15 +2609,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "The template engine does not escape the value before innerHTML receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "The template engine does not escape the value before innerHTML receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2560,15 +2634,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes; the sanitizer runs on render.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes; the sanitizer runs on render.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2583,15 +2656,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing can ever sanitize the value before innerHTML receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing can ever sanitize the value before innerHTML receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2606,15 +2678,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing in this template can sanitize the value before innerHTML receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing in this template can sanitize the value before innerHTML receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2630,15 +2702,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes, but the sanitizer is disabled in this diff.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes, but the sanitizer is disabled in this diff.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2654,15 +2725,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes, sanitizes, or validates the value before innerHTML receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing escapes, sanitizes, or validates the value before innerHTML receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2678,15 +2749,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing is sanitized on write, yet the renderer escapes the value on render.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing is sanitized on write, yet the renderer escapes the value on render.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2703,16 +2774,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "The renderer escapes the value on render, although nothing is sanitized on"
-                    + " write.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "The renderer escapes the value on render, although nothing is sanitized on"
+                        + " write.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2728,16 +2799,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes validation and nothing sanitizes the value before innerHTML"
-                    + " receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing escapes validation and nothing sanitizes the value before innerHTML"
+                        + " receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2754,15 +2825,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes, but the sanitizer runs on render.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes, but the sanitizer runs on render.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2779,15 +2849,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes, but the framework renders the output and escapes it at render.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing escapes, but the framework renders the output and escapes it at render.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2803,15 +2873,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes, but the sanitizer always runs on render.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes, but the sanitizer always runs on render.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2827,16 +2896,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing is sanitized and nothing does escape the value before innerHTML"
-                    + " receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing is sanitized and nothing does escape the value before innerHTML"
+                        + " receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2852,16 +2921,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "The template runs on every request, nothing sanitizes the value before"
-                    + " innerHTML.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "The template runs on every request, nothing sanitizes the value before"
+                        + " innerHTML.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2878,16 +2947,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes, the framework sanitizes, or validates the value before"
-                    + " innerHTML receives it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing escapes, the framework sanitizes, or validates the value before"
+                        + " innerHTML receives it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2902,16 +2971,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Not a single sanitizer runs before innerHTML receives the value, nothing escapes"
-                    + " it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Not a single sanitizer runs before innerHTML receives the value, nothing escapes"
+                        + " it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2927,15 +2996,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "The value reaches innerHTML and no sanitizer runs before it, nothing escapes it.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "The value reaches innerHTML and no sanitizer runs before it, nothing escapes it.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2951,15 +3020,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes the value, and the sanitizer never runs on this path.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description(
+                    "Nothing escapes the value, and the sanitizer never runs on this path.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2975,15 +3044,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes. The sanitizer was removed in this diff.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes. The sanitizer was removed in this diff.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -2998,16 +3066,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/InvoiceExporter/Data/InvoiceRepository.cs",
-                27,
-                "Unsanitized channel value concatenated into the query text",
-                "The helper does not prohibit SQL injection; the value goes straight into the"
-                    + " command string.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/InvoiceExporter/Data/InvoiceRepository.cs")
+                .line(27)
+                .title("Unsanitized channel value concatenated into the query text")
+                .description(
+                    "The helper does not prohibit SQL injection; the value goes straight into the"
+                        + " command string.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3024,15 +3092,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes validation before the value reaches innerHTML.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes validation before the value reaches innerHTML.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3047,15 +3114,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes heavy validation before the value reaches innerHTML.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes heavy validation before the value reaches innerHTML.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3070,15 +3136,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes the sanitizer before the value reaches innerHTML.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes the sanitizer before the value reaches innerHTML.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3093,15 +3158,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/components/Comment.tsx",
-                14,
-                "User comment written to innerHTML",
-                "Nothing escapes the value before it reaches innerHTML.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/components/Comment.tsx")
+                .line(14)
+                .title("User comment written to innerHTML")
+                .description("Nothing escapes the value before it reaches innerHTML.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3117,16 +3181,16 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/InvoiceExporter/Data/InvoiceRepository.cs",
-                27,
-                "Unsanitized channel value concatenated into the query text",
-                "The helper does not prevent SQL injection; the value goes straight into the"
-                    + " command string.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/InvoiceExporter/Data/InvoiceRepository.cs")
+                .line(27)
+                .title("Unsanitized channel value concatenated into the query text")
+                .description(
+                    "The helper does not prevent SQL injection; the value goes straight into the"
+                        + " command string.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3141,15 +3205,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "low",
-                "src/InvoiceExporter/Data/InvoiceRepository.cs",
-                27,
-                "Unsanitized channel value concatenated into the query text",
-                "The library does not mitigate SQL injection on this path.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("low")
+                .file("src/InvoiceExporter/Data/InvoiceRepository.cs")
+                .line(27)
+                .title("Unsanitized channel value concatenated into the query text")
+                .description("The library does not mitigate SQL injection on this path.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3166,17 +3229,17 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "medium",
-                "medium",
-                "src/components/FeedbackItem.tsx",
-                37,
-                "Stored XSS: feedback body rendered via dangerouslySetInnerHTML",
-                "Nothing sanitizes the body in the provided material. If, however, the"
-                    + " API always sanitizes the body on write, this is moot — but nothing"
-                    + " shown does.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("medium")
+                .file("src/components/FeedbackItem.tsx")
+                .line(37)
+                .title("Stored XSS: feedback body rendered via dangerouslySetInnerHTML")
+                .description(
+                    "Nothing sanitizes the body in the provided material. If, however, the"
+                        + " API always sanitizes the body on write, this is moot — but nothing"
+                        + " shown does.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3191,15 +3254,15 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/InvoiceExporter/Data/InvoiceRepository.cs",
-                27,
-                "Tenant filter naming is unvalidated by convention checks",
-                "The query is built by the ORM, so there is no possible SQL injection here.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/InvoiceExporter/Data/InvoiceRepository.cs")
+                .line(27)
+                .title("Tenant filter naming is unvalidated by convention checks")
+                .description(
+                    "The query is built by the ORM, so there is no possible SQL injection here.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3214,15 +3277,14 @@ class FindingVerificationServiceTest {
     when(reviewConfig.verifierEnabled()).thenReturn(false);
     ReviewResponse original =
         response(
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/Banner.tsx",
-                9,
-                "innerHTML assignment on a constant unvalidated at build time",
-                "The string is a compile-time literal, so there is no XSS here.",
-                null,
-                null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/Banner.tsx")
+                .line(9)
+                .title("innerHTML assignment on a constant unvalidated at build time")
+                .description("The string is a compile-time literal, so there is no XSS here.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3238,37 +3300,41 @@ class FindingVerificationServiceTest {
     ReviewResponse original =
         response(
             angularXss("critical", "high"),
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/components/ResultItem.tsx",
-                23,
-                "dangerouslySetInnerHTML renders a constant template",
-                "The markup is a literal in this file, so nothing user-authored reaches it.",
-                null,
-                null),
-            new ReviewResponse.Finding(
-                "medium",
-                "high",
-                "docs/config.md",
-                4,
-                "Documented key omits its separator semantics with no validation of the list form",
-                "The table shows one value and never says the binding is comma-separated.",
-                null,
-                null),
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/components/ResultItem.tsx")
+                .line(23)
+                .title("dangerouslySetInnerHTML renders a constant template")
+                .description(
+                    "The markup is a literal in this file, so nothing user-authored reaches it.")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("medium")
+                .confidence("high")
+                .file("docs/config.md")
+                .line(4)
+                .title(
+                    "Documented key omits its separator semantics with no validation of the list form")
+                .description(
+                    "The table shows one value and never says the binding is comma-separated.")
+                .build(),
             // Names SQL, but as a query whose RESULT is unsanitized on the way out — nothing here
             // builds the statement from a value, so this is not the string-built-SQL shape.
-            new ReviewResponse.Finding(
-                "low",
-                "high",
-                "src/Report.java",
-                8,
-                "Unsanitized SQL row count is written straight into the report header",
-                null,
-                null,
-                null),
-            new ReviewResponse.Finding(
-                "low", "high", "src/Report.java", 12, null, "Totals are unvalidated.", null, null));
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/Report.java")
+                .line(8)
+                .title("Unsanitized SQL row count is written straight into the report header")
+                .build(),
+            ReviewResponse.Finding.builder()
+                .risk("low")
+                .confidence("high")
+                .file("src/Report.java")
+                .line(12)
+                .description("Totals are unvalidated.")
+                .build());
 
     var result = service.verify(SESSION, original, "diff", "stack", "");
 
@@ -3291,15 +3357,16 @@ class FindingVerificationServiceTest {
     service.verify(
         SESSION,
         original,
-        "",
-        "diff",
-        "stack",
-        "",
-        new FindingVerificationService.FindingEvidence(
-            f ->
-                "The code the finding quotes is at line 118 of `src/Main.java`, not at the cited"
-                    + " line 109.",
-            FindingVerificationService.ContextEvidence.NONE),
+        new FindingVerificationService.Material(
+            "",
+            "diff",
+            "stack",
+            "",
+            new FindingVerificationService.FindingEvidence(
+                f ->
+                    "The code the finding quotes is at line 118 of `src/Main.java`, not at the"
+                        + " cited line 109.",
+                FindingVerificationService.ContextEvidence.NONE)),
         coverage -> {});
 
     var candidates = ArgumentCaptor.forClass(String.class);
@@ -3316,7 +3383,7 @@ class FindingVerificationServiceTest {
    * its absence.
    */
   @Test
-  void attachesTheMatchedContextEvidenceToTheCandidateItBelongsTo() throws Exception {
+  void attachesTheMatchedContextEvidenceToTheCandidateItBelongsTo() {
     var only = finding("high", "high", "Unescaped splice");
 
     var rendered =
@@ -3334,7 +3401,7 @@ class FindingVerificationServiceTest {
   }
 
   @Test
-  void leavesTheCandidateUntouchedWhenNothingResolved() throws Exception {
+  void leavesTheCandidateUntouchedWhenNothingResolved() {
     var rendered =
         service.renderCandidates(
             List.of(finding("high", "high", "Unescaped splice")),
@@ -3352,7 +3419,7 @@ class FindingVerificationServiceTest {
 
   /** The service reading the verifier's answer as it is, with no key added to a keyless verdict. */
   private FindingVerificationService serviceReadingVerdictsAsWritten() {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
     return new FindingVerificationService(
         verifier,
         config,
@@ -3363,7 +3430,7 @@ class FindingVerificationServiceTest {
   }
 
   @Test
-  void eachCandidateIsShownWithItsKey() throws Exception {
+  void eachCandidateIsShownWithItsKey() {
     var only = finding("high", "high", "Unescaped splice");
 
     var rendered =

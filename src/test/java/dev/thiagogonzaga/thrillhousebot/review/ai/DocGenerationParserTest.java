@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +27,7 @@ class DocGenerationParserTest {
 
   @BeforeEach
   void setUp() {
-    parser = new DocGenerationParser(new ObjectMapper());
+    parser = new DocGenerationParser(TestMappers.strict());
   }
 
   @Test

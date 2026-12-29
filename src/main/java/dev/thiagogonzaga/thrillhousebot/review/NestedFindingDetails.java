@@ -22,8 +22,8 @@ import java.util.regex.Pattern;
 
 /**
  * Renders non-inline finding lists with each finding's description behind a per-finding {@code
- * <details>} disclosure (#1455). Keeps the summary line scannable (risk, sanitized title, and
- * locator) while keeping the capped, {@link MarkdownSafe}-sanitized description and confidence
+ * <details>} disclosure (#1455). Keeps the summary line scannable (risk and sanitized title) while
+ * keeping the location, the capped, {@link MarkdownSafe}-sanitized description and confidence
  * disclaimer one click away.
  *
  * <p>Balances every {@code <details>} with its closing {@code </details>} even when the enclosing
@@ -89,17 +89,33 @@ final class NestedFindingDetails {
         + " (omitted to fit GitHub's comment size limit)._\n";
   }
 
+  /**
+   * The part of a rendered block that names its finding whatever the line and risk are, in the form
+   * a body read back has: the counterpart of {@link ReviewPublisher#listingKey} for this form.
+   *
+   * @param location the finding's file and the colon its line follows
+   */
+  static String listingKey(Finding finding, String location) {
+    return ReadBack.of(titleEnd(finding) + MarkdownSafe.codeSpanStart(location));
+  }
+
+  /** From the end of the risk to the start of the location's line. */
+  private static String titleEnd(Finding finding) {
+    return ":</strong> " + MarkdownSafe.htmlLine(finding.title()) + "</summary>\n\n";
+  }
+
+  /**
+   * One finding as a {@code <details>} block. GitHub reads the lines from {@code <details>} to the
+   * next blank line as HTML, where markdown shows as written, so the {@code <summary>} holds the
+   * risk and the title only and the location is a line of markdown under it.
+   */
   static String renderFinding(Finding finding, String trailingNotes) {
     var sb = new StringBuilder();
-    sb.append("<details>\n<summary>**")
+    sb.append("<details>\n<summary><strong>")
         .append(finding.risk().name())
-        .append(":** ")
-        .append(MarkdownSafe.inline(finding.title()))
-        .append(" (`")
-        .append(MarkdownSafe.inlineCode(finding.file()).replace("<", "&lt;"))
-        .append(":")
-        .append(finding.line())
-        .append("`)</summary>\n\n");
+        .append(titleEnd(finding))
+        .append(ClosedFindingNames.locator(finding.file(), finding.line()))
+        .append("\n\n");
     var description = sanitizedDescription(finding);
     var notes = trailingNotes == null ? "" : trailingNotes.strip();
     if (!description.isEmpty()) {

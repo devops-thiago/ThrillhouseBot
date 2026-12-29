@@ -23,9 +23,13 @@ import java.util.Set;
  * Supported review output languages and BCP 47 tag normalization for {@code review.language} in
  * {@code .github/thrillhousebot.yml}.
  *
- * <p>English ({@code ""}) is the default and leaves prompts unchanged. Non-English tags are
- * accepted only when the bot ships a matching message bundle; anything else is rejected so callers
+ * <p>English ({@code ""}) is the default and leaves prompts unchanged. A non-English tag is
+ * accepted only when it is listed in {@link #SUPPORTED_TAGS}; anything else is rejected so callers
  * can fall back to English with a single warning.
+ *
+ * <p>The setting reaches only the review and summary calls, through {@code
+ * PrReviewPrompts.reviewLanguageSection}: their prose follows it, while the bot's fixed text, the
+ * verifier, the summary check, the repair call, the generators and maintainer replies stay English.
  */
 public final class ReviewLanguage {
 
@@ -35,10 +39,18 @@ public final class ReviewLanguage {
   /** Canonical tag for Brazilian Portuguese. */
   public static final String PT_BR = "pt-BR";
 
-  /** Non-default language tags supported by the bot's message bundles. */
+  /** The non-default language tags the review and summary calls can be asked to write in. */
   public static final Set<String> SUPPORTED_TAGS = Set.of(PT_BR);
 
   private ReviewLanguage() {}
+
+  /**
+   * Whether {@code tag}, a canonical tag {@link #normalize} returned, asks for Brazilian
+   * Portuguese: the review's deterministic checks then read Portuguese prose too (#1653).
+   */
+  public static boolean isPortuguese(String tag) {
+    return PT_BR.equals(tag);
+  }
 
   /**
    * Normalizes {@code raw} with {@link Locale#forLanguageTag(String)} and maps it to a canonical

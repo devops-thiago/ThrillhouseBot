@@ -29,31 +29,30 @@ final class PrePublishGuardFixtures {
 
   /** A finding the run verified and, if it stands down for a moved head, hands on (#806). */
   static final ReviewResponse.Finding VERIFIED =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          "src/Main.java",
-          10,
-          "Carried null dereference",
-          "the guard was removed",
-          "new",
-          "fixed");
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file("src/Main.java")
+          .line(10)
+          .title("Carried null dereference")
+          .description("the guard was removed")
+          .suggestionOld("new")
+          .suggestionNew("fixed")
+          .build();
 
   private PrePublishGuardFixtures() {}
 
   static ReviewOrchestrator.ReviewRequest request(boolean manual) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        42,
-        "abcdefgh",
-        "T",
-        "",
-        "base",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        manual);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+        .commitSha("abcdefgh")
+        .prTitle("T")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .manualTrigger(manual)
+        .build();
   }
 
   static PrePublishGuard.Review review(boolean manual, long checkRunId) {
@@ -63,43 +62,29 @@ final class PrePublishGuardFixtures {
         checkRunId,
         DETAILS,
         context(List.of(), SupersededFindingsCarryover.Carried.NONE),
-        new ReviewResponse(List.of(VERIFIED), List.of(), null),
+        ReviewResponse.builder().findings(List.of(VERIFIED)).build(),
         result(List.of()));
   }
 
   static ReviewContextLoader.ReviewContext context(
       List<ReviewResponse> previousResponses, SupersededFindingsCarryover.Carried carried) {
-    return new ReviewContextLoader.ReviewContext(
-            List.of(),
-            "diff",
-            "",
-            0,
-            List.of(),
-            List.of("{}"),
-            previousResponses,
-            false,
-            true,
-            "{}",
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            List.of(),
-            () -> new DiffLineResolver(Map.of()),
-            null,
-            List.of(),
-            List.of(),
-            carried)
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(), () -> new DiffLineResolver(Map.of()))
+        .diff("diff")
+        .priorAiResponseJsons(List.of("{}"))
+        .priorAiResponses(previousResponses)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson("{}")
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .carried(carried)
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
   static ReviewResult result(List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        List.of(), 0, 0, 0, 0, null, ReviewState.COMMENT, false, "", statuses, List.of(), 0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .previousStatuses(statuses)
+        .build();
   }
 }

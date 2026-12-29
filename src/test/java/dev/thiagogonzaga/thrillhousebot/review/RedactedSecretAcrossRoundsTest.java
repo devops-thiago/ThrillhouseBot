@@ -25,7 +25,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubCommentClient;
@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #932: a model finding that quoted a credential is stored with the literal redacted — its anchor
@@ -63,7 +64,7 @@ class RedactedSecretAcrossRoundsTest {
 
   private final String secretLine = "PAYMENT_API_KEY = \"" + value + "\"";
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   private final SecurityScan scan = new SecurityScan(true, false, 3.5, List.of());
 
@@ -75,8 +76,7 @@ class RedactedSecretAcrossRoundsTest {
           BlockingStrictness.BALANCED);
 
   private final DiffBudgetPlanner.BudgetPlan plan =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   /** The head both rounds review when it does not move. */
   private FileDiff head() {
@@ -96,18 +96,20 @@ class RedactedSecretAcrossRoundsTest {
 
   /** The model's own finding on the secret's line, quoting it — a defect the scan does not own. */
   private ReviewResponse.Finding modelFinding() {
-    return new ReviewResponse.Finding(
-        "critical",
-        "high",
-        FILE,
-        5,
-        TITLE,
-        "Docs promise operators configure PAYMENT_API_KEY through deployment variables;"
-            + " config.py hardcodes `"
-            + secretLine
-            + "` instead.",
-        secretLine,
-        "PAYMENT_API_KEY = os.environ[\"PAYMENT_API_KEY\"]");
+    return ReviewResponse.Finding.builder()
+        .risk("critical")
+        .confidence("high")
+        .file(FILE)
+        .line(5)
+        .title(TITLE)
+        .description(
+            "Docs promise operators configure PAYMENT_API_KEY through deployment variables;"
+                + " config.py hardcodes `"
+                + secretLine
+                + "` instead.")
+        .suggestionOld(secretLine)
+        .suggestionNew("PAYMENT_API_KEY = os.environ[\"PAYMENT_API_KEY\"]")
+        .build();
   }
 
   @Test
@@ -116,10 +118,11 @@ class RedactedSecretAcrossRoundsTest {
 
     var round =
         scan.merge(
-            new ReviewResponse(
-                List.of(),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             scan.scan(List.of(head())),
             first.findings(),
             Set.of());
@@ -135,7 +138,7 @@ class RedactedSecretAcrossRoundsTest {
 
     var round =
         scan.merge(
-            new ReviewResponse(List.of(), List.of(), null),
+            ReviewResponse.builder().build(),
             scan.scan(List.of(head())),
             first.findings(),
             Set.of());
@@ -151,26 +154,27 @@ class RedactedSecretAcrossRoundsTest {
     var stored = roundOne();
     var unlocatable = stored.findings().get(0);
     var drifted =
-        new ReviewResponse(
-            List.of(
-                new ReviewResponse.Finding(
-                    unlocatable.risk(),
-                    unlocatable.confidence(),
-                    unlocatable.file(),
-                    unlocatable.line(),
-                    unlocatable.title(),
-                    unlocatable.description(),
-                    "PAYMENT_KEY = settings.get(\"key\")",
-                    unlocatable.suggestionNew()),
-                stored.findings().get(1)),
-            List.of(),
-            null);
+        ReviewResponse.builder()
+            .findings(
+                List.of(
+                    ReviewResponse.Finding.builder()
+                        .risk(unlocatable.risk())
+                        .confidence(unlocatable.confidence())
+                        .file(unlocatable.file())
+                        .line(unlocatable.line())
+                        .title(unlocatable.title())
+                        .description(unlocatable.description())
+                        .suggestionOld("PAYMENT_KEY = settings.get(\"key\")")
+                        .suggestionNew(unlocatable.suggestionNew())
+                        .build(),
+                    stored.findings().get(1)))
+            .build();
     var reported =
-        new ReviewResponse(
-            List.of(),
-            List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-            null);
-    var omitted = new ReviewResponse(List.of(), List.of(), null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+            .build();
+    var omitted = ReviewResponse.builder().build();
 
     for (var round : List.of(reported, omitted)) {
       var unchanged = builder.build(context(List.of(drifted), head(), true), round, CI_CLEAR, plan);
@@ -196,10 +200,11 @@ class RedactedSecretAcrossRoundsTest {
 
     var round =
         scan.merge(
-            new ReviewResponse(
-                List.of(),
-                List.of(new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")),
-                null),
+            ReviewResponse.builder()
+                .previousFindingsStatus(
+                    List.of(
+                        new ReviewResponse.PreviousFindingStatus(1, "unresolved", "still there")))
+                .build(),
             scan.scan(List.of(movedHead())),
             first.findings(),
             Set.of());
@@ -222,7 +227,7 @@ class RedactedSecretAcrossRoundsTest {
   private ReviewResponse roundOne() throws Exception {
     var stored =
         scan.merge(
-            new ReviewResponse(List.of(modelFinding()), List.of(), null),
+            ReviewResponse.builder().findings(List.of(modelFinding())).build(),
             scan.scan(List.of(head())),
             List.of(),
             Set.of());
@@ -263,7 +268,8 @@ class RedactedSecretAcrossRoundsTest {
             mock(PrLabeler.class),
             config,
             BOT,
-            new PendingReviewGuard());
+            new PendingReviewGuard(),
+            new StrandedThreads(mock(GitHubReviewClient.class), BOT, new WithdrawalTiming()));
     assertTrue(
         publisher.publishSummary(SummaryRequests.of("auth", "o", "r", 1, result, true)).standsIn());
     var captor = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
@@ -278,35 +284,17 @@ class RedactedSecretAcrossRoundsTest {
     for (var round : priorRounds) {
       jsons.add(mapper.writeValueAsString(round));
     }
-    return new ReviewContextLoader.ReviewContext(
-        List.of(file),
-        "",
-        "",
-        0,
-        List.of(),
-        jsons,
-        priorRounds,
-        false,
-        true,
-        jsons.get(0),
-        List.of(),
-        "",
-        new InstructionsResolver.ResolvedInstructions("", ""),
-        PathScopedInstructions.NONE,
-        List.of(),
-        "",
-        "",
-        "",
-        "",
-        List.of(file),
-        () -> new DiffLineResolver(Map.of(FILE, file.patch())),
-        null,
-        List.of(),
-        List.of(),
-        SupersededFindingsCarryover.Carried.NONE,
-        "",
-        headUnchanged,
-        KnownWriters.ALL);
+    return ReviewContextLoader.ReviewContext.builder(
+            List.of(file), () -> new DiffLineResolver(Map.of(FILE, file.patch())))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(true)
+        .previousAiResponseJson(jsons.get(0))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .previousRoundHeadUnchanged(headUnchanged)
+        .verifiedWriters(KnownWriters.ALL)
+        .build();
   }
 
   private static FileDiff added(String... lines) {
@@ -314,6 +302,11 @@ class RedactedSecretAcrossRoundsTest {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(FILE, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(FILE)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 }

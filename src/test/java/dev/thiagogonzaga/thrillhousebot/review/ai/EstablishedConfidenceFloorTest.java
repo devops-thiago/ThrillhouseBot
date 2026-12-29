@@ -74,12 +74,18 @@ class EstablishedConfidenceFloorTest {
 
   private static ReviewResponse.Finding finding(
       String risk, String confidence, String title, String description) {
-    return new ReviewResponse.Finding(
-        risk, confidence, "go/store.go", 45, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("go/store.go")
+        .line(45)
+        .title(title)
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse response(ReviewResponse.Finding... findings) {
-    return new ReviewResponse(List.of(findings), List.of(), null);
+    return ReviewResponse.builder().findings(List.of(findings)).build();
   }
 
   private static String floored(ReviewResponse.Finding raw, String diff) {
@@ -126,25 +132,27 @@ class EstablishedConfidenceFloorTest {
   @Test
   void aFindingTheAuditLoweredIsLiftedWithoutItsSuggestion() {
     var asRaised =
-        new ReviewResponse.Finding(
-            "critical",
-            "high",
-            "go/store.go",
-            45,
-            "SQL injection: vehicle ID concatenated",
-            GO_SQLI,
-            "q := ...",
-            "q := \"... WHERE vehicle_id = $1\"");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("high")
+            .file("go/store.go")
+            .line(45)
+            .title("SQL injection: vehicle ID concatenated")
+            .description(GO_SQLI)
+            .suggestionOld("q := ...")
+            .suggestionNew("q := \"... WHERE vehicle_id = $1\"")
+            .build();
     var audited =
-        new ReviewResponse.Finding(
-            "critical",
-            "low",
-            asRaised.file(),
-            asRaised.line(),
-            asRaised.title(),
-            asRaised.description(),
-            asRaised.suggestionOld(),
-            asRaised.suggestionNew());
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .confidence("low")
+            .file(asRaised.file())
+            .line(asRaised.line())
+            .title(asRaised.title())
+            .description(asRaised.description())
+            .suggestionOld(asRaised.suggestionOld())
+            .suggestionNew(asRaised.suggestionNew())
+            .build();
 
     var lifted =
         FindingVerificationService.floorEstablishedConfidence(
@@ -300,7 +308,13 @@ class EstablishedConfidenceFloorTest {
   /** A finding with no words asserts no sink; a missing diff shows no path. */
   @Test
   void aBareFindingOrAMissingDiffIsLeftAlone() {
-    var bare = new ReviewResponse.Finding("high", "low", "a.go", 1, null, null, null, null);
+    var bare =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("low")
+            .file("a.go")
+            .line(1)
+            .build();
     var sqli = finding("critical", "low", "SQL injection: vehicle ID concatenated", GO_SQLI);
 
     assertEquals("low", floored(bare, GO_DIFF));
@@ -366,15 +380,17 @@ class EstablishedConfidenceFloorTest {
   }
 
   private static ReviewResponse.Finding offByOne(String risk, String confidence, String title) {
-    return new ReviewResponse.Finding(
-        risk,
-        confidence,
-        "go/store.go",
-        45,
-        title,
-        "The guard is `if (shift.signups.length > shift.capacity)`; the failing test confirms it.",
-        "if (shift.signups.length > shift.capacity) {",
-        "if (shift.signups.length >= shift.capacity) {");
+    return ReviewResponse.Finding.builder()
+        .risk(risk)
+        .confidence(confidence)
+        .file("go/store.go")
+        .line(45)
+        .title(title)
+        .description(
+            "The guard is `if (shift.signups.length > shift.capacity)`; the failing test confirms it.")
+        .suggestionOld("if (shift.signups.length > shift.capacity) {")
+        .suggestionNew("if (shift.signups.length >= shift.capacity) {")
+        .build();
   }
 
   /**

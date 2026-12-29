@@ -85,10 +85,11 @@ public class FrameworkFalsePositiveFilter {
     if (!changed) {
       return response;
     }
-    return new ReviewResponse(
-        kept,
-        response.previousFindingsStatus(),
-        FindingVerificationService.recount(response.summary(), kept));
+    return ReviewResponse.builder()
+        .findings(kept)
+        .previousFindingsStatus(response.previousFindingsStatus())
+        .summary(FindingVerificationService.recount(response.summary(), kept))
+        .build();
   }
 
   private static boolean isRefutedNoArgConstructorClaim(

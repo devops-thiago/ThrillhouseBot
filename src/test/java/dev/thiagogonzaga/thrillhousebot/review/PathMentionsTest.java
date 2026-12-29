@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import static dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.ENGLISH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -49,8 +50,16 @@ class PathMentionsTest {
   /** The react pull request (ThrillhouseBot-test#249): a dashboard and the README moved. */
   private static final List<FileDiff> REACT =
       List.of(
-          new FileDiff("react/src/loans/paging.ts", "added", 20, 0, 20, "+export function pageOf"),
-          new FileDiff("docs/REACT-V17.md", "renamed", 0, 0, 0, null, "README.md"));
+          FileDiff.builder("react/src/loans/paging.ts")
+              .status("added")
+              .additions(20)
+              .changes(20)
+              .patch("+export function pageOf")
+              .build(),
+          FileDiff.builder("docs/REACT-V17.md")
+              .status("renamed")
+              .previousFilename("README.md")
+              .build());
 
   private static final Set<String> REACT_TREE =
       Set.of("react/src/loans/paging.ts", "docs/REACT-V17.md", "react/package.json");
@@ -58,17 +67,50 @@ class PathMentionsTest {
   /** The angular pull request (#251): the docs live under angular/docs. */
   private static final List<FileDiff> ANGULAR =
       List.of(
-          new FileDiff("angular/docs/CONFIG-ANGULAR.md", "added", 9, 0, 9, "+# Configuration"),
-          new FileDiff("angular/src/app/app-config.ts", "added", 30, 0, 30, "+export const x"));
+          FileDiff.builder("angular/docs/CONFIG-ANGULAR.md")
+              .status("added")
+              .additions(9)
+              .changes(9)
+              .patch("+# Configuration")
+              .build(),
+          FileDiff.builder("angular/src/app/app-config.ts")
+              .status("added")
+              .additions(30)
+              .changes(30)
+              .patch("+export const x")
+              .build());
 
   /** The zig pull request (#250). */
   private static final List<FileDiff> ZIG =
       List.of(
-          new FileDiff("docs/CONFIG-ZIG.md", "added", 9, 0, 9, "+# Configuration"),
-          new FileDiff("docs/ZIG-V17.md", "renamed", 0, 0, 0, null, "README.md"),
-          new FileDiff("zig/src/barcode.zig", "added", 30, 0, 30, "+pub fn isValid"),
-          new FileDiff("zig/src/manifest.zig", "added", 30, 0, 30, "+pub fn write"),
-          new FileDiff("zig/src/lims.zig", "added", 30, 0, 30, "+pub fn pendingOrders"));
+          FileDiff.builder("docs/CONFIG-ZIG.md")
+              .status("added")
+              .additions(9)
+              .changes(9)
+              .patch("+# Configuration")
+              .build(),
+          FileDiff.builder("docs/ZIG-V17.md")
+              .status("renamed")
+              .previousFilename("README.md")
+              .build(),
+          FileDiff.builder("zig/src/barcode.zig")
+              .status("added")
+              .additions(30)
+              .changes(30)
+              .patch("+pub fn isValid")
+              .build(),
+          FileDiff.builder("zig/src/manifest.zig")
+              .status("added")
+              .additions(30)
+              .changes(30)
+              .patch("+pub fn write")
+              .build(),
+          FileDiff.builder("zig/src/lims.zig")
+              .status("added")
+              .additions(30)
+              .changes(30)
+              .patch("+pub fn pendingOrders")
+              .build());
 
   private static PathMentions mentions(List<FileDiff> files, String known, Set<String> tree) {
     return PathMentions.of(
@@ -76,21 +118,24 @@ class PathMentionsTest {
   }
 
   private static ReviewResponse.Finding finding(String description) {
-    return new ReviewResponse.Finding(
-        "low",
-        "medium",
-        "angular/src/app/app-config.ts",
-        28,
-        "Setting is never read",
-        description,
-        null,
-        null);
+    return ReviewResponse.Finding.builder()
+        .risk("low")
+        .confidence("medium")
+        .file("angular/src/app/app-config.ts")
+        .line(28)
+        .title("Setting is never read")
+        .description(description)
+        .build();
   }
 
   private static ReviewResponse.Summary summary(
       String purpose, List<String> gaps, List<ReviewResponse.FileSummary> files) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "Comment.", purpose, gaps, List.of(), files, null, List.of());
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("Comment.")
+        .prPurpose(purpose)
+        .descriptionGaps(gaps)
+        .fileSummaries(files)
+        .build();
   }
 
   /** react #249: the purpose sentence naming a README path that does not exist is cut. */
@@ -145,7 +190,7 @@ class PathMentionsTest {
             "The new config parses the key but nothing reads it."
                 + " angular/src/docs/CONFIG-ANGULAR.md documents the setting, and"
                 + " angular/src/docs/CONFIG-ANGULAR.md:9 names its default.");
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
 
     var screened = mentions(ANGULAR, "", Set.of()).screen(response);
 
@@ -196,7 +241,14 @@ class PathMentionsTest {
               "c/src/notify.c",
               "c/src/notify.h",
               "c/tests/test_dispenser.c")
-          .map(path -> new FileDiff(path, "added", 10, 0, 10, "+int x;"))
+          .map(
+              path ->
+                  FileDiff.builder(path)
+                      .status("added")
+                      .additions(10)
+                      .changes(10)
+                      .patch("+int x;")
+                      .build())
           .toList();
 
   private static final Set<String> C_302_TREE =
@@ -228,8 +280,18 @@ class PathMentionsTest {
     var mentions =
         mentions(
             List.of(
-                new FileDiff("c/src/dock.c", "added", 10, 0, 10, "+int x;"),
-                new FileDiff("c/src/dock.h", "added", 10, 0, 10, "+int x;")),
+                FileDiff.builder("c/src/dock.c")
+                    .status("added")
+                    .additions(10)
+                    .changes(10)
+                    .patch("+int x;")
+                    .build(),
+                FileDiff.builder("c/src/dock.h")
+                    .status("added")
+                    .additions(10)
+                    .changes(10)
+                    .patch("+int x;")
+                    .build()),
             "",
             Set.of("c/src/dock.c", "c/src/dock.h", "c/Makefile"));
 
@@ -327,16 +389,27 @@ class PathMentionsTest {
             + " c/tests, a CI workflow under .github/workflows, and configuration documentation in"
             + " docs. A README move into docs is a pure rename carried alongside.";
     var files = new ArrayList<>(C_302);
-    files.add(new FileDiff("docs/CONFIG-C.md", "added", 9, 0, 9, "+| `DOCK_PORT` | Port. |"));
-    files.add(new FileDiff("docs/C-V19.md", "renamed", 0, 0, 0, null, "README.md"));
-    var summary = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, purpose, List.of());
+    files.add(
+        FileDiff.builder("docs/CONFIG-C.md")
+            .status("added")
+            .additions(9)
+            .changes(9)
+            .patch("+| `DOCK_PORT` | Port. |")
+            .build());
+    files.add(
+        FileDiff.builder("docs/C-V19.md").status("renamed").previousFilename("README.md").build());
+    var summary = ReviewResponse.Summary.builder().prPurpose(purpose).build();
 
     var screened =
         InventedArtifacts.screen(
             mentions(files, "Title: Bike dock unlock codes", C_302_TREE)
                 .screen(
                     OverviewScreen.screen(
-                        summary, files, "Title: Bike dock unlock codes", PurposeCuts.logged()),
+                        summary,
+                        files,
+                        "Title: Bike dock unlock codes",
+                        PurposeCuts.logged(),
+                        ENGLISH),
                     PurposeCuts.logged()),
             files,
             PurposeCuts.logged());
@@ -352,15 +425,10 @@ class PathMentionsTest {
   void eachPurposeCutIsLoggedWithoutItsText() {
     var mentions = mentions(REACT, "", REACT_TREE);
     var summary =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Fine. It edits docs/GONE.md.",
-            "It pages loans. It edits docs/NOPE.md.",
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Fine. It edits docs/GONE.md.")
+            .prPurpose("It pages loans. It edits docs/NOPE.md.")
+            .build();
 
     try (var log = CapturedLog.of(PathMentions.class)) {
       mentions.screen(summary, PurposeCuts.logged());
@@ -373,7 +441,7 @@ class PathMentionsTest {
     }
     // Screened only to be judged, a lead it cuts is recorded and not logged.
     var quiet = PurposeCuts.quiet();
-    var lead = new ReviewResponse.Summary(0, 0, 0, 0, 0, null, "It edits docs/NOPE.md.", List.of());
+    var lead = ReviewResponse.Summary.builder().prPurpose("It edits docs/NOPE.md.").build();
     try (var log = CapturedLog.of(PathMentions.class)) {
       assertEquals("", mentions.screen(lead, quiet).prPurpose());
       assertTrue(quiet.leadCut());
@@ -388,16 +456,17 @@ class PathMentionsTest {
   @Test
   void aSuggestionNamingAStemGlobKeepsItsNewCode() {
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            "c/Makefile",
-            3,
-            "Sources are listed by hand",
-            "List them by stem.",
-            "SRC = c/src/main.c",
-            "SRC = $(wildcard c/src/dock.* c/src/nothing.*)");
-    var response = new ReviewResponse(List.of(finding), List.of(), null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("c/Makefile")
+            .line(3)
+            .title("Sources are listed by hand")
+            .description("List them by stem.")
+            .suggestionOld("SRC = c/src/main.c")
+            .suggestionNew("SRC = $(wildcard c/src/dock.* c/src/nothing.*)")
+            .build();
+    var response = ReviewResponse.builder().findings(List.of(finding)).build();
 
     assertSame(response, mentions(C_302, "", C_302_TREE).screen(response));
   }
@@ -405,7 +474,14 @@ class PathMentionsTest {
   /** #1626: a glob in a code span that quotes a changed line is what that line writes. */
   @Test
   void aGlobQuotedFromAChangedLineIsKept() {
-    var files = List.of(new FileDiff("c/Makefile", "added", 1, 0, 1, "+SRC = c/src/gone.* \\"));
+    var files =
+        List.of(
+            FileDiff.builder("c/Makefile")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("+SRC = c/src/gone.* \\")
+                .build());
     var text = "The rule `SRC = c/src/gone.*` lists no file.";
 
     assertEquals(text, mentions(files, "", Set.of("c/Makefile")).withoutUnresolvedSentences(text));
@@ -513,7 +589,14 @@ class PathMentionsTest {
    */
   @Test
   void aListOfIdentifiersIsNotMappedOntoAChangedFile() {
-    var files = List.of(new FileDiff("scripts/bin/run", "added", 3, 0, 3, "+#!/bin/sh"));
+    var files =
+        List.of(
+            FileDiff.builder("scripts/bin/run")
+                .status("added")
+                .additions(3)
+                .changes(3)
+                .patch("+#!/bin/sh")
+                .build());
     var listed = mentions(files, "", Set.of("scripts/bin/run"));
     var unknown = PathMentions.of(files, "", Optional::empty);
 
@@ -549,13 +632,12 @@ class PathMentionsTest {
   void aPathQuotedFromThePullRequestOrAPatchIsKept() {
     var files =
         List.of(
-            new FileDiff(
-                "angular/Dockerfile",
-                "added",
-                3,
-                0,
-                3,
-                "+COPY nginx/nginx.conf /etc/nginx/nginx.conf"));
+            FileDiff.builder("angular/Dockerfile")
+                .status("added")
+                .additions(3)
+                .changes(3)
+                .patch("+COPY nginx/nginx.conf /etc/nginx/nginx.conf")
+                .build());
     var mentions = mentions(files, "The description: adds docs/FAQ.md.", Set.of());
     var gap = "The description promises docs/FAQ.md, which no changed file adds.";
     var copy = finding("COPY names nginx/nginx.conf, which is not in the build context.");
@@ -563,7 +645,7 @@ class PathMentionsTest {
     var screened =
         mentions.screen(
             summary("Adds a container.", List.of(gap), List.of()), PurposeCuts.logged());
-    var response = mentions.screen(new ReviewResponse(List.of(copy), List.of(), null));
+    var response = mentions.screen(ReviewResponse.builder().findings(List.of(copy)).build());
 
     assertEquals(List.of(gap), screened.descriptionGaps());
     assertSame(copy, response.findings().getFirst());
@@ -631,7 +713,7 @@ class PathMentionsTest {
             finding("See angular/docs/HOLD.md for the claim."),
             finding("angular/docs/HOLD.md"));
 
-    var screened = mentions.screen(new ReviewResponse(findings, List.of(), null));
+    var screened = mentions.screen(ReviewResponse.builder().findings(findings).build());
 
     assertEquals(4, screened.findings().size());
     assertEquals(
@@ -642,7 +724,8 @@ class PathMentionsTest {
             "angular/docs/HOLD.md"),
         screened.findings().stream().map(ReviewResponse.Finding::description).toList());
     assertEquals(findings.getFirst().title(), screened.findings().getFirst().title());
-    var untouched = new ReviewResponse(List.of(finding("Nothing to check.")), List.of(), null);
+    var untouched =
+        ReviewResponse.builder().findings(List.of(finding("Nothing to check."))).build();
     assertSame(untouched, mentions.screen(untouched));
   }
 
@@ -672,22 +755,16 @@ class PathMentionsTest {
   void everySummaryFieldIsScreened() {
     var mentions = mentions(REACT, "", REACT_TREE);
     var input =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "Comment. See docs/NOPE.md.",
-            null,
-            List.of("The description names docs/NOPE.md.", "The issue asks for paging."),
-            List.of(),
-            List.of(
-                new ReviewResponse.FileSummary(
-                    "react/src/loans/paging.ts", "Pages rows. Mirrors src/old/pager.ts."),
-                new ReviewResponse.FileSummary("docs/REACT-V17.md", "The moved README.")),
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("Comment. See docs/NOPE.md.")
+            .descriptionGaps(
+                List.of("The description names docs/NOPE.md.", "The issue asks for paging."))
+            .fileSummaries(
+                List.of(
+                    new ReviewResponse.FileSummary(
+                        "react/src/loans/paging.ts", "Pages rows. Mirrors src/old/pager.ts."),
+                    new ReviewResponse.FileSummary("docs/REACT-V17.md", "The moved README.")))
+            .build();
 
     var screened = mentions.screen(input, PurposeCuts.logged());
 
@@ -813,19 +890,11 @@ class PathMentionsTest {
     var diagram =
         "flowchart TD\n  A[\"README to docs/REACT-VIV.md\"] --> B[\"react/paging.ts rows\"]";
     var input =
-        new ReviewResponse.Summary(
-            0,
-            0,
-            0,
-            0,
-            0,
-            "ok",
-            "Adds paging.",
-            List.of(),
-            List.of(),
-            List.of(),
-            diagram,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .overallAssessment("ok")
+            .prPurpose("Adds paging.")
+            .walkthroughDiagram(diagram)
+            .build();
 
     assertEquals(
         "flowchart TD\n  A[\"README to \"] --> B[\"react/src/loans/paging.ts rows\"]",
@@ -838,7 +907,14 @@ class PathMentionsTest {
   /** A dotless file name such as Dockerfile is judged, bare or under a directory. */
   @Test
   void aDotlessFileNameIsJudged() {
-    var files = List.of(new FileDiff("zig/Dockerfile", "added", 3, 0, 3, "+FROM alpine"));
+    var files =
+        List.of(
+            FileDiff.builder("zig/Dockerfile")
+                .status("added")
+                .additions(3)
+                .changes(3)
+                .patch("+FROM alpine")
+                .build());
     var mentions = mentions(files, "", Set.of("zig/Dockerfile"));
 
     assertTrue(PathMentions.pathShaped("Dockerfile"));
@@ -984,9 +1060,19 @@ class PathMentionsTest {
   void aNameInACodeSpanStaysInAFindingsDescription(String description) {
     var react =
         List.of(
-            new FileDiff("react/Dockerfile", "added", 1, 0, 1, "+RUN npm install"),
-            new FileDiff("react/.gitignore", "added", 1, 0, 1, "+dist/"));
-    var response = new ReviewResponse(List.of(finding(description)), List.of(), null);
+            FileDiff.builder("react/Dockerfile")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("+RUN npm install")
+                .build(),
+            FileDiff.builder("react/.gitignore")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("+dist/")
+                .build());
+    var response = ReviewResponse.builder().findings(List.of(finding(description))).build();
 
     assertSame(response, mentions(react, "", Set.of("react/Dockerfile")).screen(response));
   }
@@ -1002,23 +1088,39 @@ class PathMentionsTest {
 
   private static ReviewResponse.Finding findingOn(
       String file, String description, String suggestionOld, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "high",
-        "medium",
-        file,
-        14,
-        "Image never builds",
-        description,
-        suggestionOld,
-        suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("medium")
+        .file(file)
+        .line(14)
+        .title("Image never builds")
+        .description(description)
+        .suggestionOld(suggestionOld)
+        .suggestionNew(suggestionNew)
+        .build();
   }
 
   /** The c pull request (ThrillhouseBot-test#277): its README links the docs relatively. */
   private static final List<FileDiff> C =
       List.of(
-          new FileDiff("c/docs/CONFIG-C.md", "added", 9, 0, 9, "+# Configuration"),
-          new FileDiff("c/src/config.c", "added", 40, 0, 40, "+int parse_sites(void)"),
-          new FileDiff("c/README.md", "modified", 1, 0, 1, "+See docs/CONFIG-C.md for settings."));
+          FileDiff.builder("c/docs/CONFIG-C.md")
+              .status("added")
+              .additions(9)
+              .changes(9)
+              .patch("+# Configuration")
+              .build(),
+          FileDiff.builder("c/src/config.c")
+              .status("added")
+              .additions(40)
+              .changes(40)
+              .patch("+int parse_sites(void)")
+              .build(),
+          FileDiff.builder("c/README.md")
+              .status("modified")
+              .additions(1)
+              .changes(1)
+              .patch("+See docs/CONFIG-C.md for settings.")
+              .build());
 
   /**
    * #1094, c #277 and node #278: a path missing its language folder is mapped onto the one changed
@@ -1028,9 +1130,18 @@ class PathMentionsTest {
   void aSuffixOnlyPathIsMappedOntoTheOneChangedFileEndingWithIt() {
     var node =
         List.of(
-            new FileDiff("node/src/config.ts", "added", 30, 0, 30, "+export function load()"),
-            new FileDiff(
-                "node/README.md", "modified", 1, 0, 1, "+Settings live in src/config.ts."));
+            FileDiff.builder("node/src/config.ts")
+                .status("added")
+                .additions(30)
+                .changes(30)
+                .patch("+export function load()")
+                .build(),
+            FileDiff.builder("node/README.md")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("+Settings live in src/config.ts.")
+                .build());
     var c =
         findingOn(
             "c/src/config.c",
@@ -1042,9 +1153,9 @@ class PathMentionsTest {
             "node/src/config.ts", "The binding in src/config.ts splits on commas.", null, null);
 
     var screenedC =
-        mentions(C, "", Set.of()).screen(new ReviewResponse(List.of(c), List.of(), null));
+        mentions(C, "", Set.of()).screen(ReviewResponse.builder().findings(List.of(c)).build());
     var screenedNode =
-        mentions(node, "", Set.of()).screen(new ReviewResponse(List.of(n), List.of(), null));
+        mentions(node, "", Set.of()).screen(ReviewResponse.builder().findings(List.of(n)).build());
 
     assertEquals(
         "c/docs/CONFIG-C.md documents the key only as a comma-separated list.",
@@ -1059,9 +1170,24 @@ class PathMentionsTest {
   void aSuffixOfSeveralChangedFilesIsNotMapped() {
     var both =
         List.of(
-            new FileDiff("c/docs/CONFIG.md", "added", 1, 0, 1, "+# C"),
-            new FileDiff("go/docs/CONFIG.md", "added", 1, 0, 1, "+# Go"),
-            new FileDiff("README.md", "modified", 1, 0, 1, "+See docs/CONFIG.md."));
+            FileDiff.builder("c/docs/CONFIG.md")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("+# C")
+                .build(),
+            FileDiff.builder("go/docs/CONFIG.md")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("+# Go")
+                .build(),
+            FileDiff.builder("README.md")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("+See docs/CONFIG.md.")
+                .build());
     var text = "docs/CONFIG.md lists the key.";
 
     assertSame(text, mentions(both, "", Set.of()).withoutUnresolvedMentions(text));
@@ -1070,8 +1196,18 @@ class PathMentionsTest {
   /** #1180: a root Dockerfile copies a file only web/ holds; the build runs from the root. */
   private static final List<FileDiff> ROOT_CONTEXT =
       List.of(
-          new FileDiff("Dockerfile", "added", 1, 0, 1, "+COPY conf/site.conf /etc/app/"),
-          new FileDiff("web/conf/site.conf", "added", 1, 0, 1, "+server {}"));
+          FileDiff.builder("Dockerfile")
+              .status("added")
+              .additions(1)
+              .changes(1)
+              .patch("+COPY conf/site.conf /etc/app/")
+              .build(),
+          FileDiff.builder("web/conf/site.conf")
+              .status("added")
+              .additions(1)
+              .changes(1)
+              .patch("+server {}")
+              .build());
 
   private static ReviewResponse screenedRootContext(ReviewResponse response) {
     return mentions(
@@ -1099,7 +1235,7 @@ class PathMentionsTest {
             description,
             "COPY conf/site.conf /etc/app/",
             "COPY web/conf/site.conf /etc/app/");
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
 
     assertSame(response, screenedRootContext(response));
   }
@@ -1114,21 +1250,31 @@ class PathMentionsTest {
         findingOn("web/conf/site.conf", "conf/site.conf sets no server name.", null, null);
     var longer =
         List.of(
-            new FileDiff("Dockerfile", "added", 1, 0, 1, "+COPY web/conf/site.conf /etc/app/"),
-            new FileDiff("web/conf/site.conf", "added", 1, 0, 1, "+server {}"));
+            FileDiff.builder("Dockerfile")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("+COPY web/conf/site.conf /etc/app/")
+                .build(),
+            FileDiff.builder("web/conf/site.conf")
+                .status("added")
+                .additions(1)
+                .changes(1)
+                .patch("+server {}")
+                .build());
     var onTheDockerfile =
         findingOn("Dockerfile", "The COPY source conf/site.conf is never read.", null, null);
 
     assertEquals(
         "web/conf/site.conf sets no server name.",
-        screenedRootContext(new ReviewResponse(List.of(onTheConf), List.of(), null))
+        screenedRootContext(ReviewResponse.builder().findings(List.of(onTheConf)).build())
             .findings()
             .getFirst()
             .description());
     assertEquals(
         "The COPY source web/conf/site.conf is never read.",
         mentions(longer, "", Set.of())
-            .screen(new ReviewResponse(List.of(onTheDockerfile), List.of(), null))
+            .screen(ReviewResponse.builder().findings(List.of(onTheDockerfile)).build())
             .findings()
             .getFirst()
             .description());
@@ -1137,16 +1283,30 @@ class PathMentionsTest {
   /** The angular pull request (#301): angular.json names its entry point from the project root. */
   private static final List<FileDiff> ANGULAR_BUILD =
       List.of(
-          new FileDiff("angular/Dockerfile", "added", 1, 0, 1, "+RUN npm run build"),
-          new FileDiff(
-              "angular/angular.json",
-              "added",
-              1,
-              0,
-              1,
-              "+            \"browser\": \"src/main.ts\","),
-          new FileDiff("angular/src/main.ts", "added", 1, 0, 1, "+bootstrapApplication(App);"),
-          new FileDiff("angular/README.md", "added", 1, 0, 1, "+The app starts at src/main.ts:3."));
+          FileDiff.builder("angular/Dockerfile")
+              .status("added")
+              .additions(1)
+              .changes(1)
+              .patch("+RUN npm run build")
+              .build(),
+          FileDiff.builder("angular/angular.json")
+              .status("added")
+              .additions(1)
+              .changes(1)
+              .patch("+            \"browser\": \"src/main.ts\",")
+              .build(),
+          FileDiff.builder("angular/src/main.ts")
+              .status("added")
+              .additions(1)
+              .changes(1)
+              .patch("+bootstrapApplication(App);")
+              .build(),
+          FileDiff.builder("angular/README.md")
+              .status("added")
+              .additions(1)
+              .changes(1)
+              .patch("+The app starts at src/main.ts:3.")
+              .build());
 
   /**
    * Angular ThrillhouseBot-test#301: a code span quoting angular.json's line keeps the path as the
@@ -1162,7 +1322,7 @@ class PathMentionsTest {
             "angular.json lists only `\"browser\": \"src/main.ts\"` and no assets.",
             null,
             null);
-    var response = new ReviewResponse(List.of(quoting), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(quoting)).build();
 
     assertSame(response, mentions.screen(response));
     assertEquals(
@@ -1191,18 +1351,18 @@ class PathMentionsTest {
   /** The zig pull request (#274): the Dockerfile copies the artifact under its own name. */
   private static final List<FileDiff> ZIG_IMAGE =
       List.of(
-          new FileDiff(
-              "zig/Dockerfile",
-              "added",
-              3,
-              0,
-              3,
-              """
+          FileDiff.builder("zig/Dockerfile")
+              .status("added")
+              .additions(3)
+              .changes(3)
+              .patch(
+                  """
               @@ -0,0 +1,3 @@
               +FROM alpine:3.20
               +COPY --from=build /src/zig-out/bin/gcompact-server /usr/local/bin/gcompact-server
               +ENTRYPOINT ["/usr/local/bin/gcompact-server"]
-              \\ No newline at end of file"""));
+              \\ No newline at end of file""")
+              .build());
 
   /**
    * #1094, zig #274: a quoted Dockerfile line with a destination the line does not hold gets the
@@ -1220,7 +1380,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(ZIG_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     var kept = screened.findings().getFirst();
     assertEquals(
@@ -1255,13 +1415,12 @@ class PathMentionsTest {
   void aMisquoteTwoPathsFitIsLeftAlone() {
     var twice =
         List.of(
-            new FileDiff(
-                "Dockerfile",
-                "added",
-                2,
-                0,
-                2,
-                "+RUN install /opt/a/bin/tool\n+RUN install /opt/b/bin/tool"));
+            FileDiff.builder("Dockerfile")
+                .status("added")
+                .additions(2)
+                .changes(2)
+                .patch("+RUN install /opt/a/bin/tool\n+RUN install /opt/b/bin/tool")
+                .build());
     var description = "`RUN install /opt/c/bin/tool` fails.";
 
     assertSame(
@@ -1272,15 +1431,15 @@ class PathMentionsTest {
   /** The kotlin pull request (#276): the image holds one jar under /app. */
   private static final List<FileDiff> KOTLIN_IMAGE =
       List.of(
-          new FileDiff(
-              "kotlin/Dockerfile",
-              "added",
-              2,
-              0,
-              2,
-              """
+          FileDiff.builder("kotlin/Dockerfile")
+              .status("added")
+              .additions(2)
+              .changes(2)
+              .patch(
+                  """
               +COPY --from=build /app/target/desk-invoicer-1.0.0.jar /app/invoicer.jar
-              +ENTRYPOINT ["java", "-jar", "/app/invoicer.jar"]"""));
+              +ENTRYPOINT ["java", "-jar", "/app/invoicer.jar"]""")
+              .build());
 
   /**
    * #1094, kotlin #276: a suggestion putting /app/lib/* on the classpath, which nothing creates,
@@ -1298,7 +1457,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(1, screened.findings().size());
     var kept = screened.findings().getFirst();
@@ -1327,7 +1486,7 @@ class PathMentionsTest {
             "The jar bundles no dependencies.",
             "ENTRYPOINT [\"java\", \"-jar\", \"/app/invoicer.jar\"]",
             suggestion);
-    var response = new ReviewResponse(List.of(raised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(raised)).build();
 
     assertSame(response, mentions(KOTLIN_IMAGE, "", Set.of()).screen(response));
   }
@@ -1351,7 +1510,8 @@ class PathMentionsTest {
             "COPY ops/site.conf /etc/x/");
 
     var screened =
-        mentions.screen(new ReviewResponse(List.of(invented, existing, replaced), List.of(), null));
+        mentions.screen(
+            ReviewResponse.builder().findings(List.of(invented, existing, replaced)).build());
 
     assertEquals(3, screened.findings().size());
     assertNull(screened.findings().get(0).suggestionNew());
@@ -1392,7 +1552,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(ANGULAR, "", Set.of("angular/nginx.conf"))
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(kept ? suggestion : null, screened.findings().getFirst().suggestionNew());
   }
@@ -1402,14 +1562,13 @@ class PathMentionsTest {
   void aMisquoteIsCorrectedWithTheCodeAfterThePath() {
     var image =
         List.of(
-            new FileDiff(
-                "Dockerfile",
-                "added",
-                2,
-                0,
-                2,
+            FileDiff.builder("Dockerfile")
+                .status("added")
+                .additions(2)
+                .changes(2)
                 // A blank line, as a hand-edited patch can carry, is no code line.
-                "+FROM alpine:3.20\n\n+RUN /usr/local/bin/gcompact-server --check"));
+                .patch("+FROM alpine:3.20\n\n+RUN /usr/local/bin/gcompact-server --check")
+                .build());
 
     assertEquals(
         "`/usr/local/bin/gcompact-server --check` fails.",
@@ -1446,7 +1605,7 @@ class PathMentionsTest {
             "No config is copied.",
             null,
             "COPY nginx.conf conf/site.conf\nRUN cat conf/missing.conf\nUSER app");
-    var response = new ReviewResponse(List.of(made, copied), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(made, copied)).build();
 
     var screened = mentions(KOTLIN_IMAGE, "", Set.of("kotlin/nginx.conf")).screen(response);
 
@@ -1467,7 +1626,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(ANGULAR, "", Set.of("angular/nginx.conf"))
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(suggestion, screened.findings().getFirst().suggestionNew());
   }
@@ -1498,7 +1657,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(kept ? suggestion : null, screened.findings().getFirst().suggestionNew());
   }
@@ -1508,14 +1667,13 @@ class PathMentionsTest {
   void aQuoteOnARenamedFilesEarlierPathIsCorrected() {
     var renamed =
         List.of(
-            new FileDiff(
-                "ops/server.Dockerfile",
-                "renamed",
-                1,
-                0,
-                1,
-                "+COPY --from=build /out/app /usr/local/bin/app-server",
-                "Dockerfile"));
+            FileDiff.builder("ops/server.Dockerfile")
+                .status("renamed")
+                .additions(1)
+                .changes(1)
+                .patch("+COPY --from=build /out/app /usr/local/bin/app-server")
+                .previousFilename("Dockerfile")
+                .build());
 
     assertEquals(
         "`COPY --from=build /out/app /usr/local/bin/app-server` fails.",
@@ -1555,7 +1713,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of())
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertNull(screened.findings().getFirst().suggestionNew());
   }
@@ -1586,7 +1744,7 @@ class PathMentionsTest {
 
     var screened =
         mentions(KOTLIN_IMAGE, "", Set.of("kotlin/nginx.conf"))
-            .screen(new ReviewResponse(List.of(raised), List.of(), null));
+            .screen(ReviewResponse.builder().findings(List.of(raised)).build());
 
     assertEquals(kept ? suggestion : null, screened.findings().getFirst().suggestionNew());
   }

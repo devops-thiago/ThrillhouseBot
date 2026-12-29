@@ -15,8 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
 import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
@@ -25,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /** Renders a summary and reads back its Description vs. Implementation section, for tests. */
 final class DescriptionSectionFixture {
@@ -52,8 +53,12 @@ final class DescriptionSectionFixture {
 
   /** A summary whose only content is its description gaps and its walkthrough rows. */
   static ReviewResponse.Summary summary(List<String> gaps, List<ReviewResponse.FileSummary> rows) {
-    return new ReviewResponse.Summary(
-        0, 0, 0, 0, 0, "ok", "Adds a small service.", gaps, List.of(), rows);
+    return ReviewResponse.Summary.builder()
+        .overallAssessment("ok")
+        .prPurpose("Adds a small service.")
+        .descriptionGaps(gaps)
+        .fileSummaries(rows)
+        .build();
   }
 
   /** The summary comment for {@code gaps} and {@code findings}, held to {@code sources}. */
@@ -68,19 +73,10 @@ final class DescriptionSectionFixture {
       List<Finding> findings,
       PrSummaryGenerator.DescriptionSources sources) {
     var round =
-        new ReviewResult(
-            findings,
-            0,
-            0,
-            findings.size(),
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0);
+        ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(findings.size())
+            .highestRisk(RiskLevel.MEDIUM)
+            .build();
     return new PrSummaryGenerator(false)
         .generate(4, 50, 0, List.of(), new CiFailureOverview.Overview(summary, ""), round, sources);
   }
@@ -117,27 +113,27 @@ final class DescriptionSectionFixture {
         String prText,
         List<ReviewResponse.CriterionVerdict> verdicts) {
       var carried =
-          new DescriptionGapCarryover.Carry(
-                  DescriptionGapCarryover.listedGaps(posted), linkedIssues, prText, true)
+          Carries.carry(DescriptionGapCarryover.listedGaps(posted), linkedIssues, prText, true)
               .apply(summary(gaps, List.of()));
       // The two calls the orchestrator and the verdict builder make, not a copy of what they do.
       var response =
-          PromptLabelScrubber.scrub(new ReviewResponse(List.of(), List.of(), carried))
+          PromptLabelScrubber.scrub(ReviewResponse.builder().summary(carried).build())
               .withLinkedIssueCriteria(LinkedIssueRecords.ofRound(verdicts, linkedIssues, head));
       var records =
           LinkedIssueRecords.standing(response.linkedIssueCriteria(), stored, linkedIssues, head);
       var sources =
-          new PrSummaryGenerator.DescriptionSources(
-                  prText + "\n" + linkedIssues,
+          PrSummaryGenerator.DescriptionSources.builder()
+              .claimText(prText + "\n" + linkedIssues)
+              .previouslyNamed(
                   DescriptionGapCarryover.previousFindingReferences(
                       List.of(
                           IssueComments.of(
                               posted, new GitHubReviewClient.ReviewResponse.User(BOT_LOGIN))),
-                      BotIdentity.of(BOT_LOGIN)),
-                  linkedIssues,
-                  BaseCodeCitations.NONE,
-                  verdicts)
-              .withRecords(records);
+                      BotIdentity.of(BOT_LOGIN)))
+              .linkedIssues(linkedIssues)
+              .criterionVerdicts(verdicts)
+              .records(records)
+              .build();
       var rendered =
           PromptLabelScrubber.scrubMarkdown(
               render(response.summary(), findings, sources), findings);
@@ -151,7 +147,7 @@ final class DescriptionSectionFixture {
     private static ReviewResponse readBack(ReviewResponse response) {
       try {
         return MAPPER.readValue(MAPPER.writeValueAsString(response), ReviewResponse.class);
-      } catch (JsonProcessingException e) {
+      } catch (JacksonException e) {
         throw new IllegalStateException(e);
       }
     }
@@ -162,7 +158,7 @@ final class DescriptionSectionFixture {
 
   private static final String BOT_LOGIN = "thrillhousebot[bot]";
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
 
   /** The section's bullets, without the list marker; empty when the section is not rendered. */
   static List<String> bullets(String rendered) {

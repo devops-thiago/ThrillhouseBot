@@ -77,8 +77,16 @@ class SuggestionFormatterTest {
     // #885: the inline thread is where the maintainer meets the finding, so it has to carry the
     // difference the round-level banner states: the capped confidence and the note.
     var raised =
-        new ReviewResponse.Finding(
-            "high", "high", "Main.java", 10, "Bug", "Fix it", "old code", "new code");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("Main.java")
+            .line(10)
+            .title("Bug")
+            .description("Fix it")
+            .suggestionOld("old code")
+            .suggestionNew("new code")
+            .build();
     var screened = formatter.formatReviewComment(Finding.fromAiResponse(raised));
     var unscreened =
         formatter.formatReviewComment(
@@ -133,6 +141,31 @@ class SuggestionFormatterTest {
         comment.indexOf(SuggestionFormatter.FEEDBACK_CUE) < comment.indexOf(marker), comment);
     assertEquals(3, SuggestionFormatter.parseFindingMarker(comment).getAsInt());
     assertEquals(java.util.Optional.of(key), SuggestionFormatter.parseFindingKey(comment));
+  }
+
+  // #1661: a reaction is counted for the dashboard and changes no later review.
+  @Test
+  void feedbackCueSaysAReactionRatesTheFindingNotThatItTunesReviews() {
+    var finding = new Finding(RiskLevel.HIGH, "Main.java", 10, "Bug", "Fix it", null, null);
+
+    var comment = formatter.formatReviewComment(finding, true, 3);
+
+    assertTrue(comment.contains("<sub>React 👍/👎 to rate this finding</sub>"), comment);
+    assertFalse(comment.contains("future reviews"), comment);
+  }
+
+  // Comments posted before #1661 carry the old cue; their marker and key still read back.
+  @Test
+  void commentWithTheOldFeedbackCueStillReadsBack() {
+    var key = SuggestionFormatter.findingKey("Main.java", 10, "Bug");
+    var posted =
+        "**HIGH — Bug**\n\nFix it\n\n<sub>React 👍/👎 to tune future reviews</sub>\n\n"
+            + "<!-- thrillhousebot:finding=3 key="
+            + key
+            + " -->\n";
+
+    assertEquals(3, SuggestionFormatter.parseFindingMarker(posted).orElseThrow());
+    assertEquals(java.util.Optional.of(key), SuggestionFormatter.parseFindingKey(posted));
   }
 
   @Test

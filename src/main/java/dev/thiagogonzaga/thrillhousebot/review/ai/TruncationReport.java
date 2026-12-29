@@ -211,4 +211,17 @@ public record TruncationReport(
   public String describe(UnaryOperator<String> code) {
     return "Cap and usage: " + figures(code) + ". " + inlinedDeliberation(code) + remedy(code);
   }
+
+  /**
+   * What the failure notice of a review cut on a length limit says after its opening: {@link
+   * #describe} in Markdown, then, when {@link #advisesASettingChange}, that a retry without that
+   * change would be cut the same way.
+   */
+  public String failureExplanation() {
+    return describe(MARKDOWN)
+        + (advisesASettingChange()
+            ? " Retrying without that change would be cut the same way; make it, then run"
+                + " `/review` again."
+            : "");
+  }
 }

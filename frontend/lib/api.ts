@@ -3,7 +3,10 @@ import { createMockApi } from './mock-data';
 export interface SessionSummary {
   totalReviews: number;
   completedReviews: number;
+  degradedReviews?: number;
   failedReviews: number;
+  supersededReviews?: number;
+  skippedReviews?: number;
   totalCost: number;
   topModel: string;
 }
@@ -45,6 +48,10 @@ export interface SessionListItem {
   mediumFindings: number;
   lowFindings: number;
   status: string;
+  /** What started the review: `event`, `command` or `restart`; null on sessions from before it was stored. */
+  startedBy?: string | null;
+  failureCategory?: string | null;
+  degradedReasons?: string[];
   timestamp: string;
 }
 

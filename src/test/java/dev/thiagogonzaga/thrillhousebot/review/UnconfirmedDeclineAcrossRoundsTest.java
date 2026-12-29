@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient;
@@ -32,6 +32,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Follow-up rounds on a pull request whose only open finding was answered on its thread by someone
@@ -41,7 +42,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class UnconfirmedDeclineAcrossRoundsTest {
 
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
   private static final BotIdentity BOT = BotIdentity.from(List.of("thrillhousebot[bot]"));
   private static final String FILE = "src/main/java/app/Ledger.java";
   private static final String PATCH =
@@ -51,18 +52,18 @@ class UnconfirmedDeclineAcrossRoundsTest {
       """;
 
   private static final ReviewResponse.Finding OPEN =
-      new ReviewResponse.Finding(
-          "high",
-          "high",
-          FILE,
-          10,
-          "Credit subtracts the amount twice",
-          "The amount is already deducted by the caller.",
-          "long credit = account.balance() - amount;",
-          null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("high")
+          .file(FILE)
+          .line(10)
+          .title("Credit subtracts the amount twice")
+          .description("The amount is already deducted by the caller.")
+          .suggestionOld("long credit = account.balance() - amount;")
+          .build();
 
   private static final ReviewResponse ROUND_ONE =
-      new ReviewResponse(List.of(OPEN), List.of(), null);
+      ReviewResponse.builder().findings(List.of(OPEN)).build();
 
   /** The only login GitHub confirmed write access for in these reviews. */
   private static final VerifiedWriters WRITERS = VerifiedWriters.of(List.of("maintainer"));
@@ -71,8 +72,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
       new CiStatusEvaluator.CiEvaluation(List.of(), false);
 
   private static final DiffBudgetPlanner.BudgetPlan PLAN =
-      new DiffBudgetPlanner.BudgetPlan(
-          List.of(), List.of(), List.of(), true, null, null, null, null);
+      DiffBudgetPlanner.BudgetPlan.builder(List.of(), true).build();
 
   private final VerdictBuilder builder =
       new VerdictBuilder(
@@ -84,22 +84,26 @@ class UnconfirmedDeclineAcrossRoundsTest {
   private record Round(ReviewResult result, ReviewResponse stored) {}
 
   private static GitHubReviewClient.PullRequestComment root() {
-    return new GitHubReviewClient.PullRequestComment(
-        1000L,
-        null,
-        FILE,
-        "**"
-            + OPEN.title()
-            + "**\n\n"
-            + SuggestionFormatter.findingMarker(1, OPEN.file(), OPEN.line(), OPEN.title()),
-        new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"),
-        null);
+    return GitHubReviewClient.PullRequestComment.builder(1000L)
+        .path(FILE)
+        .body(
+            "**"
+                + OPEN.title()
+                + "**\n\n"
+                + SuggestionFormatter.findingMarker(1, OPEN.file(), OPEN.line(), OPEN.title()))
+        .user(new GitHubReviewClient.ReviewResponse.User("thrillhousebot[bot]"))
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment reply(
       long id, String login, String association, String body) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, 1000L, FILE, body, new GitHubReviewClient.ReviewResponse.User(login), association);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(1000L)
+        .path(FILE)
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .authorAssociation(association)
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(
@@ -112,35 +116,22 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<String> jsons,
       List<ReviewResponse> priorRounds,
       List<GitHubReviewClient.PullRequestComment> replies) {
-    var files = List.of(new FileDiff(FILE, "modified", 1, 0, 1, PATCH));
+    var files =
+        List.of(
+            FileDiff.builder(FILE).status("modified").additions(1).changes(1).patch(PATCH).build());
     var comments = new ArrayList<GitHubReviewClient.PullRequestComment>();
     comments.add(root());
     comments.addAll(replies);
-    return new ReviewContextLoader.ReviewContext(
-            files,
-            "",
-            "",
-            0,
-            List.of(),
-            jsons,
-            priorRounds,
-            false,
-            !jsons.isEmpty(),
-            jsons.isEmpty() ? null : jsons.get(0),
-            comments,
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            files,
-            () -> new DiffLineResolver(Map.of(FILE, PATCH)),
-            null,
-            List.of(),
-            List.of())
+    return ReviewContextLoader.ReviewContext.builder(
+            files, () -> new DiffLineResolver(Map.of(FILE, PATCH)))
+        .priorAiResponseJsons(jsons)
+        .priorAiResponses(priorRounds)
+        .firstVisibleReview(false)
+        .hasContext(!jsons.isEmpty())
+        .previousAiResponseJson(jsons.isEmpty() ? null : jsons.get(0))
+        .inlineComments(comments)
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(WRITERS);
   }
 
@@ -149,15 +140,15 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<ReviewResponse> priorRounds, List<GitHubReviewClient.PullRequestComment> replies) {
     var ctx = context(priorRounds, replies);
     var answer =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(
-                    1,
-                    "justified",
-                    "the author says this is by design",
-                    SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1,
+                        "justified",
+                        "the author says this is by design",
+                        SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(answer, ctx, ctx.lineResolver(), BOT);
     var result = builder.build(ctx, screened, CI_CLEAR, PLAN);
     return new Round(result, result.recordedResponse(screened));
@@ -218,7 +209,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
   /** A round that raises nothing new and reports one status, screened and judged as in a run. */
   private ReviewResult roundReporting(
       ReviewContextLoader.ReviewContext ctx, List<ReviewResponse.PreviousFindingStatus> statuses) {
-    var answer = new ReviewResponse(List.of(), statuses, null);
+    var answer = ReviewResponse.builder().previousFindingsStatus(statuses).build();
     var screened = FollowUpAnalyzer.screenModelStatuses(answer, ctx, ctx.lineResolver(), BOT);
     return builder.build(ctx, screened, CI_CLEAR, PLAN);
   }
@@ -295,7 +286,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
         CheckSummaries.of(result));
   }
 
-  private static final String CLEAN_ROUND = json(new ReviewResponse(List.of(), List.of(), null));
+  private static final String CLEAN_ROUND = json(ReviewResponse.builder().build());
 
   @Test
   void aCleanRoundIsHeldWhenTheNewestStoredRoundCannotBeReadWhateverTheOlderOnesAre() {
@@ -361,15 +352,15 @@ class UnconfirmedDeclineAcrossRoundsTest {
       List<String> stored, List<GitHubReviewClient.PullRequestComment> replies) {
     var ctx = context(stored, new FollowUpAnalyzer(MAPPER).parsePreviousResponses(stored), replies);
     var answer =
-        new ReviewResponse(
-            List.of(),
-            List.of(
-                new ReviewResponse.PreviousFindingStatus(
-                    1,
-                    "justified",
-                    "the author says this is by design",
-                    SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))),
-            null);
+        ReviewResponse.builder()
+            .previousFindingsStatus(
+                List.of(
+                    new ReviewResponse.PreviousFindingStatus(
+                        1,
+                        "justified",
+                        "the author says this is by design",
+                        SuggestionFormatter.findingKey(OPEN.file(), OPEN.line(), OPEN.title()))))
+            .build();
     var screened = FollowUpAnalyzer.screenModelStatuses(answer, ctx, ctx.lineResolver(), BOT);
     var result = builder.build(ctx, screened, CI_CLEAR, PLAN);
     return new Round(result, result.recordedResponse(screened));
@@ -445,7 +436,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
 
   @Test
   void aCleanRoundAfterAReadableRoundThatRaisedNothingStillApproves() {
-    var ctx = storedContext(List.of(json(new ReviewResponse(List.of(), List.of(), null))));
+    var ctx = storedContext(List.of(json(ReviewResponse.builder().build())));
     assertFalse(ctx.priorRoundsUnreadable());
 
     var result = roundReporting(ctx, List.of());
@@ -467,8 +458,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
 
     // A readable round that raised nothing leaves nothing of its own to hold. The unreadable one
     // behind it has had no clean round held for it, so this clean round is the one.
-    var clean =
-        storedContext(List.of(json(new ReviewResponse(List.of(), List.of(), null)), "{not json"));
+    var clean = storedContext(List.of(json(ReviewResponse.builder().build()), "{not json"));
     var heldOnce = roundReporting(clean, List.of());
     assertEquals(ReviewState.COMMENT, heldOnce.reviewState());
     assertTrue(heldOnce.priorRoundsUnreadable());
@@ -482,7 +472,7 @@ class UnconfirmedDeclineAcrossRoundsTest {
             List.of(new ReviewResult.CiCheck("build", "check-run", "pending", null)), false);
     var screened =
         FollowUpAnalyzer.screenModelStatuses(
-            new ReviewResponse(List.of(), List.of(), null), ctx, ctx.lineResolver(), BOT);
+            ReviewResponse.builder().build(), ctx, ctx.lineResolver(), BOT);
 
     var result = builder.build(ctx, screened, pending, PLAN);
 
@@ -502,25 +492,12 @@ class UnconfirmedDeclineAcrossRoundsTest {
   @Test
   void aPartialReviewHeldOnUnreadableRoundsNamesBothOnTheCheckRun() {
     var partial =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            2,
-            false,
-            true,
-            null,
-            0,
-            List.of(),
-            true);
+        ReviewResult.builder(
+                List.of(),
+                new ReviewResult.Verdict(
+                    ReviewState.COMMENT, true, ReviewResult.CheckRunSettings.DEFAULT))
+            .omittedFiles(2)
+            .build();
 
     var checkSummary = CheckSummaries.of(partial);
 

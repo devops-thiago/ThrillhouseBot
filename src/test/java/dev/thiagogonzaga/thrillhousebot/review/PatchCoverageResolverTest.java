@@ -95,20 +95,16 @@ class PatchCoverageResolverTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request() {
-    return new ReviewOrchestrator.ReviewRequest(
-        "o",
-        "r",
-        7,
-        HEAD_SHA,
-        "title",
-        "body",
-        "basesha",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        false,
-        "main",
-        false);
+    return ReviewOrchestrator.ReviewRequest.builder("o", "r", 7)
+        .commitSha(HEAD_SHA)
+        .prTitle("title")
+        .prDescription("body")
+        .baseSha("basesha")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .baseRef("main")
+        .build();
   }
 
   private static RepoSettings settingsNaming(String artifact) {
@@ -116,7 +112,14 @@ class PatchCoverageResolverTest {
   }
 
   private static List<FileDiff> changedFile() {
-    return List.of(new FileDiff(FILE, "modified", 2, 1, 3, PATCH));
+    return List.of(
+        FileDiff.builder(FILE)
+            .status("modified")
+            .additions(2)
+            .deletions(1)
+            .changes(3)
+            .patch(PATCH)
+            .build());
   }
 
   private static byte[] zippedReport(String xml) {
@@ -202,35 +205,27 @@ class PatchCoverageResolverTest {
       assertEquals("", resolve(true, "   "), "whitespace is not an artifact name anyone uploaded");
 
       var noSha =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              7,
-              null,
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 7)
+              .commitSha(null)
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       var blankSha =
-          new ReviewOrchestrator.ReviewRequest(
-              "o",
-              "r",
-              7,
-              "  ",
-              "title",
-              "body",
-              "basesha",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              false,
-              "main",
-              false);
+          ReviewOrchestrator.ReviewRequest.builder("o", "r", 7)
+              .commitSha("  ")
+              .prTitle("title")
+              .prDescription("body")
+              .baseSha("basesha")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .baseRef("main")
+              .build();
       assertEquals(
           PatchCoverageResolver.Resolution.NONE,
           resolver(true).resolve("token", noSha, settingsNaming(ARTIFACT), changedFile()),
@@ -623,8 +618,18 @@ class PatchCoverageResolverTest {
                       .getBytes(StandardCharsets.UTF_8)));
       var files =
           List.of(
-              new FileDiff("a/Few.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+x"),
-              new FileDiff("a/Many.java", "modified", 2, 0, 2, "@@ -1,0 +1,2 @@\n+x\n+y"));
+              FileDiff.builder("a/Few.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1,0 +1,1 @@\n+x")
+                  .build(),
+              FileDiff.builder("a/Many.java")
+                  .status("modified")
+                  .additions(2)
+                  .changes(2)
+                  .patch("@@ -1,0 +1,2 @@\n+x\n+y")
+                  .build());
 
       var uncovered = PatchCoverageResolver.intersectWithAddedLines(report, files);
 
@@ -651,20 +656,18 @@ class PatchCoverageResolverTest {
                       .getBytes(StandardCharsets.UTF_8)));
       var files =
           List.of(
-              new FileDiff(
-                  "module-a/src/main/java/com/example/Foo.java",
-                  "modified",
-                  1,
-                  0,
-                  1,
-                  "@@ -1,0 +1,1 @@\n+x"),
-              new FileDiff(
-                  "module-b/src/main/java/com/example/Foo.java",
-                  "modified",
-                  1,
-                  0,
-                  1,
-                  "@@ -1,0 +1,1 @@\n+x"));
+              FileDiff.builder("module-a/src/main/java/com/example/Foo.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1,0 +1,1 @@\n+x")
+                  .build(),
+              FileDiff.builder("module-b/src/main/java/com/example/Foo.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1,0 +1,1 @@\n+x")
+                  .build());
 
       var uncovered = PatchCoverageResolver.intersectWithAddedLines(report, files);
 
@@ -692,8 +695,18 @@ class PatchCoverageResolverTest {
                       .getBytes(StandardCharsets.UTF_8)));
       var files =
           List.of(
-              new FileDiff("a/Zebra.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+x"),
-              new FileDiff("a/Alpha.java", "modified", 1, 0, 1, "@@ -1,0 +1,1 @@\n+x"));
+              FileDiff.builder("a/Zebra.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1,0 +1,1 @@\n+x")
+                  .build(),
+              FileDiff.builder("a/Alpha.java")
+                  .status("modified")
+                  .additions(1)
+                  .changes(1)
+                  .patch("@@ -1,0 +1,1 @@\n+x")
+                  .build());
 
       var uncovered = PatchCoverageResolver.intersectWithAddedLines(report, files);
 

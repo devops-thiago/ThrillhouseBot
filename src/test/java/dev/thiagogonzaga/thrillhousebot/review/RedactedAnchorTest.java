@@ -48,7 +48,12 @@ class RedactedAnchorTest {
     for (var line : lines) {
       sb.append('+').append(line).append('\n');
     }
-    return new FileDiff(name, "added", lines.length, 0, lines.length, sb.toString());
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(lines.length)
+        .changes(lines.length)
+        .patch(sb.toString())
+        .build();
   }
 
   /** The line as the scan's scrub stores it in a model finding's anchor. */
@@ -638,6 +643,10 @@ class RedactedAnchorTest {
     var matcher = RedactedAnchor.lineMatcher(anchor);
     assertTrue(matcher.read(itsLine).matched());
     assertTrue(matcher.read(costly).gaveUp());
+
+    // Counted over a whole file, the quote stands once only when no line was given up.
+    assertTrue(DiffLineResolver.quotedOnceOn(anchor, List.of(itsLine, "x();", "y();"), 1));
+    assertFalse(DiffLineResolver.quotedOnceOn(anchor, List.of(itsLine, "x();", costly), 1));
 
     var alone = added("src/Legacy.java", itsLine, "x();", "y();");
     var withCostly = added("src/Legacy.java", itsLine, "x();", costly);

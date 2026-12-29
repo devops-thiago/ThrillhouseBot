@@ -121,10 +121,6 @@ public abstract class AbstractPrSuggestionGenerator {
       ThrillhouseConfig config,
       ReviewTokenLedger tokenLedger) {}
 
-  protected AbstractPrSuggestionGenerator(Shared shared) {
-    this(shared, null);
-  }
-
   protected AbstractPrSuggestionGenerator(Shared shared, BotIdentity botIdentity) {
     this.prClient = shared.prClient();
     this.diffFormatter = shared.diffFormatter();
@@ -290,12 +286,12 @@ public abstract class AbstractPrSuggestionGenerator {
   /**
    * Everything except the diff that every batch call of one command repeats, so the planner can
    * subtract it before sizing batches. Mirrors how {@link DiffBudgetPlanner#plan(List,
-   * dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService.PromptInputs)} assembles the review
-   * path's overhead: both prompt templates, the per-call fence scaffolding, and each non-diff
-   * section — omitting any of them would let "in-budget" batches overshoot the model's real input
-   * limit. The scaffolding is the fixed-width stand-in, not a live fence, so the estimate — and the
-   * plan built on it — is the same for the same inputs (#604). The repository instructions arrive
-   * fenced afresh on every command, so their fence is sized at that width too (#1627).
+   * dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs)} assembles the review path's overhead:
+   * both prompt templates, the per-call fence scaffolding, and each non-diff section — omitting any
+   * of them would let "in-budget" batches overshoot the model's real input limit. The scaffolding
+   * is the fixed-width stand-in, not a live fence, so the estimate — and the plan built on it — is
+   * the same for the same inputs (#604). The repository instructions arrive fenced afresh on every
+   * command, so their fence is sized at that width too (#1627).
    */
   protected String sharedPromptOverhead(String systemPrompt, String userPrompt, Inputs inputs) {
     return systemPrompt
@@ -329,15 +325,11 @@ public abstract class AbstractPrSuggestionGenerator {
     }
     return ReviewResult.truncationDisclosure(
         plan.omittedFiles().size() + plan.clippedFiles().size() + plan.patchlessFiles().size(),
-        new ReviewResult.TruncationDetail(
-            plan.omittedFiles(),
-            plan.clippedFiles(),
-            plan.patchlessFiles(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY));
+        ReviewResult.TruncationDetail.builder()
+            .omittedFileNames(plan.omittedFiles())
+            .clippedFileNames(plan.clippedFiles())
+            .patchlessFileNames(plan.patchlessFiles())
+            .build());
   }
 
   /**
@@ -410,6 +402,14 @@ public abstract class AbstractPrSuggestionGenerator {
   /** The deployment configuration, so subclasses can read their own caps. */
   protected ThrillhouseConfig config() {
     return config;
+  }
+
+  /**
+   * The install's name for a sentence that names the bot, never a hard-coded product name: {@link
+   * BrandChrome#proseName}.
+   */
+  protected String botDisplayName() {
+    return BrandChrome.proseName(botIdentity);
   }
 
   /** Visual chrome resolved from the current branding configuration. */

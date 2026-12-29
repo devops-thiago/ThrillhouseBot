@@ -280,8 +280,11 @@ class GitHubAuthClientTest {
         new GitHubReviewClient.CreateReviewRequest(
             "a532aff", "the generated review", "COMMENT", List.of());
     var posted =
-        new GitHubReviewClient.ReviewResponse(
-            94131141478L, "the generated review", "COMMENTED", "a532aff", null);
+        GitHubReviewClient.ReviewResponse.builder(94131141478L)
+            .body("the generated review")
+            .state("COMMENTED")
+            .commitId("a532aff")
+            .build();
     when(reviewClient.createReviewOnce("Bearer expired-token", "json", "o", "r", 532, request))
         .thenThrow(badCredentials());
     when(reviewClient.createReviewOnce("Bearer minted-token", "json", "o", "r", 532, request))

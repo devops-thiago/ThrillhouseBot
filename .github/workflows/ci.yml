@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - run: node --test scripts/released-history/check.test.mjs
@@ -193,7 +193,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -201,6 +201,8 @@ jobs:
       - run: node --test scripts/installer/install.test.mjs
       # The release tag checker, and the rules the workflows themselves are held to.
       - run: node --test scripts/release/check-tag.test.mjs scripts/workflows/policy.test.mjs
+      # What the upgrade test judges, without Docker; the test itself runs on the built images.
+      - run: node --test scripts/upgrade/checks.test.mjs
       - run: npm ci --ignore-scripts
         working-directory: frontend
       - run: npm run test
@@ -432,6 +434,34 @@ jobs:
           subject-digest: ${{ steps.distroless.outputs.digest }}
           push-to-registry: true
 
+  # Upgrades a database that a released image created and used to the native image this commit
+  # published (#1376). Pull requests run the same test on the JVM image, in docker-pr, and
+  # release.yml runs it again on the digest it is about to release.
+  upgrade-test:
+    needs: [docker]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # keytool makes the test's certificate.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "25"
+          distribution: "temurin"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # The images are public, so the job needs no registry login.
+      - name: Upgrade databases of released versions
+        env:
+          CANDIDATE: ghcr.io/devops-thiago/thrillhousebot:${{ github.sha }}
+        run: node scripts/upgrade/upgrade.mjs --candidate "$CANDIDATE"
+
   trivy:
     runs-on: ubuntu-latest
     permissions:
@@ -506,13 +536,14 @@ jobs:
         with:
           java-version: "25"
           distribution: "temurin"
-      - id: m2
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restores the cache the test job on main writes, and saves none of its own: the repository is
+      # at its 10 GB cache limit.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2
-          key: ${{ runner.os }}-m2-package-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          key: ${{ runner.os }}-m2-test-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-m2-package-
+            ${{ runner.os }}-m2-test-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: frontend-dist
@@ -532,3 +563,12 @@ jobs:
           # blobs are scoped to its merge ref, which no other run can read, and they pushed the
           # Maven caches out of the repository's 10 GB cache limit.
           cache-from: type=gha
+      # On the image built above, so a pull request pays for no second build. A pull request that
+      # changes neither the schema nor the settings still runs it: a dependency can break an upgrade.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Upgrade databases of released versions
+        env:
+          CANDIDATE: ghcr.io/devops-thiago/thrillhousebot:pr-${{ github.event.pull_request.number }}
+        run: node scripts/upgrade/upgrade.mjs --candidate "$CANDIDATE"

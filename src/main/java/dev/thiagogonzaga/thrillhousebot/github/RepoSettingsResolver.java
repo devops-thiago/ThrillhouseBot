@@ -190,6 +190,10 @@ public class RepoSettingsResolver {
       if (file == null) {
         return Fetched.ABSENT;
       }
+      if (InstructionsResolver.hasNoInlineContent(file)) {
+        log.warn("Ignoring repository config {} for {}/{}: it is over 1 MB", path, owner, repo);
+        return Fetched.ABSENT;
+      }
       // hub4j's getContent() already decodes the base64 payload.
       var content = file.getContent();
       if (content == null) {

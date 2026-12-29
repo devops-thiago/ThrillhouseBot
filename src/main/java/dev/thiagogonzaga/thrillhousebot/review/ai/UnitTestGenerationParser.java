@@ -15,10 +15,10 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review.ai;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.io.IOException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Parses the {@link UnitTestAssistant}'s raw JSON output into a {@link UnitTestGenerationResponse}.
@@ -41,7 +41,7 @@ public class UnitTestGenerationParser {
       // Models sometimes wrap the JSON in ```json fences or leading prose.
       return mapper.readValue(
           ReviewResponseParser.extractJson(raw), UnitTestGenerationResponse.class);
-    } catch (IOException e) {
+    } catch (JacksonException e) {
       throw new IllegalArgumentException("Model response is not valid generate-tests JSON", e);
     }
   }

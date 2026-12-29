@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -29,6 +30,12 @@ import java.util.Optional;
  * skipped; nothing is posted to the pull request, and the caller closes out the session with the
  * returned {@link PrePublishGuard.StandDown}. A new guard is added to the list here, not to the
  * orchestrator. A run that was not stood down says so once it has posted ({@link #published}).
+ *
+ * <p>It is also where a run meets the ones before it that a restart interrupted (#1879, {@link
+ * InterruptedRounds}): a re-run nobody needs any more stands down before it starts ({@link
+ * #mayStart}), what an interrupted run posted is settled before the earlier rounds are read ({@link
+ * #settleInterrupted}), and the run stores its own result before its first write ({@link
+ * #keepResult}).
  */
 @ApplicationScoped
 public class ReviewStandDown {
@@ -37,6 +44,7 @@ public class ReviewStandDown {
   private final ReviewSkipEmitter skipEmitter;
   private final CheckRunManager checkRunManager;
   private final SupersededFindingsCarryover carryover;
+  private final InterruptedRounds interruptedRounds;
 
   @Inject
   public ReviewStandDown(
@@ -44,8 +52,9 @@ public class ReviewStandDown {
       LabelGateGuard labelGate,
       ReviewSkipEmitter skipEmitter,
       CheckRunManager checkRunManager,
-      SupersededFindingsCarryover carryover) {
-    this(List.of(headMoved, labelGate), skipEmitter, checkRunManager, carryover);
+      SupersededFindingsCarryover carryover,
+      InterruptedRounds interruptedRounds) {
+    this(List.of(headMoved, labelGate), skipEmitter, checkRunManager, carryover, interruptedRounds);
   }
 
   /** The guards run in list order. Visible for tests. */
@@ -53,11 +62,28 @@ public class ReviewStandDown {
       List<PrePublishGuard> guards,
       ReviewSkipEmitter skipEmitter,
       CheckRunManager checkRunManager,
-      SupersededFindingsCarryover carryover) {
+      SupersededFindingsCarryover carryover,
+      InterruptedRounds interruptedRounds) {
     this.guards = List.copyOf(guards);
     this.skipEmitter = skipEmitter;
     this.checkRunManager = checkRunManager;
     this.carryover = carryover;
+    this.interruptedRounds = interruptedRounds;
+  }
+
+  /** {@link InterruptedRounds#open}: stores the run's session, unless it is a re-run not needed. */
+  boolean mayStart(ReviewSession session, ReviewOrchestrator.ReviewRequest req) {
+    return interruptedRounds.open(session, req);
+  }
+
+  /** {@link InterruptedRounds#settle}, before the run reads the earlier rounds. */
+  void settleInterrupted(String auth, ReviewOrchestrator.ReviewRequest req) {
+    interruptedRounds.settle(auth, req);
+  }
+
+  /** {@link InterruptedRounds#storeResult}, once no guard stood the run down. */
+  void keepResult(ReviewSession session) {
+    interruptedRounds.storeResult(session);
   }
 
   /**

@@ -20,8 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,6 +28,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * #1322: a model status must echo the key of the finding listed under its id, and a "resolved" is
@@ -39,7 +40,7 @@ import org.junit.jupiter.api.Test;
 class ModelStatusScreenTest {
 
   private static final Path PR1315 = Path.of("src/test/resources/followup/pr1315");
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER = TestMappers.strict();
 
   private static List<ReviewResponse.Finding> round3() throws IOException {
     return MAPPER
@@ -147,14 +148,15 @@ class ModelStatusScreenTest {
     var previous = round3();
     // Round 2's #1 (session 9635), which round 3 listed under the same number.
     var round2First =
-        new ReviewResponse.Finding(
-            "medium",
-            "src/test/java/dev/thiagogonzaga/thrillhousebot/github/InstructionsResolverTest.java",
-            176,
-            "Per-repository cache test now stubs one shared missing-file result for both repos",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .file(
+                "src/test/java/dev/thiagogonzaga/thrillhousebot/github/InstructionsResolverTest.java")
+            .line(176)
+            .title(
+                "Per-repository cache test now stubs one shared missing-file result for both repos")
+            .description("d")
+            .build();
     var statuses =
         List.of(
             status(1, "resolved", null),
@@ -179,14 +181,15 @@ class ModelStatusScreenTest {
   @Test
   void aResolvedStandsWhenTheSuggestedFixLandedBesideTheStillPresentAnchor() {
     var finding =
-        new ReviewResponse.Finding(
-            "critical",
-            "src/A.java",
-            10,
-            "SQL injection",
-            "raw query",
-            "String q = base + id;",
-            "requireNumeric(id);\nString q = base + id;");
+        ReviewResponse.Finding.builder()
+            .risk("critical")
+            .file("src/A.java")
+            .line(10)
+            .title("SQL injection")
+            .description("raw query")
+            .suggestionOld("String q = base + id;")
+            .suggestionNew("requireNumeric(id);\nString q = base + id;")
+            .build();
     var guardAdded = "@@ -9,2 +9,3 @@\n context();\n+requireNumeric(id);\n String q = base + id;";
     var notAdded = "@@ -9,2 +9,3 @@\n context();\n+other();\n String q = base + id;";
     var resolved = List.of(status(1, "resolved", keyOf(finding)));
@@ -207,8 +210,23 @@ class ModelStatusScreenTest {
 
   @Test
   void aResolvedOnAFindingWithNoFileOrAnUnchangedRenameIsHeld() {
-    var noFile = new ReviewResponse.Finding("high", null, 3, "No file", "d", "x();", null);
-    var renamed = new ReviewResponse.Finding("high", "old/A.java", 3, "Renamed", "d", "x();", null);
+    var noFile =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .line(3)
+            .title("No file")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
+    var renamed =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("old/A.java")
+            .line(3)
+            .title("Renamed")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
     var diff = new DiffLineResolver(Map.of());
     var screen = new ModelStatusScreen(List.of(noFile, renamed), diff, Map.of("old/A.java", ""));
 
@@ -222,8 +240,24 @@ class ModelStatusScreenTest {
 
   @Test
   void otherStatusesAndAResolvedWhoseCodeLeftTheDiffPassAsTheyAre() {
-    var gone = new ReviewResponse.Finding("high", "src/A.java", 3, "Gone", "d", "x();", null);
-    var justified = new ReviewResponse.Finding("low", "src/A.java", 9, "Kept", "d", "y();", null);
+    var gone =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("src/A.java")
+            .line(3)
+            .title("Gone")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
+    var justified =
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .file("src/A.java")
+            .line(9)
+            .title("Kept")
+            .description("d")
+            .suggestionOld("y();")
+            .build();
     var diff = new DiffLineResolver(Map.of("src/A.java", "@@ -3,1 +3,1 @@\n-x();\n+z();"));
     var statuses =
         List.of(status(1, "resolved", keyOf(gone)), status(2, "justified", keyOf(justified)));
@@ -234,7 +268,15 @@ class ModelStatusScreenTest {
 
   @Test
   void aResponseIsRebuiltOnlyWhenAStatusChangesAndKeepsItsOtherParts() {
-    var finding = new ReviewResponse.Finding("high", "src/A.java", 3, "T", "d", "x();", null);
+    var finding =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("src/A.java")
+            .line(3)
+            .title("T")
+            .description("d")
+            .suggestionOld("x();")
+            .build();
     var screen =
         new ModelStatusScreen(
             List.of(finding),
@@ -242,24 +284,50 @@ class ModelStatusScreenTest {
             Map.of());
     var criteria = List.of(new ReviewResponse.CriterionVerdict("c", "met", "e"));
     var kept =
-        new ReviewResponse(
-            List.of(finding),
-            List.of(status(1, "resolved", keyOf(finding))),
-            null,
-            List.of(),
-            criteria);
+        ReviewResponse.builder()
+            .findings(List.of(finding))
+            .previousFindingsStatus(List.of(status(1, "resolved", keyOf(finding))))
+            .linkedIssueCriteria(criteria)
+            .build();
     var dropped =
-        new ReviewResponse(
-            List.of(finding),
-            List.of(status(1, "resolved", "deadbeef")),
-            null,
-            List.of(),
-            criteria);
+        ReviewResponse.builder()
+            .findings(List.of(finding))
+            .previousFindingsStatus(List.of(status(1, "resolved", "deadbeef")))
+            .linkedIssueCriteria(criteria)
+            .build();
 
     assertSame(kept, screen.screen(kept));
     var screened = screen.screen(dropped);
     assertEquals(List.of(), screened.previousFindingsStatus());
     assertEquals(criteria, screened.linkedIssueCriteria());
     assertEquals(List.of(finding), screened.findings());
+  }
+
+  /**
+   * #1701: each note a held {@code resolved} is stored under is a sentence of its own, so the
+   * review body that puts it after a reply's lead-in and goes on after it reads as two sentences.
+   * On #1647 the body read "…and the suggested fix is not If the reply declines the finding, …".
+   */
+  @Test
+  void theNotesAHeldResolvedIsStoredUnderEndTheirSentence() {
+    for (var note :
+        List.of(ModelStatusScreen.CONTRADICTED_NOTE, ModelStatusScreen.DESCRIPTION_HELD_NOTE)) {
+      assertTrue(note.endsWith("."), note);
+      assertFalse(note.endsWith(".."), note);
+    }
+    var rounds = new FollowUpRounds(BlockingStrictness.BALANCED);
+    rounds.round(List.of(Pr1647Fixture.FINDING));
+    rounds.reply(Pr1647Fixture.FINDING, Pr1647Fixture.REPLY);
+    rounds.answer =
+        statuses ->
+            statuses.stream()
+                .map(s -> new ReviewResponse.PreviousFindingStatus(s.id(), "resolved", "", s.key()))
+                .toList();
+
+    var note = rounds.round(List.of()).previousStatuses().get(0).note();
+
+    assertTrue(note.contains(ModelStatusScreen.CONTRADICTED_NOTE + " "), note);
+    assertFalse(note.contains("is not If"), note);
+    assertFalse(note.contains(".."), note);
   }
 }

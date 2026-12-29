@@ -49,7 +49,13 @@ class ModelRouterTest {
   }
 
   private static FileDiff file(String name, int additions, int deletions) {
-    return new FileDiff(name, "modified", additions, deletions, additions + deletions, "@@");
+    return FileDiff.builder(name)
+        .status("modified")
+        .additions(additions)
+        .deletions(deletions)
+        .changes(additions + deletions)
+        .patch("@@")
+        .build();
   }
 
   @Test
@@ -106,14 +112,27 @@ class ModelRouterTest {
   @Test
   void aFileRenamedOutOfAHighRiskPathIsStillHighRisk() {
     var renamed =
-        new FileDiff("src/login/Login.java", "renamed", 1, 0, 1, "@@", "src/auth/Login.java");
+        FileDiff.builder("src/login/Login.java")
+            .status("renamed")
+            .additions(1)
+            .changes(1)
+            .patch("@@")
+            .previousFilename("src/auth/Login.java")
+            .build();
 
     assertEquals(Optional.empty(), router().route(List.of(renamed)));
   }
 
   @Test
   void aSmallFileRenamedFromAnOrdinaryPathIsLowRisk() {
-    var renamed = new FileDiff("src/login/Login.java", "renamed", 1, 0, 1, "@@", "src/Login.java");
+    var renamed =
+        FileDiff.builder("src/login/Login.java")
+            .status("renamed")
+            .additions(1)
+            .changes(1)
+            .patch("@@")
+            .previousFilename("src/Login.java")
+            .build();
 
     assertEquals(Optional.of("cheap"), router().route(List.of(renamed)));
   }

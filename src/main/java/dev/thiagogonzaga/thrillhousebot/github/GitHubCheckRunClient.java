@@ -113,7 +113,7 @@ public interface GitHubCheckRunClient {
   /** Reads a branch's required status checks, healing a rejected credential once (#626). */
   default RequiredStatusChecks getRequiredStatusChecks(
       String auth, String accept, String owner, String repo, String branch) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "required status checks of " + branch + " on " + owner + "/" + repo,
         auth,
         credential -> getRequiredStatusChecksOnce(credential, accept, owner, repo, branch));
@@ -138,7 +138,7 @@ public interface GitHubCheckRunClient {
   /** Reads a branch's effective rules, healing a rejected credential once (#626). */
   default List<BranchRule> getBranchRules(
       String auth, String accept, String owner, String repo, String branch) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "branch rules of " + branch + " on " + owner + "/" + repo,
         auth,
         credential -> getBranchRulesOnce(credential, accept, owner, repo, branch));
@@ -159,10 +159,40 @@ public interface GitHubCheckRunClient {
   /** One page of a ref's check runs, healing a rejected credential per page (#626). */
   default CheckRunsResponse getCheckRuns(
       String auth, String accept, String owner, String repo, String ref, int perPage, int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "check runs page " + page + " of " + ref + " on " + owner + "/" + repo,
         auth,
         credential -> getCheckRunsOnce(credential, accept, owner, repo, ref, perPage, page));
+  }
+
+  @GET
+  @Path("/repos/{owner}/{repo}/commits/{ref}/check-runs")
+  @Produces(MediaType.APPLICATION_JSON)
+  CheckRunsResponse getNamedCheckRunsOnce(
+      @HeaderParam("Authorization") String auth,
+      @HeaderParam("Accept") String accept,
+      @PathParam("owner") String owner,
+      @PathParam("repo") String repo,
+      @PathParam("ref") String ref,
+      @QueryParam("check_name") String name,
+      @QueryParam("filter") String filter,
+      @QueryParam("per_page") int perPage);
+
+  /**
+   * Up to {@value #CI_PER_PAGE} check runs called {@code name} on {@code ref}, earlier ones of the
+   * same name included (#1879). {@link #getCheckRuns} gets only the latest of a name, which hides
+   * the one another pull request or an earlier review of the commit left behind.
+   */
+  default List<CheckRunsResponse.CheckRun> getNamedCheckRuns(
+      String auth, String accept, String owner, String repo, String ref, String name) {
+    var response =
+        GitHubIdempotentRetry.DEFAULT.retrying(
+            "check runs named " + name + " of " + ref + " on " + owner + "/" + repo,
+            auth,
+            credential ->
+                getNamedCheckRunsOnce(
+                    credential, accept, owner, repo, ref, name, "all", CI_PER_PAGE));
+    return response == null ? List.of() : response.checkRuns();
   }
 
   @GET
@@ -180,7 +210,7 @@ public interface GitHubCheckRunClient {
   /** One page of a ref's combined status, healing a rejected credential per page (#626). */
   default CombinedStatus getCombinedStatus(
       String auth, String accept, String owner, String repo, String ref, int perPage, int page) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "combined status page " + page + " of " + ref + " on " + owner + "/" + repo,
         auth,
         credential -> getCombinedStatusOnce(credential, accept, owner, repo, ref, perPage, page));
@@ -207,7 +237,7 @@ public interface GitHubCheckRunClient {
   /** One page of a check run's annotations, healing a rejected credential once (#626). */
   default List<Annotation> listAnnotations(
       String auth, String accept, String owner, String repo, long checkRunId, int perPage) {
-    return GitHubTokenRefresh.SHARED.retrying(
+    return GitHubIdempotentRetry.DEFAULT.retrying(
         "annotations of check run " + checkRunId + " on " + owner + "/" + repo,
         auth,
         credential -> listAnnotationsOnce(credential, accept, owner, repo, checkRunId, perPage));
@@ -313,7 +343,8 @@ public interface GitHubCheckRunClient {
      * the checked code controls, so every consumer treats it as untrusted. {@code checkSuite} ties
      * a GitHub Actions check run to its workflow run (#1575). {@code startedAt} is GitHub's {@code
      * started_at}, an ISO 8601 instant: when this check run began, which a job that is not run
-     * again keeps while its workflow run is started again (#1578).
+     * again keeps while its workflow run is started again (#1578). {@code detailsUrl} is the page
+     * the app that made the run links it to: a session's, for the bot's own (#1879).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CheckRun(
@@ -324,29 +355,101 @@ public interface GitHubCheckRunClient {
         App app,
         CheckRunOutput output,
         @JsonProperty("check_suite") CheckSuite checkSuite,
-        @JsonProperty("started_at") String startedAt) {
+        @JsonProperty("started_at") String startedAt,
+        @JsonProperty("details_url") String detailsUrl) {
 
-      /** A check run whose start time is not known. */
-      public CheckRun(
-          long id,
-          String name,
-          String status,
-          String conclusion,
-          App app,
-          CheckRunOutput output,
-          CheckSuite checkSuite) {
-        this(id, name, status, conclusion, app, output, checkSuite, null);
+      /**
+       * Starts a check run with the id GitHub gave it and nothing else known: no name, no status,
+       * no conclusion, as a run that has not completed has none, no app, no output panel, no check
+       * suite, no start time and no details page. The name, the status and the conclusion are
+       * adjacent strings, so each is set by name. The component names are GitHub's field names.
+       */
+      public static Builder builder(long id) {
+        return new Builder(id);
       }
 
-      /** A check run with no output panel and no known check suite. */
-      public CheckRun(long id, String name, String status, String conclusion, App app) {
-        this(id, name, status, conclusion, app, null);
+      /**
+       * A builder holding every component of this check run, for a copy that changes some of them.
+       * A component added to the record must be added here too, or a copy carries its default.
+       */
+      public Builder toBuilder() {
+        return new Builder(id)
+            .name(name)
+            .status(status)
+            .conclusion(conclusion)
+            .app(app)
+            .output(output)
+            .checkSuite(checkSuite)
+            .startedAt(startedAt)
+            .detailsUrl(detailsUrl);
       }
 
-      /** A check run with no known check suite. */
-      public CheckRun(
-          long id, String name, String status, String conclusion, App app, CheckRunOutput output) {
-        this(id, name, status, conclusion, app, output, null);
+      /** Builds a {@link CheckRun} by component name; see {@link CheckRun#builder}. */
+      public static final class Builder {
+        private final long id;
+        private String name;
+        private String status;
+        private String conclusion;
+        private App app;
+        private CheckRunOutput output;
+        private CheckSuite checkSuite;
+        private String startedAt;
+        private String detailsUrl;
+
+        private Builder(long id) {
+          this.id = id;
+        }
+
+        public Builder name(String name) {
+          this.name = name;
+          return this;
+        }
+
+        /** GitHub's word for where the run is: queued, in_progress or completed. */
+        public Builder status(String status) {
+          this.status = status;
+          return this;
+        }
+
+        /** GitHub's word for how a completed run ended, such as success or failure. */
+        public Builder conclusion(String conclusion) {
+          this.conclusion = conclusion;
+          return this;
+        }
+
+        public Builder app(App app) {
+          this.app = app;
+          return this;
+        }
+
+        /** The run's own report panel (#59). */
+        public Builder output(CheckRunOutput output) {
+          this.output = output;
+          return this;
+        }
+
+        /** The check suite that ties a GitHub Actions check run to its workflow run (#1575). */
+        public Builder checkSuite(CheckSuite checkSuite) {
+          this.checkSuite = checkSuite;
+          return this;
+        }
+
+        /** GitHub's {@code started_at}, an ISO 8601 instant (#1578). */
+        public Builder startedAt(String startedAt) {
+          this.startedAt = startedAt;
+          return this;
+        }
+
+        /** The page the app that made the run links it to (#1879). */
+        public Builder detailsUrl(String detailsUrl) {
+          this.detailsUrl = detailsUrl;
+          return this;
+        }
+
+        public CheckRun build() {
+          return new CheckRun(
+              id, name, status, conclusion, app, output, checkSuite, startedAt, detailsUrl);
+        }
       }
 
       @JsonInclude(JsonInclude.Include.NON_NULL)

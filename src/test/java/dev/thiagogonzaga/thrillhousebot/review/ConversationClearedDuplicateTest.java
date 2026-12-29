@@ -54,8 +54,8 @@ class ConversationClearedDuplicateTest {
   /** The newest round raised nothing; the older one raised the finding. */
   private final List<ReviewResponse> priorRounds =
       List.of(
-          new ReviewResponse(List.of(), List.of(), null),
-          new ReviewResponse(List.of(prior), List.of(), null));
+          ReviewResponse.builder().build(),
+          ReviewResponse.builder().findings(List.of(prior)).build());
 
   /** Newest first, like the rounds: the directive below is written between the two. */
   private final List<Instant> roundStarts =
@@ -95,14 +95,13 @@ class ConversationClearedDuplicateTest {
   @Test
   void aChangeToAnotherFileTheFindingNamesKeepsIt() {
     var naming = finding(prior.title(), prior.description() + " The deploy.env file sets none.");
-    var response = new ReviewResponse(List.of(reRaised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(reRaised)).build();
 
     var kept =
         FollowUpAnalyzer.withoutConversationCleared(
             response,
-            List.of(new ReviewResponse(List.of(naming), List.of(), null)),
-            List.of(roundStarts.get(1)),
-            cleared,
+            List.of(ReviewResponse.builder().findings(List.of(naming)).build()),
+            Conversations.of(cleared, List.of(roundStarts.get(1))),
             new DiffLineResolver(
                 Map.of(),
                 List.of(FILE, "deploy.env"),
@@ -119,15 +118,15 @@ class ConversationClearedDuplicateTest {
 
   @Test
   void aDirectiveDoesNotCoverARoundThatStartedAfterIt() {
-    var response = new ReviewResponse(List.of(reRaised), List.of(), null);
-    var raisedAgainAfterTheClear = List.of(new ReviewResponse(List.of(prior), List.of(), null));
+    var response = ReviewResponse.builder().findings(List.of(reRaised)).build();
+    var raisedAgainAfterTheClear =
+        List.of(ReviewResponse.builder().findings(List.of(prior)).build());
 
     var kept =
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             raisedAgainAfterTheClear,
-            List.of(roundStarts.get(0)),
-            cleared,
+            Conversations.of(cleared, List.of(roundStarts.get(0))),
             resolver((round, path) -> DiffLineResolver.FileChange.UNCHANGED),
             BOT,
             KnownWriters.ALL);
@@ -144,10 +143,9 @@ class ConversationClearedDuplicateTest {
     var keptForTheComments = screen(reRaised, untimed, unchangedSinceTheOlderRound());
     var keptForTheRounds =
         FollowUpAnalyzer.withoutConversationCleared(
-            new ReviewResponse(List.of(reRaised), List.of(), null),
+            ReviewResponse.builder().findings(List.of(reRaised)).build(),
             priorRounds,
-            Arrays.asList(null, null),
-            cleared,
+            Conversations.of(cleared, Arrays.asList(null, null)),
             resolver(unchangedSinceTheOlderRound()),
             BOT,
             KnownWriters.ALL);
@@ -188,15 +186,14 @@ class ConversationClearedDuplicateTest {
 
   @Test
   void aConversationWithNoCommentLeavesTheResponseAsItWas() {
-    var response = new ReviewResponse(List.of(reRaised), List.of(), null);
+    var response = ReviewResponse.builder().findings(List.of(reRaised)).build();
 
     assertSame(
         response,
         FollowUpAnalyzer.withoutConversationCleared(
             response,
             priorRounds,
-            roundStarts,
-            List.of(),
+            Conversations.of(List.of(), roundStarts),
             resolver(DiffLineResolver.RoundChanges.NONE),
             BOT,
             KnownWriters.ALL));
@@ -213,10 +210,9 @@ class ConversationClearedDuplicateTest {
       List<GitHubCommentClient.IssueComment> comments,
       DiffLineResolver.RoundChanges changes) {
     return FollowUpAnalyzer.withoutConversationCleared(
-        new ReviewResponse(List.of(finding), List.of(), null),
+        ReviewResponse.builder().findings(List.of(finding)).build(),
         priorRounds,
-        roundStarts,
-        comments,
+        Conversations.of(comments, roundStarts),
         resolver(changes),
         BOT,
         KnownWriters.ALL);
@@ -241,6 +237,13 @@ class ConversationClearedDuplicateTest {
   }
 
   private static ReviewResponse.Finding finding(String title, String description) {
-    return new ReviewResponse.Finding("medium", "low", FILE, 45, title, description, null, null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("low")
+        .file(FILE)
+        .line(45)
+        .title(title)
+        .description(description)
+        .build();
   }
 }

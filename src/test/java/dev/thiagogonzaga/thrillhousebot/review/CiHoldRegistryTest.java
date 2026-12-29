@@ -32,9 +32,19 @@ class CiHoldRegistryTest {
           7L,
           "https://bot.example/session/x",
           false,
-          ReviewConfidenceTest.UNCAPPED);
+          ReviewConfidenceTest.UNCAPPED,
+          ReviewResult.CheckRunSettings.DEFAULT);
 
   private final CiHoldRegistry registry = new CiHoldRegistry();
+
+  @Test
+  void heldVerdictDefaultsMissingCheckRunSettings() {
+    var verdict =
+        new CiHoldRegistry.HeldVerdict(
+            "abc123", "main", 7L, "https://bot.example/session/x", false, null, null);
+
+    assertEquals(ReviewResult.CheckRunSettings.DEFAULT, verdict.checkRunSettings());
+  }
 
   @Test
   void trackedHeadMapsToItsPullRequestWithoutAVerdict() {

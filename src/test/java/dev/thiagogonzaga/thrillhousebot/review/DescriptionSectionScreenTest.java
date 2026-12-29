@@ -69,7 +69,7 @@ class DescriptionSectionScreenTest {
   }
 
   private static PrSummaryGenerator.DescriptionSources sources(String claimText) {
-    return new PrSummaryGenerator.DescriptionSources(claimText, Set.of());
+    return PrSummaryGenerator.DescriptionSources.builder().claimText(claimText).build();
   }
 
   // Rule 1: a named finding quotes or paraphrases the PR text or the linked issue.
@@ -149,7 +149,9 @@ class DescriptionSectionScreenTest {
     assertEquals(
         List.of(docker),
         PrSummaryGenerator.descriptionFindings(
-            List.of(), List.of(docker), new PrSummaryGenerator.DescriptionSources(null, Set.of())));
+            List.of(),
+            List.of(docker),
+            PrSummaryGenerator.DescriptionSources.builder().claimText(null).build()));
   }
 
   // Rule 2: an omission bullet naming what the PR text names is dropped.
@@ -344,8 +346,10 @@ class DescriptionSectionScreenTest {
         PrSummaryGenerator.descriptionFindings(
             List.of(),
             List.of(refresh),
-            new PrSummaryGenerator.DescriptionSources(
-                ANGULAR_251, Set.of(PrSummaryGenerator.findingReference(refresh))));
+            PrSummaryGenerator.DescriptionSources.builder()
+                .claimText(ANGULAR_251)
+                .previouslyNamed(Set.of(PrSummaryGenerator.findingReference(refresh)))
+                .build());
 
     assertEquals(List.of(), withoutCarry);
     assertEquals(List.of(refresh), carried);
@@ -376,9 +380,11 @@ class DescriptionSectionScreenTest {
         PrSummaryGenerator.descriptionFindings(
             List.of(),
             List.of(refresh),
-            new PrSummaryGenerator.DescriptionSources(
-                ANGULAR_251,
-                DescriptionGapCarryover.previousFindingReferences(List.of(previous), BOT)));
+            PrSummaryGenerator.DescriptionSources.builder()
+                .claimText(ANGULAR_251)
+                .previouslyNamed(
+                    DescriptionGapCarryover.previousFindingReferences(List.of(previous), BOT))
+                .build());
 
     assertEquals(List.of(refresh), named);
   }

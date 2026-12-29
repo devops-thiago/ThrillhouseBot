@@ -50,11 +50,12 @@ class CopiedNumberStage implements FindingStage {
     }
     Log.infof("Removed copied diff line numbers from the quotes of %d finding(s)", stripped);
     return context.withResponse(
-        new ReviewResponse(
-            findings,
-            response.previousFindingsStatus(),
-            response.summary(),
-            response.closedEarlierRound(),
-            response.linkedIssueCriteria()));
+        ReviewResponse.builder()
+            .findings(findings)
+            .previousFindingsStatus(response.previousFindingsStatus())
+            .summary(response.summary())
+            .closedEarlierRound(response.closedEarlierRound())
+            .linkedIssueCriteria(response.linkedIssueCriteria())
+            .build());
   }
 }

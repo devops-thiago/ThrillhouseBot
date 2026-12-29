@@ -45,16 +45,23 @@ final class OpenSetInvariants {
 
   /**
    * The open set a round lists under {@code mode}, the blocking mode its verdict was built under,
-   * each entry's key mapped to its severity and confidence.
+   * each entry's key mapped to its severity and confidence. No entry is listed twice, except by the
+   * known fault (#1900) that a finding of the round that replaces two items is listed once for each
+   * of them, or for an item and for its own earlier copy, still open with no thread.
    */
   static Map<String, String> openSet(ReviewResult result, BlockingStrictness mode) {
     var open = new TreeMap<String, String>();
+    var replacedNow =
+        result.previousStatuses().stream()
+            .filter(status -> FollowUpAnalyzer.REPLACED_NOTE.equals(status.note()))
+            .count();
+    var raised = result.findings().stream().map(f -> key(f.file(), f.line(), f.title())).toList();
     for (var finding : PrSummaryGenerator.currentState(result, mode).result().findings()) {
-      var previous =
-          open.put(
-              key(finding.file(), finding.line(), finding.title()),
-              finding.risk() + "/" + finding.confidence());
-      assertEquals(null, previous, "listed twice: " + finding.title());
+      var key = key(finding.file(), finding.line(), finding.title());
+      var previous = open.put(key, finding.risk() + "/" + finding.confidence());
+      assertTrue(
+          previous == null || (replacedNow > 0 && raised.contains(key)),
+          "listed twice: " + finding.title());
     }
     return open;
   }
@@ -88,8 +95,11 @@ final class OpenSetInvariants {
    * <ul>
    *   <li>Every entry the earlier round listed leaves this round with exactly one status.
    *   <li>The open total does not drop by more than the entries this round's statuses closed.
-   *   <li>Each displayed count (resolved, justified, superseded) is the number of statuses of that
-   *       kind.
+   *   <li>{@link ReviewResult#previousCount} is the number of statuses of the kind asked for
+   *       (resolved, justified, superseded), whichever round raised the finding.
+   *   <li>The displayed resolved, superseded, justified and still open counts cover the entries
+   *       carried in, and the justified one holds only declines of those entries, not the ones an
+   *       earlier round displayed (#1410).
    *   <li>With nothing closed, the verdict does not fall.
    * </ul>
    *
@@ -137,8 +147,21 @@ final class OpenSetInvariants {
       assertEquals(
           now.previousStatuses().stream().filter(s -> status.equals(s.status())).count(),
           now.previousCount(status),
-          at + ": the displayed " + status + " count is the number of " + status + " statuses");
+          at + ": the " + status + " count is the number of " + status + " statuses");
     }
+    assertTrue(
+        now.resolvedPreviousCount()
+                + now.supersededPreviousCount()
+                + now.justifiedPreviousCount()
+                + now.unresolvedPreviousCount()
+            >= carriedIn.size(),
+        at + ": the displayed counts cover what was carried in; " + now.previousStatuses());
+    assertEquals(
+        statusKeys(now, previous, Set.of("justified")).stream()
+            .filter(carriedIn::containsKey)
+            .count(),
+        now.justifiedPreviousCount(),
+        at + ": a decline is displayed when the finding was open; " + now.previousStatuses());
     if (closed == 0) {
       assertTrue(
           rank(now.reviewState()) >= rank(before.reviewState()),

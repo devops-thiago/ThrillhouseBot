@@ -96,22 +96,25 @@ class HeadMovedGuardTest {
     assertFalse(HeadMovedGuard.headMoved(req, "ABCDEFGH"));
     // No reviewed sha to compare against: never treated as moved.
     var noSha =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner", "repo", 42, "", "T", "", "base", "main", 1L, TestScopes.REPOSITORY_ID, false);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+            .prTitle("T")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
     assertFalse(HeadMovedGuard.headMoved(noSha, "other-sha"));
     var nullSha =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner",
-            "repo",
-            42,
-            null,
-            "T",
-            "",
-            "base",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+            .commitSha(null)
+            .prTitle("T")
+            .prDescription("")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .build();
     assertFalse(HeadMovedGuard.headMoved(nullSha, "other-sha"));
   }
 

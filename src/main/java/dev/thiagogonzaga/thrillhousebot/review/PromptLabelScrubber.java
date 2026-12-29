@@ -73,6 +73,10 @@ import java.util.regex.Pattern;
  * description_gaps"), which reads as the section a reader sees; a clause routing a gap to the
  * summary ("the summary should carry the description gap"); and the injection rule's "Name the
  * exact layer to verify:" echoed as an imperative (#1195).
+ *
+ * <p>The heuristic section's label for a made-up input, "input not in the diff", stays: a reader
+ * needs it. The section's rule joined onto it ("inputs not in the diff that belong to this rule's
+ * domain") reads "that this code can receive" (#1707).
  */
 public final class PromptLabelScrubber {
 
@@ -86,6 +90,9 @@ public final class PromptLabelScrubber {
 
   /** The example locator the bot's instructions used, and its placeholder-shaped matcher. */
   private static final String EXAMPLE_PATH = "path/to/File.java";
+
+  /** What stands between two words of one phrase: blanks, with at most one line break. */
+  private static final String WORD_GAP = "(?:[ \\t]++(?:\\r?\\n[ \\t]*+)?|\\r?\\n[ \\t]*+)";
 
   private static final Pattern EXAMPLE_LOCATOR =
       Pattern.compile("(?<![\\w/.-])" + Pattern.quote(EXAMPLE_PATH) + "(:\\d+)?(?![\\w/])");
@@ -567,6 +574,21 @@ public final class PromptLabelScrubber {
       Pattern.compile(
           "[Nn]ame (?:in the description )?the exact layer to verify[ \\t]*[:—–][ \\t]*(\\p{L})?");
 
+  /** {@link #INPUT_RULE_DOMAIN} as written on one line; each space stands for a word gap. */
+  private static final String INPUT_RULE_DOMAIN_PHRASE =
+      "\\b(inputs? not in the diff),? (?:that|which) belongs? to (?:this|the) rule['\u2019]s"
+          + " (?:expected )?domain\\b";
+
+  /**
+   * "Inputs not in the diff that belong to this rule's domain" (#1707): the heuristic section's
+   * label for a made-up input, which stays, joined to that section's rule that such an input must
+   * belong to "the rule's expected domain". The clause reads "that this code can receive". Only
+   * right after the label, so "the cookie's domain" and "the domain model" stay. The words may be
+   * apart by several blanks or one line break ({@link #WORD_GAP}), as in a wrapped description.
+   */
+  private static final Pattern INPUT_RULE_DOMAIN =
+      Pattern.compile(INPUT_RULE_DOMAIN_PHRASE.replace(" ", WORD_GAP), Pattern.CASE_INSENSITIVE);
+
   private PromptLabelScrubber() {}
 
   /** {@link #scrub(String, Collection)} for text that names no file of the pull request. */
@@ -655,25 +677,12 @@ public final class PromptLabelScrubber {
         && openPrevious.equals(result.openPreviousFindings())) {
       return result;
     }
-    return new ReviewResult(
-        findings,
-        result.criticalCount(),
-        result.highCount(),
-        result.mediumCount(),
-        result.lowCount(),
-        result.highestRisk(),
-        result.reviewState(),
-        result.isFirstReview(),
-        summary,
-        statuses,
-        result.offendingCiChecks(),
-        result.omittedFiles(),
-        result.ciUnreadable(),
-        result.requiredContextsKnown(),
-        result.truncation(),
-        result.blockingWithheldByConfidence(),
-        openPrevious,
-        result.priorRoundsUnreadable());
+    return result.toBuilder()
+        .findings(findings)
+        .summaryMarkdown(summary)
+        .previousStatuses(statuses)
+        .openPreviousFindings(openPrevious)
+        .build();
   }
 
   /** Rendered markdown scrubbed against the files {@code findings} are filed on. */
@@ -718,26 +727,26 @@ public final class PromptLabelScrubber {
                         s.id(), s.status(), scrub(s.note()), s.key()))
             .toList();
     var scrubbed =
-        new ReviewResponse(findings, statuses, summary == null ? null : scrub(summary, paths));
+        ReviewResponse.builder()
+            .findings(findings)
+            .previousFindingsStatus(statuses)
+            .summary(summary == null ? null : scrub(summary, paths))
+            .build();
     return scrubbed.equals(response) ? response : scrubbed;
   }
 
   private static ReviewResponse.Summary scrub(ReviewResponse.Summary s, Set<String> paths) {
     var scrubbed =
-        new ReviewResponse.Summary(
-            s.totalFindings(),
-            s.critical(),
-            s.high(),
-            s.medium(),
-            s.low(),
-            scrub(s.overallAssessment(), paths),
-            scrub(s.prPurpose(), paths),
-            s.descriptionGaps().stream().map(g -> scrub(g, paths)).toList(),
-            s.suggestedLabels(),
-            s.fileSummaries().stream()
-                .map(f -> new ReviewResponse.FileSummary(f.path(), scrub(f.summary(), paths)))
-                .toList(),
-            s.walkthroughDiagram());
+        s.toBuilder()
+            .overallAssessment(scrub(s.overallAssessment(), paths))
+            .prPurpose(scrub(s.prPurpose(), paths))
+            .descriptionGaps(s.descriptionGaps().stream().map(g -> scrub(g, paths)).toList())
+            .fileSummaries(
+                s.fileSummaries().stream()
+                    .map(f -> new ReviewResponse.FileSummary(f.path(), scrub(f.summary(), paths)))
+                    .toList())
+            .addressedGaps(List.of())
+            .build();
     // The same instance when nothing leaked, so a caller holding the model's summary still does.
     return scrubbed.equals(s) ? s : scrubbed;
   }
@@ -784,6 +793,7 @@ public final class PromptLabelScrubber {
     s = removeNumberedLabels(CombiningMarks.bounded(s));
     s = GUIDANCE_ASIDE.matcher(s).replaceAll(" ");
     s = RESTATED_RULE.matcher(s).replaceAll("");
+    s = INPUT_RULE_DOMAIN.matcher(s).replaceAll("$1 that this code can receive");
     s = rewriteLearningIds(s);
     s = rewriteConfigKeyHeading(s);
     var headed = s;

@@ -15,12 +15,14 @@
  */
 package dev.thiagogonzaga.thrillhousebot.github;
 
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,6 +47,13 @@ import org.slf4j.LoggerFactory;
  * <em>not</em> retried here: they propagate on the first attempt exactly as they did before. That
  * is the whole duplicate-suppression argument, and it is why the throttle test is a positive signal
  * rather than "not a success".
+ *
+ * <p>A call that is safe to run twice is the exception, and its call site says so (#1799): {@link
+ * #callIdempotent} is for a write that sets a state, such as the edit of a comment body, and {@link
+ * GitHubIdempotentRetry} for a read. Those are also repeated on a 502, 503, 504 or a 500 with no
+ * body ({@link GitHubApiError#isTransientServerError()}), within the same attempts and budget
+ * below; the wait is the call's own and is never handed to the pacer. A content-creating call stays
+ * on {@link #call(String, String, Function)} and keeps its one attempt on a 5xx.
  *
  * <h2>Why a repeat alone was not enough</h2>
  *
@@ -101,11 +110,15 @@ public final class GitHubWriteRetry {
   /** Total attempts, first included: one post plus at most three repeats. */
   public static final int MAX_ATTEMPTS = 4;
 
-  /** Longest single wait honoured, however long a {@code Retry-After} asks for. */
+  /**
+   * Longest single wait honoured, however long a {@code Retry-After} asks for. Exact for the waits
+   * served here; a read's wait on a server error is cut to it before its jitter is added, so it can
+   * last up to a second longer ({@link GitHubIdempotentRetry}, #1867).
+   */
   public static final Duration MAX_DELAY_PER_ATTEMPT = Duration.ofSeconds(30);
 
   /**
-   * Longest one call can wait in total: every repeat waiting the per-attempt ceiling. Derived
+   * Longest one write can wait in total: every repeat waiting the per-attempt ceiling. Derived
    * rather than written down so it cannot drift from the two bounds that produce it, and exposed
    * because {@link GitHubWritePacer} sizes its own ceiling against it — a caller waiting for a
    * pacing slot must never wait longer than simply being refused and repeated would take.
@@ -182,18 +195,55 @@ public final class GitHubWriteRetry {
    *     carries no credential of its own and so has nothing to refresh
    */
   public <T> T call(String operation, String auth, Function<String, T> operationCall) {
+    return repeating(operation, auth, operationCall, false);
+  }
+
+  /**
+   * The same, for a write that sets a state rather than creating content: the edit of a comment
+   * body, the minimizing of a comment (#1799). Running one twice leaves what running it once
+   * leaves, so on top of the throttle it is also repeated on a {@link
+   * GitHubApiError#isTransientServerError() transient server error}, the failure {@link
+   * #call(String, String, Function)} must not repeat, as {@link
+   * GitHubIdempotentRetry#serverErrorDelay} decides, and once, at once, on a connection GitHub
+   * closed before answering ({@link GitHubIdempotentRetry#closedConnectionRepeat}, #1851). A
+   * throttle, a server error and a closed connection share the attempts and the review's budget;
+   * only the throttle's wait is handed to the pacer. A server error's wait gets no jitter here, as
+   * it does for a read (#1867): each repeat takes a pacer slot again, which spaces it from the
+   * other writes of this process.
+   */
+  public <T> T callIdempotent(String operation, String auth, Function<String, T> operationCall) {
+    return repeating(operation, auth, operationCall, true);
+  }
+
+  private <T> T repeating(
+      String operation, String auth, Function<String, T> operationCall, boolean idempotent) {
     var credential = auth;
     var refreshable = true;
     // The loop is unbounded and `attempt` is not what counts it round: an attempt is spent at the
-    // one point below where a wait GitHub asked for has actually been served. A credential swap
-    // repeats the call without advancing it — the "outside the attempt budget" rule above — so a
-    // counted for-loop here would change how many attempts a refreshed call gets.
+    // two points below, where a wait GitHub asked for has actually been served, and where an
+    // idempotent call is sent again on a fresh connection after GitHub closed the pooled one
+    // (no wait there). A credential swap repeats the call without advancing it — the "outside the
+    // attempt budget" rule above — so a counted for-loop here would change how many attempts a
+    // refreshed call gets.
     var attempt = 1;
+    var mayReconnect = idempotent;
     while (true) {
+      // Left at MIN when the pacer or the token fails, before anything was sent: never repeated.
+      var started = Instant.MIN;
       try {
         pacer.acquire(operation);
         credential = credentials.current(credential);
+        started = clock.get();
         return operationCall.apply(credential);
+      } catch (ProcessingException e) {
+        // Timed from the send alone: a wait for the pacer or a token is not the connection's.
+        var took = Duration.between(started, clock.get());
+        if (!mayReconnect
+            || !GitHubIdempotentRetry.closedConnectionRepeat(operation, e, took, attempt)) {
+          throw e;
+        }
+        mayReconnect = false;
+        attempt++;
       } catch (WebApplicationException e) {
         var fresh = replacementCredential(operation, credential, refreshable, e);
         if (fresh.isPresent()) {
@@ -201,29 +251,59 @@ public final class GitHubWriteRetry {
           refreshable = false;
           continue;
         }
-        var delay = retryDelay(operation, e, attempt);
-        if (delay.isEmpty()) {
-          throw e;
-        }
-        log.warn(
-            "GitHub throttled {} — retrying in {}s (attempt {} of {})",
-            operation,
-            delay.get().toSeconds(),
-            attempt + 1,
-            MAX_ATTEMPTS);
-        // The limit GitHub is enforcing is the installation's, not this call's, so every other
-        // write waiting on the pacer — another finding, another pull request's review — waits it
-        // out too instead of being refused in turn while this one backs off (#919).
-        pacer.holdFor(operation, delay.get());
-        try {
-          sleeper.sleep(delay.get());
-        } catch (InterruptedException _) {
-          Thread.currentThread().interrupt();
-          log.warn("Interrupted while backing off {} — the payload is lost", operation);
-          throw e;
-        }
+        backOff(operation, e, attempt, idempotent);
         attempt++;
       }
+    }
+  }
+
+  /**
+   * Serves the wait before the next attempt at {@code operation}, or rethrows {@code failure} when
+   * it is not to be repeated: it is neither a throttle nor, for an idempotent call, a transient
+   * server error, or the attempts or the review's budget are spent.
+   */
+  private void backOff(
+      String operation, WebApplicationException failure, int attempt, boolean idempotent) {
+    var serverError =
+        idempotent
+            ? GitHubIdempotentRetry.serverErrorDelay(
+                operation, failure, attempt, UnaryOperator.identity())
+            : Optional.<Duration>empty();
+    if (serverError.isPresent()) {
+      pause(
+          serverError.get(),
+          failure,
+          () -> log.warn("Interrupted while waiting to repeat {}", operation));
+      return;
+    }
+    var delay = retryDelay(operation, failure, attempt).orElseThrow(() -> failure);
+    log.warn(
+        "GitHub throttled {} — retrying in {}s (attempt {} of {})",
+        operation,
+        delay.toSeconds(),
+        attempt + 1,
+        MAX_ATTEMPTS);
+    // The limit GitHub is enforcing is the installation's, not this call's, so every other
+    // write waiting on the pacer — another finding, another pull request's review — waits it
+    // out too instead of being refused in turn while this one backs off (#919).
+    pacer.holdFor(operation, delay);
+    pause(
+        delay,
+        failure,
+        () -> log.warn("Interrupted while backing off {} — the payload is lost", operation));
+  }
+
+  /**
+   * Sleeps {@code delay}; an interrupt restores the flag, logs {@code interrupted} and rethrows
+   * {@code failure}, so a shutdown is not swallowed by a wait.
+   */
+  private void pause(Duration delay, WebApplicationException failure, Runnable interrupted) {
+    try {
+      sleeper.sleep(delay);
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+      interrupted.run();
+      throw failure;
     }
   }
 

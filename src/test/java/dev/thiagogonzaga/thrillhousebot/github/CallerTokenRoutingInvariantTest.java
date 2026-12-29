@@ -36,8 +36,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A REST client method that takes the caller's token is one HTTP attempt, named {@code ...Once},
- * and callers use the default method beside it, which goes through {@link GitHubTokenRefresh} or
- * {@link GitHubWriteRetry}. Three things are checked for every such method:
+ * and callers use the default method beside it, which goes through {@link GitHubTokenRefresh},
+ * {@link GitHubIdempotentRetry} or {@link GitHubWriteRetry}. Three things are checked for every
+ * such method:
  *
  * <ul>
  *   <li>its name ends in {@code Once};

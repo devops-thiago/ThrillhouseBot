@@ -25,14 +25,15 @@ class FindingTest {
   @Test
   void fromAiResponseShouldMapAllFields() {
     var ai =
-        new ReviewResponse.Finding(
-            "high",
-            "src/Foo.java",
-            42,
-            "SQL Injection",
-            "Unsafe query construction",
-            "old code",
-            "new code");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("src/Foo.java")
+            .line(42)
+            .title("SQL Injection")
+            .description("Unsafe query construction")
+            .suggestionOld("old code")
+            .suggestionNew("new code")
+            .build();
 
     Finding finding = Finding.fromAiResponse(ai);
 
@@ -47,7 +48,14 @@ class FindingTest {
 
   @Test
   void fromAiResponseShouldDefaultUnknownRiskToLow() {
-    var ai = new ReviewResponse.Finding("unknown", "f", 1, "t", "d", null, null);
+    var ai =
+        ReviewResponse.Finding.builder()
+            .risk("unknown")
+            .file("f")
+            .line(1)
+            .title("t")
+            .description("d")
+            .build();
 
     Finding finding = Finding.fromAiResponse(ai);
 
@@ -56,7 +64,15 @@ class FindingTest {
 
   @Test
   void fromAiResponseShouldMapConfidence() {
-    var ai = new ReviewResponse.Finding("high", "medium", "f", 1, "t", "d", null, null);
+    var ai =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("medium")
+            .file("f")
+            .line(1)
+            .title("t")
+            .description("d")
+            .build();
 
     Finding finding = Finding.fromAiResponse(ai);
 
@@ -65,7 +81,14 @@ class FindingTest {
 
   @Test
   void fromAiResponseShouldDefaultAbsentConfidenceToHigh() {
-    var ai = new ReviewResponse.Finding("high", "f", 1, "t", "d", null, null);
+    var ai =
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .file("f")
+            .line(1)
+            .title("t")
+            .description("d")
+            .build();
 
     Finding finding = Finding.fromAiResponse(ai);
 

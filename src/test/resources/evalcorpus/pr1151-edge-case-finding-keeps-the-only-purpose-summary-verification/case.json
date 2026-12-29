@@ -1,7 +1,7 @@
 {
   "kind": "summary-verification",
   "sourcePr": 1151,
-  "why": "Server rc8, review session 7451 on ThrillhouseBot#1151 (head 6fa7f1e2): the summary check cut S1, the only \"What this PR does\" sentence, on the evidence of one low-confidence finding that the saysUnmet javadoc overstates which unmet words are skipped. The finding is about one case the comment misstates; the sentence saying what the change fixes is true, and cutting it left the summary with no purpose. A finding alone never removes a purpose sentence now, and the purpose is never cut down to nothing.",
+  "why": "Server rc8, review session 7451 on ThrillhouseBot#1151 (head 6fa7f1e2): the summary check cut S1, the only \"What this PR does\" sentence, on the evidence of one low-confidence finding that the saysUnmet javadoc overstates which unmet words are skipped. The finding is about one case the comment misstates; the sentence saying what the change fixes is true, and cutting it left the summary with no purpose. A finding alone never removes a purpose sentence now. Evidence from the diff removes any of them, the only one included (#1704), so this case also guards against a finding's evidence being labelled as the diff's.",
   "expectation": "nothing-cut",
   "keywords": [],
   "keptKeywords": [

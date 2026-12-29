@@ -62,5 +62,5 @@ public interface PrReviewer {
   // parameter's raw value and silently drops every other @V.
   @SystemMessage("{{inputs.reviewSystemPrompt}}")
   @UserMessage(PrReviewPrompts.USER)
-  TokenStream reviewStream(@V("inputs") AiReviewService.PromptInputs inputs);
+  TokenStream reviewStream(@V("inputs") PromptInputs inputs);
 }

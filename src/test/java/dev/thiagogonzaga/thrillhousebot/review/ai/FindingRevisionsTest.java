@@ -62,15 +62,16 @@ class FindingRevisionsTest {
           api.fetchPage(flight, None).bags""";
 
   private static ReviewResponse.Finding finding(String description, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "high",
-        "high",
-        "scala/src/main/scala/baggage/ManifestClient.scala",
-        47,
-        "transferBags reads only the first manifest page",
-        description,
-        OLD,
-        suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file("scala/src/main/scala/baggage/ManifestClient.scala")
+        .line(47)
+        .title("transferBags reads only the first manifest page")
+        .description(description)
+        .suggestionOld(OLD)
+        .suggestionNew(suggestionNew)
+        .build();
   }
 
   private static VerificationResponse.Verdict verdict(
@@ -352,5 +353,24 @@ class FindingRevisionsTest {
             raised, verdict(null, null, List.of("Is the loop ever run?", "It never runs at all!")));
 
     assertEquals("The page is lost.", revised.description());
+  }
+
+  /**
+   * #1667: a cut that starts or ends inside a code span is no whole sentence: taking it would leave
+   * half the span to pair with a later one, so the description stays as it is.
+   */
+  @Test
+  void aCutThatStartsOrEndsInsideACodeSpanIsRefused() {
+    var description = "Calls `retry. Then` backoff on reads. It reads `Client` twice.";
+    var raised = finding(description, null);
+
+    assertSame(
+        description,
+        FindingRevisions.withoutSentence(raised, description, "Then` backoff on reads."));
+    assertSame(description, FindingRevisions.withoutSentence(raised, description, "Calls `retry."));
+    assertEquals(
+        "It reads `Client` twice.",
+        FindingRevisions.withoutSentence(
+            raised, description, "Calls `retry. Then` backoff on reads."));
   }
 }

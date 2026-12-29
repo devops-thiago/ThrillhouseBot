@@ -108,18 +108,13 @@ class HeldReviewStartTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(int prNumber, String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner",
-        "repo",
-        prNumber,
-        sha,
-        "title",
-        null,
-        "",
-        "main",
-        1L,
-        TestScopes.REPOSITORY_ID,
-        false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", prNumber)
+        .commitSha(sha)
+        .prTitle("title")
+        .defaultBranch("main")
+        .installationId(1L)
+        .repositoryId(TestScopes.REPOSITORY_ID)
+        .build();
   }
 
   /**
@@ -228,7 +223,7 @@ class HeldReviewStartTest {
     awaitWaitingForASlot(1);
 
     // A pause, or an event the trigger filters reject.
-    dispatcher.ruleOut(SCOPE, 2);
+    dispatcher.ruleOut(SCOPE, 2, ReviewSkipReason.PAUSED);
     finish.countDown();
     awaitIdle();
 
@@ -264,8 +259,14 @@ class HeldReviewStartTest {
     handedBack(request(2, "sha2"));
     awaitWaitingForASlot(1);
     var manual =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner", "repo", 2, "", "(manual)", "", "", "main", 1L, TestScopes.REPOSITORY_ID, true);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 2)
+            .prTitle("(manual)")
+            .prDescription("")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .manualTrigger(true)
+            .build();
     var manualStarted = new CountDownLatch(1);
     var manualFinish = new CountDownLatch(1);
     when(orchestrator.review(manual))
@@ -850,18 +851,14 @@ class HeldReviewStartTest {
     @Test
     void whatWasCountedForADroppedRequestIsNotCountedForTheNextOne() {
       var manual =
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              2,
-              "",
-              "(manual)",
-              "",
-              "",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              true);
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 2)
+              .prTitle("(manual)")
+              .prDescription("")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .manualTrigger(true)
+              .build();
       var trigger =
           SpanContext.create(
               "0af7651916cd43dd8448eb211c80319c",
@@ -892,18 +889,14 @@ class HeldReviewStartTest {
     @Test
     void aCommandAnsweredForOneDroppedRequestIsNotAnsweredAgainForTheNext() {
       var manual =
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              2,
-              "",
-              "(manual)",
-              "",
-              "",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              true);
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 2)
+              .prTitle("(manual)")
+              .prDescription("")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .manualTrigger(true)
+              .build();
       state.onDispatch(request(2, "sha1"), SpanContext.getInvalid());
       state.takeNext();
       state.onDispatch(manual, SpanContext.getInvalid());
@@ -919,18 +912,14 @@ class HeldReviewStartTest {
     @Test
     void aCommandTheWorkerTookWithItsRequestIsNotAnsweredLater() {
       var manual =
-          new ReviewOrchestrator.ReviewRequest(
-              "owner",
-              "repo",
-              2,
-              "",
-              "(manual)",
-              "",
-              "",
-              "main",
-              1L,
-              TestScopes.REPOSITORY_ID,
-              true);
+          ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 2)
+              .prTitle("(manual)")
+              .prDescription("")
+              .defaultBranch("main")
+              .installationId(1L)
+              .repositoryId(TestScopes.REPOSITORY_ID)
+              .manualTrigger(true)
+              .build();
       state.onDispatch(manual, SpanContext.getInvalid());
       state.onDispatch(request(2, "sha1"), SpanContext.getInvalid());
       // The worker takes the request the command was merged into: its review serves the command.

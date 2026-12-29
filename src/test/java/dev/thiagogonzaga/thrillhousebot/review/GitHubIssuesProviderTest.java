@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -33,9 +34,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.StalledCalls;
 import io.quarkiverse.githubapp.GitHubClientProvider;
@@ -60,10 +60,13 @@ import org.kohsuke.github.GHRepository;
 import org.kohsuke.github.GitHub;
 import org.kohsuke.github.HttpException;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 class GitHubIssuesProviderTest {
 
-  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final ObjectMapper JSON = TestMappers.strict();
 
   private GitHubClientProvider clientProvider;
   private GitHub gitHub;
@@ -109,9 +112,7 @@ class GitHubIssuesProviderTest {
     var response = mock(Response.class);
     var parsed = JSON.readTree(json);
     var dataNode = parsed.path("data");
-    var dataJson = (dataNode.isMissingNode() || dataNode.isNull()) ? "{}" : dataNode.toString();
-    var reader = jakarta.json.Json.createReader(new java.io.StringReader(dataJson));
-    var dataObj = reader.readObject();
+    var dataObj = dataNode.isObject() ? (ObjectNode) dataNode : JSON.createObjectNode();
     when(response.hasData()).thenReturn(true);
     when(response.getData()).thenReturn(dataObj);
     when(response.hasError()).thenReturn(parsed.has("errors"));
@@ -134,9 +135,17 @@ class GitHubIssuesProviderTest {
     }
     return "{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\""
         + headRef
-        + "\",\"closingIssuesReferences\":{\"nodes\":["
+        + "\",\"closingIssuesReferences\":{\"totalCount\":"
+        + nameWithOwnerAndNumber.length / 2
+        + ",\"nodes\":["
         + nodes
         + "]}}}}}";
+  }
+
+  /** The issues {@link #provider} reads for {@code lookup}. */
+  private List<IssueTrackerProvider.LinkedTicket> tickets(
+      IssueTrackerProvider.TicketLookup lookup, int limit) {
+    return provider.links(lookup, limit).tickets();
   }
 
   private static List<String> keys(List<IssueTrackerProvider.LinkedTicket> tickets) {
@@ -531,7 +540,7 @@ class GitHubIssuesProviderTest {
     void bodyLinksComeFirstThenClosingReferencesAreAdded() throws Exception {
       graphQl(links("feat/9-x", "o/r", "3", "o/r", "1"));
 
-      var tickets = provider.linkedTickets(lookup("Closes #1", true), 3);
+      var tickets = tickets(lookup("Closes #1", true), 3);
 
       assertEquals(List.of("#1", "#3"), keys(tickets));
       assertEquals(GitHubIssuesProvider.VIA_BODY, tickets.get(0).via());
@@ -544,7 +553,7 @@ class GitHubIssuesProviderTest {
     void closingReferencesToOtherRepositoriesAreIgnored() throws Exception {
       graphQl(links("main", "someone/else", "3", "O/R", "4"));
 
-      assertEquals(List.of("#4"), keys(provider.linkedTickets(lookup("", false), 3)));
+      assertEquals(List.of("#4"), keys(tickets(lookup("", false), 3)));
       verify(repository, never()).getIssue(3);
     }
 
@@ -552,7 +561,7 @@ class GitHubIssuesProviderTest {
     void theBranchNameIsAFallbackOnlyWhenNothingElseLinks() throws Exception {
       graphQl(links("fix/9-thing"));
 
-      var tickets = provider.linkedTickets(lookup("no links here", true), 3);
+      var tickets = tickets(lookup("no links here", true), 3);
 
       assertEquals(List.of("#9"), keys(tickets));
       assertEquals(GitHubIssuesProvider.VIA_BRANCH, tickets.get(0).via());
@@ -564,30 +573,28 @@ class GitHubIssuesProviderTest {
       graphQl(links("main"));
       for (var marker : List.of("```", "~~~")) {
         var body = "Prose mentioning " + marker + " mid-line.\n\nCloses #17";
-        assertEquals(List.of("#17"), keys(provider.linkedTickets(lookup(body, false), 3)));
+        assertEquals(List.of("#17"), keys(tickets(lookup(body, false), 3)));
       }
       doThrow(new IllegalStateException("down"))
           .when(graphQLClient)
           .executeSync(anyString(), any(java.util.Map.class));
       assertEquals(
           List.of("#17"),
-          keys(
-              provider.linkedTickets(
-                  lookup("Prose mentioning ``` mid-line.\n\nCloses #17", false), 3)));
+          keys(tickets(lookup("Prose mentioning ``` mid-line.\n\nCloses #17", false), 3)));
     }
 
     @Test
     void theBranchNameNeverAddsToAnExplicitLink() throws Exception {
       graphQl(links("fix/9-thing"));
 
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Fixes #1", true), 3)));
+      assertEquals(List.of("#1"), keys(tickets(lookup("Fixes #1", true), 3)));
     }
 
     @Test
     void theBranchNameIsIgnoredWhileTheSwitchIsOff() throws Exception {
       graphQl(links("fix/9-thing"));
 
-      assertEquals(List.of(), provider.linkedTickets(lookup("", false), 3));
+      assertEquals(List.of(), tickets(lookup("", false), 3));
       verifyNoInteractions(repository);
     }
 
@@ -595,14 +602,14 @@ class GitHubIssuesProviderTest {
     void aBranchWithoutANumberLinksNothing() throws Exception {
       graphQl(links("release/v0.7.0"));
 
-      assertEquals(List.of(), provider.linkedTickets(lookup("", true), 3));
+      assertEquals(List.of(), tickets(lookup("", true), 3));
     }
 
     @Test
     void issueZeroIsNeverACandidate() throws Exception {
       graphQl(links("main", "o/r", "0"));
 
-      assertEquals(List.of(), provider.linkedTickets(lookup("Closes #0", false), 3));
+      assertEquals(List.of(), tickets(lookup("Closes #0", false), 3));
       verifyNoInteractions(repository);
     }
 
@@ -610,24 +617,80 @@ class GitHubIssuesProviderTest {
     void thePullRequestsOwnNumberIsNeverItsTicket() throws Exception {
       graphQl(links("fix/42-self", "o/r", "42"));
 
-      assertEquals(
-          List.of("#7"), keys(provider.linkedTickets(lookup("Closes #42 Fixes #7", true), 3)));
+      assertEquals(List.of("#7"), keys(tickets(lookup("Closes #42 Fixes #7", true), 3)));
       verify(repository, never()).getIssue(42);
     }
 
+    /**
+     * L1-V1-1846-02: the closing references are read even when the body's links fill the cap, so
+     * the linked set is known; they never take a body link's place among the issues read.
+     */
     @Test
-    void theClosingReferenceReadIsSkippedWhenTheBodyFillsTheCap() {
-      var tickets = provider.linkedTickets(lookup("Closes #1 Closes #2", false), 2);
+    void theClosingReferencesAreReadEvenWhenTheBodyFillsTheCap() throws Exception {
+      graphQl(links("main", "o/r", "3"));
 
-      assertEquals(List.of("#1", "#2"), keys(tickets));
-      verifyNoInteractions(graphQLClient);
+      var links = provider.links(lookup("Closes #1 Closes #2", false), 2);
+
+      assertEquals(List.of("#1", "#2"), keys(links.tickets()));
+      assertEquals(
+          new IssueTrackerProvider.LinkedSet(List.of("#1", "#2", "#3"), true), links.linked());
+      verify(repository, never()).getIssue(3);
+    }
+
+    /**
+     * L1-V1-1846-02: at one issue a round, an author who moves {@code Fixes #5} to {@code Fixes #6}
+     * unlinks #5, and its carried gap leaves.
+     */
+    @Test
+    void aGapOnTheIssueTheBodyNoLongerLinksLeavesAtACapOfOne() throws Exception {
+      graphQl(links("main"));
+
+      var linked = provider.links(lookup("Fixes #6", false), 1).linked();
+      var issues =
+          new TicketContextResolver.LinkedIssues(
+              "Issues this pull request is linked to: #6\n", linked);
+
+      assertEquals(new IssueTrackerProvider.LinkedSet(List.of("#6"), true), linked);
+      assertEquals(
+          List.of(),
+          DescriptionGapCarryover.stillLinked(
+              List.of("Linked issue #5: a cap on uploads — no file sets one."), issues));
+    }
+
+    /**
+     * L1-V1-1846-04: one page holds ten closing references, so more than that leaves the set not
+     * complete, as does an answer that does not say how many there are.
+     */
+    @Test
+    void moreClosingReferencesThanThePageHoldsLeaveTheSetNotComplete() throws Exception {
+      var nodes = new StringBuilder();
+      for (var i = 1; i <= 10; i++) {
+        nodes
+            .append(i == 1 ? "" : ",")
+            .append("{\"number\":")
+            .append(i)
+            .append(",\"repository\":{\"nameWithOwner\":\"o/r\"}}");
+      }
+      var page =
+          "{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\"main\","
+              + "\"closingIssuesReferences\":{%s\"nodes\":["
+              + nodes
+              + "]}}}}}";
+
+      graphQl(page.formatted("\"totalCount\":11,"));
+      assertFalse(provider.links(lookup("", false), 3).linked().complete());
+      graphQl(page.formatted(""));
+      assertFalse(provider.links(lookup("", false), 3).linked().complete());
+      graphQl(page.formatted("\"totalCount\":10,"));
+      assertTrue(provider.links(lookup("", false), 3).linked().complete());
+      assertTrue(GitHubIssuesProvider.LINKS_QUERY.contains("totalCount"));
     }
 
     @Test
     void theQueryAsksForThisPullRequest() throws Exception {
       graphQl(links("main"));
 
-      provider.linkedTickets(lookup("", false), 3);
+      tickets(lookup("", false), 3);
 
       var queryCaptor = ArgumentCaptor.forClass(String.class);
       var varsCaptor = ArgumentCaptor.forClass(java.util.Map.class);
@@ -647,8 +710,7 @@ class GitHubIssuesProviderTest {
     void stopsAtTheLimit() throws Exception {
       graphQl(links("main"));
 
-      var tickets =
-          provider.linkedTickets(lookup("Closes #1 Closes #2 Closes #3 Closes #4", false), 3);
+      var tickets = tickets(lookup("Closes #1 Closes #2 Closes #3 Closes #4", false), 3);
 
       assertEquals(List.of("#1", "#2", "#3"), keys(tickets));
       verify(repository, never()).getIssue(4);
@@ -659,7 +721,7 @@ class GitHubIssuesProviderTest {
       graphQl(links("main"));
       when(repository.getIssue(2)).thenThrow(new GHFileNotFoundException("not found"));
 
-      var tickets = provider.linkedTickets(lookup("Closes #1 Closes #2 Closes #3", false), 2);
+      var tickets = tickets(lookup("Closes #1 Closes #2 Closes #3", false), 2);
 
       assertEquals(List.of("#1", "#3"), keys(tickets));
     }
@@ -673,7 +735,7 @@ class GitHubIssuesProviderTest {
         body.append("Closes #").append(i).append('\n');
       }
 
-      assertEquals(List.of(), provider.linkedTickets(lookup(body.toString(), false), 5));
+      assertEquals(List.of(), tickets(lookup(body.toString(), false), 5));
       verify(repository, times(GitHubIssuesProvider.MAX_CANDIDATES)).getIssue(anyInt());
     }
   }
@@ -690,8 +752,62 @@ class GitHubIssuesProviderTest {
       when(repository.getIssue(3))
           .thenThrow(new HttpException("forbidden", 403, "Forbidden", "https://api.github.com"));
 
+      assertEquals(List.of(), tickets(lookup("Closes #1 Closes #2 Closes #3", false), 3));
+    }
+
+    /** #1846: an issue whose read fails is left out of the tickets but is still linked. */
+    @Test
+    void anIssueThatCouldNotBeReadIsStillReportedLinked() throws Exception {
+      graphQl(links("main", "o/r", "3"));
+      when(repository.getIssue(2))
+          .thenThrow(new HttpException("down", 502, "Bad Gateway", "https://api.github.com"));
+
+      var links = provider.links(lookup("Closes #1 Closes #2", false), 3);
+
+      assertEquals(List.of("#1", "#3"), keys(links.tickets()));
       assertEquals(
-          List.of(), provider.linkedTickets(lookup("Closes #1 Closes #2 Closes #3", false), 3));
+          new IssueTrackerProvider.LinkedSet(List.of("#1", "#2", "#3"), true), links.linked());
+    }
+
+    @Test
+    void anIssueTheBranchNameLinksIsInTheLinkedSet() throws Exception {
+      graphQl(links("fix/9-thing"));
+
+      assertEquals(
+          new IssueTrackerProvider.LinkedSet(List.of("#9"), true),
+          provider.links(lookup("", true), 3).linked());
+    }
+
+    /**
+     * #1846: the linked set is not known when a link may have been missed, so no carried gap leaves
+     * on its account.
+     */
+    @Test
+    void theLinkedSetIsNotKnownWhenALinkMayHaveBeenMissed() throws Exception {
+      // The closing references could not be read.
+      when(graphQLClient.executeSync(anyString(), any(java.util.Map.class)))
+          .thenThrow(new WebApplicationException(502));
+      assertFalse(provider.links(lookup("Closes #1", false), 3).linked().complete());
+      // They came back without the list.
+      graphQl("{\"data\":{\"repository\":{\"pullRequest\":{\"headRefName\":\"main\"}}}}");
+      assertFalse(provider.links(lookup("Closes #1", false), 3).linked().complete());
+      // The links found are still known, so a gap on one of them is not judged unlinked.
+      assertEquals(List.of("#1"), provider.links(lookup("Closes #1", false), 3).linked().keys());
+      // A link past the candidate cap was left out.
+      graphQl(links("main"));
+      var body = new StringBuilder();
+      for (var i = 1; i <= GitHubIssuesProvider.MAX_CANDIDATES + 1; i++) {
+        body.append("Closes #").append(i).append('\n');
+      }
+      assertFalse(provider.links(lookup(body.toString(), false), 20).linked().complete());
+    }
+
+    @Test
+    void aRepeatedLinkOrThePullRequestsOwnNumberLeavesTheSetKnown() throws Exception {
+      graphQl(links("main", "o/r", "1", "o/r", "42"));
+
+      assertEquals(
+          List.of("#1"), provider.links(lookup("Closes #1 Closes #42", false), 3).linked().keys());
     }
 
     @Test
@@ -704,35 +820,25 @@ class GitHubIssuesProviderTest {
       when(repository.getIssue(5)).thenReturn(prIssue);
       when(repository.getIssue(6)).thenReturn(null);
 
-      assertEquals(List.of(), provider.linkedTickets(lookup("Closes #5 Closes #6", false), 3));
+      assertEquals(List.of(), tickets(lookup("Closes #5 Closes #6", false), 3));
     }
 
     @Test
     void aFailedOrPartialClosingReferenceReadKeepsTheBodyLinks() throws Exception {
       when(graphQLClient.executeSync(anyString(), any(java.util.Map.class)))
           .thenThrow(new WebApplicationException(502));
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+      assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       graphQl("{\"data\":null,\"errors\":[{\"message\":\"Resource not accessible\"}]}");
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+      assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       doReturn(null).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+      assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       doThrow(new IllegalStateException("boom"))
           .when(graphQLClient)
           .executeSync(anyString(), any(java.util.Map.class));
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
-
-      // Data that is not JSON falls back to the body's links.
-      var badResp = mock(Response.class);
-      var badData = mock(jakarta.json.JsonObject.class);
-      when(badResp.hasData()).thenReturn(true);
-      when(badResp.getData()).thenReturn(badData);
-      when(badData.toString()).thenReturn("{invalid");
-      when(badResp.hasError()).thenReturn(false);
-      doReturn(badResp).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+      assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       // data == null
       var nullDataResp = mock(Response.class);
@@ -740,14 +846,14 @@ class GitHubIssuesProviderTest {
       when(nullDataResp.getData()).thenReturn(null);
       when(nullDataResp.hasError()).thenReturn(false);
       doReturn(nullDataResp).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+      assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
 
       // hasData false
       var noDataResp = mock(Response.class);
       when(noDataResp.hasData()).thenReturn(false);
       when(noDataResp.hasError()).thenReturn(false);
       doReturn(noDataResp).when(graphQLClient).executeSync(anyString(), any(java.util.Map.class));
-      assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+      assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
     }
 
     @Test
@@ -764,7 +870,7 @@ class GitHubIssuesProviderTest {
           .executeSync(anyString(), any(java.util.Map.class));
       Thread.currentThread().interrupt();
       try {
-        assertEquals(List.of("#1"), keys(provider.linkedTickets(lookup("Closes #1", true), 3)));
+        assertEquals(List.of("#1"), keys(tickets(lookup("Closes #1", true), 3)));
         assertTrue(Thread.currentThread().isInterrupted());
       } finally {
         Thread.interrupted();
@@ -792,7 +898,8 @@ class GitHubIssuesProviderTest {
       var impatient = providerWaiting(Duration.ofSeconds(1));
 
       var outcome =
-          StalledCalls.outcomeOf(() -> keys(impatient.linkedTickets(lookup("Closes #1", true), 3)));
+          StalledCalls.outcomeOf(
+              () -> keys(impatient.links(lookup("Closes #1", true), 3).tickets()));
 
       assertEquals(List.of("#1"), outcome.value());
       assertTrue(asked.await(0, TimeUnit.SECONDS), "the query was never sent");
@@ -806,7 +913,7 @@ class GitHubIssuesProviderTest {
     void theClientIsClosedAfterAnAnsweredRead() throws Exception {
       graphQl(links("fix/9-x", "o/r", "3"));
 
-      provider.linkedTickets(lookup("Closes #1", true), 3);
+      tickets(lookup("Closes #1", true), 3);
 
       verify(graphQLClient).close();
     }
@@ -825,7 +932,7 @@ class GitHubIssuesProviderTest {
   void onlyReadsNeverWrites() throws Exception {
     graphQl(links("fix/9-x", "o/r", "3"));
 
-    provider.linkedTickets(lookup("Closes #1", true), 3);
+    tickets(lookup("Closes #1", true), 3);
 
     verify(repository, times(2)).getIssue(anyInt());
     verifyNoMoreInteractions(repository);
@@ -843,7 +950,7 @@ class GitHubIssuesProviderTest {
         .getRepository(anyString());
 
     try (var log = CapturedLog.of(GitHubIssuesProvider.class)) {
-      provider.linkedTickets(lookup("Closes #1", true), 3);
+      tickets(lookup("Closes #1", true), 3);
 
       var warnings = log.at(Level.WARNING);
       assertEquals(1, warnings.size(), warnings.toString());
@@ -856,7 +963,7 @@ class GitHubIssuesProviderTest {
     doThrow(new GHFileNotFoundException("Not Found")).when(gitHub).getRepository(anyString());
 
     try (var log = CapturedLog.of(GitHubIssuesProvider.class)) {
-      provider.linkedTickets(lookup("Closes #1", true), 3);
+      tickets(lookup("Closes #1", true), 3);
 
       assertEquals(List.of(), log.at(Level.WARNING));
     }
@@ -868,7 +975,7 @@ class GitHubIssuesProviderTest {
         .when(gitHub)
         .getRepository(org.mockito.ArgumentMatchers.anyString());
 
-    var tickets = provider.linkedTickets(lookup("Closes #1", true), 3);
+    var tickets = tickets(lookup("Closes #1", true), 3);
 
     assertEquals(List.of(), tickets);
   }

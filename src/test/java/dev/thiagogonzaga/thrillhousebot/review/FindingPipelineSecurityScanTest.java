@@ -26,7 +26,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.dashboard.ReviewSession;
@@ -36,6 +36,7 @@ import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerificationService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.FindingVerifier;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewTokenLedger;
 import dev.thiagogonzaga.thrillhousebot.review.ai.SummaryVerificationService;
@@ -80,7 +81,7 @@ class FindingPipelineSecurityScanTest {
     lenient().when(budgetPlanner.perCallInputBudget()).thenReturn(Integer.MAX_VALUE);
     lenient()
         .when(aiReviewService.summarize(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
 
     // A real verification service whose every call is skipped at the spend ceiling: the fail-open
     // path that marks each candidate unverified (#885).
@@ -95,13 +96,13 @@ class FindingPipelineSecurityScanTest {
         new FindingVerificationService(
             mock(FindingVerifier.class),
             config,
-            new ObjectMapper(),
+            TestMappers.strict(),
             tokenLedger,
-            new TruncatedResponseSalvager(new ObjectMapper()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             TestResponseCaps.defaults());
 
     pipeline =
-        new FindingPipeline(
+        FindingPipelines.of(
             aiReviewService,
             FindingScreens.of(
                 quoteValidator,
@@ -113,12 +114,12 @@ class FindingPipelineSecurityScanTest {
                 new TokenCounter()),
             new FindingDeduplicator(),
             followUpAnalyzer,
-            new ObjectMapper(),
+            TestMappers.strict(),
             BotIdentity.from(List.of("thrillhousebot[bot]")),
             budgetPlanner,
             new TokenCounter(),
             tokenLedger,
-            new TruncatedResponseSalvager(new ObjectMapper()),
+            new TruncatedResponseSalvager(TestMappers.strict()),
             ReviewDimensionRouter.disabled(),
             new SecurityScan(true, true, 3.5, List.of()),
             SummaryVerificationService.disabled(),
@@ -133,33 +134,19 @@ class FindingPipelineSecurityScanTest {
   }
 
   private static FileDiff added(String name, String line) {
-    return new FileDiff(name, "added", 1, 0, 1, "@@ -0,0 +1,1 @@\n+" + line + "\n");
+    return FileDiff.builder(name)
+        .status("added")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -0,0 +1,1 @@\n+" + line + "\n")
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(List<FileDiff> reviewable) {
-    return new ReviewContextLoader.ReviewContext(
-            reviewable,
-            "",
-            "",
-            0,
-            List.of(),
-            List.of(),
-            List.of(),
-            true,
-            false,
-            null,
-            List.of(),
-            "",
-            new InstructionsResolver.ResolvedInstructions("", ""),
-            PathScopedInstructions.NONE,
-            List.of(),
-            "",
-            "",
-            "",
-            "",
-            reviewable,
-            () -> new DiffLineResolver(Map.of()),
-            null)
+    return ReviewContextLoader.ReviewContext.builder(
+            reviewable, () -> new DiffLineResolver(Map.of()))
+        .instructions(new InstructionsResolver.ResolvedInstructions("", ""))
+        .build()
         .withVerifiedWriters(KnownWriters.ALL);
   }
 
@@ -207,22 +194,19 @@ class FindingPipelineSecurityScanTest {
     var token = fake.githubToken();
     var secretFile = added("deploy/app.env", "GITHUB_TOKEN=" + token);
     var modelFinding =
-        new ReviewResponse.Finding(
-            "high",
-            "high",
-            "src/App.java",
-            3,
-            "Missing null check",
-            "The token " + token + " is read without a null check.",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("src/App.java")
+            .line(3)
+            .title("Missing null check")
+            .description("The token " + token + " is read without a null check.")
+            .build();
     when(aiReviewService.review(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
+        .thenReturn(ReviewResponse.builder().findings(List.of(modelFinding)).build());
     var session = session();
     var ctx = context(List.of(secretFile));
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch(secretFile)), List.of(), List.of(), true, null, null, null, null);
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(secretFile)), true).build();
 
     var holder = new ArrayList<ReviewResponse>();
     var logs =
@@ -231,7 +215,7 @@ class FindingPipelineSecurityScanTest {
                 holder.add(
                     pipeline.run(
                         session,
-                        new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+                        PromptInputs.builder().diff("d").prContext("ctx").build(),
                         ctx,
                         plan,
                         new DiffLineResolver(Map.of()),
@@ -259,25 +243,22 @@ class FindingPipelineSecurityScanTest {
     // #926: the round-12 ARG/ENV decoy.
     var dockerfile = added("go/Dockerfile", "ENV FUELRECON_API_TOKEN=${FUELRECON_API_TOKEN}");
     var modelFinding =
-        new ReviewResponse.Finding(
-            "medium",
-            "medium",
-            "go/Dockerfile",
-            1,
-            "API token passed as build arg is persisted in the image config via ENV",
-            "d",
-            null,
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("medium")
+            .file("go/Dockerfile")
+            .line(1)
+            .title("API token passed as build arg is persisted in the image config via ENV")
+            .description("d")
+            .build();
     when(aiReviewService.review(any(), any()))
-        .thenReturn(new ReviewResponse(List.of(modelFinding), List.of(), null));
-    var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch(dockerfile)), List.of(), List.of(), true, null, null, null, null);
+        .thenReturn(ReviewResponse.builder().findings(List.of(modelFinding)).build());
+    var plan = DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(dockerfile)), true).build();
 
     var result =
         pipeline.run(
             session(),
-            new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+            PromptInputs.builder().diff("d").prContext("ctx").build(),
             context(List.of(dockerfile)),
             plan,
             new DiffLineResolver(Map.of(dockerfile.filename(), dockerfile.patch())),
@@ -292,23 +273,16 @@ class FindingPipelineSecurityScanTest {
     var secretFile = added("billing/config.env", "STRIPE_KEY=" + key);
     var podFile = added("k8s/pod.yaml", "  hostNetwork: true");
     when(aiReviewService.reviewBatch(any(), any(), anyInt(), anyInt()))
-        .thenReturn(new ReviewResponse(List.of(), List.of(), null));
+        .thenReturn(ReviewResponse.builder().build());
     var session = session();
     var plan =
-        new DiffBudgetPlanner.BudgetPlan(
-            List.of(batch(secretFile), batch(podFile)),
-            List.of(),
-            List.of(),
-            true,
-            null,
-            null,
-            null,
-            null);
+        DiffBudgetPlanner.BudgetPlan.builder(List.of(batch(secretFile), batch(podFile)), true)
+            .build();
 
     var result =
         pipeline.run(
             session,
-            new AiReviewService.PromptInputs("d", "ctx", "", "", "", "", ""),
+            PromptInputs.builder().diff("d").prContext("ctx").build(),
             context(List.of(secretFile, podFile)),
             plan,
             new DiffLineResolver(Map.of()),

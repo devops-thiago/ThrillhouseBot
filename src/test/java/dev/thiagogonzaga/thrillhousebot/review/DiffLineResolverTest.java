@@ -849,12 +849,28 @@ class DiffLineResolverTest {
   void aFindingIsMovedOntoTheDiffSpellingAndKeepsEverythingElse() {
     var resolver = new DiffLineResolver(Map.of("External/container", SUBMODULE_PATCH));
     var cited =
-        new ReviewResponse.Finding(
-            "high", "high", "external/container", 1, "Title", "Desc", "old", "new");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("external/container")
+            .line(1)
+            .title("Title")
+            .description("Desc")
+            .suggestionOld("old")
+            .suggestionNew("new")
+            .build();
 
     assertEquals(
-        new ReviewResponse.Finding(
-            "high", "high", "External/container", 1, "Title", "Desc", "old", "new"),
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("External/container")
+            .line(1)
+            .title("Title")
+            .description("Desc")
+            .suggestionOld("old")
+            .suggestionNew("new")
+            .build(),
         resolver.withDiffPath(cited));
   }
 
@@ -935,8 +951,15 @@ class DiffLineResolverTest {
   void aFindingOnAMistypedPathIsMovedOntoTheChangedFile() {
     var resolver = new DiffLineResolver(Map.of("docs/CONFIG-CSHARP.md", PATCH));
     var cited =
-        new ReviewResponse.Finding(
-            "medium", "high", "csharp/docs/CONFIG-CSHARP.md", 7, "Title", "Desc", "old", null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file("csharp/docs/CONFIG-CSHARP.md")
+            .line(7)
+            .title("Title")
+            .description("Desc")
+            .suggestionOld("old")
+            .build();
 
     assertEquals("docs/CONFIG-CSHARP.md", resolver.withDiffPath(cited).file());
     assertEquals(7, resolver.withDiffPath(cited).line());
@@ -946,8 +969,16 @@ class DiffLineResolverTest {
   void aFindingAlreadyOnTheDiffSpellingIsReturnedAsIs() {
     var resolver = new DiffLineResolver(Map.of("External/container", SUBMODULE_PATCH));
     var cited =
-        new ReviewResponse.Finding(
-            "high", "high", "External/container", 1, "Title", "Desc", "old", "new");
+        ReviewResponse.Finding.builder()
+            .risk("high")
+            .confidence("high")
+            .file("External/container")
+            .line(1)
+            .title("Title")
+            .description("Desc")
+            .suggestionOld("old")
+            .suggestionNew("new")
+            .build();
 
     assertSame(cited, resolver.withDiffPath(cited));
   }

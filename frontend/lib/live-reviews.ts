@@ -103,16 +103,22 @@ export function buildLiveReviews(events: SessionEvent[]): LiveReviewState[] {
       continue;
     }
 
-    if (event.type === 'review.completed') {
+    if (
+      event.type === 'review.completed' ||
+      event.type === 'review.superseded' ||
+      event.type === 'review.skipped'
+    ) {
       bySession.delete(event.sessionId);
       continue;
     }
 
     if (event.type === 'review.failed') {
+      const category = typeof data.failureCategory === 'string' ? data.failureCategory : null;
+      const baseReason = String(data.errorType ?? 'Review failed');
       bySession.set(event.sessionId, {
         ...current,
         status: 'failed',
-        reason: String(data.errorType ?? 'Review failed'),
+        reason: category ? `${category}: ${baseReason}` : baseReason,
         updatedAt: event.timestamp,
       });
     }
@@ -193,6 +199,8 @@ function createLiveReviewFromEvent(event: SessionEvent): LiveReviewState {
   }
 
   if (event.type === 'review.failed') {
+    const category = typeof data.failureCategory === 'string' ? data.failureCategory : null;
+    const baseReason = String(data.errorType ?? 'Review failed');
     return {
       sessionId: event.sessionId,
       repository: event.repository,
@@ -203,7 +211,7 @@ function createLiveReviewFromEvent(event: SessionEvent): LiveReviewState {
       maxAttempts,
       tail: '',
       totalChars: 0,
-      reason: String(data.errorType ?? 'Review failed'),
+      reason: category ? `${category}: ${baseReason}` : baseReason,
       updatedAt: event.timestamp,
     };
   }

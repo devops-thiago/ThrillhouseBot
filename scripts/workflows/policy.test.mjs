@@ -99,6 +99,24 @@ test('the shared Maven prefix is found in a key with a second expression too', (
   assert.deepEqual(sharedMavenPrefixes(text), ['${{ runner.os }}-${{ matrix.arch }}-m2-', '${{ runner.os }}-m2-', '${{ runner.os }}-${{ matrix.arch }}-m2-']);
 });
 
+/** The key of every Maven cache a text restores, up to the hash of the files it depends on. */
+const mavenKeysIn = (text) => [...text.matchAll(/^\s+key: (\$\{\{ runner\.os \}\}\S*(?:\$\{\{ [^}]+ \}\}\S*)*-m2-[a-z]+-)\$\{\{ hashFiles\(/gm)].map((match) => match[1]);
+
+test('every Maven cache a job restores is one a CI job on main saves', () => {
+  const saved = new Set();
+  for (const job of jobsOf('.github/workflows/ci.yml').values()) {
+    const prOnly = /^ {4}if: github\.event_name == 'pull_request'$/m.test(job);
+    if (!prOnly && job.includes('actions/cache/save@')) mavenKeysIn(job).forEach((key) => saved.add(key));
+  }
+  for (const path of workflows) {
+    for (const [name, job] of jobsOf(path)) {
+      const keys = mavenKeysIn(job);
+      assert.equal(keys.length, job.split('path: ~/.m2\n          key: ${{ runner.os }}').length - 1, `${path} ${name}: a Maven cache key is not read by this test`);
+      for (const key of keys) assert.ok(saved.has(key), `${path} ${name} restores ${key}, which no CI job on main saves`);
+    }
+  }
+});
+
 test('pull request runs of CI never save the Maven cache', () => {
   for (const [name, job] of jobsOf('.github/workflows/ci.yml')) {
     for (const step of stepsOf(job).filter((text) => text.includes('actions/cache/save@'))) {
@@ -338,7 +356,7 @@ test('the release workflow judges the tag before anything else and with its own 
 
 test('the release workflow scans, promotes, signs and extracts by digest', () => {
   const jobs = jobsOf('.github/workflows/release.yml');
-  for (const name of ['scan', 'promote', 'release']) {
+  for (const name of ['scan', 'upgrade-test', 'promote', 'release']) {
     const job = jobs.get(name);
     assert.match(job, /needs\.verify\.outputs\.digest/, `${name} does not use the verified digest`);
     assert.doesNotMatch(job, /:\$\{\{ needs\.verify\.outputs\.(sha|tag) \}\}/, `${name} names an image by a tag`);
@@ -348,6 +366,39 @@ test('the release workflow scans, promotes, signs and extracts by digest', () =>
     }
   }
   assert.doesNotMatch(jobs.get('promote'), /crane digest "\$\{IMAGE\}:\$\{\{/);
+});
+
+// The upgrade test (#1376) starts released images on a database and then the candidate on the same
+// one. It runs on images other jobs built, so it costs no build of its own.
+test('every pull request, main and every release run the upgrade test on the image that was built', () => {
+  const command = 'node scripts/upgrade/upgrade.mjs --candidate ';
+  const ci = jobsOf('.github/workflows/ci.yml');
+  const image = 'ghcr.io/devops-thiago/thrillhousebot';
+
+  const pr = stepsOf(ci.get('docker-pr'));
+  const built = pr.findIndex((step) => step.includes(`tags: ${image}:pr-\${{ github.event.pull_request.number }}\n`) && step.includes('load: true'));
+  const tested = pr.findIndex((step) => step.includes(command));
+  assert.ok(built >= 0 && tested > built, 'docker-pr does not test the upgrade to the image it built');
+  assert.match(pr[tested], /CANDIDATE: ghcr\.io\/devops-thiago\/thrillhousebot:pr-\$\{\{ github\.event\.pull_request\.number \}\}$/m);
+
+  const main = ci.get('upgrade-test');
+  assert.match(main, /^ {4}needs: \[docker\]$/m);
+  assert.match(main, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(main, /CANDIDATE: ghcr\.io\/devops-thiago\/thrillhousebot:\$\{\{ github\.sha \}\}$/m);
+
+  const release = jobsOf('.github/workflows/release.yml');
+  assert.match(release.get('promote'), /^ {4}needs: \[verify, scan, upgrade-test\]$/m, 'a release is published before its upgrade was tested');
+  const gate = release.get('upgrade-test');
+  assert.match(gate, /CANDIDATE: \$\{\{ env\.IMAGE \}\}@\$\{\{ needs\.verify\.outputs\.digest \}\}$/m);
+  assert.match(gate, /ref: \$\{\{ needs\.verify\.outputs\.sha \}\}/);
+
+  for (const [name, job] of [['ci.yml upgrade-test', main], ['release.yml upgrade-test', gate]]) {
+    assert.ok(job.includes(command), `${name} does not run the upgrade test`);
+    assert.doesNotMatch(job, /mvnw|docker\/build-push-action@|docker build/, `${name} builds an image of its own`);
+    assert.match(job, /^ {4}permissions:\n {6}contents: read\n {4}\S/m, `${name} can do more than read the repository`);
+    assert.doesNotMatch(job, /docker\/login-action|secrets\./, `${name} holds a credential`);
+    assert.match(job, /persist-credentials: false/);
+  }
 });
 
 test('the publishing jobs of the release workflow run in the release environment', () => {

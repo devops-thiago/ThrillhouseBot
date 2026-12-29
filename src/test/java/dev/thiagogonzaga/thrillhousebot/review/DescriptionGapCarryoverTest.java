@@ -30,10 +30,13 @@ import dev.thiagogonzaga.thrillhousebot.github.IssueComments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
@@ -85,8 +88,14 @@ class DescriptionGapCarryoverTest {
   }
 
   private static ReviewResponse.Summary summary(List<String> gaps, List<String> addressed) {
-    return new ReviewResponse.Summary(
-        1, 0, 1, 0, 0, "ok", "Adds a marketplace.", gaps, List.of(), List.of(), null, addressed);
+    return ReviewResponse.Summary.builder()
+        .totalFindings(1)
+        .high(1)
+        .overallAssessment("ok")
+        .prPurpose("Adds a marketplace.")
+        .descriptionGaps(gaps)
+        .addressedGaps(addressed)
+        .build();
   }
 
   @Nested
@@ -122,18 +131,11 @@ class DescriptionGapCarryoverTest {
               ReadBackMarkers.GAPS + "\n" + PrSummaryGenerator.GAPS_HEADING,
               PrSummaryGenerator.GAPS_HEADING)) {
         var aiSummary =
-            new ReviewResponse.Summary(
-                0,
-                0,
-                0,
-                0,
-                0,
-                "ok",
-                "Adds retries.",
-                List.of(),
-                List.of(),
-                List.of(),
-                "sequenceDiagram\n  A->>B: call\n" + opening + "\n- " + CAP_GAP);
+            ReviewResponse.Summary.builder()
+                .overallAssessment("ok")
+                .prPurpose("Adds retries.")
+                .walkthroughDiagram("sequenceDiagram\n  A->>B: call\n" + opening + "\n- " + CAP_GAP)
+                .build();
         var body =
             new PrSummaryGenerator(true)
                 .generate(
@@ -142,19 +144,9 @@ class DescriptionGapCarryoverTest {
                     0,
                     List.of(),
                     aiSummary,
-                    new ReviewResult(
-                        List.of(),
-                        0,
-                        0,
-                        0,
-                        0,
-                        null,
-                        ReviewState.APPROVE,
-                        true,
-                        "",
-                        List.of(),
-                        List.of(),
-                        0));
+                    ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+                        .firstReview(true)
+                        .build());
         assertTrue(body.contains("```mermaid\nsequenceDiagram\n  A->>B: call\n" + opening), body);
 
         assertEquals(List.of(), DescriptionGapCarryover.listedGaps(body), body);
@@ -308,7 +300,7 @@ class DescriptionGapCarryoverTest {
       var gaps = DescriptionGapCarryover.listedGaps(body.toString());
 
       assertEquals(listed, gaps.size());
-      var section = new DescriptionGapCarryover.Carry(gaps, "").promptSection();
+      var section = Carries.carry(gaps, "").promptSection();
       assertTrue(section.contains("G10: gap number 10"), section);
       assertFalse(section.contains("gap number 11"), section);
       // A label the call was never shown resolves nothing: gap 11 stays listed.
@@ -420,9 +412,520 @@ class DescriptionGapCarryoverTest {
     void aLinkedIssueGapLeavesWithItsIssueButStaysWhenNothingWasRead() {
       var gaps = List.of(CAP_GAP, TTL_GAP);
 
-      assertEquals(List.of(TTL_GAP), DescriptionGapCarryover.stillLinked(gaps, List.of("#200")));
-      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, List.of("#113")));
-      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, List.of()));
+      assertEquals(List.of(TTL_GAP), DescriptionGapCarryover.stillLinked(gaps, read("#200")));
+      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, read("#113")));
+      assertEquals(gaps, DescriptionGapCarryover.stillLinked(gaps, read()));
+    }
+
+    @Test
+    void aLinkedIssueGapStaysWhileItsIssueIsLinkedButUnreadOrTheLinkedSetIsNotKnown() {
+      var gaps = List.of(CAP_GAP, TTL_GAP);
+      var section = "Issues this pull request is linked to: #200\n";
+
+      assertEquals(
+          gaps,
+          DescriptionGapCarryover.stillLinked(
+              gaps, new TicketContextResolver.LinkedIssues(section, complete("#200", "#113"))));
+      assertEquals(
+          gaps,
+          DescriptionGapCarryover.stillLinked(
+              gaps, new TicketContextResolver.LinkedIssues(section, null)));
+      assertEquals(
+          gaps,
+          DescriptionGapCarryover.stillLinked(
+              gaps,
+              new TicketContextResolver.LinkedIssues(
+                  section, new IssueTrackerProvider.LinkedSet(List.of("#200"), false))));
+      assertEquals(
+          List.of(TTL_GAP),
+          DescriptionGapCarryover.stillLinked(
+              gaps, new TicketContextResolver.LinkedIssues(section, complete("#200"))));
+    }
+
+    /** A linked set holding every issue the pull request links. */
+    private static IssueTrackerProvider.LinkedSet complete(String... keys) {
+      return new IssueTrackerProvider.LinkedSet(List.of(keys), true);
+    }
+
+    /** A round that read exactly the issues {@code keys}, every one the pull request links. */
+    private static TicketContextResolver.LinkedIssues read(String... keys) {
+      return Carries.allRead(
+          keys.length == 0
+              ? ""
+              : "Issues this pull request is linked to: " + String.join(", ", keys) + "\n");
+    }
+  }
+
+  /**
+   * A carried {@code Linked issue #N:} gap whose issue is still linked but could not be read this
+   * round stays; it leaves only once the pull request no longer links the issue (#1846).
+   */
+  @Nested
+  class AnIssueLinkedButNotRead {
+
+    /** The section of a round that read #120 alone, of the #120 and #122 the pull request links. */
+    private static final String READ_120 =
+        """
+        Issues this pull request is linked to: #120
+
+        ### Issue #120: Upload limits
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] reject request bodies over the limit with 413
+        """;
+
+    private static final String PR_TEXT =
+        "Title: feat: upload limits\nDescription:\nRejects oversized uploads and archives.\n";
+
+    private static final String GAP_122 =
+        "Linked issue #122: refuse archives larger than 64 MiB when unpacking — no changed file"
+            + " checks the archive size.";
+
+    private static final String QUOTED_122 =
+        "Linked issue #122: \"refuse archives larger than 64 MiB when unpacking\" — the unpacker"
+            + " reads every entry whatever its size.";
+
+    private static final String GAP_BOTH =
+        "Linked issue #120 or #122: refuse archives larger than 64 MiB when unpacking — nothing"
+            + " in the change reads the archive size.";
+
+    private static final String DESCRIPTION_GAP =
+        "The description says uploads are streamed, but the handler buffers the whole body.";
+
+    private static List<IssueComment> listing(String... gaps) {
+      var body = new StringBuilder(PrSummaryGenerator.GAPS_HEADING).append("\nIntro:\n");
+      for (var gap : gaps) {
+        body.append("- ").append(gap).append('\n');
+      }
+      return List.of(summaryComment(body.append("\n### Changes Overview\n").toString()));
+    }
+
+    /** The carry where the pull request links all of {@code linked}; none known for null. */
+    private static DescriptionGapCarryover.Carry carry(List<String> linked, String... gaps) {
+      return carry(linked == null ? null : new IssueTrackerProvider.LinkedSet(linked, true), gaps);
+    }
+
+    private static DescriptionGapCarryover.Carry carry(
+        IssueTrackerProvider.LinkedSet linked, String... gaps) {
+      return DescriptionGapCarryover.of(
+          listing(gaps),
+          BOT,
+          new TicketContextResolver.LinkedIssues(READ_120, linked),
+          PR_TEXT,
+          false,
+          List.of());
+    }
+
+    @Test
+    void aGapOnALinkedIssueThatCouldNotBeReadStays() {
+      var carry = carry(List.of("#120", "#122"), GAP_122, QUOTED_122, DESCRIPTION_GAP);
+
+      assertEquals(List.of(GAP_122, QUOTED_122, DESCRIPTION_GAP), carry.gaps());
+      assertEquals(
+          List.of(GAP_122, QUOTED_122, DESCRIPTION_GAP),
+          carry.apply(summary(List.of(), List.of())).descriptionGaps());
+      assertEquals(
+          List.of(GAP_122, QUOTED_122, DESCRIPTION_GAP), carry.apply(null).descriptionGaps());
+    }
+
+    @Test
+    void aGapNamingAReadIssueAndAnUnreadOneStays() {
+      var carry = carry(List.of("#120", "#122"), GAP_BOTH);
+
+      assertEquals(List.of(GAP_BOTH), carry.gaps());
+      assertEquals(List.of(GAP_BOTH), carry.apply(summary(List.of(), List.of())).descriptionGaps());
+    }
+
+    @Test
+    void aGapOnAnIssueNoLongerLinkedLeaves() {
+      var carry = carry(List.of("#120"), GAP_122, GAP_BOTH, DESCRIPTION_GAP);
+
+      assertEquals(List.of(GAP_BOTH, DESCRIPTION_GAP), carry.gaps());
+      assertEquals(
+          List.of(DESCRIPTION_GAP), carry.apply(summary(List.of(), List.of())).descriptionGaps());
+    }
+
+    /**
+     * With the linked set not known no gap leaves as unlinked, and an issue not read may still be
+     * linked, so its gap is not held to the text of the issues that were read.
+     */
+    @Test
+    void everyGapStaysWhenTheLinkedSetIsNotKnown() {
+      var carry = carry((IssueTrackerProvider.LinkedSet) null, GAP_122, DESCRIPTION_GAP);
+
+      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.gaps());
+      assertEquals(
+          List.of(GAP_122, DESCRIPTION_GAP),
+          carry.apply(summary(List.of(), List.of())).descriptionGaps());
+      assertEquals(List.of(GAP_122, DESCRIPTION_GAP), carry.apply(null).descriptionGaps());
+    }
+
+    /** L1-V1-1846-01: an unread issue's gap still answers for what it says of the PR text. */
+    @Test
+    void anUnreadIssuesGapThatMisquotesThePrTextIsDropped() {
+      var misquote =
+          "Linked issue #122: refuse archives larger than 64 MiB when unpacking — the PR"
+              + " description claims 'every archive over 64 MiB is refused', but nothing checks"
+              + " the size.";
+      var carry = carry(List.of("#120", "#122"), GAP_122, misquote);
+
+      assertEquals(List.of(GAP_122, misquote), carry.gaps());
+      assertEquals(List.of(GAP_122), carry.apply(summary(List.of(), List.of())).descriptionGaps());
+    }
+
+    /**
+     * L1-V1-1846-01: with the ticket context off the linked set is not known, so #12 counts as
+     * unread and the bullet skips the issue-text hold, which has no section to read anyway; the
+     * PR-text misquote check runs on every gap and drops it, as before #1846.
+     */
+    @Test
+    void withTicketContextOffAMisquotingLinkedIssueBulletIsDropped() {
+      var prText =
+          """
+          Title: feat(rust): add the bookings service
+          Description:
+          Adds the bookings service.
+
+          The README moves to `docs/RUST-V10.md` unchanged.
+          """;
+      var probe =
+          "Linked issue #12: keep the README path stable — PR description claims '[t]he README"
+              + " moves to docs/RUST-VEV10.md unchanged' but the rename is to docs/RUST-V10.md";
+      var carry =
+          DescriptionGapCarryover.of(
+              List.of(), BOT, TicketContextResolver.LinkedIssues.NONE, prText, false, List.of());
+
+      assertEquals(List.of(), carry.apply(summary(List.of(probe), List.of())).descriptionGaps());
+    }
+
+    /**
+     * L1-V2-1846-05: a set that is not complete keeps a gap whether its issue is among the links
+     * found or was linked only where the round could not read (the closing references failed, more
+     * of them than one page, a link past the cap), and holds neither to the text of the issues
+     * read.
+     */
+    @Test
+    void aSetThatIsNotCompleteKeepsTheGapAndHoldsItToNoIssueTextTheRoundLacks() {
+      var probe =
+          "Linked issue #122: refuse archives larger than 64 MiB — the unpacker reads every entry.";
+      for (var found : List.of(List.of("#120", "#122"), List.of("#120"))) {
+        var carry =
+            new DescriptionGapCarryover.Carry(
+                List.of(GAP_122, probe),
+                new TicketContextResolver.LinkedIssues(
+                    READ_120, new IssueTrackerProvider.LinkedSet(found, false)),
+                PR_TEXT,
+                false,
+                null);
+
+        assertEquals(
+            List.of(GAP_122, probe), carry.apply(null).descriptionGaps(), found.toString());
+        assertEquals(
+            List.of(GAP_122, probe),
+            carry.apply(summary(List.of(), List.of())).descriptionGaps(),
+            found.toString());
+      }
+    }
+
+    /** The next round reads the gap back from the rendered summary, with #122 still unread. */
+    @Test
+    void theUnreadIssuesGapIsRenderedAndReadBackNextRound() {
+      var round1 =
+          new PrSummaryGenerator(false)
+              .generate(
+                  1,
+                  1,
+                  0,
+                  List.of(),
+                  new CiFailureOverview.Overview(
+                      carry(List.of("#120", "#122"), GAP_122).apply(summary(List.of(), List.of())),
+                      ""),
+                  ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+                      .build(),
+                  PrSummaryGenerator.DescriptionSources.builder().linkedIssues(READ_120).build());
+
+      assertEquals(List.of(GAP_122), DescriptionGapCarryover.listedGaps(round1));
+      var round2 =
+          DescriptionGapCarryover.of(
+              List.of(summaryComment(round1)),
+              BOT,
+              new TicketContextResolver.LinkedIssues(
+                  READ_120, new IssueTrackerProvider.LinkedSet(List.of("#120", "#122"), true)),
+              PR_TEXT,
+              false,
+              List.of());
+      assertEquals(List.of(GAP_122), round2.gaps());
+    }
+
+    @Test
+    void aFreshGapNamingAnUnreadIssueIsStillRewrittenToARead() {
+      var carry = carry(List.of("#120", "#122"));
+
+      var applied = carry.apply(summary(List.of(GAP_122), List.of()));
+
+      // The call never read #122, so its own gap is held to the issue it did read.
+      assertFalse(
+          applied.descriptionGaps().contains(GAP_122), applied.descriptionGaps().toString());
+    }
+  }
+
+  /**
+   * A carried {@code Linked issue #N:} gap leaves once its issue no longer lists the criterion, but
+   * only when an earlier round recorded that criterion for the issue (#1781). Anything else stays.
+   */
+  @Nested
+  class ACriterionTheIssueNoLongerLists {
+
+    private static final String CAP_CRITERION =
+        "at most 8 open listings per seller per event, with a clear rejection";
+
+    private static final String TTL_CRITERION = "expire listings past a configurable TTL";
+
+    private static final String TTL_LINKED =
+        "Linked issue #113: expire listings past a configurable TTL"
+            + " — no changed file reads the setting.";
+
+    private static final String TTL_BLANK =
+        "Linked issue: expire listings past a configurable TTL — no changed file reads it.";
+
+    private static final String TTL_GAP =
+        "The description says the TTL is configurable, but it is a module constant.";
+
+    private static final String TTL_ONLY =
+        """
+        Issues this pull request is linked to: #113
+
+        ### Issue #113: Resale marketplace
+        Linked by: a closing keyword in the PR body
+        Acceptance criteria (from the issue):
+        - [ ] expire listings past a configurable TTL
+        """;
+
+    private static ReviewResponse round(String issue, String... criteria) {
+      var verdicts =
+          Arrays.stream(criteria)
+              .map(
+                  criterion ->
+                      new ReviewResponse.CriterionVerdict(
+                          criterion, "unmet", "no check", issue, "7a88113"))
+              .toList();
+      return ReviewResponse.builder().linkedIssueCriteria(verdicts).build();
+    }
+
+    private static List<String> carried(
+        String linkedIssues, List<ReviewResponse> earlier, String... gaps) {
+      var body =
+          "## 🤖 ThrillhouseBot PR Summary\n\n### ⚠️ Description vs. Implementation\n"
+              + "The PR description or its linked issue does not fully match the change:\n"
+              + Stream.of(gaps).map(gap -> "- " + gap).collect(Collectors.joining("\n"))
+              + "\n";
+      return Carries.of(List.of(summaryComment(body)), BOT, linkedIssues, null, true, earlier)
+          .gaps();
+    }
+
+    @Test
+    void aGapOnACriterionARoundRecordedAndTheIssueDroppedLeaves() {
+      var earlier = List.of(round("#113", CAP_CRITERION, TTL_CRITERION));
+
+      assertEquals(
+          List.of(TTL_LINKED, TTL_GAP), carried(TTL_ONLY, earlier, CAP_GAP, TTL_LINKED, TTL_GAP));
+      assertEquals(List.of(TTL_GAP), carried(TTL_ONLY, earlier, CAP_GAP, TTL_GAP));
+    }
+
+    @Test
+    void aRoundStoredThroughOfRoundIsTheRecordTheDropReads() {
+      var answered =
+          List.of(
+              new ReviewResponse.CriterionVerdict(CAP_CRITERION, "unmet", "no check", null, null),
+              new ReviewResponse.CriterionVerdict(TTL_CRITERION, "unmet", "no check", null, null));
+      var stored = LinkedIssueRecords.ofRound(answered, LINKED_113, "7a88113");
+      var earlier = List.of(ReviewResponse.builder().linkedIssueCriteria(stored).build());
+
+      assertEquals(
+          TicketContextResolver.linkedKeys(LINKED_113),
+          List.copyOf(LinkedIssueRecords.recordedCriteria(earlier).keySet()));
+      assertEquals(List.of(TTL_GAP), carried(TTL_ONLY, earlier, CAP_GAP, TTL_GAP));
+    }
+
+    @Test
+    void anIssueNumberCitedAfterTheColonDoesNotMakeTheGapAboutManyIssues() {
+      var earlier = List.of(round("#113", CAP_CRITERION, TTL_CRITERION));
+      var citing =
+          "Linked issue #113: at most 8 open listings per seller per event, with a clear rejection"
+              + " — the description says #299 is unchanged and the shape moves to #1773.";
+
+      assertEquals(List.of(TTL_GAP), carried(TTL_ONLY, earlier, citing, TTL_GAP));
+    }
+
+    @Test
+    void aGapNamingNoIssueIsAboutTheOnlyIssueRead() {
+      var earlier = List.of(round("#113", CAP_CRITERION, TTL_CRITERION));
+      var blankCap =
+          "Linked issue: at most 8 open listings per seller per event with a clear rejection"
+              + " — no file implements this cap.";
+
+      assertEquals(List.of(TTL_BLANK), carried(TTL_ONLY, earlier, blankCap, TTL_BLANK));
+      assertEquals(List.of(blankCap), carried(LINKED_TWO, List.of(round("#120", "x")), blankCap));
+    }
+
+    @Test
+    void aGapStaysWhenNoRoundRecordedItsCriterion() {
+      var gaps = new String[] {CAP_GAP, TTL_LINKED, TTL_BLANK};
+      var expected = List.of(CAP_GAP, TTL_LINKED, TTL_BLANK);
+
+      assertEquals(expected, carried(TTL_ONLY, List.of(), gaps));
+      assertEquals(expected, carried(TTL_ONLY, List.of(round("#200", CAP_CRITERION)), gaps));
+      var unkeyed =
+          ReviewResponse.builder()
+              .linkedIssueCriteria(
+                  List.of(new ReviewResponse.CriterionVerdict(CAP_CRITERION, "unmet", "no check")))
+              .build();
+      assertEquals(expected, carried(TTL_ONLY, List.of(unkeyed), gaps));
+      var unnamed =
+          ReviewResponse.builder()
+              .linkedIssueCriteria(
+                  List.of(
+                      new ReviewResponse.CriterionVerdict(null, "unmet", "no check", "#113", "a")))
+              .build();
+      assertEquals(expected, carried(TTL_ONLY, List.of(unnamed), gaps));
+    }
+
+    @Test
+    void aGapTakenFromTheIssueBodyStays() {
+      var fromProposedSolution =
+          "Linked issue #113: inline finding header should include an optional compact confidence"
+              + " pill when confidence is below HIGH — the header has no pill.";
+
+      assertEquals(
+          List.of(fromProposedSolution),
+          carried(TTL_ONLY, List.of(round("#113", TTL_CRITERION)), fromProposedSolution));
+    }
+
+    @Test
+    void aParaphraseOfAListedCriterionStays() {
+      var issue =
+          """
+          Issues this pull request is linked to: #113
+
+          ### Issue #113: Export
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] The exporter writes CSV files with a UTF-8 byte order mark
+          """;
+      var gap = "Linked issue #113: CSV export lacks a BOM — the exporter writes none.";
+
+      assertEquals(
+          List.of(gap),
+          carried(
+              issue,
+              List.of(round("#113", "The exporter writes CSV files with a UTF-8 byte order mark")),
+              gap));
+    }
+
+    @Test
+    void aGapNamingTwoIssuesStaysWheneverOneOfThemCannotBeShownGone() {
+      var gap =
+          "Linked issue #120 or #122: reject request bodies over the limit with 413"
+              + " — no handler does.";
+      var oneEmpty =
+          """
+          Issues this pull request is linked to: #120, #122
+
+          ### Issue #120: Upload limits
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] refuse archives larger than 64 MiB when unpacking
+          ### Issue #122: Archive size
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria: none marked in the issue (no task list and no "Acceptance criteria"
+          section); its requirements, if any, are in the body.
+          """;
+      var oneUnread =
+          """
+          Issues this pull request is linked to: #120
+
+          ### Issue #120: Upload limits
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] refuse archives larger than 64 MiB when unpacking
+          """;
+      var earlier = List.of(round("#120", "reject request bodies over the limit with 413"));
+
+      assertEquals(List.of(gap), carried(oneEmpty, earlier, gap));
+      assertEquals(List.of(gap), carried(oneUnread, earlier, gap));
+    }
+
+    @Test
+    void aGapOnAnIssueWithNoCriteriaListedStays() {
+      var noCriteria =
+          "Issues this pull request is linked to: #113\n\n"
+              + "### Issue #113: Resale marketplace\n"
+              + "Linked by: a closing keyword in the PR body\n"
+              + TicketContextResolver.NO_CRITERIA
+              + "\n";
+
+      assertEquals(
+          List.of(CAP_GAP), carried(noCriteria, List.of(round("#113", CAP_CRITERION)), CAP_GAP));
+    }
+
+    @Test
+    void aGapStaysWhenTheSectionCutItsCriteriaList() {
+      var criteria =
+          IntStream.rangeClosed(1, 23)
+              .mapToObj(n -> "criterion number " + n + " of the issue")
+              .toList();
+      var shown =
+          criteria.stream().limit(20).map(c -> "- [ ] " + c).collect(Collectors.joining("\n"));
+      var cut =
+          "Issues this pull request is linked to: #113\n\n"
+              + "### Issue #113: Resale marketplace\n"
+              + "Linked by: a closing keyword in the PR body\n"
+              + TicketContextResolver.CRITERIA_HEADING
+              + "\n"
+              + shown
+              + "\n- (3 more not shown)\n";
+      var gap = "Linked issue #113: criterion number 23 of the issue — nothing implements it.";
+
+      assertEquals(
+          List.of(gap), carried(cut, List.of(round("#113", criteria.toArray(String[]::new))), gap));
+    }
+
+    @Test
+    void aGapStaysWhenTheWholeSectionWasTruncated() {
+      var truncated = TTL_ONLY + TicketContextResolver.TRUNCATION_NOTE + "\n";
+
+      assertEquals(
+          List.of(CAP_GAP),
+          carried(truncated, List.of(round("#113", CAP_CRITERION, TTL_CRITERION)), CAP_GAP));
+    }
+
+    @Test
+    void aGapInAnotherLanguageThanTheIssueStays() {
+      var issue =
+          """
+          Issues this pull request is linked to: #113
+
+          ### Issue #113: Alerts
+          Linked by: a closing keyword in the PR body
+          Acceptance criteria (from the issue):
+          - [ ] Sellers are told by email
+          """;
+      var gap = "Linked issue #113: o vendedor recebe aviso por e-mail — nenhum arquivo envia.";
+
+      assertEquals(
+          List.of(gap), carried(issue, List.of(round("#113", "Sellers are told by email")), gap));
+    }
+
+    @Test
+    void aGapWithNoLinkedIssueSectionOrNoRecordStaysAsItIs() {
+      var gaps = List.of(CAP_GAP, TTL_LINKED, TTL_GAP);
+      var recorded = Map.of("#113", List.of(CAP_CRITERION));
+
+      assertEquals(gaps, DescriptionGapCarryover.stillListed(gaps, "", recorded));
+      assertEquals(gaps, DescriptionGapCarryover.stillListed(gaps, null, recorded));
+      assertEquals(gaps, DescriptionGapCarryover.stillListed(gaps, TTL_ONLY, Map.of()));
+      var unread = List.of("Linked issue #200: expire listings past a TTL — not implemented.");
+      assertEquals(unread, DescriptionGapCarryover.stillListed(unread, TTL_ONLY, recorded));
     }
   }
 
@@ -557,14 +1060,13 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void nothingCarriedAsksNothing() {
-      assertEquals("", DescriptionGapCarryover.Carry.NONE.promptSection());
+      assertEquals("", Carries.NONE.promptSection());
     }
 
     @Test
     void eachCarriedGapIsLabelledFencedAndClipped() {
       var longGap = "x".repeat(DescriptionGapCarryover.MAX_PROMPT_GAP_CHARS + 50);
-      var section =
-          new DescriptionGapCarryover.Carry(List.of(CAP_GAP, longGap), LINKED_113).promptSection();
+      var section = Carries.carry(List.of(CAP_GAP, longGap), LINKED_113).promptSection();
 
       assertTrue(section.startsWith(PrReviewPrompts.CARRIED_GAPS_REQUEST), section);
       assertTrue(section.contains(PromptTemplateEscaper.fencePrefix()), section);
@@ -579,21 +1081,26 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aMissingSectionReadsAsNone() {
-      assertEquals("", new DescriptionGapCarryover.Carry(List.of(), null).linkedIssues());
+      assertEquals("", Carries.carry(List.of(), null).linkedIssues().section());
+      assertEquals(
+          TicketContextResolver.LinkedIssues.NONE,
+          new DescriptionGapCarryover.Carry(
+                  List.of(), (TicketContextResolver.LinkedIssues) null, null, false, null)
+              .linkedIssues());
     }
 
     @Test
     void aDegradedRoundKeepsTheCarriedGapsInASummaryOfTheirOwn() {
-      var kept = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113).apply(null);
+      var kept = Carries.carry(List.of(CAP_GAP), LINKED_113).apply(null);
 
       assertEquals(List.of(CAP_GAP), kept.descriptionGaps());
       assertNull(kept.prPurpose());
-      assertNull(DescriptionGapCarryover.Carry.NONE.apply(null));
+      assertNull(Carries.NONE.apply(null));
     }
 
     @Test
     void theAddressedLabelsAreSpentOnTheMerge() {
-      var carry = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113);
+      var carry = Carries.carry(List.of(CAP_GAP), LINKED_113);
 
       var applied = carry.apply(summary(List.of("Linked issue #1: TTL — missing"), List.of("G1")));
 
@@ -640,19 +1147,11 @@ class DescriptionGapCarryoverTest {
 
     private String render(ReviewResponse.Summary aiSummary) {
       var result =
-          new ReviewResult(
-              List.of(HARDCODED_KEY),
-              0,
-              1,
-              0,
-              0,
-              RiskLevel.HIGH,
-              ReviewState.REQUEST_CHANGES,
-              false,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(
+                  List.of(HARDCODED_KEY), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+              .highCount(1)
+              .highestRisk(RiskLevel.HIGH)
+              .build();
       return generator.generate(3, 40, 0, List.of(), aiSummary, result);
     }
 
@@ -663,13 +1162,11 @@ class DescriptionGapCarryoverTest {
     @Test
     void theRoundOneLinkedIssueGapSurvivesRoundTwo() {
       var round1 =
-          render(
-              new DescriptionGapCarryover.Carry(List.of(), LINKED_113)
-                  .apply(summary(List.of(CAP_GAP), List.of())));
+          render(Carries.carry(List.of(), LINKED_113).apply(summary(List.of(CAP_GAP), List.of())));
       assertTrue(round1.contains("- " + CAP_GAP + "\n"), round1);
 
       var conversation = List.of(comment("thrillhousebot[bot]", posted(round1)));
-      var carry = DescriptionGapCarryover.of(conversation, BOT, LINKED_113);
+      var carry = Carries.of(conversation, BOT, LINKED_113);
       assertEquals(List.of(CAP_GAP), carry.gaps());
       var round2 = render(carry.apply(summary(List.of(RESTATING_GAP), List.of())));
 
@@ -681,8 +1178,7 @@ class DescriptionGapCarryoverTest {
 
       // Round 3 finds it still carried, and the call names it resolved: only then does it go.
       var round3Carry =
-          DescriptionGapCarryover.of(
-              List.of(comment("thrillhousebot[bot]", posted(round2))), BOT, LINKED_113);
+          Carries.of(List.of(comment("thrillhousebot[bot]", posted(round2))), BOT, LINKED_113);
       assertEquals(List.of(CAP_GAP), round3Carry.gaps());
       var round3 =
           render(
@@ -697,18 +1193,16 @@ class DescriptionGapCarryoverTest {
       var round1 =
           reworded(
               render(
-                  new DescriptionGapCarryover.Carry(List.of(), LINKED_113)
+                  Carries.carry(List.of(), LINKED_113)
                       .apply(summary(List.of(CAP_GAP), List.of()))));
       var carry =
-          DescriptionGapCarryover.of(
-              List.of(comment("thrillhousebot[bot]", posted(round1))), BOT, LINKED_113);
+          Carries.of(List.of(comment("thrillhousebot[bot]", posted(round1))), BOT, LINKED_113);
       assertEquals(List.of(CAP_GAP), carry.gaps());
 
       var round2 = reworded(render(carry.apply(summary(List.of(RESTATING_GAP), List.of()))));
       var conversation = List.of(comment("thrillhousebot[bot]", posted(round2)));
 
-      assertEquals(
-          List.of(CAP_GAP), DescriptionGapCarryover.of(conversation, BOT, LINKED_113).gaps());
+      assertEquals(List.of(CAP_GAP), Carries.of(conversation, BOT, LINKED_113).gaps());
       assertEquals(
           java.util.Set.of(
               "PAYMENT_API_KEY is hardcoded instead of read from the environment"
@@ -729,7 +1223,7 @@ class DescriptionGapCarryoverTest {
     void theBoilerplateNeverStandsInForAnUnreportedGap() {
       // Every gap the round itself returned collapses onto the finding; the carried gap does not,
       // so the section lists it rather than claiming every mismatch is a finding below.
-      var carry = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113);
+      var carry = Carries.carry(List.of(CAP_GAP), LINKED_113);
 
       var rendered = render(carry.apply(summary(List.of(RESTATING_GAP), List.of())));
 
@@ -738,9 +1232,7 @@ class DescriptionGapCarryoverTest {
 
       // With nothing carried and the round's gap restating the finding, the section names that
       // finding rather than claiming, unnamed, that some finding below covers it (#964).
-      var collapsed =
-          render(
-              DescriptionGapCarryover.Carry.NONE.apply(summary(List.of(RESTATING_GAP), List.of())));
+      var collapsed = render(Carries.NONE.apply(summary(List.of(RESTATING_GAP), List.of())));
       assertTrue(collapsed.contains(FINDING_BULLET), collapsed);
       assertFalse(collapsed.contains("is reported as a finding below"), collapsed);
     }
@@ -750,7 +1242,7 @@ class DescriptionGapCarryoverTest {
       // #970: round 3 echoed the carried gap's label into description_gaps, as "G1: <gap>" (#185)
       // and as a bare "G1" (#186). Neither label is rendered, and the echoed gap is the carried
       // one reported again, so it is listed once.
-      var carry = new DescriptionGapCarryover.Carry(List.of(CAP_GAP), LINKED_113);
+      var carry = Carries.carry(List.of(CAP_GAP), LINKED_113);
 
       var rendered = render(carry.apply(summary(List.of("G1", "G1: " + CAP_GAP), List.of())));
 
@@ -765,7 +1257,7 @@ class DescriptionGapCarryoverTest {
       // "G2 stands partially unaddressed: <gap>"; the label must not reach the reader.
       var ciGap = "The description omits the deployment/CI half (Dockerfile, workflow).";
       var carry =
-          new DescriptionGapCarryover.Carry(
+          Carries.carry(
               List.of(CAP_GAP, "The description says CI publishes the image, but no job does."),
               LINKED_113);
 
@@ -793,7 +1285,7 @@ class DescriptionGapCarryoverTest {
       // #974: no labels were issued, so "G1" can only be the garbage collector.
       var gap = "G1 GC is named in the description, but the JVM flags select ZGC.";
 
-      var applied = DescriptionGapCarryover.Carry.NONE.apply(summary(List.of(gap), List.of()));
+      var applied = Carries.NONE.apply(summary(List.of(gap), List.of()));
 
       assertEquals(List.of(gap), applied.descriptionGaps());
     }
@@ -803,12 +1295,12 @@ class DescriptionGapCarryoverTest {
       var round1 = render(summary(List.of(CAP_GAP), List.of()));
       var conversation = List.of(comment("thrillhousebot[bot]", posted(round1)));
 
-      var carry = DescriptionGapCarryover.of(conversation, BOT, LINKED_113.replace("#113", "#140"));
+      var carry = Carries.of(conversation, BOT, LINKED_113.replace("#113", "#140"));
 
       assertEquals(List.of(), carry.gaps());
       assertEquals(
           List.of(),
-          DescriptionGapCarryover.of(List.of(), BOT, LINKED_113).gaps(),
+          Carries.of(List.of(), BOT, LINKED_113).gaps(),
           "a first round has no summary to carry from");
     }
   }
@@ -959,7 +1451,7 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aMisquotingGapTheCallReturnsIsDropped() {
-      var carry = DescriptionGapCarryover.of(List.of(), BOT, LINKED_113, PR_TEXT, false);
+      var carry = Carries.of(List.of(), BOT, LINKED_113, PR_TEXT, false);
 
       var applied = carry.apply(summary(List.of(MISQUOTE, EMAIL_GAP, DOCS_GAP), List.of()));
 
@@ -969,14 +1461,13 @@ class DescriptionGapCarryoverTest {
     @Test
     void aMisquoteCarriedFromTheRoundBeforeIsDroppedOnReRead() {
       // #946: round 1 listed the misquote and round 2 carried it over unchanged.
-      var carry =
-          DescriptionGapCarryover.of(listing(MISQUOTE, CAP_GAP), BOT, LINKED_113, PR_TEXT, false);
+      var carry = Carries.of(listing(MISQUOTE, CAP_GAP), BOT, LINKED_113, PR_TEXT, false);
       assertEquals(List.of(MISQUOTE, CAP_GAP), carry.gaps());
 
       assertEquals(List.of(CAP_GAP), carry.apply(summary(List.of(), List.of())).descriptionGaps());
       // A round with no summary answer screens what it carries too.
       assertEquals(List.of(CAP_GAP), carry.apply(null).descriptionGaps());
-      var onlyMisquote = DescriptionGapCarryover.of(listing(MISQUOTE), BOT, "", PR_TEXT, false);
+      var onlyMisquote = Carries.of(listing(MISQUOTE), BOT, "", PR_TEXT, false);
       assertNull(onlyMisquote.apply(null));
     }
 
@@ -984,8 +1475,7 @@ class DescriptionGapCarryoverTest {
     void onTheHeadThePreviousRoundReviewedTheCallCannotResolveACarriedGap() {
       // ThrillhouseBot-test#216: three rounds on one head; round 2 dropped the open #117
       // criterion and round 3 the email claim, each on the call's say-so.
-      var carry =
-          DescriptionGapCarryover.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, true);
+      var carry = Carries.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, true);
 
       var applied =
           carry.apply(summary(List.of(), List.of("G1: SchedulerTest covers it", "G2: done")));
@@ -995,8 +1485,7 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void onAMovedHeadTheCallStillResolvesOne() {
-      var carry =
-          DescriptionGapCarryover.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, false);
+      var carry = Carries.of(listing(CAP_GAP, EMAIL_GAP), BOT, LINKED_113, PR_TEXT, false);
 
       var applied = carry.apply(summary(List.of(), List.of("G1: store.py now caps listings")));
 
@@ -1026,7 +1515,7 @@ class DescriptionGapCarryoverTest {
       // #1064: the author answered "the description omits X" by editing only the description.
       var edited = PR_TEXT + "It adds the Redis cache layer in front of the store.\n";
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, OMISSION_GAP, CAP_GAP), BOT, LINKED_113, edited, true);
 
       assertTrue(carry.prTextChanged());
@@ -1037,7 +1526,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void anUnchangedDescriptionKeepsTheHold() {
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, OMISSION_GAP, UNQUOTED_OMISSION_GAP),
               BOT,
               LINKED_113,
@@ -1056,7 +1545,7 @@ class DescriptionGapCarryoverTest {
       // about nor carried; the linked-issue gap is, and on this head the call cannot resolve it.
       var edited = PR_TEXT + "A retry budget setting caps the attempts.\n";
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, UNQUOTED_OMISSION_GAP, CAP_GAP),
               BOT,
               LINKED_113,
@@ -1079,7 +1568,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void onAMovedHeadTheEditedDescriptionsLinkedIssueGapCanStillBeResolved() {
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, UNQUOTED_OMISSION_GAP, CAP_GAP),
               BOT,
               LINKED_113,
@@ -1097,7 +1586,7 @@ class DescriptionGapCarryoverTest {
     void aRoundWithNoSummaryAnswerKeepsAnEditedDescriptionsGaps() {
       // No call judged the new text, so nothing was recomputed: the carried gaps stay.
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(PR_TEXT, UNQUOTED_OMISSION_GAP, CAP_GAP),
               BOT,
               LINKED_113,
@@ -1157,7 +1646,7 @@ class DescriptionGapCarryoverTest {
       // #1196, ThrillhouseBot-test#297: round 1 judged an empty body; round 2, on the same head,
       // read the body the author then set.
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listingJudgedAgainst(SCALA_EMPTY, DESCRIBES_ONLY),
               BOT,
               LINKED_283,
@@ -1178,8 +1667,7 @@ class DescriptionGapCarryoverTest {
           "The description implies the docker build works out of the box, but the Dockerfile"
               + " copies a wheel the build never produces.";
       var carry =
-          DescriptionGapCarryover.of(
-              listingJudgedAgainst(SCALA_EMPTY, implied), BOT, "", SCALA_EDITED, true);
+          Carries.of(listingJudgedAgainst(SCALA_EMPTY, implied), BOT, "", SCALA_EDITED, true);
 
       assertEquals(List.of(), carry.apply(summary(List.of(), List.of())).descriptionGaps());
     }
@@ -1187,7 +1675,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void aSummaryPostedBeforeTheFingerprintReadsAsUnchanged() {
       var carry =
-          DescriptionGapCarryover.of(
+          Carries.of(
               listing(OMISSION_GAP),
               BOT,
               LINKED_113,
@@ -1198,7 +1686,12 @@ class DescriptionGapCarryoverTest {
       assertFalse(carry.prTextChanged());
       // Nor is a change read without this round's PR text.
       assertFalse(
-          new DescriptionGapCarryover.Carry(List.of(OMISSION_GAP), "", null, true, "0123")
+          new DescriptionGapCarryover.Carry(
+                  List.of(OMISSION_GAP),
+                  TicketContextResolver.LinkedIssues.NONE,
+                  null,
+                  true,
+                  "0123")
               .prTextChanged());
       assertEquals(
           List.of(OMISSION_GAP), carry.apply(summary(List.of(), List.of("G1"))).descriptionGaps());
@@ -1242,8 +1735,7 @@ class DescriptionGapCarryoverTest {
     @Test
     void aClaimTheAuthorTookOutOfTheDescriptionLeavesEvenOnTheSameHead() {
       var carry =
-          DescriptionGapCarryover.of(
-              listing(EMAIL_GAP), BOT, "", PR_TEXT.replace("Notification", "No"), true);
+          Carries.of(listing(EMAIL_GAP), BOT, "", PR_TEXT.replace("Notification", "No"), true);
 
       assertNull(carry.apply(null));
     }
@@ -1270,14 +1762,10 @@ class DescriptionGapCarryoverTest {
 
     assertEquals(
         List.of(DescriptionGapScreenTest.LINKED_1141),
-        new DescriptionGapCarryover.Carry(List.of(), linked952)
-            .apply(summary(gaps, List.of()))
-            .descriptionGaps());
+        Carries.carry(List.of(), linked952).apply(summary(gaps, List.of())).descriptionGaps());
     assertEquals(
         List.of(DescriptionGapScreenTest.LINKED_1141),
-        new DescriptionGapCarryover.Carry(gaps, linked952)
-            .apply(summary(List.of(), List.of()))
-            .descriptionGaps());
+        Carries.carry(gaps, linked952).apply(summary(List.of(), List.of())).descriptionGaps());
   }
 
   @Test
@@ -1292,14 +1780,10 @@ class DescriptionGapCarryoverTest {
             DescriptionGapScreenTest.UNCONFIRMED_1137,
             definite);
 
+    assertEquals(List.of(definite), Carries.NONE.apply(summary(gaps, List.of())).descriptionGaps());
     assertEquals(
         List.of(definite),
-        DescriptionGapCarryover.Carry.NONE.apply(summary(gaps, List.of())).descriptionGaps());
-    assertEquals(
-        List.of(definite),
-        new DescriptionGapCarryover.Carry(gaps, "")
-            .apply(summary(List.of(), List.of()))
-            .descriptionGaps());
+        Carries.carry(gaps, "").apply(summary(List.of(), List.of())).descriptionGaps());
   }
 
   /**
@@ -1323,19 +1807,9 @@ class DescriptionGapCarryoverTest {
     /** An approving round with no findings open, as the 19:10 `/review` of #1124 was. */
     private String renderApproved(ReviewResponse.Summary aiSummary) {
       var result =
-          new ReviewResult(
-              List.of(),
-              0,
-              0,
-              0,
-              0,
-              RiskLevel.LOW,
-              ReviewState.APPROVE,
-              false,
-              "",
-              List.of(),
-              List.of(),
-              0);
+          ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+              .highestRisk(RiskLevel.LOW)
+              .build();
       return generator.generate(10, 489, 5, List.of(), aiSummary, result);
     }
 
@@ -1353,21 +1827,19 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void theEntryOf1124IsRemoved() {
-      var carry = DescriptionGapCarryover.of(List.of(), BOT, "", PR_TEXT, false);
+      var carry = Carries.of(List.of(), BOT, "", PR_TEXT, false);
 
       assertEquals(
           List.of(), carry.apply(summary(List.of(SPECULATIVE), List.of())).descriptionGaps());
       // With no PR text known the guess is still judged.
       assertEquals(
           List.of(),
-          DescriptionGapCarryover.Carry.NONE
-              .apply(summary(List.of(SPECULATIVE), List.of()))
-              .descriptionGaps());
+          Carries.NONE.apply(summary(List.of(SPECULATIVE), List.of())).descriptionGaps());
     }
 
     @Test
     void aDefiniteDiffBackedGapIsKept() {
-      var carry = DescriptionGapCarryover.of(List.of(), BOT, "", PR_TEXT, false);
+      var carry = Carries.of(List.of(), BOT, "", PR_TEXT, false);
 
       var applied = carry.apply(summary(List.of(SPECULATIVE, DEFINITE), List.of()));
 
@@ -1377,7 +1849,7 @@ class DescriptionGapCarryoverTest {
 
     @Test
     void aSpeculativeEntryFromRoundOneIsNotShownAfterAnApprovingRoundTwoOnTheSameCommit() {
-      var carry = DescriptionGapCarryover.of(postedRoundOne(), BOT, "", PR_TEXT, true);
+      var carry = Carries.of(postedRoundOne(), BOT, "", PR_TEXT, true);
       assertEquals(List.of(SPECULATIVE), carry.gaps());
 
       var round2 = renderApproved(carry.apply(summary(List.of(), List.of())));
@@ -1386,7 +1858,7 @@ class DescriptionGapCarryoverTest {
       assertFalse(round2.contains("crypto_used_network"), round2);
       // A round whose summary call failed, and one with no PR text known, drop it as well.
       assertNull(carry.apply(null));
-      var unscreened = DescriptionGapCarryover.of(postedRoundOne(), BOT, "");
+      var unscreened = Carries.of(postedRoundOne(), BOT, "");
       assertFalse(
           renderApproved(unscreened.apply(summary(List.of(), List.of())))
               .contains(PrSummaryGenerator.GAPS_HEADING));
@@ -1397,11 +1869,32 @@ class DescriptionGapCarryoverTest {
       var credited =
           "The description says the DCO check covers every commit; a review pass flags that"
               + " `dco.yml` skips merge commits.";
-      var carry = new DescriptionGapCarryover.Carry(List.of(credited), "");
+      var carry = Carries.carry(List.of(credited), "");
 
       var round2 = renderApproved(carry.apply(summary(List.of(), List.of())));
 
       assertFalse(round2.contains(PrSummaryGenerator.GAPS_HEADING), round2);
     }
+  }
+
+  /** #1653: a carry holds its gaps to the linked issue in the review's language. */
+  @Test
+  void aCarryInPortugueseReadsAPortugueseCitation() {
+    var issue =
+        """
+        Issues this pull request is linked to: #113
+
+        ### Issue #113: Limite de anúncios
+        Acceptance criteria (from the issue):
+        - [ ] Cada vendedor pode publicar no máximo 8 anúncios ativos, e o cadastro não deve aceitar
+          o nono.
+        """;
+    var gap = "A issue vinculada exige 'anúncios pagos ficam no topo da busca'.";
+    var carry = Carries.carry(List.of(gap), issue, null, false);
+
+    assertNull(
+        carry.inLanguage(dev.thiagogonzaga.thrillhousebot.github.ReviewLanguage.PT_BR).apply(null));
+    assertEquals(List.of(gap), carry.apply(null).descriptionGaps());
+    assertEquals("", carry.inLanguage(null).language());
   }
 }

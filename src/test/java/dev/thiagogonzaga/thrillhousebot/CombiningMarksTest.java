@@ -108,21 +108,24 @@ class CombiningMarksTest {
     var marks = MARK.repeat(5_000);
 
     var request =
-        new ReviewOrchestrator.ReviewRequest(
-            "o",
-            "r",
-            1,
-            "sha",
-            "fix e" + marks,
-            "Fixes #7 e" + marks + "\nmore",
-            "base",
-            "main",
-            77L,
-            7L,
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("sha")
+            .prTitle("fix e" + marks)
+            .prDescription("Fixes #7 e" + marks + "\nmore")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(77L)
+            .repositoryId(7L)
+            .build();
     var plain =
-        new ReviewOrchestrator.ReviewRequest(
-            "o", "r", 1, "sha", "title", null, "base", "main", 77L, 7L, false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("sha")
+            .prTitle("title")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(77L)
+            .repositoryId(7L)
+            .build();
 
     assertEquals("fix e" + LONGEST, request.prTitle());
     assertEquals("Fixes #7 e" + LONGEST + "\nmore", request.prDescription());
@@ -131,8 +134,15 @@ class CombiningMarksTest {
 
     // A request built before the pull request is read has no title yet.
     var untitled =
-        new ReviewOrchestrator.ReviewRequest(
-            "o", "r", 1, "sha", null, "e" + marks, "base", "main", 77L, 7L, false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("sha")
+            .prTitle(null)
+            .prDescription("e" + marks)
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(77L)
+            .repositoryId(7L)
+            .build();
     assertNull(untitled.prTitle());
     assertEquals("e" + LONGEST, untitled.prDescription());
   }

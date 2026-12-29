@@ -97,7 +97,7 @@ final class ApprovalWithdrawals {
                 owner,
                 repo,
                 prNumber,
-                approvalWithdrawnMessage(commitSha),
+                approvalWithdrawnMessage(botIdentity, commitSha),
                 "the round for " + commitSha + " did not approve"),
             priorReviews)
         .dismissed();
@@ -125,7 +125,7 @@ final class ApprovalWithdrawals {
             owner,
             repo,
             prNumber,
-            approvalWithdrawnOnPushMessage(headSha),
+            approvalWithdrawnOnPushMessage(botIdentity, headSha),
             "commits were pushed after it and " + headSha + " has not been reviewed"),
         reviews);
   }
@@ -248,11 +248,13 @@ final class ApprovalWithdrawals {
   }
 
   /**
-   * The reason GitHub shows on the timeline beside a dismissed approval. It names the round, not a
-   * review, because a round held on CI can withdraw an approval without posting a review.
+   * The reason GitHub shows on the timeline beside a dismissed approval, under {@code
+   * botIdentity}'s name. It names the round, not a review, because a round held on CI can withdraw
+   * an approval without posting a review.
    */
-  static String approvalWithdrawnMessage(String commitSha) {
-    return "ThrillhouseBot withdrew this approval: its review round for "
+  static String approvalWithdrawnMessage(BotIdentity botIdentity, String commitSha) {
+    return BrandChrome.proseName(botIdentity)
+        + " withdrew this approval: its review round for "
         + commitSha
         + " did not approve the pull request.";
   }
@@ -261,8 +263,9 @@ final class ApprovalWithdrawals {
    * The reason beside an approval dismissed because the head moved on from the commit it approved,
    * before any review of the new head: the approval is withdrawn on the push itself.
    */
-  static String approvalWithdrawnOnPushMessage(String headSha) {
-    return "ThrillhouseBot withdrew this approval: commits were pushed after it, and "
+  static String approvalWithdrawnOnPushMessage(BotIdentity botIdentity, String headSha) {
+    return BrandChrome.proseName(botIdentity)
+        + " withdrew this approval: commits were pushed after it, and "
         + headSha
         + " has not been reviewed yet.";
   }

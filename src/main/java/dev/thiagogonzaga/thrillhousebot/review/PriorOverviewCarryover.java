@@ -219,19 +219,11 @@ final class PriorOverviewCarryover {
             + " overview and %d file summary(ies)",
         priorFiles.size());
     if (current == null) {
-      return new ReviewResponse.Summary(
-          0,
-          0,
-          0,
-          0,
-          0,
-          null,
-          prior.prPurpose(),
-          List.of(),
-          List.of(),
-          priorFiles,
-          prior.walkthroughDiagram(),
-          List.of());
+      return ReviewResponse.Summary.builder()
+          .prPurpose(prior.prPurpose())
+          .fileSummaries(priorFiles)
+          .walkthroughDiagram(prior.walkthroughDiagram())
+          .build();
     }
     return withOverview(current, prior.prPurpose(), priorFiles, prior.walkthroughDiagram());
   }
@@ -394,15 +386,13 @@ final class PriorOverviewCarryover {
     var counts = new int[RiskLevel.values().length];
     findings.forEach(f -> counts[RiskLevel.fromString(f.risk()).ordinal()]++);
     var countsOnly =
-        new ReviewResponse.Summary(
-            findings.size(),
-            counts[RiskLevel.CRITICAL.ordinal()],
-            counts[RiskLevel.HIGH.ordinal()],
-            counts[RiskLevel.MEDIUM.ordinal()],
-            counts[RiskLevel.LOW.ordinal()],
-            null,
-            null,
-            List.of());
+        ReviewResponse.Summary.builder()
+            .totalFindings(findings.size())
+            .critical(counts[RiskLevel.CRITICAL.ordinal()])
+            .high(counts[RiskLevel.HIGH.ordinal()])
+            .medium(counts[RiskLevel.MEDIUM.ordinal()])
+            .low(counts[RiskLevel.LOW.ordinal()])
+            .build();
     var filled = fill(countsOnly, ctx);
     return filled == countsOnly ? null : filled;
   }
@@ -417,19 +407,11 @@ final class PriorOverviewCarryover {
       String purpose,
       List<ReviewResponse.FileSummary> files,
       String diagram) {
-    return new ReviewResponse.Summary(
-        current.totalFindings(),
-        current.critical(),
-        current.high(),
-        current.medium(),
-        current.low(),
-        current.overallAssessment(),
-        purpose,
-        current.descriptionGaps(),
-        current.suggestedLabels(),
-        files,
-        diagram,
-        current.addressedGaps());
+    return current.toBuilder()
+        .prPurpose(purpose)
+        .fileSummaries(files)
+        .walkthroughDiagram(diagram)
+        .build();
   }
 
   /**
@@ -469,7 +451,9 @@ final class PriorOverviewCarryover {
    */
   private static ReviewResponse.Summary previousOverview(
       ReviewContextLoader.ReviewContext ctx, PurposeCuts cuts) {
-    var screened = CountStatements.screen(previousRoundSummary(ctx.priorAiResponses()), cuts);
+    var screened =
+        CountStatements.screen(
+            previousRoundSummary(ctx.priorAiResponses()), cuts, ctx.reviewLanguage());
     // #1626: a lead the screen cut gives way to one computed from the changed files.
     return PurposeLead.opened(screened, cuts.leadCut(), ctx.files());
   }
@@ -484,7 +468,7 @@ final class PriorOverviewCarryover {
     if (priorResponses == null) {
       return null;
     }
-    var index = Math.max(FollowUpAnalyzer.effectivePreviousRoundIndex(priorResponses), 0);
+    var index = FollowUpAnalyzer.previousRoundIndex(priorResponses);
     if (index >= priorResponses.size()) {
       return null;
     }

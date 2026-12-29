@@ -191,6 +191,80 @@ class CriterionTextTest {
     assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, CRITERIA), afterTheColon);
   }
 
+  /** ThrillhouseBot-test#284's criteria, the issue #301 is linked to. */
+  private static final List<String> REMINDERS =
+      List.of(
+          "The board lists every reminder due from today up to and including the configured"
+              + " look-ahead window (in days) of each clinic",
+          "Staff can snooze a reminder for 1 to 14 days; snooze requests longer than 14 days are"
+              + " rejected with a validation error",
+          "Uploads up to 1.5 MB are attached to a reminder, and larger ones are refused",
+          "A reminder over 1,500 characters is cut, and the cut is logged");
+
+  // #1770: ThrillhouseBot-test#301 quoted the snooze criterion up to its semicolon. A quote that
+  // opens one criterion and stops at that criterion's clause break states it, as one stopping
+  // between two words does.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '\0',
+      textBlock =
+          """
+          1 | "Staff can snooze a reminder for 1 to 14 days" — no changed file declares any snooze handling or validation.
+          1 | Staff can snooze a reminder for 1 to 14 days; — nothing validates the range
+          2 | "Uploads up to 1.5 MB are attached to a reminder" — no attachment handling
+          3 | "A reminder over 1,500 characters is cut" — nothing cuts it
+          -1 | "Uploads up to 1" — a quote cut inside a number
+          -1 | "A reminder over 1" — a quote cut inside a number
+          """)
+  void aQuoteEndingAtTheCriterionsClauseBreakStatesIt(int expected, String afterTheColon) {
+    assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, REMINDERS), afterTheColon);
+  }
+
+  /** Criteria a period inside a sentence runs through: an abbreviation and a title. */
+  private static final List<String> ABBREVIATED =
+      List.of(
+          "Larger uploads are refused, e.g. files over 5 MB, with a message",
+          "Reports are signed by Dr. Smith before they are sent",
+          "Exports end each row. A blank line separates two exports");
+
+  // A period that closes an abbreviation or a title is no clause break, so a gap that stops
+  // before it quotes a fragment of the criterion, which is a claim of its own; a period that ends
+  // a sentence still is one.
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      quoteCharacter = '\0',
+      textBlock =
+          """
+          -1 | "Larger uploads are refused, e.g" — nothing checks the size limit
+          -1 | "Reports are signed by Dr" — nothing signs them
+          2 | "Exports end each row" — rows run together
+          """)
+  void aPeriodClosingAnAbbreviationIsNoClauseBreak(int expected, String afterTheColon) {
+    assertEquals(expected, CriterionText.ofGap(" " + afterTheColon, ABBREVIATED), afterTheColon);
+  }
+
+  // #1770: a gap without the "Linked issue #N:" opening states a criterion only by quoting the
+  // whole of it, and quoting nothing else; an opening, the word rule and a first clause play no
+  // part, since such a gap may report another defect of the same feature.
+  @Test
+  void quotedPassagesNameACriterionOnlyWhenEachIsThatWholeCriterion() {
+    var whole = REMINDERS.get(1);
+    var firstClause = "Staff can snooze a reminder for 1 to 14 days";
+    var board = "The board lists every reminder due from today";
+
+    assertEquals(1, CriterionText.ofQuotes(List.of(whole), REMINDERS));
+    assertEquals(1, CriterionText.ofQuotes(List.of(whole, "**" + whole + "**"), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(firstClause), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(board), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(whole, REMINDERS.get(0)), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(whole, "snooze"), REMINDERS));
+    assertEquals(-1, CriterionText.ofQuotes(List.of(), REMINDERS));
+    // Two criteria written alike name neither.
+    assertEquals(-1, CriterionText.ofQuotes(List.of(whole), List.of(whole, whole + ".")));
+  }
+
   @Test
   void anOpeningSharedByTwoCriteriaNamesNeitherAndAWholeCriterionWithItsDashNamesTheLongest() {
     var uploads =

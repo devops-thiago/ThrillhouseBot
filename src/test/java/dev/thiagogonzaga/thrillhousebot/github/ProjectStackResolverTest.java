@@ -23,8 +23,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.doThrow;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
@@ -57,7 +57,7 @@ class ProjectStackResolverTest {
     when(gitHub.getRepository(anyString())).thenReturn(repository);
     when(repository.getFileContent(anyString(), anyString()))
         .thenThrow(new GHFileNotFoundException("not found"));
-    resolver = new ProjectStackResolver(clientProvider, new ObjectMapper(), currentTimeMs::get);
+    resolver = new ProjectStackResolver(clientProvider, TestMappers.strict(), currentTimeMs::get);
   }
 
   private org.kohsuke.github.GHContent makeFileContent(String content) throws Exception {
@@ -365,7 +365,7 @@ class ProjectStackResolverTest {
 
   @Test
   void productionConstructorShouldResolveWithSystemClock() throws Exception {
-    var productionResolver = new ProjectStackResolver(clientProvider, new ObjectMapper());
+    var productionResolver = new ProjectStackResolver(clientProvider, TestMappers.strict());
     stubManifest("pom.xml", makeFileContent("<artifactId>a</artifactId>"));
 
     var stack = productionResolver.resolve(OWNER, REPO, DEFAULT_BRANCH, INSTALLATION_ID);

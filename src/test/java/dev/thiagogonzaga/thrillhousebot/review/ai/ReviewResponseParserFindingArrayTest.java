@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Handler;
@@ -27,6 +27,8 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Covers a review answer whose findings arrive as a bare top-level array (#960). A model answered
@@ -70,7 +72,7 @@ class ReviewResponseParserFindingArrayTest {
 
   @BeforeEach
   void setUp() {
-    parser = new ReviewResponseParser(new ObjectMapper());
+    parser = new ReviewResponseParser(TestMappers.strict());
     julLogger = Logger.getLogger(ReviewResponseParser.class.getName());
     originalLevel = julLogger.getLevel();
     julLogger.setLevel(Level.ALL);
@@ -384,7 +386,7 @@ class ReviewResponseParserFindingArrayTest {
 
   @Test
   void tellsFindingArraysApart() {
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
 
     assertTrue(ReviewResponseParser.isFindingArray(read(mapper, FINDINGS_ARRAY)));
     assertFalse(ReviewResponseParser.isFindingArray(null));
@@ -393,12 +395,8 @@ class ReviewResponseParserFindingArrayTest {
     assertFalse(ReviewResponseParser.isFindingArray(read(mapper, "[\"a\", \"b\"]")));
   }
 
-  private static com.fasterxml.jackson.databind.JsonNode read(ObjectMapper mapper, String json) {
-    try {
-      return mapper.readTree(json);
-    } catch (java.io.IOException e) {
-      throw new IllegalStateException(e);
-    }
+  private static JsonNode read(ObjectMapper mapper, String json) {
+    return mapper.readTree(json);
   }
 
   private static final List<String> KEYS = ReviewResponseParser.REVIEW_ROOT_KEYS;

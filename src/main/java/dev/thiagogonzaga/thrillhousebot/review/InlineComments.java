@@ -43,4 +43,12 @@ public record InlineComments(
   public InlineComments {
     comments = List.copyOf(comments);
   }
+
+  /**
+   * Whether the read failed, so another may find more. One that stopped at the page limit stops
+   * there every time.
+   */
+  boolean failed() {
+    return !complete && comments.isEmpty();
+  }
 }

@@ -47,9 +47,6 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   /** Canonical URL of the ThrillhouseBot mascot icon hosted on the documentation site. */
   public static final String ICON_URL = "https://devops-thiago.github.io/ThrillhouseBot/icon.png";
 
-  /** Default fallback display name when no {@link BotIdentity} or explicit name is supplied. */
-  static final String DEFAULT_DISPLAY_NAME = "ThrillhouseBot";
-
   /** Shipped default: mascot icon and documentation links both enabled. */
   public static final BrandChrome DEFAULT = new BrandChrome(true, true);
 
@@ -138,17 +135,26 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
    * suffix} (e.g. {@code "commands"} or {@code "— suggested title & description"}).
    */
   public String botHeading(int level, BotIdentity botIdentity, String suffix) {
-    var name = displayName(botIdentity);
+    var name = headingName(displayName(botIdentity));
     var title = suffix == null || suffix.isBlank() ? name : name + " " + suffix.strip();
     return heading(level, title);
   }
 
   /**
    * Renders the PR summary heading for {@code displayName}, falling back to {@value
-   * #DEFAULT_DISPLAY_NAME} when null or blank.
+   * BotIdentity#DEFAULT_DISPLAY_NAME} when null or blank.
    */
   public String summaryHeading(String displayName) {
-    return heading(2, normalizeDisplayName(displayName) + " PR Summary");
+    return heading(2, headingName(normalizeDisplayName(displayName)) + " PR Summary");
+  }
+
+  /**
+   * {@code name} as a heading writes it: as it is in the heading with the icon, an HTML block that
+   * markdown does not read, where a backslash would show; with its underscores escaped in the plain
+   * heading, which markdown reads.
+   */
+  private String headingName(String name) {
+    return iconEnabled ? name : underscoresEscaped(name);
   }
 
   /**
@@ -210,13 +216,13 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   /**
    * Renders a compact {@code <sub>} footer for {@code displayName}.
    *
-   * <p>The {@code displayName} is escaped through {@link MarkdownSafe#inline}; {@code
-   * extraSegments} are caller-authored trusted HTML/Markdown fragments (such as {@code Reply
-   * <code>/review</code> to re-run} or a dashboard session link) whose blank/null entries are
-   * omitted.
+   * <p>The {@code displayName} is escaped through {@link MarkdownSafe#inline}, its underscores too,
+   * since the footer is a line of markdown; {@code extraSegments} are caller-authored trusted
+   * HTML/Markdown fragments (such as {@code Reply <code>/review</code> to re-run} or a dashboard
+   * session link) whose blank/null entries are omitted.
    */
   public String summaryFooter(String displayName, List<String> extraSegments) {
-    var safeName = MarkdownSafe.inline(normalizeDisplayName(displayName));
+    var safeName = underscoresEscaped(MarkdownSafe.inline(normalizeDisplayName(displayName)));
     var segments = new ArrayList<String>();
     var brandLabel = (iconEnabled ? iconTag(FOOTER_ICON_PX) + " " : "") + "<b>" + safeName + "</b>";
     if (siteLinksEnabled) {
@@ -246,24 +252,51 @@ public record BrandChrome(boolean iconEnabled, boolean siteLinksEnabled) {
   }
 
   /**
-   * Returns the display name for {@code botIdentity}, preserving {@value #DEFAULT_DISPLAY_NAME}
-   * casing for the default slugs and falling back to {@value #DEFAULT_DISPLAY_NAME} when {@code
-   * null}.
+   * {@code botIdentity}'s {@linkplain BotIdentity#displayName() display name}, the one producer of
+   * the bot's name, or {@value BotIdentity#DEFAULT_DISPLAY_NAME} when {@code null}.
    */
   public static String displayName(BotIdentity botIdentity) {
-    if (botIdentity == null) {
-      return DEFAULT_DISPLAY_NAME;
-    }
-    var mention = botIdentity.primaryMention();
-    if ("thrillhousebot".equalsIgnoreCase(mention) || "thrillhouse-bot".equalsIgnoreCase(mention)) {
-      return DEFAULT_DISPLAY_NAME;
-    }
-    return botIdentity.displayName();
+    return botIdentity == null ? BotIdentity.DEFAULT_DISPLAY_NAME : botIdentity.displayName();
+  }
+
+  /**
+   * {@code botIdentity}'s {@linkplain BotIdentity#displayName() display name} as a sentence of
+   * markdown prose writes it: escaped by {@link MarkdownSafe#inline}, as the headings and footers
+   * escape it, and with each underscore escaped too. A login may hold underscores, and one at an
+   * end of the name would pair with another underscore of the sentence as emphasis.
+   */
+  public static String proseName(BotIdentity botIdentity) {
+    return underscoresEscaped(MarkdownSafe.inline(botIdentity.displayName()));
+  }
+
+  /** {@code text} with each underscore escaped, so markdown shows it and pairs none as emphasis. */
+  private static String underscoresEscaped(String text) {
+    return text.replace("_", "\\_");
+  }
+
+  /**
+   * {@code name} after the article a sentence gives it: "an" when its first character is a vowel
+   * letter, "a" otherwise, as in "a ThrillhouseBot" and "an Acme-reviewer". The letter decides, not
+   * the sound, so a name such as "Uber-bot" also takes "an".
+   */
+  public static String withArticle(String name) {
+    return (opensWithVowel(name) ? "an " : "a ") + name;
+  }
+
+  /**
+   * {@code name} after the article that opens a sentence: "A ThrillhouseBot", "An Acme-reviewer".
+   */
+  public static String withOpeningArticle(String name) {
+    return (opensWithVowel(name) ? "An " : "A ") + name;
+  }
+
+  private static boolean opensWithVowel(String name) {
+    return !name.isEmpty() && "AEIOUaeiou".indexOf(name.charAt(0)) >= 0;
   }
 
   private static String normalizeDisplayName(String displayName) {
     return displayName == null || displayName.isBlank()
-        ? DEFAULT_DISPLAY_NAME
+        ? BotIdentity.DEFAULT_DISPLAY_NAME
         : displayName.strip();
   }
 }

@@ -33,8 +33,9 @@ class LargePrNudgeTest {
   private static final LargePrNudge ENABLED = new LargePrNudge(true, 20, 1000);
 
   private static ReviewResult resultWith(List<Finding> findings) {
-    return new ReviewResult(
-        findings, 0, 0, 0, 0, null, ReviewState.APPROVE, true, "", List.of(), List.of(), 0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.APPROVE))
+        .firstReview(true)
+        .build();
   }
 
   private static ReviewResult clean() {
@@ -127,21 +128,12 @@ class LargePrNudgeTest {
     // #933: a round that opened nothing new over open threads must not read as "no inline
     // findings" — the pull request has not come back clean.
     var followUp =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.REQUEST_CHANGES,
-            false,
-            "",
-            List.of(
-                new ReviewResult.PreviousFindingStatus(1, "unresolved", ""),
-                new ReviewResult.PreviousFindingStatus(2, "resolved", "")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+            .previousStatuses(
+                List.of(
+                    new ReviewResult.PreviousFindingStatus(1, "unresolved", ""),
+                    new ReviewResult.PreviousFindingStatus(2, "resolved", "")))
+            .build();
 
     assertEquals(Optional.empty(), ENABLED.render(42, 3102, 876, followUp));
   }
@@ -150,22 +142,13 @@ class LargePrNudgeTest {
   void firesOnAFollowUpRoundWhoseEarlierFindingsAreAllClosed() {
     // Nothing is open, so "this review opened no inline findings" is the whole truth again.
     var followUp =
-        new ReviewResult(
-            List.of(),
-            0,
-            0,
-            0,
-            0,
-            null,
-            ReviewState.APPROVE,
-            false,
-            "",
-            List.of(
-                new ReviewResult.PreviousFindingStatus(1, "resolved", ""),
-                new ReviewResult.PreviousFindingStatus(2, "justified", ""),
-                new ReviewResult.PreviousFindingStatus(3, "superseded", "")),
-            List.of(),
-            0);
+        ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.APPROVE))
+            .previousStatuses(
+                List.of(
+                    new ReviewResult.PreviousFindingStatus(1, "resolved", ""),
+                    new ReviewResult.PreviousFindingStatus(2, "justified", ""),
+                    new ReviewResult.PreviousFindingStatus(3, "superseded", "")))
+            .build();
 
     assertTrue(ENABLED.render(42, 3102, 876, followUp).isPresent());
   }

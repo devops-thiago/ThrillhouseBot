@@ -68,18 +68,18 @@ class ReviewExecutorProducerTest {
   }
 
   @Test
-  void shouldForceShutdownWhenTerminationTimesOut() throws InterruptedException {
+  void shouldInterruptTheTasksStillRunningWhenDisposed() throws InterruptedException {
     var producer = new ReviewExecutorProducer();
     ExecutorService blocking = Executors.newSingleThreadExecutor();
     var started = new CountDownLatch(1);
-    var hold = new CountDownLatch(1);
+    var interrupted = new CountDownLatch(1);
     blocking.execute(
         () -> {
           started.countDown();
           try {
-            hold.await(30, TimeUnit.SECONDS);
+            new CountDownLatch(1).await(30, TimeUnit.SECONDS);
           } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
+            interrupted.countDown();
           }
         });
     started.await(2, TimeUnit.SECONDS);
@@ -87,30 +87,6 @@ class ReviewExecutorProducerTest {
     producer.shutdown(blocking);
 
     assertTrue(blocking.isShutdown());
-  }
-
-  @Test
-  void shouldForceShutdownWhenAwaitIsInterrupted() throws InterruptedException {
-    var producer = new ReviewExecutorProducer();
-    ExecutorService blocking = Executors.newSingleThreadExecutor();
-    var started = new CountDownLatch(1);
-    var hold = new CountDownLatch(1);
-    blocking.execute(
-        () -> {
-          started.countDown();
-          try {
-            hold.await(60, TimeUnit.SECONDS);
-          } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-          }
-        });
-    started.await(2, TimeUnit.SECONDS);
-
-    var shutdownThread = new Thread(() -> producer.shutdown(blocking));
-    shutdownThread.start();
-    shutdownThread.interrupt();
-    shutdownThread.join(5_000);
-
-    assertTrue(blocking.isShutdown());
+    assertTrue(interrupted.await(2, TimeUnit.SECONDS));
   }
 }

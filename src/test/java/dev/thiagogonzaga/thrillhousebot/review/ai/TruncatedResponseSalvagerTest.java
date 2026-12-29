@@ -25,10 +25,10 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.IOException;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.exc.StreamReadException;
 
 /**
  * Unit tests for {@link TruncatedResponseSalvager}: the complete leading elements of a length-cut
@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Test;
 class TruncatedResponseSalvagerTest {
 
   private final TruncatedResponseSalvager salvager =
-      new TruncatedResponseSalvager(new ObjectMapper());
+      new TruncatedResponseSalvager(TestMappers.strict());
 
   private static String finding(String title) {
     return """
@@ -349,11 +349,11 @@ class TruncatedResponseSalvagerTest {
   }
 
   @Test
-  void closeQuietlySwallowsACloseFailure() throws Exception {
+  void closeQuietlySwallowsACloseFailure() {
     // A string-backed parser cannot fail to close; the swallow is contract, tested directly so
     // the finally block can never mask a salvage result with a close-time surprise.
     var parser = mock(JsonParser.class);
-    doThrow(new IOException("boom")).when(parser).close();
+    doThrow(new StreamReadException("boom")).when(parser).close();
 
     assertDoesNotThrow(() -> TruncatedResponseSalvager.closeQuietly(parser));
     verify(parser).close();

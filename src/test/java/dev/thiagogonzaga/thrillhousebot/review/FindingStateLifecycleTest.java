@@ -75,7 +75,7 @@ class FindingStateLifecycleTest {
         new FindingLedger.Subject("src/A.java", 3, "high", "medium", "Title " + key, "x();"),
         new RaisedAnchor(Side.LEFT, false),
         "blob",
-        new FindingLedger.Status(status, "head1", "head2"),
+        new FindingLedger.Status(status, "head1", "head2", 5L),
         new FindingLedger.Thread(77L, "head1"));
   }
 
@@ -92,15 +92,13 @@ class FindingStateLifecycleTest {
   }
 
   private static GitHubPullRequestClient.PullRequestDetails details(String state) {
-    return new GitHubPullRequestClient.PullRequestDetails(
-        "t",
-        "b",
-        new GitHubPullRequestClient.Ref("h"),
-        new GitHubPullRequestClient.Ref("b"),
-        0,
-        0,
-        0,
-        state);
+    return GitHubPullRequestClient.PullRequestDetails.builder()
+        .title("t")
+        .body("b")
+        .head(new GitHubPullRequestClient.Ref("h"))
+        .base(new GitHubPullRequestClient.Ref("b"))
+        .state(state)
+        .build();
   }
 
   @Test
@@ -123,8 +121,14 @@ class FindingStateLifecycleTest {
     store(SCOPE, PR, "aaaa0002");
     var unchanged =
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "src/A.java", "modified", 1, 1, 2, "", null, "blob"));
+            GitHubPullRequestClient.FileDiff.builder("src/A.java")
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("blob")
+                .build());
 
     var changes =
         states.roundChanges(
@@ -134,6 +138,26 @@ class FindingStateLifecycleTest {
     assertEquals(
         java.util.Optional.of(new RaisedAnchor(Side.LEFT, false)),
         changes.raisedAnchor("aaaa0002"));
+  }
+
+  /** #1437: a reply that resolves a thread closes the row at once; the next round finishes it. */
+  @Test
+  void aReplyClosesOnlyAnOpenRowAndLeavesItsCloseUnfinished() {
+    store(SCOPE, PR, "aaaa0003");
+    states.save(
+        SCOPE, "owner/repo", PR, Map.of("aaaa0004", row("aaaa0004", FindingLedger.JUSTIFIED)));
+
+    assertTrue(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0003"));
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0003"), "closed already");
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0004"), "declined");
+    assertFalse(states.closeByReply(SCOPE, "owner/repo", PR, "aaaa0005"), "no such row");
+
+    var rows = states.load(SCOPE, PR);
+    assertEquals(
+        new FindingLedger.Status(FindingLedger.RESOLVED, "head1", null, 5L),
+        rows.get("aaaa0003").status());
+    assertTrue(rows.get("aaaa0003").status().unfinished());
+    assertEquals(row("aaaa0004", FindingLedger.JUSTIFIED), rows.get("aaaa0004"));
   }
 
   @Test
@@ -151,7 +175,7 @@ class FindingStateLifecycleTest {
                 "x"),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.OPEN, null, "h"),
+            new FindingLedger.Status(FindingLedger.OPEN, null, "h", null),
             FindingLedger.Thread.NONE);
 
     states.save(SCOPE, "owner/repo", PR, Map.of(row.key(), row));
@@ -170,7 +194,7 @@ class FindingStateLifecycleTest {
             new FindingLedger.Subject(null, 0, null, null, null, null),
             null,
             null,
-            new FindingLedger.Status(FindingLedger.OPEN, null, "h"),
+            new FindingLedger.Status(FindingLedger.OPEN, null, "h", null),
             FindingLedger.Thread.NONE);
     states.save(SCOPE, "owner/repo", PR, Map.of(bare.key(), bare));
 
@@ -413,24 +437,25 @@ class FindingStateLifecycleTest {
 
   private static ReviewResult result(
       List<Finding> findings, List<ReviewResult.PreviousFindingStatus> statuses) {
-    return new ReviewResult(
-        findings,
-        0,
-        0,
-        findings.size(),
-        0,
-        RiskLevel.MEDIUM,
-        ReviewState.COMMENT,
-        false,
-        "summary",
-        statuses,
-        List.of(),
-        0);
+    return ReviewResult.builder(findings, ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .mediumCount(findings.size())
+        .highestRisk(RiskLevel.MEDIUM)
+        .summaryMarkdown("summary")
+        .previousStatuses(statuses)
+        .build();
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String head) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "owner", "repo", PR, head, "t", "b", "base", "main", 31L, 310L, false, "main", false);
+    return ReviewOrchestrator.ReviewRequest.builder("owner", "repo", PR)
+        .commitSha(head)
+        .prTitle("t")
+        .prDescription("b")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(31L)
+        .repositoryId(310L)
+        .baseRef("main")
+        .build();
   }
 
   private static ReviewContextLoader.ReviewContext context(
@@ -440,18 +465,18 @@ class FindingStateLifecycleTest {
     when(ctx.files())
         .thenReturn(
             List.of(
-                new GitHubPullRequestClient.FileDiff(
-                    "src/A.java",
-                    "modified",
-                    1,
-                    1,
-                    2,
-                    "@@ -1 +1 @@\n-a();\n+b();",
-                    null,
-                    "blob-h")));
+                GitHubPullRequestClient.FileDiff.builder("src/A.java")
+                    .status("modified")
+                    .additions(1)
+                    .deletions(1)
+                    .changes(2)
+                    .patch("@@ -1 +1 @@\n-a();\n+b();")
+                    .sha("blob-h")
+                    .build()));
     when(ctx.lineResolver())
         .thenReturn(new DiffLineResolver(Map.of("src/A.java", "@@ -1 +1 @@\n-a();\n+b();")));
     when(ctx.inlineComments()).thenReturn(List.of());
+    when(ctx.roundId()).thenReturn(9L);
     return ctx;
   }
 
@@ -465,12 +490,18 @@ class FindingStateLifecycleTest {
     states.save(round1);
     var row = states.load(SCOPE, PR).values().iterator().next();
     assertEquals("blob-h", row.blobSha());
-    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, "head1", "head1"), row.status());
+    assertEquals(new FindingLedger.Status(FindingLedger.OPEN, "head1", "head1", 9L), row.status());
 
     var previous =
         List.of(
-            new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(
-                "medium", "src/A.java", 1, "B is wrong", "d", "b();", null));
+            dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding.builder()
+                .risk("medium")
+                .file("src/A.java")
+                .line(1)
+                .title("B is wrong")
+                .description("d")
+                .suggestionOld("b();")
+                .build());
     var holds =
         result(List.of(), List.of(new ReviewResult.PreviousFindingStatus(1, "unresolved", "n")));
     var round2 = states.prepare(request("head2"), context(previous), holds);
@@ -483,7 +514,7 @@ class FindingStateLifecycleTest {
     assertTrue(round3.moved(fixes));
     states.save(round3);
     assertEquals(
-        new FindingLedger.Status(FindingLedger.RESOLVED, "head1", "head3"),
+        new FindingLedger.Status(FindingLedger.RESOLVED, "head1", "head3", 9L),
         states.load(SCOPE, PR).values().iterator().next().status());
 
     var raisesAgain =

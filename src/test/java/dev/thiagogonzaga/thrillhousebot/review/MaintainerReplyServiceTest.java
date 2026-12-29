@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import dev.thiagogonzaga.thrillhousebot.CombiningMarks;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
@@ -50,6 +49,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 class MaintainerReplyServiceTest {
 
@@ -103,6 +103,11 @@ class MaintainerReplyServiceTest {
 
   /** Builds a service with a non-default bot identity, for custom-login installs. */
   private MaintainerReplyService serviceWith(ReviewDiffFormatter formatter, BotIdentity identity) {
+    return serviceWith(formatter, identity, findingStates);
+  }
+
+  private MaintainerReplyService serviceWith(
+      ReviewDiffFormatter formatter, BotIdentity identity, FindingStates states) {
     return new MaintainerReplyService(
         authClient,
         authorizer,
@@ -119,25 +124,38 @@ class MaintainerReplyServiceTest {
         config,
         tokenLedger,
         pendingReviewGuard,
-        findingStates);
+        states);
   }
 
   private static GitHubPullRequestClient.FileDiff fileDiff(
       String filename, String patch, int additions) {
-    return new GitHubPullRequestClient.FileDiff(
-        filename, "modified", additions, 0, additions, patch);
+    return GitHubPullRequestClient.FileDiff.builder(filename)
+        .status("modified")
+        .additions(additions)
+        .changes(additions)
+        .patch(patch)
+        .build();
   }
 
   private static GitHubReviewClient.PullRequestComment comment(
       long id, Long inReplyToId, String login, String body) {
-    return new GitHubReviewClient.PullRequestComment(
-        id, inReplyToId, "src/Foo.java", body, new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyToId)
+        .path("src/Foo.java")
+        .body(body)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   /** A comment with no {@code user} object at all (e.g. a deleted account). */
   private static GitHubReviewClient.PullRequestComment commentNoUser(
       long id, Long inReplyToId, String body) {
-    return new GitHubReviewClient.PullRequestComment(id, inReplyToId, "src/Foo.java", body, null);
+    return GitHubReviewClient.PullRequestComment.builder(id)
+        .inReplyToId(inReplyToId)
+        .path("src/Foo.java")
+        .body(body)
+        .user(null)
+        .build();
   }
 
   private MaintainerReplyService.ReplyTask reviewThreadTask(boolean mentioned) {
@@ -185,15 +203,13 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    "src/Foo.java",
-                    "**HIGH — possible NPE** on user lookup",
-                    new GitHubReviewClient.ReviewResponse.User(BOT),
-                    null,
-                    10,
-                    10),
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("src/Foo.java")
+                    .body("**HIGH — possible NPE** on user lookup")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .line(10)
+                    .originalLine(10)
+                    .build(),
                 comment(1000L, 99L, "octocat", "@thrillhousebot resolved")));
   }
 
@@ -221,6 +237,123 @@ class MaintainerReplyServiceTest {
     verify(reviewThreadService).resolve(AUTH, "T99");
     assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
     verifyNoInteractions(replyAssistant, commentClient);
+  }
+
+  private static final String NPE_KEY =
+      SuggestionFormatter.findingKey("src/Foo.java", 10, "possible NPE");
+
+  /** Thread 99 is the bot's finding, posted with its marker. */
+  private void markedFindingThread() {
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("src/Foo.java")
+                    .body(
+                        "**HIGH — possible NPE**"
+                            + SuggestionFormatter.findingMarker(
+                                1, "src/Foo.java", 10, "possible NPE"))
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .line(10)
+                    .originalLine(10)
+                    .build(),
+                comment(1000L, 99L, "octocat", "@thrillhousebot resolved")));
+  }
+
+  /** #1437: the bot resolved the thread and left the finding's row open until a later review. */
+  @Test
+  void aClearDirectiveThatResolvesTheThreadClosesTheFindingsRowToo() {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
+    when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
+    var stored = openRowInMemory();
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(FindingLedger.RESOLVED, stored.statusOf(NPE_KEY));
+    assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
+  }
+
+  /**
+   * The finding was raised again after this thread closed: it is open on its newer thread, which is
+   * the one the next review reads a clear on, so a reply on the old one closes nothing.
+   */
+  @Test
+  void aClearDirectiveOnAnOlderThreadOfTheFindingLeavesItsRowOpen() {
+    authorize();
+    var marker = SuggestionFormatter.findingMarker(1, "src/Foo.java", 10, "possible NPE");
+    var older =
+        GitHubReviewClient.PullRequestComment.builder(99L)
+            .path("src/Foo.java")
+            .body(marker)
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .line(10)
+            .build();
+    var newer =
+        GitHubReviewClient.PullRequestComment.builder(150L)
+            .path("src/Foo.java")
+            .body(marker)
+            .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+            .line(10)
+            .build();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(older, newer, comment(1000L, 99L, "octocat", "@thrillhousebot resolved")));
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", true)));
+    var stored = openRowInMemory();
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(FindingLedger.OPEN, stored.statusOf(NPE_KEY));
+  }
+
+  /** The row stays open while the thread does. */
+  @Test
+  void aClearDirectiveWhoseThreadStaysOpenLeavesTheRowOpen() {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
+    var stored = openRowInMemory();
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(FindingLedger.OPEN, stored.statusOf(NPE_KEY));
+  }
+
+  /** The next review reads the same reply, so a lost write costs nothing here. */
+  @Test
+  void aRowThatCannotBeClosedDoesNotCostTheAcknowledgement() {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", true)));
+    openRowInMemory().losesWrites = true;
+
+    service.handle(threadReply("@thrillhousebot resolved", "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
+  }
+
+  /** The service over rows kept in memory, holding thread 99's finding open. */
+  private InMemoryFindingStates openRowInMemory() {
+    var stored = new InMemoryFindingStates(BotIdentity.from(null));
+    stored.rows.put(
+        NPE_KEY,
+        new FindingLedger.Row(
+            NPE_KEY,
+            new FindingLedger.Subject("src/Foo.java", 10, "high", "high", "possible NPE", null),
+            null,
+            null,
+            new FindingLedger.Status(FindingLedger.OPEN, "h1", "h1", null),
+            FindingLedger.Thread.NONE));
+    service = serviceWith(diffFormatter, BotIdentity.from(null), stored);
+    return stored;
   }
 
   @Test
@@ -393,15 +526,13 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    "src/Foo.java",
-                    "**HIGH — possible NPE**",
-                    new GitHubReviewClient.ReviewResponse.User(BOT),
-                    null,
-                    null,
-                    10)));
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("src/Foo.java")
+                    .body("**HIGH — possible NPE**")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .line(null)
+                    .originalLine(10)
+                    .build()));
     when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
         .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
     when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
@@ -424,17 +555,17 @@ class MaintainerReplyServiceTest {
               eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
           .thenReturn(
               List.of(
-                  new GitHubReviewClient.PullRequestComment(
-                      99L,
-                      null,
-                      "src/Foo.java",
-                      "**HIGH — possible NPE**\n\n"
-                          + SuggestionFormatter.withMarkedLine(
-                              SuggestionFormatter.findingMarker(1, "src/Foo.java", 10, "NPE"), 10),
-                      new GitHubReviewClient.ReviewResponse.User(BOT),
-                      null,
-                      50,
-                      50)));
+                  GitHubReviewClient.PullRequestComment.builder(99L)
+                      .path("src/Foo.java")
+                      .body(
+                          "**HIGH — possible NPE**\n\n"
+                              + SuggestionFormatter.withMarkedLine(
+                                  SuggestionFormatter.findingMarker(1, "src/Foo.java", 10, "NPE"),
+                                  10))
+                      .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                      .line(50)
+                      .originalLine(50)
+                      .build()));
       when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
           .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
       when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
@@ -466,6 +597,197 @@ class MaintainerReplyServiceTest {
     assertFalse(
         FollowUpAnalyzer.isClearDirective(
             MaintainerReplyService.threadClearedAck(identity), identity));
+  }
+
+  /** The decline a maintainer replied on a finding's thread on #1647. */
+  private static final String DECLINE_ON_THREAD =
+      """
+      @thrillhousebot declined pom.xml:20 — PR description states a different release date and \
+      output timestamp than the diff adds
+
+      Nothing to change in the code: `pom.xml` line 20 and the CHANGELOG heading carry the \
+      intended date, 2026-12-08. The stale date was in the PR description, which now says \
+      2026-12-08 and gives the timestamp as `2026-12-08T16:09:40Z`.
+      """;
+
+  /** Thread 99 opens with {@code body}, posted by {@code login} on {@code pom.xml:20}. */
+  private void threadOpenedWith(String login, String body) {
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(
+            List.of(
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("pom.xml")
+                    .body(body)
+                    .user(new GitHubReviewClient.ReviewResponse.User(login))
+                    .line(20)
+                    .originalLine(20)
+                    .build()));
+  }
+
+  /** Thread 99 is the bot's finding, and the assistant has the answer it gave on #1647. */
+  private void descriptionFindingThread() {
+    threadOpenedWith(
+        BOT,
+        "**PR description states a different release date**\n\n"
+            + SuggestionFormatter.findingMarker(1, "pom.xml", 20, "PR description"));
+    assistantClaimsTheFindingResolved();
+  }
+
+  private void assistantClaimsTheFindingResolved() {
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk("Agreed, so I'm marking this finding resolved."));
+  }
+
+  // #1710: a decline replied on a thread settles nothing by itself, and no model answers it.
+  @Test
+  void aDeclineDirectiveRepliedOnAFindingThreadGetsTheFixedAcknowledgement() {
+    authorize();
+    descriptionFindingThread();
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "OWNER"));
+
+    assertEquals(
+        "On a review thread, a decline does not settle the finding by itself. While the finding is"
+            + " open, the next review weighs this reply as the maintainer's answer. If it keeps the"
+            + " finding open, the summary still counts it. The next review applies a decline posted"
+            + " on the pull request's conversation as `@thrillhousebot declined"
+            + " <path>:<line> — <title>`, with the reason on the next line, unless the reviewed code"
+            + " contradicts that reason.",
+        threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService, commentClient, findingStates);
+  }
+
+  /** A decline is answered the same way whether or not it names a finding, this one or another. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot declined, it is by design",
+        "@thrillhousebot declined src/Other.java:3 — another finding",
+        "@thrillhousebot declined pom.xml:20 — one\n\n@thrillhousebot declined pom.xml:30 — two",
+        "> @thrillhousebot resolved\n\n@thrillhousebot declined, it is by design"
+      })
+  void everyDeclineOnAFindingThreadGetsTheSameAcknowledgement(String decline) {
+    authorize();
+    descriptionFindingThread();
+
+    service.handle(threadReply(decline, "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadDeclineAck(BotIdentity.from(null)), threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService);
+  }
+
+  @Test
+  void theThreadDeclineAcknowledgementNamesTheConfiguredLogin() {
+    authorize();
+    descriptionFindingThread();
+    var identity = BotIdentity.of("my-review-bot[bot]");
+
+    serviceWith(diffFormatter, identity)
+        .handle(threadReply("@my-review-bot declined, it is by design", "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadDeclineAck(identity), threadAck());
+    assertTrue(threadAck().contains("`@my-review-bot declined <path>:<line>"), threadAck());
+    assertFalse(threadAck().contains("thrillhousebot"), threadAck());
+    verifyNoInteractions(replyAssistant);
+  }
+
+  /** A member whose write access GitHub does not confirm declines nothing. */
+  @Test
+  void aThreadDeclineWithoutConfirmedWriteAccessSaysNothingWillBeDeclined() {
+    authorize();
+    descriptionFindingThread();
+    when(authorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "MEMBER"))
+        .thenReturn(false);
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "MEMBER"));
+
+    assertEquals(
+        MaintainerReplyService.declineDirectiveUnauthorizedAck(BotIdentity.from(null)),
+        threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService);
+  }
+
+  /** A human's thread, and a suggestion the bot posted for {@code /improve}, hold no finding. */
+  @ParameterizedTest
+  @ValueSource(strings = {"someone", BOT})
+  void aDeclineOnAThreadThatIsNotAFindingSaysThereIsNothingToDecline(String login) {
+    authorize();
+    threadOpenedWith(login, "Consider a constant here.");
+    assistantClaimsTheFindingResolved();
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "OWNER"));
+
+    assertEquals(MaintainerReplyService.THREAD_DECLINE_NOT_A_FINDING_ACK, threadAck());
+    verifyNoInteractions(replyAssistant, reviewThreadService);
+  }
+
+  /** A thread whose root was not read is not said to hold no finding. */
+  @Test
+  void aDeclineOnAThreadThatCouldNotBeReadGetsTheAcknowledgementOfAFindingThread() {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenThrow(new IllegalStateException("GitHub down"));
+    assistantClaimsTheFindingResolved();
+
+    service.handle(threadReply(DECLINE_ON_THREAD, "OWNER"));
+
+    assertEquals(MaintainerReplyService.threadDeclineAck(BotIdentity.from(null)), threadAck());
+    verifyNoInteractions(replyAssistant);
+  }
+
+  /** The review closes a finding for a reply that carries a clear, so the clear is answered. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot resolved\n\n@thrillhousebot declined, it is by design",
+        "@thrillhousebot declined, it is by design\n\n@thrillhousebot resolved"
+      })
+  void aThreadReplyWithBothDirectivesIsAnsweredAsAClear(String both) {
+    authorize();
+    markedFindingThread();
+    when(reviewThreadService.threadsByRootComment(AUTH, "owner", "repo", 42))
+        .thenReturn(Map.of(99L, new ReviewThreadService.ThreadRef("T99", false)));
+    when(reviewThreadService.resolve(AUTH, "T99")).thenReturn(true);
+
+    service.handle(threadReply(both, "OWNER"));
+
+    verify(reviewThreadService).resolve(AUTH, "T99");
+    assertEquals(MaintainerReplyService.threadClearedAck(BotIdentity.from(null)), threadAck());
+    verifyNoInteractions(replyAssistant);
+  }
+
+  /** Quoting the directive, or asking about it, is not using it: the assistant answers. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "@thrillhousebot what does this do?\n\n> @thrillhousebot declined pom.xml:20 — title",
+        "@thrillhousebot what does this do?\n\n```\n@thrillhousebot declined pom.xml:20\n```",
+        "@thrillhousebot what does `@thrillhousebot declined` do?",
+        "@thrillhousebot declined?"
+      })
+  void aThreadReplyThatOnlyQuotesTheDeclineStillGetsAConversationalReply(String question) {
+    authorize();
+    descriptionFindingThread();
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Answer."));
+
+    service.handle(threadReply(question, "OWNER"));
+
+    assertEquals("Answer.", threadAck());
+  }
+
+  /** The text beside the command makes no claim about the finding, and issues no directive. */
+  @Test
+  void theThreadDeclineAcknowledgementClaimsNoStatusAndIsNoDirective() {
+    var identity = BotIdentity.from(null);
+    var ack = MaintainerReplyService.threadDeclineAck(identity);
+    var prose = ack.replaceAll("`[^`]*`", "");
+    for (var claim : List.of("resolved", "closed", "declined", "marked")) {
+      assertFalse(prose.contains(claim), prose);
+    }
+    assertFalse(FollowUpAnalyzer.isDeclineDirective(ack, identity), ack);
+    assertFalse(FollowUpAnalyzer.isClearDirective(ack, identity), ack);
   }
 
   private MaintainerReplyService.ReplyTask mentionTask() {
@@ -527,6 +849,38 @@ class MaintainerReplyServiceTest {
     assertEquals(
         "\\" + PrSummaryGenerator.SUMMARY_HEADING + "\n\nNothing else changed.",
         reply.getValue().body());
+  }
+
+  /** The comment that carries a refused review is told by its first line, which no reply has. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "%s\nThe answer.",
+        "\n\n   %s\nThe answer.",
+        "    %s\nThe answer.",
+        "```\n%s\n```\nThe answer.",
+        "> quoted\n%s\nThe answer.",
+        "> ```\n%s\nThe answer.",
+        "`%s`\nThe answer.",
+        "\r%s\rThe answer."
+      })
+  void aReplyIsNeverReadAsTheCommentOfARefusedReview(String reply) {
+    authorize();
+    when(reviewClient.listPullRequestComments(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
+        .thenReturn(List.of(comment(99L, null, BOT, "**CRITICAL — possible NPE** on user lookup")));
+    when(replyAssistant.reply(any(), any(), any(), any(), any()))
+        .thenReturn(aiOk(reply.formatted(ReadBackMarkers.REFUSED_REVIEW)));
+
+    service.handle(reviewThreadTask(false));
+
+    var posted = ArgumentCaptor.forClass(GitHubReviewClient.ReplyToReviewCommentRequest.class);
+    verify(reviewClient)
+        .replyToReviewComment(
+            eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), eq(99L), posted.capture());
+    assertTrue(posted.getValue().body().contains("The answer."));
+    assertFalse(
+        ReadBackMarkers.isRefusedReview(posted.getValue().body()), posted.getValue().body());
   }
 
   @Test
@@ -769,12 +1123,11 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    "path/to/File.java",
-                    "**LOW — x**",
-                    new GitHubReviewClient.ReviewResponse.User(BOT)),
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path("path/to/File.java")
+                    .body("**LOW — x**")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build(),
                 comment(1000L, 99L, "octocat", "Why?")));
     service.handle(reviewThreadTask(false));
 
@@ -782,12 +1135,11 @@ class MaintainerReplyServiceTest {
             eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42)))
         .thenReturn(
             List.of(
-                new GitHubReviewClient.PullRequestComment(
-                    99L,
-                    null,
-                    null,
-                    "**LOW — x**",
-                    new GitHubReviewClient.ReviewResponse.User(BOT)),
+                GitHubReviewClient.PullRequestComment.builder(99L)
+                    .path(null)
+                    .body("**LOW — x**")
+                    .user(new GitHubReviewClient.ReviewResponse.User(BOT))
+                    .build(),
                 comment(1000L, 99L, "octocat", "Why?")));
     service.handle(reviewThreadTask(false));
 
@@ -1342,7 +1694,7 @@ class MaintainerReplyServiceTest {
         new FindingLedger.Subject(file, line, "medium", "high", title, null),
         null,
         null,
-        new FindingLedger.Status(status, null, null),
+        new FindingLedger.Status(status, null, null, null),
         null);
   }
 
@@ -1374,6 +1726,58 @@ class MaintainerReplyServiceTest {
     assertTrue(ack.endsWith("Anything not matched stays open."), ack);
   }
 
+  // The command the agent block posts for a path holding a pipe, copied from its source.
+  @Test
+  void theClearAcknowledgementReadsAPathPostedAsACodeElement() {
+    var name = MarkdownSafe.codeSpan("src/a|b.java:10");
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved " + name + " — SQL injection",
+            storedFinding("src/a|b.java", 10, "SQL injection", "open"));
+
+    assertTrue(ack.startsWith("The next review will close these"), ack);
+    assertTrue(ack.contains("- " + name + " — SQL injection"), ack);
+  }
+
+  // Two open findings posted as one name with one title: the comment names neither.
+  @Test
+  void theAcknowledgementMatchesNoFindingItCannotTellApart() {
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved `src/ab.java:10` — SQL injection",
+            storedFinding("src/a\u200Bb.java", 10, "SQL injection", "open"),
+            new FindingLedger.Row(
+                "second",
+                new FindingLedger.Subject(
+                    "src/ab.java", 10, "medium", "high", "SQL injection", null),
+                null,
+                null,
+                new FindingLedger.Status("open", null, null, null),
+                null));
+
+    assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
+  }
+
+  // A finding on record that is no longer open still shares the name, as the review reads it.
+  @Test
+  void theAcknowledgementMatchesNoFindingItCannotTellApartFromAClosedOne() {
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved `src/ab.java:10` — SQL injection",
+            storedFinding("src/a\u200Bb.java", 10, "SQL injection", "open"),
+            new FindingLedger.Row(
+                "second",
+                new FindingLedger.Subject(
+                    "src/ab.java", 10, "medium", "high", "SQL injection", null),
+                null,
+                null,
+                new FindingLedger.Status("resolved", null, null, null),
+                null),
+            storedFinding(null, 10, "File-level finding", "resolved"));
+
+    assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
+  }
+
   @Test
   void aParaphrasedTitleIsReportedUnmatchedWithTheTitleOnRecord() {
     var ack =
@@ -1382,18 +1786,26 @@ class MaintainerReplyServiceTest {
             storedFinding("src/A.java", 10, "SQL injection", "open"));
 
     assertTrue(ack.startsWith("This comment names no open finding on record"), ack);
-    assertTrue(ack.contains("The title on record:\n\n- `src/A.java:10` — SQL injection"), ack);
+    assertTrue(
+        ack.contains(
+            """
+            With the title on record:
+
+            ```
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            ```"""),
+        ack);
   }
 
   @Test
-  void aLocatorNoStoredFindingHasAsksForTheSummaryRow() {
+  void aLocatorNoStoredFindingHasListsTheOpenFindings() {
     var ack =
         ackFor(
             "@thrillhousebot resolved src/B.java:3 — SQL injection",
             storedFinding("src/A.java", 10, "SQL injection", "open"));
 
-    assertTrue(ack.contains("Copy both from the summary comment."), ack);
-    assertFalse(ack.contains("src/A.java"), ack);
+    assertTrue(ack.contains("No finding is on record at:\n\n- `src/B.java:3`"), ack);
+    assertTrue(ack.contains("@thrillhousebot resolved `src/A.java:10` — SQL injection"), ack);
   }
 
   @Test
@@ -1407,13 +1819,54 @@ class MaintainerReplyServiceTest {
   }
 
   @Test
-  void withoutAnOpenFindingOnRecordTheGeneralAcknowledgementStands() {
+  void withNothingOpenAndNothingNamedTheReplySaysSo() {
+    var ack =
+        ackFor(
+            "@thrillhousebot resolved src/Other.java:99 — Unrelated",
+            storedFinding("src/A.java", 10, "SQL injection", "resolved"));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        No finding is on record at:
+
+        - `src/Other.java:99`""",
+        ack);
+  }
+
+  @Test
+  void aDirectiveNamingOnlyANonOpenFindingListsItWithItsStatusInsteadOfTheGeneralAck() {
     var ack =
         ackFor(
             "@thrillhousebot resolved src/A.java:10 — SQL injection",
             storedFinding("src/A.java", 10, "SQL injection", "resolved"));
 
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by a `resolved` directive, but no longer open on record:
+
+        - `src/A.java:10` — SQL injection (fixed or cleared)""",
+        ack);
+  }
+
+  @Test
+  void aDeclineDirectiveNamingOnlyANonOpenFindingListsItUnderDeclinedNonOpenHeading() {
+    var ack =
+        ackFor(
+            "@thrillhousebot declined src/A.java:10 — SQL injection\nBy design.",
+            storedFinding("src/A.java", 10, "SQL injection", "justified"));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by a `declined` directive, but no longer open on record:
+
+        - `src/A.java:10` — SQL injection (declined)""",
+        ack);
   }
 
   @Test
@@ -1427,11 +1880,12 @@ class MaintainerReplyServiceTest {
                 new FindingLedger.Subject("src/A.java", 10, "medium", "high", null, null),
                 null,
                 null,
-                new FindingLedger.Status("open", null, null),
+                new FindingLedger.Status("open", null, null, null),
                 null),
             storedFinding("src/A.java", 10, " ", "open"));
 
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, ack);
+    assertTrue(ack.contains("On record without a title"), ack);
+    assertFalse(ack.contains("The next review will"), ack);
   }
 
   @Test
@@ -1448,8 +1902,180 @@ class MaintainerReplyServiceTest {
     assertTrue(ack.contains("\n- and 2 more"), ack);
   }
 
+  // #1652, step 3: one mention over a list of directives.
   @Test
-  void unreadableFindingStatesLeaveTheGeneralAcknowledgement() {
+  void aListOfDirectivesUnderOneMentionGetsTheirFormInsteadOfAModelReply() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot
+
+            - declined src/Foo.java:731 — false positive
+            - declined src/Bar.java:12 — Lost update
+            """,
+            storedFinding("src/Foo.java", 731, "Missing null check", "open"),
+            storedFinding("src/Bar.java", 12, "Lost update", "open"));
+
+    assertEquals(
+        """
+        No directive in this comment can be read, so nothing in it will be cleared or declined. Each finding needs a line of its own that starts with the mention: `@thrillhousebot resolved <path>:<line> — <title>`, or `@thrillhousebot declined <path>:<line> — <title>` with the reason on the lines below it.
+
+        For the findings it names:
+
+        ```
+        @thrillhousebot declined `src/Foo.java:731` — Missing null check
+        <why this is not a problem>
+        ```
+
+        ```
+        @thrillhousebot declined `src/Bar.java:12` — Lost update
+        <why this is not a problem>
+        ```""",
+        ack);
+    verifyNoInteractions(replyAssistant, prClient);
+  }
+
+  @Test
+  void aListOfDirectivesIsAnsweredWithTheirFormWhenNothingIsOnRecordOrItCannotBeRead() {
+    var list = "@thrillhousebot\n- resolved src/Foo.java:731 — gone\n- declined src/B.java:1 — x";
+    var form = DirectiveFeedback.unreadDirectiveAck(BotIdentity.from(null));
+    assertEquals(form, ackFor(list));
+
+    when(findingStates.load(any(), anyInt())).thenThrow(new IllegalStateException("db down"));
+    service.handle(mentionTask(list));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient, times(2))
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    var unread =
+        "The findings on record could not be read just now, so this reply cannot say which ones the"
+            + " comment names.";
+    assertEquals(form + "\n\n" + unread, body.getValue().body());
+    verifyNoInteractions(replyAssistant, prClient);
+  }
+
+  // What someone without write access is told does not depend on what is on record.
+  @Test
+  void aListOfDirectivesFromSomeoneWithoutWriteAccessReadsNoFinding() {
+    authorize();
+    when(authorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "MEMBER"))
+        .thenReturn(false);
+
+    service.handle(
+        mentionTask("@thrillhousebot\n- declined src/Foo.java:731 — false positive", "MEMBER"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    assertEquals(
+        MaintainerReplyService.declineDirectiveUnauthorizedAck(BotIdentity.from(null)),
+        body.getValue().body());
+    verifyNoInteractions(replyAssistant, prClient, findingStates);
+  }
+
+  @Test
+  void aDirectiveThatNamesNoFindingListsTheOpenOnes() {
+    var ack =
+        ackFor(
+            "@thrillhousebot declined the null check thing, it's by design",
+            storedFinding("src/A.java", 10, "Missing null check", "open"));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Without a `path:line`, so matched to no finding. The lines below a `declined` one are read as its reason:
+
+        - `declined the null check thing, it's by design`
+
+        Open on record and not named here:
+
+        ```
+        @thrillhousebot declined `src/A.java:10` — Missing null check
+        <why this is not a problem>
+        ```
+
+        Anything not matched stays open.""",
+        ack);
+  }
+
+  @Test
+  void nothingIsPromisedForADeclineThatNamesNothing() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot declined:
+            - src/A.java:10 — SQL injection
+            """,
+            storedFinding("src/A.java", 10, "SQL injection", "open"));
+
+    assertFalse(ack.contains("The next review will"), ack);
+    assertTrue(ack.contains("Read as part of the reason above it"), ack);
+  }
+
+  // #1652: a list beside a question goes to the model, which then has to know the findings.
+  @Test
+  void theModelIsGivenTheOpenFindingsAQuestionNames() {
+    var question =
+        """
+        @thrillhousebot please decline these, both false positives:
+
+        - declined src/A.java:10 — false positive
+        - declined src/C.java:30 — false positive""";
+    var stored =
+        Map.of(
+            "a", storedFinding("src/A.java", 10, "SQL in `{x}`\n for\t@octocat", "open"),
+            "b", storedFinding("src/B.java", 20, "Race", "open"),
+            "c", storedFinding("src/C.java", 30, "Leak", "resolved"),
+            "d", storedFinding("src/C.java", 30, null, "open"));
+    authorize();
+    when(findingStates.load(new RepoScope(12345L, 67890L), 42)).thenReturn(stored);
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Noted."));
+
+    service.handle(mentionTask(question));
+
+    var finding = ArgumentCaptor.forClass(String.class);
+    verify(replyAssistant).reply(any(), any(), finding.capture(), any(), any());
+    assertEquals(
+        PromptTemplateEscaper.escape(
+            """
+            Open findings of yours that the message names:
+            - src/A.java:10 — SQL in `{x}` for @octocat"""),
+        finding.getValue());
+  }
+
+  @Test
+  void aMentionThatNamesNoLineReadsNoStoredFinding() {
+    authorize();
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Because."));
+
+    service.handle(mentionTask("@thrillhousebot why? See https://example.com and src/A.java"));
+
+    verify(replyAssistant).reply(any(), any(), eq(""), any(), any());
+    verifyNoInteractions(findingStates);
+  }
+
+  @Test
+  void theModelIsGivenNoFindingWithoutWriteAccessOrWhenNoneIsNamedOrReadable() {
+    var question = "@thrillhousebot is src/A.java:10 right?";
+    authorize();
+    when(findingStates.load(any(), anyInt()))
+        .thenReturn(Map.of("a", storedFinding("src/A.java", 10, "Race", "open")))
+        .thenReturn(Map.of("b", storedFinding("src/B.java", 10, "Race", "open")))
+        .thenThrow(new IllegalStateException("db down"));
+    when(authorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "MEMBER"))
+        .thenReturn(false);
+    when(replyAssistant.reply(any(), any(), any(), any(), any())).thenReturn(aiOk("Yes."));
+
+    service.handle(mentionTask(question, "MEMBER"));
+    service.handle(mentionTask(question, "MEMBER"));
+    service.handle(mentionTask(question, "MEMBER"));
+
+    verify(replyAssistant, times(3)).reply(any(), any(), eq(""), any(), any());
+  }
+
+  @Test
+  void unreadableFindingStatesAreSaidBesideTheGeneralAcknowledgement() {
     authorize();
     when(findingStates.load(any(), anyInt())).thenThrow(new IllegalStateException("db down"));
 
@@ -1458,7 +2084,11 @@ class MaintainerReplyServiceTest {
     var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
     verify(commentClient)
         .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
-    assertEquals(MaintainerReplyService.CLEAR_DIRECTIVE_ACK, body.getValue().body());
+    assertEquals(
+        MaintainerReplyService.CLEAR_DIRECTIVE_ACK
+            + "\n\n"
+            + MaintainerReplyService.RECORD_UNREAD_NOTE,
+        body.getValue().body());
   }
 
   /**
@@ -1718,5 +2348,236 @@ class MaintainerReplyServiceTest {
     verify(commentClient)
         .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
     assertEquals("Answer.", body.getValue().body());
+  }
+
+  @Test
+  void theMixedAcknowledgementListsResolvedAndDeclinedUnderSeparateHeadings() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot resolved `src/R1.java:10` — Resolved one
+            Fixed in commit 1.
+
+            @thrillhousebot declined `src/D1.java:20` — Declined one
+            Checked by caller.
+
+            @thrillhousebot resolved `src/R2.java:30` — Resolved two
+            Fixed in commit 2.
+
+            @thrillhousebot declined `src/D2.java:40` — Declined two
+            Accepted risk.
+            """,
+            storedFinding("src/R1.java", 10, "Resolved one", "open"),
+            storedFinding("src/D1.java", 20, "Declined one", "open"),
+            storedFinding("src/R2.java", 30, "Resolved two", "open"),
+            storedFinding("src/D2.java", 40, "Declined two", "open"));
+
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/R1.java:10` — Resolved one
+        - `src/R2.java:30` — Resolved two
+
+        The next review will record these as declined, checking each reason against the reviewed code:
+
+        - `src/D1.java:20` — Declined one
+        - `src/D2.java:40` — Declined two
+
+        Anything not matched stays open.""",
+        ack);
+  }
+
+  @Test
+  void theMixedAcknowledgementHandlesDeclinedMatchedAndResolvedLocatorOnly() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot resolved `src/R1.java:10` — paraphrased title
+            @thrillhousebot declined `src/D1.java:20` — Declined one
+            Accepted risk.
+            """,
+            storedFinding("src/R1.java", 10, "Resolved one", "open"),
+            storedFinding("src/D1.java", 20, "Declined one", "open"));
+    assertEquals(
+        """
+        The next review will record these as declined, checking each reason against the reviewed code:
+
+        - `src/D1.java:20` — Declined one
+
+        Named by `path:line` but not by title, so not matched. With the title on record:
+
+        ```
+        @thrillhousebot resolved `src/R1.java:10` — Resolved one
+        ```
+
+        Anything not matched stays open.""",
+        ack);
+  }
+
+  @Test
+  void theMixedAcknowledgementFavorsDeclinedOnConflict() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            @thrillhousebot declined `src/A.java:10` — SQL injection
+            Allow-list enforced.
+            @thrillhousebot resolved `src/B.java:20` — Missing null check
+            """,
+            storedFinding("src/A.java", 10, "SQL injection", "open"),
+            storedFinding("src/B.java", 20, "Missing null check", "open"));
+    assertEquals(
+        """
+        The next review will close these, named by `path:line` and title:
+
+        - `src/B.java:20` — Missing null check
+
+        The next review will record these as declined, checking each reason against the reviewed code:
+
+        - `src/A.java:10` — SQL injection
+
+        Anything not matched stays open.""",
+        ack);
+  }
+
+  @Test
+  void mixedDirectivesNamingNothingOnRecordAreEachAnswered() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            @thrillhousebot declined `src/B.java:20` — Missing null check
+            Accepted risk.
+            """,
+            storedFinding("src/C.java", 30, "Unrelated", "resolved"));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        No finding is on record at:
+
+        - `src/A.java:10`
+        - `src/B.java:20`""",
+        ack);
+  }
+
+  @Test
+  void mixedDirectiveNamingOnlyNonOpenFindingsListsEachUnderItsVerbInsteadOfMixedFallback() {
+    var ack =
+        ackFor(
+            """
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            @thrillhousebot declined `src/B.java:20` — Missing null check
+            Accepted risk.
+            """,
+            storedFinding("src/A.java", 10, "SQL injection", "resolved"),
+            storedFinding("src/B.java", 20, "Missing null check", "justified"));
+
+    assertEquals(
+        """
+        This comment names no open finding on record by both its `path:line` and title.
+
+        Named by a `resolved` directive, but no longer open on record:
+
+        - `src/A.java:10` — SQL injection (fixed or cleared)
+
+        Named by a `declined` directive, but no longer open on record:
+
+        - `src/B.java:20` — Missing null check (declined)""",
+        ack);
+  }
+
+  @Test
+  void mixedDirectiveNamingNoLocatorSaysNothingWillBeClearedOrDeclined() {
+    authorize();
+
+    service.handle(
+        mentionTask(
+            "@thrillhousebot resolved the null check\n@thrillhousebot declined the other one"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    assertEquals(
+        MaintainerReplyService.mixedDirectiveNoLocatorAck(BotIdentity.from(null)),
+        body.getValue().body());
+    verifyNoInteractions(replyAssistant, prClient);
+  }
+
+  @Test
+  void mixedDirectiveIsRecognizedUnderACustomBotLogin() {
+    authorize();
+    var identity = BotIdentity.of("my-review-bot[bot]");
+    var customService = serviceWith(diffFormatter, identity);
+
+    customService.handle(mentionTask("@my-review-bot resolved this\n@my-review-bot declined that"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    assertEquals(
+        MaintainerReplyService.mixedDirectiveNoLocatorAck(identity), body.getValue().body());
+    assertTrue(body.getValue().body().contains("`@my-review-bot resolved"));
+    assertTrue(body.getValue().body().contains("`@my-review-bot declined"));
+    verifyNoInteractions(replyAssistant, prClient);
+  }
+
+  @Test
+  void mixedDirectiveReadingAsARangeNamesTheAmbiguity() {
+    authorize();
+
+    service.handle(
+        mentionTask(
+            """
+            @thrillhousebot resolved src/A.java:1 — 2 call sites of this SQL injection
+            @thrillhousebot declined src/B.java:2 — 3 callers already check
+            """));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    assertEquals(
+        MaintainerReplyService.MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK, body.getValue().body());
+    verifyNoInteractions(replyAssistant, prClient);
+  }
+
+  @Test
+  void mixedDirectiveFromACommenterWithoutWriteAccessSaysNothingWillBeClearedOrDeclined() {
+    authorize();
+
+    service.handle(
+        mentionTask(
+            """
+            @thrillhousebot resolved `src/A.java:10` — SQL injection
+            @thrillhousebot declined `src/B.java:20` — Missing null check
+            """,
+            "CONTRIBUTOR"));
+
+    var body = ArgumentCaptor.forClass(GitHubCommentClient.CreateCommentRequest.class);
+    verify(commentClient)
+        .createComment(eq(AUTH), anyString(), eq("owner"), eq("repo"), eq(42), body.capture());
+    assertEquals(
+        MaintainerReplyService.mixedDirectiveUnauthorizedAck(BotIdentity.from(null)),
+        body.getValue().body());
+    verifyNoInteractions(replyAssistant, prClient, findingStates);
+  }
+
+  @Test
+  void mixedDirectiveAckNeverClaimsAnActionAlreadyHappened() {
+    for (var ack :
+        List.of(
+            MaintainerReplyService.MIXED_DIRECTIVE_ACK,
+            MaintainerReplyService.mixedDirectiveNoLocatorAck(BotIdentity.from(null)),
+            MaintainerReplyService.MIXED_DIRECTIVE_AMBIGUOUS_RANGE_ACK,
+            MaintainerReplyService.mixedDirectiveUnauthorizedAck(BotIdentity.from(null)))) {
+      assertFalse(ack.startsWith("Noted"), ack);
+      assertFalse(ack.contains("has been cleared"), ack);
+      assertFalse(ack.contains("has been declined"), ack);
+      assertFalse(ack.contains("is cleared"), ack);
+      assertFalse(ack.contains("is declined"), ack);
+      assertFalse(ack.contains("reason holds"), ack);
+    }
   }
 }

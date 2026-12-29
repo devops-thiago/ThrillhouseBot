@@ -15,7 +15,9 @@ export interface SessionEvent {
     | "review.retry"
     | "review.progress"
     | "review.completed"
-    | "review.failed";
+    | "review.failed"
+    | "review.superseded"
+    | "review.skipped";
   sessionId: number;
   repository: string;
   prNumber: number;

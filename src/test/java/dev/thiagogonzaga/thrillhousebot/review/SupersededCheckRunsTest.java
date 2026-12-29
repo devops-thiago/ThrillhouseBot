@@ -25,6 +25,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SupersededCheckRunsTest {
 
@@ -79,15 +80,13 @@ class SupersededCheckRunsTest {
   }
 
   private static CheckRun checkAt(long suite, String name, String conclusion, long minute) {
-    return new CheckRun(
-        suite * 100 + name.length(),
-        name,
-        conclusion == null ? "in_progress" : "completed",
-        conclusion,
-        null,
-        null,
-        new CheckRun.CheckSuite(suite),
-        at(minute).toString());
+    return CheckRun.builder(suite * 100 + name.length())
+        .name(name)
+        .status(conclusion == null ? "in_progress" : "completed")
+        .conclusion(conclusion)
+        .checkSuite(new CheckRun.CheckSuite(suite))
+        .startedAt(at(minute).toString())
+        .build();
   }
 
   /**
@@ -97,7 +96,7 @@ class SupersededCheckRunsTest {
       int number, long suite, boolean completed, boolean succeededOrFailed) {
     return commitRun(
         CI,
-        "PULL_REQUEST",
+        "pull_request",
         number,
         suite,
         completed,
@@ -193,7 +192,7 @@ class SupersededCheckRunsTest {
 
     var judged =
         SupersededCheckRuns.judge(
-            List.of(cancelled, otherWorkflow), List.of(replaced(), otherRun(DOCS, "PULL_REQUEST")));
+            List.of(cancelled, otherWorkflow), List.of(replaced(), otherRun(DOCS, "pull_request")));
 
     assertEquals(List.of(cancelled, otherWorkflow), judged);
   }
@@ -203,7 +202,7 @@ class SupersededCheckRunsTest {
     var cancelled = check(OLD_SUITE, "test", "cancelled");
 
     var judged =
-        SupersededCheckRuns.judge(List.of(cancelled), List.of(replaced(), otherRun(CI, "PUSH")));
+        SupersededCheckRuns.judge(List.of(cancelled), List.of(replaced(), otherRun(CI, "push")));
 
     assertEquals(List.of(cancelled), judged);
   }
@@ -335,11 +334,28 @@ class SupersededCheckRunsTest {
     var failed = check(OLD_SUITE, "test", "failure");
     var later = at(NEW_SUITE).toString();
     var passed =
-        new CheckRun(71L, "test", "completed", "success", null, null, suite(NEW_SUITE), later);
+        CheckRun.builder(71L)
+            .name("test")
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt(later)
+            .build();
     var skipped =
-        new CheckRun(72L, "test", "completed", "skipped", null, null, suite(NEW_SUITE), later);
+        CheckRun.builder(72L)
+            .name("test")
+            .status("completed")
+            .conclusion("skipped")
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt(later)
+            .build();
     var running =
-        new CheckRun(73L, "test", "in_progress", null, null, null, suite(NEW_SUITE), later);
+        CheckRun.builder(73L)
+            .name("test")
+            .status("in_progress")
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt(later)
+            .build();
 
     assertTrue(
         SupersededCheckRuns.judge(
@@ -442,7 +458,7 @@ class SupersededCheckRunsTest {
   private static CommitRun run(int number, long suite, String branch, String startedAt) {
     return commitRun(
         CI,
-        "PULL_REQUEST",
+        "pull_request",
         number,
         suite,
         true,
@@ -456,7 +472,7 @@ class SupersededCheckRunsTest {
   private static CommitRun ciRunAt(int number, long suite, boolean completed, long minute) {
     return commitRun(
         CI,
-        "PULL_REQUEST",
+        "pull_request",
         number,
         suite,
         completed,
@@ -549,15 +565,13 @@ class SupersededCheckRunsTest {
         };
     boolean running = "running".equals(namesakeDid);
     var namesake =
-        new CheckRun(
-            7L,
-            "test",
-            running ? "in_progress" : "completed",
-            running ? null : namesakeDid,
-            null,
-            null,
-            suite(NEW_SUITE),
-            namesakeStart);
+        CheckRun.builder(7L)
+            .name("test")
+            .status(running ? "in_progress" : "completed")
+            .conclusion(running ? null : namesakeDid)
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt(namesakeStart)
+            .build();
 
     var judged =
         SupersededCheckRuns.judge(
@@ -588,36 +602,42 @@ class SupersededCheckRunsTest {
     var suiteOf4206 = suite(124938016393L);
     var suiteOf4212 = suite(124938018500L);
     var cancelled =
-        new CheckRun(
-            1L,
-            "native-build",
-            "completed",
-            "cancelled",
-            null,
-            null,
-            suiteOf4206,
-            "2026-11-28T20:08:12Z");
+        CheckRun.builder(1L)
+            .name("native-build")
+            .status("completed")
+            .conclusion("cancelled")
+            .checkSuite(suiteOf4206)
+            .startedAt("2026-11-28T20:08:12Z")
+            .build();
     var cancelledTest =
-        new CheckRun(
-            2L, "test", "completed", "cancelled", null, null, suiteOf4206, "2026-11-28T20:08:11Z");
+        CheckRun.builder(2L)
+            .name("test")
+            .status("completed")
+            .conclusion("cancelled")
+            .checkSuite(suiteOf4206)
+            .startedAt("2026-11-28T20:08:11Z")
+            .build();
     var arm =
-        new CheckRun(
-            3L,
-            "native-build (ubuntu-24.04-arm, arm64)",
-            "completed",
-            "success",
-            null,
-            null,
-            suiteOf4212,
-            "2026-11-28T20:12:57Z");
+        CheckRun.builder(3L)
+            .name("native-build (ubuntu-24.04-arm, arm64)")
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(suiteOf4212)
+            .startedAt("2026-11-28T20:12:57Z")
+            .build();
     var test =
-        new CheckRun(
-            4L, "test", "completed", "success", null, null, suiteOf4212, "2026-11-28T20:11:12Z");
+        CheckRun.builder(4L)
+            .name("test")
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(suiteOf4212)
+            .startedAt("2026-11-28T20:11:12Z")
+            .build();
     var runs =
         List.of(
             commitRun(
                 294881068L,
-                "PULL_REQUEST",
+                "pull_request",
                 4212,
                 124938018500L,
                 true,
@@ -627,7 +647,7 @@ class SupersededCheckRunsTest {
                 Instant.parse("2026-11-28T20:08:11Z").toEpochMilli()),
             commitRun(
                 294881068L,
-                "PULL_REQUEST",
+                "pull_request",
                 4206,
                 124938016393L,
                 true,
@@ -715,7 +735,7 @@ class SupersededCheckRunsTest {
     var other =
         commitRun(
             CI,
-            "PULL_REQUEST",
+            "pull_request",
             2,
             NEW_SUITE,
             !"running".equals(laterRun),
@@ -804,10 +824,10 @@ class SupersededCheckRunsTest {
     long started = at(10).toEpochMilli();
     var own =
         new CommitRun(
-            CI, "PULL_REQUEST", 1, OLD_SUITE, true, false, "o/r", "feat/x", started, ownCreated);
+            CI, "pull_request", 1, OLD_SUITE, true, false, "o/r", "feat/x", started, ownCreated);
     var other =
         new CommitRun(
-            CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "feat/x", started, otherCreated);
+            CI, "pull_request", 2, NEW_SUITE, true, true, "o/r", "feat/x", started, otherCreated);
 
     assertEquals(
         "LEFT_OUT".equals(expected) ? List.of() : List.of(cancelled),
@@ -831,15 +851,15 @@ class SupersededCheckRunsTest {
         SupersededCheckRuns.judge(
             checks,
             List.of(
-                commitRun(CI, "PULL_REQUEST", 1, OLD_SUITE, true, false, "", "feat/x", first),
-                commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "", "feat/x", second))));
+                commitRun(CI, "pull_request", 1, OLD_SUITE, true, false, "", "feat/x", first),
+                commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "", "feat/x", second))));
     assertEquals(
         checks,
         SupersededCheckRuns.judge(
             checks,
             List.of(
-                commitRun(CI, "PULL_REQUEST", 1, OLD_SUITE, true, false, "o/r", "", first),
-                commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "", second))));
+                commitRun(CI, "pull_request", 1, OLD_SUITE, true, false, "o/r", "", first),
+                commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "o/r", "", second))));
   }
 
   /**
@@ -912,14 +932,29 @@ class SupersededCheckRunsTest {
   void everyNewerNamesakeOfTheDecidingRunIsJudged() {
     var failed = checkAt(OLD_SUITE, "test", "failure", 5);
     var skipped =
-        new CheckRun(
-            81L, "test", "completed", "skipped", null, null, suite(NEW_SUITE), at(25).toString());
+        CheckRun.builder(81L)
+            .name("test")
+            .status("completed")
+            .conclusion("skipped")
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt(at(25).toString())
+            .build();
     var passedEarlier =
-        new CheckRun(
-            82L, "test", "completed", "success", null, null, suite(NEW_SUITE), at(25).toString());
+        CheckRun.builder(82L)
+            .name("test")
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt(at(25).toString())
+            .build();
     var passed =
-        new CheckRun(
-            83L, "test", "completed", "success", null, null, suite(NEW_SUITE), at(30).toString());
+        CheckRun.builder(83L)
+            .name("test")
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt(at(30).toString())
+            .build();
     var runs = List.of(ciRunAt(1, OLD_SUITE, true, 4), ciRunAt(2, NEW_SUITE, true, 19));
 
     assertTrue(SupersededCheckRuns.judge(List.of(failed, skipped, passed), runs).contains(failed));
@@ -935,8 +970,13 @@ class SupersededCheckRunsTest {
   void aCheckIsNotJudgedByACheckOfItsOwnRun() {
     var failed = checkAt(OLD_SUITE, "test", "failure", 5);
     var passedLater =
-        new CheckRun(
-            84L, "test", "completed", "success", null, null, suite(OLD_SUITE), at(8).toString());
+        CheckRun.builder(84L)
+            .name("test")
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(suite(OLD_SUITE))
+            .startedAt(at(8).toString())
+            .build();
     var checks = List.of(failed, passedLater);
 
     assertEquals(
@@ -950,15 +990,13 @@ class SupersededCheckRunsTest {
   void aStartTimeThatCannotBeCountedReplacesNothing() {
     var failed = checkAt(OLD_SUITE, "test", "failure", 5);
     var farFuture =
-        new CheckRun(
-            85L,
-            "test",
-            "completed",
-            "success",
-            null,
-            null,
-            suite(NEW_SUITE),
-            "+999999999-12-31T23:59:59Z");
+        CheckRun.builder(85L)
+            .name("test")
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(suite(NEW_SUITE))
+            .startedAt("+999999999-12-31T23:59:59Z")
+            .build();
     var checks = List.of(failed, farFuture);
 
     assertEquals(checks, SupersededCheckRuns.judge(checks, List.of(replaced(), newer(true, true))));
@@ -979,10 +1017,10 @@ class SupersededCheckRunsTest {
 
     for (var incomplete :
         List.of(
-            commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true),
-            commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "", "feat/x", later),
-            commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "", later),
-            commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "feat/x", 0L))) {
+            commitRun(CI, "pull_request", 2, NEW_SUITE, true, true),
+            commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "", "feat/x", later),
+            commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "o/r", "", later),
+            commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "o/r", "feat/x", 0L))) {
       assertEquals(
           checks,
           SupersededCheckRuns.judge(checks, List.of(replaced(), incomplete)),
@@ -990,8 +1028,8 @@ class SupersededCheckRunsTest {
     }
     var bothWithoutAHead =
         List.of(
-            commitRun(CI, "PULL_REQUEST", 1, OLD_SUITE, true, false, "", "", later - 1),
-            commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "", "", later));
+            commitRun(CI, "pull_request", 1, OLD_SUITE, true, false, "", "", later - 1),
+            commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "", "", later));
     assertEquals(checks, SupersededCheckRuns.judge(checks, bothWithoutAHead));
   }
 
@@ -1021,7 +1059,13 @@ class SupersededCheckRunsTest {
    */
   @Test
   void aMissingOrTiedTimeReplacesNothing() {
-    var untimed = new CheckRun(5L, "test", "completed", "failure", null, null, suite(OLD_SUITE));
+    var untimed =
+        CheckRun.builder(5L)
+            .name("test")
+            .status("completed")
+            .conclusion("failure")
+            .checkSuite(suite(OLD_SUITE))
+            .build();
     var passed = check(NEW_SUITE, "test", "success");
     assertEquals(
         List.of(untimed, passed),
@@ -1029,13 +1073,13 @@ class SupersededCheckRunsTest {
             List.of(untimed, passed), List.of(replaced(), newer(true, true))));
 
     var cancelled = check(OLD_SUITE, "native-build", "cancelled");
-    var untimedRun = commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "o/r", "feat/x", 0L);
+    var untimedRun = commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "o/r", "feat/x", 0L);
     assertEquals(
         List.of(cancelled),
         SupersededCheckRuns.judge(List.of(cancelled), List.of(replaced(), untimedRun)),
         "a later run is not known to be later");
     var untimedRunning =
-        commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, false, false, "o/r", "feat/x", 0L);
+        commitRun(CI, "pull_request", 2, NEW_SUITE, false, false, "o/r", "feat/x", 0L);
     assertEquals(
         List.of(cancelled),
         SupersededCheckRuns.judge(List.of(cancelled), List.of(replaced(), untimedRunning)));
@@ -1043,7 +1087,7 @@ class SupersededCheckRunsTest {
     var cancelledWithIt =
         commitRun(
             CI,
-            "PULL_REQUEST",
+            "pull_request",
             3,
             LATEST_SUITE,
             true,
@@ -1060,9 +1104,8 @@ class SupersededCheckRunsTest {
   }
 
   /**
-   * The client names only the events it knows, and every other one reads as "UNKNOWN": {@code
-   * pull_request_target} and a {@code push} run would then look alike. A run whose event is not
-   * known belongs to no group: it replaces nothing and nothing replaces it.
+   * A run GitHub gave no event for reads as "UNKNOWN", and two such runs can be of different
+   * events. It belongs to no group: it replaces nothing and nothing replaces it.
    */
   @Test
   void aRunWhoseEventIsNotKnownReplacesNothingAndIsNotReplaced() {
@@ -1076,6 +1119,26 @@ class SupersededCheckRunsTest {
         commitRun(CI, "UNKNOWN", 2, NEW_SUITE, true, true, "o/r", "feat/x", at(19).toEpochMilli());
 
     assertEquals(checks, SupersededCheckRuns.judge(checks, List.of(unknownOld, unknownNew)));
+  }
+
+  /**
+   * GitHub starts some runs itself (CodeQL default setup, Dependabot updates) and gives every one
+   * of them the event {@code dynamic}, whether a push or a schedule was behind it. Two such runs
+   * are not known to stand for each other, so each check counts as reported, by the name of the
+   * client's constant and by GitHub's own.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"DYNAMIC", "dynamic"})
+  void aRunGitHubStartedItselfReplacesNothingAndIsNotReplaced(String event) {
+    var checks =
+        List.of(
+            check(OLD_SUITE, "Analyze (java)", "failure"),
+            check(OLD_SUITE, "Analyze (go)", "cancelled"),
+            check(NEW_SUITE, "Analyze (java)", "success"));
+    long first = at(9).toEpochMilli();
+    var failed = commitRun(CI, event, 1, OLD_SUITE, true, false, "o/r", "feat/x", first);
+
+    assertEquals(checks, SupersededCheckRuns.judge(checks, List.of(failed, otherRun(CI, event))));
   }
 
   /**
@@ -1099,7 +1162,7 @@ class SupersededCheckRunsTest {
             List.of(failed, passedElsewhere),
             List.of(
                 mine,
-                commitRun(CI, "PULL_REQUEST", 2, NEW_SUITE, true, true, "fork/r", "feat/x", 2L))));
+                commitRun(CI, "pull_request", 2, NEW_SUITE, true, true, "fork/r", "feat/x", 2L))));
   }
 
   /**
@@ -1160,22 +1223,31 @@ class SupersededCheckRunsTest {
     assertEquals(
         List.of(failed, namesake),
         SupersededCheckRuns.judge(
-            List.of(failed, namesake), List.of(replaced(), otherRun(DOCS, "PULL_REQUEST"))));
+            List.of(failed, namesake), List.of(replaced(), otherRun(DOCS, "pull_request"))));
     assertEquals(
         List.of(failed, namesake),
         SupersededCheckRuns.judge(
-            List.of(failed, namesake), List.of(replaced(), otherRun(CI, "PUSH"))));
+            List.of(failed, namesake), List.of(replaced(), otherRun(CI, "push"))));
   }
 
   @Test
   void aCheckRunWithNoCheckSuiteOrNoNameIsNotJudged() {
-    var noSuite = new CheckRun(1L, "test", "completed", "cancelled", null);
+    var noSuite =
+        CheckRun.builder(1L).name("test").status("completed").conclusion("cancelled").build();
     var noName =
-        new CheckRun(
-            2L, null, "completed", "failure", null, null, new CheckRun.CheckSuite(OLD_SUITE));
+        CheckRun.builder(2L)
+            .name(null)
+            .status("completed")
+            .conclusion("failure")
+            .checkSuite(new CheckRun.CheckSuite(OLD_SUITE))
+            .build();
     var unnamedNewer =
-        new CheckRun(
-            9L, null, "completed", "success", null, null, new CheckRun.CheckSuite(NEW_SUITE));
+        CheckRun.builder(9L)
+            .name(null)
+            .status("completed")
+            .conclusion("success")
+            .checkSuite(new CheckRun.CheckSuite(NEW_SUITE))
+            .build();
 
     assertEquals(
         List.of(noSuite, noName, unnamedNewer),

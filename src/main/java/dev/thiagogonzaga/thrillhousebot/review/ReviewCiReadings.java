@@ -17,12 +17,14 @@ package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
 import dev.thiagogonzaga.thrillhousebot.config.ReviewExecutor;
+import dev.thiagogonzaga.thrillhousebot.github.GitHubWriteBudget;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * The CI readings a review is built from: the early reading that runs beside the context load or
@@ -70,7 +72,12 @@ public class ReviewCiReadings {
    */
   CompletableFuture<CiStatusEvaluator.CiEvaluation> start(
       String auth, ReviewOrchestrator.ReviewRequest req) {
-    return CompletableFuture.supplyAsync(() -> resolve(auth, req), reviewExecutor);
+    try {
+      return CompletableFuture.supplyAsync(
+          GitHubWriteBudget.carrying(() -> resolve(auth, req)), reviewExecutor);
+    } catch (RejectedExecutionException shuttingDown) {
+      return CompletableFuture.supplyAsync(() -> resolve(auth, req), Runnable::run);
+    }
   }
 
   private CiStatusEvaluator.CiEvaluation resolve(

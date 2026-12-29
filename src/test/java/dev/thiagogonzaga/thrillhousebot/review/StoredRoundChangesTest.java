@@ -45,7 +45,7 @@ class StoredRoundChangesTest {
         new FindingLedger.Subject(file, 3, "high", "high", "t", "x();"),
         anchor,
         blob,
-        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, raisedHead),
+        new FindingLedger.Status(FindingLedger.OPEN, raisedHead, raisedHead, null),
         FindingLedger.Thread.NONE);
   }
 
@@ -113,6 +113,37 @@ class StoredRoundChangesTest {
     assertEquals(FileChange.CHANGED, changes.since(1, "src/C.java"), "no blob stored");
   }
 
+  /** #1915: a commit an earlier review closed a finding on may be no prior round's head. */
+  @Test
+  void aCommitThatIsNoRoundsHeadIsAnsweredFromTheRowsAndThenTheFallback() {
+    var asked = new java.util.ArrayList<String>();
+    var fallback =
+        new DiffLineResolver.RoundChanges() {
+          @Override
+          public FileChange since(int round, String path) {
+            return FileChange.UNKNOWN;
+          }
+
+          @Override
+          public FileChange sinceHead(String head, String path) {
+            asked.add(head + " " + path);
+            return FileChange.CHANGED;
+          }
+        };
+    var changes =
+        new StoredRoundChanges(
+            List.of(row("k1", FILE, HEAD_1, "blob-1", null)),
+            List.of(),
+            Map.of(FILE, "blob-1", OTHER, "b"),
+            fallback);
+
+    assertEquals(FileChange.UNCHANGED, changes.sinceHead(HEAD_1, FILE));
+    assertEquals(List.of(), asked);
+    assertEquals(FileChange.CHANGED, changes.sinceHead(HEAD_1, OTHER));
+    assertEquals(FileChange.CHANGED, changes.sinceHead(HEAD_2, FILE));
+    assertEquals(List.of(HEAD_1 + " " + OTHER, HEAD_2 + " " + FILE), asked);
+  }
+
   @Test
   void theRowsTellHowEachFindingWasAnchoredWhenRaised() {
     var left = new RaisedAnchor(Side.LEFT, false);
@@ -132,12 +163,29 @@ class StoredRoundChangesTest {
   void onlyFilesWithABlobShaAreListedAtTheHead() {
     var files =
         List.of(
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                FILE, "modified", 1, 1, 2, "", null, "sha-a"),
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                OTHER, "modified", 1, 1, 2, ""),
-            new dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff(
-                null, "modified", 1, 1, 2, "", null, "sha-c"));
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(FILE)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("sha-a")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(OTHER)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .build(),
+            dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient.FileDiff.builder(null)
+                .status("modified")
+                .additions(1)
+                .deletions(1)
+                .changes(2)
+                .patch("")
+                .sha("sha-c")
+                .build());
 
     assertEquals(Map.of(FILE, "sha-a"), FindingStates.headBlobs(files));
   }
@@ -149,8 +197,16 @@ class StoredRoundChangesTest {
         new FindingStates(
             dev.thiagogonzaga.thrillhousebot.config.BotIdentity.from(List.of("bot[bot]")));
     var request =
-        new ReviewOrchestrator.ReviewRequest(
-            "owner", "repo", 1, "head", "t", "b", "base", "main", 1L, 2L, false, "main", false);
+        ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 1)
+            .commitSha("head")
+            .prTitle("t")
+            .prDescription("b")
+            .baseSha("base")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(2L)
+            .baseRef("main")
+            .build();
 
     assertSame(FALLBACK, states.roundChanges(request, List.of(), List.of(), FALLBACK));
   }
@@ -159,7 +215,14 @@ class StoredRoundChangesTest {
   private static final String PATCH = "@@ -5,2 +5,2 @@\n context();\n-old();\n+new();\n";
 
   private static ReviewResponse.Finding finding(String quote) {
-    return new ReviewResponse.Finding("high", FILE, 6, "Title", "d", quote, null);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .file(FILE)
+        .line(6)
+        .title("Title")
+        .description("d")
+        .suggestionOld(quote)
+        .build();
   }
 
   private static DiffLineResolver resolver(String key, RaisedAnchor anchor) {

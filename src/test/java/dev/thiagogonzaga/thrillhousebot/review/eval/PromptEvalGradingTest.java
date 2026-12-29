@@ -135,8 +135,16 @@ class PromptEvalGradingTest {
   }
 
   private static ReviewResponse.Finding withFix(String description, String suggestionNew) {
-    return new ReviewResponse.Finding(
-        "high", "high", "f", 1, "t", description, "old", suggestionNew);
+    return ReviewResponse.Finding.builder()
+        .risk("high")
+        .confidence("high")
+        .file("f")
+        .line(1)
+        .title("t")
+        .description(description)
+        .suggestionOld("old")
+        .suggestionNew(suggestionNew)
+        .build();
   }
 
   @Test

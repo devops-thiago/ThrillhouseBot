@@ -15,6 +15,7 @@
  */
 package dev.thiagogonzaga.thrillhousebot.review;
 
+import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,10 +61,19 @@ final class ClosedFindingNames {
   static final int NAMED_LIMIT = 10;
 
   /**
-   * Opening words of the review-body section. Kept as a constant because {@code
-   * FollowUpAnalyzer.isSelfAuthoredStatusBody} recognizes bodies by it: this section is the bot's
-   * own prose about findings it has just closed, so a later round must never read it back as
-   * "issues flagged in the previous review" and re-open them (#455).
+   * Opening words of the review-body section, under {@code botName}. This section is the bot's own
+   * prose about findings it has just closed, so a later round must never read it back as "issues
+   * flagged in the previous review" and re-open them (#455): it finds the section by the {@link
+   * ReadBackMarkers#PREVIOUS_START} line above these words.
+   */
+  static String reviewBodyLeadIn(String botName) {
+    return botName + " closed ";
+  }
+
+  /**
+   * {@link #reviewBodyLeadIn} as sections posted before the marker (#1260) open, under the
+   * product's name: {@code FollowUpAnalyzer.isSelfAuthoredStatusBody} still recognizes them by it,
+   * so it stays word for word.
    */
   static final String REVIEW_BODY_LEAD_IN = "ThrillhouseBot closed ";
 
@@ -74,13 +84,19 @@ final class ClosedFindingNames {
   static final String SUPERSEDED = "superseded";
 
   /**
+   * The status a finding closes under when a maintainer declined it (#1410). The model's word alone
+   * closes none ({@link FollowUpAnalyzer#withoutUnconfirmedDeclines}).
+   */
+  static final String JUSTIFIED = "justified";
+
+  /**
    * The review-body section naming this round's closures, or an empty string when nothing can be
    * named. Renders the round's resolved and superseded counts together ({@link
    * ReviewResult#resolvedPreviousCount()}, {@link ReviewResult#supersededPreviousCount()}) above
    * the names, resolved first, the order the delta comment puts them in.
    */
   static String reviewBodySection(
-      ReviewResult result, List<ReviewResponse.Finding> previousFindings) {
+      ReviewResult result, List<ReviewResponse.Finding> previousFindings, BotIdentity botIdentity) {
     var bullets =
         bulletList(result, previousFindings, "", RESOLVED)
             + bulletList(result, previousFindings, "", SUPERSEDED);
@@ -89,7 +105,7 @@ final class ClosedFindingNames {
     }
     return ReadBackMarkers.PREVIOUS_START
         + "\n"
-        + REVIEW_BODY_LEAD_IN
+        + reviewBodyLeadIn(BrandChrome.proseName(botIdentity))
         + (result.resolvedPreviousCount() + result.supersededPreviousCount())
         + " previous finding(s) this round:\n\n"
         + bullets
@@ -114,10 +130,10 @@ final class ClosedFindingNames {
   }
 
   /**
-   * The findings the round gave {@code closedAs} ({@link #RESOLVED} or {@link #SUPERSEDED}): the
-   * effective previous round's, by their id into {@code previousFindings}, then the earlier
-   * rounds', in status order. The summary leaves out a Description vs. Implementation bullet that
-   * restates a resolved one (#1387).
+   * The findings the round gave {@code closedAs} (a status above): the effective previous round's,
+   * by their id into {@code previousFindings}, then the earlier rounds', in status order. The
+   * summary leaves out a Description vs. Implementation bullet that restates a resolved one
+   * (#1387).
    */
   static List<ReviewResponse.Finding> closed(
       ReviewResult result, List<ReviewResponse.Finding> previousFindings, String closedAs) {
@@ -136,8 +152,10 @@ final class ClosedFindingNames {
     var previous = previousFindings == null ? List.<ReviewResponse.Finding>of() : previousFindings;
     var closures = new ArrayList<Closure>();
     for (var status : result.previousStatuses()) {
-      // An earlier round's status carries id 0, which names no finding here.
+      // A status from an earlier round is never named here, whatever id it carries: its finding
+      // travels on the status itself.
       if (closedAs.equalsIgnoreCase(status.status())
+          && !status.fromEarlierRound()
           && status.id() >= 1
           && status.id() <= previous.size()) {
         closures.add(new Closure(previous.get(status.id() - 1), status.note()));
@@ -146,6 +164,11 @@ final class ClosedFindingNames {
     // An earlier round's finding carries itself, not an id into the previous round (#1066).
     for (var status : result.earlierRoundClosingStatuses(closedAs)) {
       closures.add(new Closure(status.earlierRound().finding(), status.note()));
+    }
+    if (JUSTIFIED.equalsIgnoreCase(closedAs)) {
+      for (var status : result.newlyDeclined()) {
+        closures.add(new Closure(status.earlierRound().finding(), status.note()));
+      }
     }
     return closures;
   }

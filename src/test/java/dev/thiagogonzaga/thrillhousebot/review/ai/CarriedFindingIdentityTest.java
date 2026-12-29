@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,11 +38,15 @@ class CarriedFindingIdentityTest {
   private static final Path MAIN_SOURCES = Path.of("src", "main", "java");
 
   /**
-   * A finding built from nothing: by its constructor, under the record's nested or fully qualified
-   * name, or by a reference to the constructor.
+   * A finding built from nothing: by {@code Finding.builder()} or by its constructor, under the
+   * record's nested or fully qualified name, or by a reference to the constructor. A copy through
+   * {@code toBuilder()} starts from a finding and is not one.
    */
   private static final Pattern BUILT_ANEW =
-      Pattern.compile("new\\s+(?:[\\w.]+\\.)?ReviewResponse\\.Finding\\(|\\bFinding::new\\b");
+      Pattern.compile(
+          "new\\s+(?:[\\w.]+\\.)?ReviewResponse\\.Finding\\("
+              + "|\\bReviewResponse\\.Finding\\.builder\\("
+              + "|\\bFinding::new\\b");
 
   private static final Pattern IMPORTED_BY_ITS_SHORT_NAME =
       Pattern.compile("import\\s+[\\w.]*ReviewResponse\\.(Finding|\\*);");
@@ -59,14 +63,23 @@ class CarriedFindingIdentityTest {
       String suggestionNew) {}
 
   private static final ReviewResponse.Finding OWN =
-      new ReviewResponse.Finding("high", "medium", "src/A.java", 7, "Title", "d", "old();", null);
+      ReviewResponse.Finding.builder()
+          .risk("high")
+          .confidence("medium")
+          .file("src/A.java")
+          .line(7)
+          .title("Title")
+          .description("d")
+          .suggestionOld("old();")
+          .build();
 
   /**
-   * A step that changes a finding builds its result with {@code Finding.with}, which keeps the
-   * identity. Building one anew drops it, and the summary would then count a posted finding as left
-   * out. Only the places that make a finding from nothing may: the deterministic scan's two and the
-   * decline guard's probe. A new such place is added here with the reason it has no finding to
-   * start from.
+   * A step that changes a finding builds its result with {@code Finding.with} or a copy through
+   * {@code toBuilder()}, which keep the identity. Building one anew drops it, and the summary would
+   * then count a posted finding as left out. Only the places that make a finding from nothing may:
+   * the deterministic scan's two, the decline guard's probe, and a stored finding row, whose
+   * finding no stored round holds (#1437). A new such place is added here with the reason it has no
+   * finding to start from.
    */
   @Test
   void noStepOfTheReviewBuildsAChangedFindingAnew() throws IOException {
@@ -87,7 +100,9 @@ class CarriedFindingIdentityTest {
       }
     }
 
-    assertEquals(Map.of("DeclineLearningGuard.java", 1L, "SecurityScan.java", 2L), builtAnew);
+    assertEquals(
+        Map.of("DeclineLearningGuard.java", 1L, "FindingLedger.java", 1L, "SecurityScan.java", 2L),
+        builtAnew);
   }
 
   /** What the scan counts, and what it leaves alone. */
@@ -100,7 +115,9 @@ class CarriedFindingIdentityTest {
             "return new dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse.Finding(a);"));
     assertEquals(1, builtAnewIn("findings.stream().map(ReviewResponse.Finding::new).toList()"));
     assertEquals(1, builtAnewIn("rows.stream().map(Finding::new).toList()"));
+    assertEquals(1, builtAnewIn("return ReviewResponse.Finding.builder().risk(risk).build();"));
     assertEquals(0, builtAnewIn("return finding.with(risk, confidence, file);"));
+    assertEquals(0, builtAnewIn("return finding.toBuilder().title(title).build();"));
     assertEquals(0, builtAnewIn("List<ReviewResponse.Finding> kept = new ArrayList<>();"));
   }
 
@@ -109,15 +126,23 @@ class CarriedFindingIdentityTest {
   }
 
   @Test
-  void theIdentityIsKeptByAChangeAndIsNoPartOfTheFinding() throws IOException {
+  void theIdentityIsKeptByAChangeAndIsNoPartOfTheFinding() {
     var carried = OWN.carriedAs("record-1");
     var changed = carried.with("low", "low", "src/B.java", 9, "Other", "e", null, "new();");
-    var mapper = new ObjectMapper();
+    var mapper = TestMappers.strict();
 
     assertEquals("record-1", carried.carriedId());
     assertEquals("record-1", changed.carriedId());
     assertEquals(
-        new ReviewResponse.Finding("low", "low", "src/B.java", 9, "Other", "e", null, "new();"),
+        ReviewResponse.Finding.builder()
+            .risk("low")
+            .confidence("low")
+            .file("src/B.java")
+            .line(9)
+            .title("Other")
+            .description("e")
+            .suggestionNew("new();")
+            .build(),
         changed);
     assertNull(OWN.with("low", "low", "src/B.java", 9, "Other", "e", null, null).carriedId());
     assertNull(carried.carriedAs(null).carriedId());
@@ -140,20 +165,79 @@ class CarriedFindingIdentityTest {
     assertEquals(plain.toString().replace("EightFields[", "Finding["), carried.toString());
     for (var other :
         new ReviewResponse.Finding[] {
-          new ReviewResponse.Finding(
-              "low", "medium", "src/A.java", 7, "Title", "d", "old();", null),
-          new ReviewResponse.Finding("high", "low", "src/A.java", 7, "Title", "d", "old();", null),
-          new ReviewResponse.Finding(
-              "high", "medium", "src/B.java", 7, "Title", "d", "old();", null),
-          new ReviewResponse.Finding(
-              "high", "medium", "src/A.java", 8, "Title", "d", "old();", null),
-          new ReviewResponse.Finding(
-              "high", "medium", "src/A.java", 7, "Other", "d", "old();", null),
-          new ReviewResponse.Finding(
-              "high", "medium", "src/A.java", 7, "Title", "e", "old();", null),
-          new ReviewResponse.Finding(
-              "high", "medium", "src/A.java", 7, "Title", "d", "new();", null),
-          new ReviewResponse.Finding("high", "medium", "src/A.java", 7, "Title", "d", "old();", "x")
+          ReviewResponse.Finding.builder()
+              .risk("low")
+              .confidence("medium")
+              .file("src/A.java")
+              .line(7)
+              .title("Title")
+              .description("d")
+              .suggestionOld("old();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("low")
+              .file("src/A.java")
+              .line(7)
+              .title("Title")
+              .description("d")
+              .suggestionOld("old();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("medium")
+              .file("src/B.java")
+              .line(7)
+              .title("Title")
+              .description("d")
+              .suggestionOld("old();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("medium")
+              .file("src/A.java")
+              .line(8)
+              .title("Title")
+              .description("d")
+              .suggestionOld("old();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("medium")
+              .file("src/A.java")
+              .line(7)
+              .title("Other")
+              .description("d")
+              .suggestionOld("old();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("medium")
+              .file("src/A.java")
+              .line(7)
+              .title("Title")
+              .description("e")
+              .suggestionOld("old();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("medium")
+              .file("src/A.java")
+              .line(7)
+              .title("Title")
+              .description("d")
+              .suggestionOld("new();")
+              .build(),
+          ReviewResponse.Finding.builder()
+              .risk("high")
+              .confidence("medium")
+              .file("src/A.java")
+              .line(7)
+              .title("Title")
+              .description("d")
+              .suggestionOld("old();")
+              .suggestionNew("x")
+              .build()
         }) {
       assertNotEquals(OWN, other, other.toString());
     }

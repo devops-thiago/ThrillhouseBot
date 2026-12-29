@@ -97,9 +97,8 @@ record MergeRiskSection(boolean enabled, int minFiles) {
         sb.append(", ");
       }
       var entry = sortedAreas.get(i);
-      sb.append('`')
-          .append(MarkdownSafe.inlineCode(entry.getKey()))
-          .append("` (")
+      sb.append(MarkdownSafe.codeSpan(entry.getKey()))
+          .append(" (")
           .append(entry.getValue())
           .append(entry.getValue() == 1 ? " file)" : " files)");
     }

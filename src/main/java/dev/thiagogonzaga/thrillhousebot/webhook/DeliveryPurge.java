@@ -16,6 +16,7 @@
 package dev.thiagogonzaga.thrillhousebot.webhook;
 
 import dev.thiagogonzaga.thrillhousebot.LogSafe;
+import dev.thiagogonzaga.thrillhousebot.PurgeTimer;
 import io.quarkus.logging.Log;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
@@ -26,9 +27,6 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -50,67 +48,47 @@ public class DeliveryPurge {
   static final int MAX_BATCHES = 20;
 
   private final SeenDeliveries deliveries;
-  private final Vertx vertx;
   private final Supplier<Instant> clock;
-  private final Executor purger;
-  private final AtomicBoolean running = new AtomicBoolean();
-  private volatile long timerId = -1;
+  private final PurgeTimer timer;
 
   @Inject
   public DeliveryPurge(SeenDeliveries deliveries, Vertx vertx) {
-    this(
-        deliveries,
-        vertx,
-        Instant::now,
-        Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("delivery-purge-", 0).factory()));
+    this(deliveries, vertx, Instant::now, PurgeTimer.virtualThreads("delivery-purge-"));
   }
 
   /** Visible for tests: a controllable clock, and where the purge runs. */
   DeliveryPurge(SeenDeliveries deliveries, Vertx vertx, Supplier<Instant> clock, Executor purger) {
     this.deliveries = deliveries;
-    this.vertx = vertx;
     this.clock = clock;
-    this.purger = purger;
+    this.timer =
+        new PurgeTimer(
+            vertx,
+            INTERVAL,
+            purger,
+            () -> purgeExpired(deliveries, clock.get()),
+            DeliveryPurge::refused);
   }
 
   void onStart(@Observes StartupEvent event) {
-    timerId = vertx.setPeriodic(INTERVAL.toMillis(), id -> schedule());
-    schedule();
+    timer.start();
   }
 
   void onStop(@Observes ShutdownEvent event) {
-    if (timerId >= 0) {
-      vertx.cancelTimer(timerId);
-    }
-    if (purger instanceof ExecutorService service) {
-      service.shutdownNow();
-    }
+    timer.stop();
   }
 
   /** Runs the purge off the event loop, where the timer fires; skipped while one is running. */
   void schedule() {
-    if (!running.compareAndSet(false, true)) {
-      return;
-    }
-    try {
-      purger.execute(
-          () -> {
-            try {
-              purge();
-            } finally {
-              running.set(false);
-            }
-          });
-    } catch (RuntimeException e) {
-      running.set(false);
-      Log.warn("Could not schedule the webhook delivery purge", e);
-    }
+    timer.schedule();
+  }
+
+  private static void refused(RuntimeException e) {
+    Log.warn("Could not schedule the webhook delivery purge", e);
   }
 
   /** Whether a purge is running. Visible for tests. */
   boolean running() {
-    return running.get();
+    return timer.running();
   }
 
   /**
@@ -120,7 +98,11 @@ public class DeliveryPurge {
    * @return how many rows it deleted
    */
   int purge() {
-    var now = clock.get();
+    return purgeExpired(deliveries, clock.get());
+  }
+
+  /** The run behind {@link #purge}, static so the constructor can hand it to the timer. */
+  private static int purgeExpired(SeenDeliveries deliveries, Instant now) {
     var total = 0;
     try {
       for (var batch = 0; batch < MAX_BATCHES; batch++) {

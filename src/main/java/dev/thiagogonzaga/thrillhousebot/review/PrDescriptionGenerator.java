@@ -66,9 +66,12 @@ public class PrDescriptionGenerator extends AbstractPrSuggestionGenerator {
    * would make a misconfigured budget look like a bot that ignored the command, and the files it
    * could not read would go unnamed — the very failure mode batching replaced.
    */
-  static final String NOT_COVERED =
-      "🤖 ThrillhouseBot could not fit any part of this PR into the per-call input-token budget,"
-          + " so it has nothing to describe. Raise the input-token budget and re-run `/describe`.";
+  static String notCovered(String botName) {
+    return "🤖 "
+        + botName
+        + " could not fit any part of this PR into the per-call input-token budget, so it has"
+        + " nothing to describe. Raise the input-token budget and re-run `/describe`.";
+  }
 
   private static final String DISCLAIMER =
       "*Suggestion only — your PR was not modified. Copy whatever is useful into the title and"
@@ -153,7 +156,7 @@ public class PrDescriptionGenerator extends AbstractPrSuggestionGenerator {
       // Nothing fitted, but the files that did not are known: name them rather than go quiet. A
       // plan that covered nothing and omitted nothing means no file was in scope at all (every one
       // ignored), which is genuinely nothing to say.
-      return plan.truncated() ? NOT_COVERED + disclosure(plan) : null;
+      return plan.truncated() ? notCovered(botDisplayName()) + disclosure(plan) : null;
     }
     var drafted = describeEachBatch(inputs, plan);
     if (drafted.partials().isEmpty()) {

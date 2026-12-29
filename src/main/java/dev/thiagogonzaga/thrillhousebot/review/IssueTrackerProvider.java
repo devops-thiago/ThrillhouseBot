@@ -35,10 +35,46 @@ public interface IssueTrackerProvider {
   String name();
 
   /**
-   * The tickets the pull request is linked to, in precedence order, at most {@code limit} of them,
-   * each with its title and body. Tickets that could not be read are left out; never throws.
+   * The tickets the pull request is linked to, in precedence order, at most {@code limit} of them
+   * read, each with its title and body, together with every ticket it is linked to, read or not
+   * (#1846). Tickets that could not be read are left out of the tickets but not of the linked set;
+   * a provider that cannot tell its linked set reports it as {@link LinkedSet#NOT_KNOWN}. Never
+   * throws.
    */
-  List<LinkedTicket> linkedTickets(TicketLookup lookup, int limit);
+  Links links(TicketLookup lookup, int limit);
+
+  /**
+   * The tickets read for a pull request and the tickets it is linked to.
+   *
+   * @param tickets the tickets read, in precedence order
+   * @param linked the tickets the pull request is linked to, read or not; {@code null} reads as
+   *     {@link LinkedSet#NOT_KNOWN}
+   */
+  record Links(List<LinkedTicket> tickets, LinkedSet linked) {
+    public Links {
+      tickets = tickets == null ? List.of() : List.copyOf(tickets);
+      linked = linked == null ? LinkedSet.NOT_KNOWN : linked;
+    }
+  }
+
+  /**
+   * The keys of the tickets a pull request was found linked to, read or not, and whether they are
+   * all of them.
+   *
+   * @param keys the keys found, in the form {@link LinkedTicket#key} takes; {@code null} reads as
+   *     none
+   * @param complete whether {@code keys} are every ticket the pull request links; {@code false}
+   *     when a source of links could not be read or a link was left out for a cap
+   */
+  record LinkedSet(List<String> keys, boolean complete) {
+
+    /** No key known, and more may be linked. */
+    public static final LinkedSet NOT_KNOWN = new LinkedSet(List.of(), false);
+
+    public LinkedSet {
+      keys = keys == null ? List.of() : List.copyOf(keys);
+    }
+  }
 
   /**
    * What a provider gets to find a pull request's tickets with.

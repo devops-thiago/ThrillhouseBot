@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -802,7 +802,7 @@ class MarkdownProseTest {
 
   private static List<Rendered> rendered() throws IOException {
     try (var in = MarkdownProseTest.class.getResourceAsStream("MarkdownProseRendered.json")) {
-      return new ObjectMapper().readerForListOf(Rendered.class).readValue(in);
+      return TestMappers.strict().readerForListOf(Rendered.class).readValue(in);
     }
   }
 
@@ -1018,7 +1018,7 @@ class MarkdownProseTest {
   void whatGitHubRendersAsBlocksIsWhatWasFenced() throws IOException {
     List<RenderedFence> cases;
     try (var in = MarkdownProseTest.class.getResourceAsStream("MarkdownFenceRendered.json")) {
-      cases = new ObjectMapper().readerForListOf(RenderedFence.class).readValue(in);
+      cases = TestMappers.strict().readerForListOf(RenderedFence.class).readValue(in);
     }
     assertTrue(cases.size() > 50, "cases: " + cases.size());
     for (var c : cases) {

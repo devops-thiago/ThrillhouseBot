@@ -17,7 +17,7 @@ package dev.thiagogonzaga.thrillhousebot.review.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -59,7 +59,7 @@ class VerificationResponseTest {
   void theSuggestionJudgmentAndCutsAreRead() throws Exception {
     // #1080: the fields the verifier now answers beside the verdict.
     var response =
-        new ObjectMapper()
+        TestMappers.strict()
             .readValue(
                 """
                 {"verdicts": [{"id": 1, "key": "ab12cd34", "verdict": "confirmed", "suggestion": "replace",
@@ -79,7 +79,7 @@ class VerificationResponseTest {
   @Test
   void strayShapesInTheNewFieldsAreReadAsFarAsTheyHoldText() throws Exception {
     var response =
-        new ObjectMapper()
+        TestMappers.strict()
             .readValue(
                 """
                 {"verdicts": [

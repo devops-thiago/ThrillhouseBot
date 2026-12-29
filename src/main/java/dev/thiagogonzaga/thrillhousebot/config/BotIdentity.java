@@ -44,6 +44,12 @@ public record BotIdentity(Set<String> logins) {
   public static final List<String> DEFAULT_LOGINS =
       List.of("thrillhousebot[bot]", "thrillhouse-bot[bot]");
 
+  /**
+   * The name of the bot on the {@linkplain #DEFAULT_LOGINS default logins}: the product's own
+   * spelling, which no slug carries.
+   */
+  public static final String DEFAULT_DISPLAY_NAME = "ThrillhouseBot";
+
   /** The suffix GitHub appends to an App's slug to form its bot login. */
   private static final String BOT_LOGIN_SUFFIX = "[bot]";
 
@@ -98,12 +104,17 @@ public record BotIdentity(Set<String> logins) {
   }
 
   /**
-   * A readable label for summary prose — the primary {@linkplain #primaryMention() mention name}
-   * with its first character upper-cased, so a custom App slug is what the comment shows rather
-   * than a hard-coded product name.
+   * The bot's name in posted text, and the one place it is worked out. {@value
+   * #DEFAULT_DISPLAY_NAME} when the {@linkplain #primaryMention() primary mention} is the slug of
+   * one of the {@link #DEFAULT_LOGINS}, so every installation on a shipped login is named as the
+   * product is spelt. Any other mention with its first character upper-cased, so a custom App slug
+   * is what the comment shows.
    */
   public String displayName() {
     var mention = primaryMention();
+    if (DEFAULT_LOGINS.stream().map(BotIdentity::mentionName).anyMatch(mention::equals)) {
+      return DEFAULT_DISPLAY_NAME;
+    }
     return Character.toUpperCase(mention.charAt(0)) + mention.substring(1);
   }
 

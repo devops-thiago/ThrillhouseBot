@@ -15,6 +15,8 @@
  */
 package dev.thiagogonzaga.thrillhousebot.dashboard;
 
+import dev.thiagogonzaga.thrillhousebot.notification.FailureCategory;
+import dev.thiagogonzaga.thrillhousebot.observability.ReviewOutcomeMetrics;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -42,14 +44,12 @@ import org.slf4j.LoggerFactory;
  * than one replica, this has to become ownership-scoped — a replica identifier or a lease on the
  * row — or a booting replica would fail the reviews another one is still running.
  *
- * <p>The reconciled row is recorded as {@code failed} carrying {@link #INTERRUPTED_ERROR_MESSAGE}
- * instead of under a status of its own. {@code failed} is the only terminal status the dashboard
- * treats as an ended review: an unknown status would keep rendering as the pending hourglass the
- * stale rows already show, and it would fall outside both the completed and the failed counters on
- * the overview, leaving the totals not adding up. The message is what separates an interruption
- * from a review that failed on its own, and it is already on the session page. Only the status and
- * the message are written: the tokens and cost the review had paid for before it died stay on the
- * row.
+ * <p>The reconciled row is recorded as {@code failed} carrying {@link
+ * FailureCategory#INTERRUPTED_SHUTDOWN} and {@link #INTERRUPTED_ERROR_MESSAGE} instead of under a
+ * status of its own (#1372). {@code failed} is the terminal failure status the dashboard and
+ * summary counters expect, while the stable category separates an interruption from a review that
+ * failed on its own. Only the status, category and message are written: the tokens and cost the
+ * review had paid for before it died stay on the row.
  */
 @ApplicationScoped
 public class InterruptedSessionReconciler {
@@ -61,10 +61,13 @@ public class InterruptedSessionReconciler {
       "Review interrupted before it finished (bot restart or crash)";
 
   private final ReviewSessionRepository repository;
+  private final ReviewOutcomeMetrics outcomeMetrics;
 
   @Inject
-  public InterruptedSessionReconciler(ReviewSessionRepository repository) {
+  public InterruptedSessionReconciler(
+      ReviewSessionRepository repository, ReviewOutcomeMetrics outcomeMetrics) {
     this.repository = repository;
+    this.outcomeMetrics = outcomeMetrics;
   }
 
   void onStart(@Observes StartupEvent event) {
@@ -72,6 +75,7 @@ public class InterruptedSessionReconciler {
       var reconciled = reconcile();
       if (reconciled > 0) {
         log.info("Marked {} review session(s) interrupted by an earlier run as failed", reconciled);
+        outcomeMetrics.recordFailed(FailureCategory.INTERRUPTED_SHUTDOWN, reconciled);
       }
     } catch (RuntimeException e) {
       log.warn("Failed to reconcile interrupted review sessions; they stay in progress", e);
@@ -79,15 +83,17 @@ public class InterruptedSessionReconciler {
   }
 
   /**
-   * Moves every {@code in_progress} row to {@code failed} with the interrupted reason and returns
-   * how many rows were changed. A bulk update rather than a read-modify-write: it touches only the
-   * two columns, so nothing else recorded on the row can be overwritten.
+   * Moves every {@code in_progress} row to {@code failed} with category {@code
+   * interrupted_shutdown} and returns how many rows were changed. A bulk update rather than a
+   * read-modify-write: it touches only those columns, so nothing else recorded on the row can be
+   * overwritten.
    */
   @Transactional
   public int reconcile() {
     return repository.update(
-        "status = ?1, errorMessage = ?2 where status = ?3",
+        "status = ?1, failureCategory = ?2, errorMessage = ?3 where status = ?4",
         ReviewSession.STATUS_FAILED,
+        FailureCategory.INTERRUPTED_SHUTDOWN.wireName(),
         INTERRUPTED_ERROR_MESSAGE,
         ReviewSession.STATUS_IN_PROGRESS);
   }

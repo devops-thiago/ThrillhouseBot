@@ -121,7 +121,7 @@ class StalledGitHubWiringTest {
       var lookup =
           new TicketLookup("token unused", "octo", "repo", 5, "No reference", true, installation);
 
-      var outcome = outcomeOf(() -> issues.linkedTickets(lookup, 3));
+      var outcome = outcomeOf(() -> issues.links(lookup, 3).tickets());
 
       assertEquals(List.of(), outcome.value(), () -> "installation " + installation);
     }

@@ -17,6 +17,7 @@ package dev.thiagogonzaga.thrillhousebot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -24,12 +25,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Runs {@code scripts/GenEnv.java} as the setup guide does, on a made-up manifest conversion
@@ -50,7 +54,39 @@ class GenEnvScriptTest {
   private static final String GITHUB_URL_LINE = "\nGITHUB_URL=https://github.example.com\n";
   private static final String DASHBOARD_URL_LINE = "\nDASHBOARD_URL=https://bot.example.com\n";
 
+  private static final Pattern SESSION_KEY_LINE =
+      Pattern.compile("\nDASHBOARD_SESSION_KEY=(\\S+)\n");
+
   @TempDir Path workDir;
+
+  // #23: the bot refuses to start with dashboard OAuth on and no session key, and the .env this
+  // script writes sets both OAuth values, so it has to write a key too.
+  @Test
+  void writesAFreshSessionKeyWithoutPrintingIt() throws Exception {
+    var first = run(HOST, BOT_HOST);
+    assertEquals(0, first.exitCode(), first.output());
+    var firstKey = sessionKey(Files.readString(workDir.resolve(".env")));
+
+    var second = run(HOST, BOT_HOST);
+    assertEquals(0, second.exitCode(), second.output());
+    var secondKey = sessionKey(Files.readString(workDir.resolve(".env")));
+
+    assertTrue(
+        firstKey.matches("[A-Za-z0-9+/]{43}="),
+        "the session key is standard Base64 of 32 bytes, which Base64.getDecoder() accepts");
+    assertEquals(32, Base64.getDecoder().decode(firstKey).length, "the first key is 32 bytes");
+    assertEquals(32, Base64.getDecoder().decode(secondKey).length, "the second key is 32 bytes");
+    assertNotEquals(firstKey, secondKey, "two runs write different keys");
+    assertTrue(first.output().contains("Session key : ✅ generated"), first.output());
+    assertFalse(first.output().contains(firstKey), "the first run does not print its key");
+    assertFalse(second.output().contains(secondKey), "the second run does not print its key");
+  }
+
+  private static String sessionKey(String env) {
+    var m = SESSION_KEY_LINE.matcher(env);
+    assertTrue(m.find(), env);
+    return m.group(1);
+  }
 
   @Test
   void writesTheGitHubAddressTheAppWasRegisteredOn() throws Exception {
@@ -137,8 +173,158 @@ class GenEnvScriptTest {
     assertFalse(Files.exists(workDir.resolve(".env")), NO_ENV);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"my-bot", "acme-reviewer", "acme_bot_2", "MyCustomBot"})
+  void writesBotLoginsWhenSlugDiffersFromDefault(String slug) throws Exception {
+    var run = runWithInput(conversionWithSlug(slug), HOST, BOT_HOST);
+
+    assertEquals(0, run.exitCode(), run.output());
+    var env = Files.readString(workDir.resolve(".env"));
+    assertTrue(env.contains("\nGITHUB_BOT_LOGINS=" + slug + "[bot]\n"), env);
+    assertTrue(run.output().contains("Bot logins  : " + slug + "[bot]"), run.output());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "thrillhousebot",
+        "ThrillhouseBot",
+        "thrillhouse-bot",
+        "Thrillhouse-Bot",
+        "",
+        "   "
+      })
+  void omitsBotLoginsWhenSlugIsDefaultOrBlank(String slug) throws Exception {
+    var env = generateWithInput(conversionWithSlug(slug), HOST, BOT_HOST);
+
+    assertFalse(env.contains("GITHUB_BOT_LOGINS"), env);
+    assertTrue(env.contains("\nGITHUB_APP_ID=4242\n"), env);
+  }
+
+  @Test
+  void omitsBotLoginsWhenSlugIsAbsentOrNull() throws Exception {
+    var withoutSlug =
+        """
+        {"id": 4242, "client_id": "Iv1.abc", "client_secret": "shh",
+         "webhook_secret": "hook", "pem": "-----BEGIN KEY-----\\nline\\n-----END KEY-----\\n"}
+        """;
+    var nullSlug =
+        """
+        {"id": 4242, "slug": null, "client_id": "Iv1.abc", "client_secret": "shh",
+         "webhook_secret": "hook", "pem": "-----BEGIN KEY-----\\nline\\n-----END KEY-----\\n"}
+        """;
+
+    assertFalse(generateWithInput(withoutSlug, HOST, BOT_HOST).contains("GITHUB_BOT_LOGINS"));
+    assertFalse(generateWithInput(nullSlug, HOST, BOT_HOST).contains("GITHUB_BOT_LOGINS"));
+  }
+
+  @Test
+  void writesBothGitHubUrlAndBotLoginsForCustomSlugOnAnotherGitHub() throws Exception {
+    var env =
+        generateWithInput(
+            conversionWithSlug("acme-bot"),
+            HOST,
+            BOT_HOST,
+            GITHUB_URL,
+            "https://github.example.com");
+
+    assertTrue(env.contains(GITHUB_URL_LINE), env);
+    assertTrue(env.contains("\nGITHUB_BOT_LOGINS=acme-bot[bot]\n"), env);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "localhost:8080, http://localhost:8080",
+    "localhost, http://localhost",
+    "127.0.0.1:8080/, http://127.0.0.1:8080",
+    "[::1]:8080, http://[::1]:8080",
+    "http://localhost:8080/, http://localhost:8080",
+    "http://localhost:80/, http://localhost",
+    "https://localhost:8443/, https://localhost:8443",
+    "https://dash.internal.example.com:443/, https://dash.internal.example.com",
+    "https://dash.internal.example.com:8443/, https://dash.internal.example.com:8443",
+    "https://dash.internal.example.com/, https://dash.internal.example.com",
+    "dash.internal.example.com/, https://dash.internal.example.com"
+  })
+  void resolvesDashboardUrlSchemeForLoopbackAndExplicitSchemes(String host, String expected)
+      throws Exception {
+    var env = generate(HOST, host);
+
+    assertTrue(env.contains("\nDASHBOARD_URL=" + expected + "\n"), env);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "http://bot.example.com",
+        "http://dash.internal.example.com:8080",
+        "ftp://bot.example.com",
+        "https://user:secret@bot.example.com",
+        "bot example.com",
+        "https://bot.example.com/sub",
+        "https://bot.example.com/api/auth/callback",
+        "https://bot.example.com//",
+        "https://dash.example.com:0",
+        "https://dash.example.com:65536",
+        "https://dash.example.com:99999",
+        "dash.example.com:99999",
+        "dash.example.com:",
+        "https://dash.example.com:",
+        "https://dash.example.com:/",
+        "[::1]:",
+        "https://localhost.",
+        "https://smee.io",
+        "smee.io",
+        "nonsense",
+        "bot.example.com?a=1",
+        "bot.example.com#frag",
+        "https:///onlypath"
+      })
+  void refusesInvalidDashboardHost(String host) throws Exception {
+    var run = run(HOST, host);
+
+    assertEquals(1, run.exitCode(), run.output());
+    assertTrue(run.output().contains("--host"), run.output());
+    assertTrue(run.output().contains("No .env was written."), run.output());
+    assertFalse(run.output().contains("secret"), run.output());
+    assertFalse(Files.exists(workDir.resolve(".env")), NO_ENV);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "my-bot\\nEVIL=1",
+        "my-bot\\rEVIL=1",
+        "my bot",
+        "my`bot",
+        "my-bot[bot]",
+        "my/bot",
+        "my=bot"
+      })
+  void refusesInvalidSlugInManifestConversionJson(String rawJsonSlug) throws Exception {
+    var run = runWithInput(conversionWithSlug(rawJsonSlug), HOST, BOT_HOST);
+
+    assertEquals(1, run.exitCode(), run.output());
+    assertTrue(run.output().contains("Invalid \"slug\""), run.output());
+    assertTrue(run.output().contains("No .env was written."), run.output());
+    assertFalse(Files.exists(workDir.resolve(".env")), NO_ENV);
+  }
+
+  private static String conversionWithSlug(String rawJsonSlug) {
+    return """
+        {"id": 4242, "slug": "%s", "client_id": "Iv1.abc", "client_secret": "shh",
+         "webhook_secret": "hook", "pem": "-----BEGIN KEY-----\\nline\\n-----END KEY-----\\n"}
+        """
+        .formatted(rawJsonSlug);
+  }
+
   private String generate(String... args) throws IOException, InterruptedException {
-    var run = run(args);
+    return generateWithInput(CONVERSION, args);
+  }
+
+  private String generateWithInput(String input, String... args)
+      throws IOException, InterruptedException {
+    var run = runWithInput(input, args);
     assertEquals(0, run.exitCode(), run.output());
     return Files.readString(workDir.resolve(".env"));
   }
@@ -146,6 +332,10 @@ class GenEnvScriptTest {
   private record Run(int exitCode, String output) {}
 
   private Run run(String... args) throws IOException, InterruptedException {
+    return runWithInput(CONVERSION, args);
+  }
+
+  private Run runWithInput(String input, String... args) throws IOException, InterruptedException {
     var command = new ArrayList<String>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
     command.add(Path.of("scripts", "GenEnv.java").toAbsolutePath().toString());
@@ -153,7 +343,7 @@ class GenEnvScriptTest {
     var process =
         new ProcessBuilder(command).directory(workDir.toFile()).redirectErrorStream(true).start();
     try (var stdin = process.getOutputStream()) {
-      stdin.write(CONVERSION.getBytes(StandardCharsets.UTF_8));
+      stdin.write(input.getBytes(StandardCharsets.UTF_8));
     }
     var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     assertTrue(process.waitFor(60, TimeUnit.SECONDS), output);

@@ -57,7 +57,9 @@ class ReviewPublisherPromptLabelTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of("thrillhousebot"),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(
+              reviewClient, BotIdentity.of("thrillhousebot"), new WithdrawalTiming()));
 
   private static final Finding LEAKED =
       new Finding(
@@ -85,24 +87,21 @@ class ReviewPublisherPromptLabelTest {
   }
 
   private static ReviewResult result(boolean firstReview, String summary) {
-    return new ReviewResult(
-        List.of(LEAKED),
-        0,
-        1,
-        0,
-        0,
-        RiskLevel.HIGH,
-        ReviewState.REQUEST_CHANGES,
-        firstReview,
-        summary,
-        List.of(
-            new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed"),
-            new ReviewResult.PreviousFindingStatus(
-                2,
-                "unresolved",
-                RebuttalContradiction.NOTE_LEAD_IN + " the reply says one caller (dimension 9).")),
-        List.of(),
-        0);
+    return ReviewResult.builder(
+            List.of(LEAKED), ReviewResult.Verdict.of(ReviewState.REQUEST_CHANGES))
+        .highCount(1)
+        .highestRisk(RiskLevel.HIGH)
+        .firstReview(firstReview)
+        .summaryMarkdown(summary)
+        .previousStatuses(
+            List.of(
+                new ReviewResult.PreviousFindingStatus(1, "resolved", "fixed"),
+                new ReviewResult.PreviousFindingStatus(
+                    2,
+                    "unresolved",
+                    RebuttalContradiction.NOTE_LEAD_IN
+                        + " the reply says one caller (dimension 9).")))
+        .build();
   }
 
   /** Every string argument any GitHub write received. */
@@ -128,25 +127,26 @@ class ReviewPublisherPromptLabelTest {
         SummaryRequests.of("auth", "o", "r", 1, result(true, leakedSummary), false));
     var previous =
         List.of(
-            new ReviewResponse.Finding(
-                "high", "rust/Dockerfile", 9, LEAKED.title(), LEAKED.description(), null, null));
+            ReviewResponse.Finding.builder()
+                .risk("high")
+                .file("rust/Dockerfile")
+                .line(9)
+                .title(LEAKED.title())
+                .description(LEAKED.description())
+                .build());
     var delta =
         publisher.followUpDeltaSection(
             result(false, leakedSummary), false, previous, new DiffLineResolver(Map.of()));
     // Unanchored findings and the optional delta share the same scrubbed review outcome.
     publisher.postReview(
-        new ReviewPublisher.PostReviewRequest(
-            "auth",
-            "o",
-            "r",
-            1,
-            "sha",
-            result(false, leakedSummary),
-            new DiffLineResolver(Map.of()),
-            false,
-            previous,
-            delta,
-            List.of()));
+        ReviewPublisher.PostReviewRequest.builder("o", "r", 1)
+            .auth("auth")
+            .commitSha("sha")
+            .result(result(false, leakedSummary))
+            .lineResolver(new DiffLineResolver(Map.of()))
+            .previousFindings(previous)
+            .followUpDeltaSection(delta)
+            .build());
 
     var posted = postedText();
     assertTrue(

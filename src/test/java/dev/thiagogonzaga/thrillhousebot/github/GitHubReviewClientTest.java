@@ -25,20 +25,22 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.CreatePullRequestCommentRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.CreateReviewRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestComment;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.PullRequestCommentResponse;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReplyToReviewCommentRequest;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubReviewClient.ReviewResponse;
+import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
@@ -63,7 +65,8 @@ class GitHubReviewClientTest {
 
   private static List<PullRequestComment> page(int count) {
     return IntStream.range(0, count)
-        .mapToObj(i -> new PullRequestComment(i, null, "src/Foo.java", "comment " + i, null))
+        .mapToObj(
+            i -> PullRequestComment.builder(i).path("src/Foo.java").body("comment " + i).build())
         .toList();
   }
 
@@ -134,7 +137,13 @@ class GitHubReviewClientTest {
   private static List<ReviewResponse> reviewPage(int count) {
     return IntStream.range(0, count)
         .mapToObj(
-            i -> new ReviewResponse(i, "body", "COMMENTED", "sha", new ReviewResponse.User("u")))
+            i ->
+                ReviewResponse.builder(i)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(new ReviewResponse.User("u"))
+                    .build())
         .toList();
   }
 
@@ -175,8 +184,12 @@ class GitHubReviewClientTest {
     return IntStream.range(0, count)
         .mapToObj(
             i ->
-                new ReviewResponse(
-                    page * 1000L + i, "body", "COMMENTED", "sha", new ReviewResponse.User("u")))
+                ReviewResponse.builder(page * 1000L + i)
+                    .body("body")
+                    .state("COMMENTED")
+                    .commitId("sha")
+                    .user(new ReviewResponse.User("u"))
+                    .build())
         .toList();
   }
 
@@ -803,7 +816,12 @@ class GitHubReviewClientTest {
     when(client.createReview(anyString(), anyString(), anyString(), anyString(), anyInt(), any()))
         .thenCallRealMethod();
     var request = new CreateReviewRequest("sha", "the generated review", "COMMENT", List.of());
-    var posted = new ReviewResponse(7, "the generated review", "COMMENTED", "sha", null);
+    var posted =
+        ReviewResponse.builder(7)
+            .body("the generated review")
+            .state("COMMENTED")
+            .commitId("sha")
+            .build();
     when(client.createReviewOnce("auth", "json", "o", "r", 7, request))
         .thenThrow(throttledNow())
         .thenReturn(posted);
@@ -867,7 +885,13 @@ class GitHubReviewClientTest {
     when(client.dismissReview(
             anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong(), anyString()))
         .thenCallRealMethod();
-    var dismissed = new ReviewResponse(9L, "", "DISMISSED", "sha", null, "PRR_9");
+    var dismissed =
+        ReviewResponse.builder(9L)
+            .body("")
+            .state("DISMISSED")
+            .commitId("sha")
+            .nodeId("PRR_9")
+            .build();
     when(client.dismissReviewOnce(
             "auth",
             "json",
@@ -902,11 +926,47 @@ class GitHubReviewClientTest {
   }
 
   @Test
+  void deletePullRequestCommentDeletesThroughTheSingleAttempt() {
+    var client = mock(GitHubReviewClient.class);
+    doCallRealMethod()
+        .when(client)
+        .deletePullRequestComment(
+            anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong());
+
+    client.deletePullRequestComment("auth", "json", "o", "r", 7, 41L);
+
+    verify(client).deletePullRequestCommentOnce("auth", "json", "o", "r", 41L);
+  }
+
+  @Test
+  void deletePullRequestCommentOnceIsADeleteOnTheCommentRoute() throws Exception {
+    Method method =
+        GitHubReviewClient.class.getMethod(
+            "deletePullRequestCommentOnce",
+            String.class,
+            String.class,
+            String.class,
+            String.class,
+            long.class);
+
+    assertTrue(method.isAnnotationPresent(DELETE.class));
+    assertEquals(
+        "/repos/{owner}/{repo}/pulls/comments/{commentId}",
+        method.getAnnotation(Path.class).value());
+  }
+
+  @Test
   void getReviewReadsOneReviewThroughTheSingleAttempt() {
     var client = mock(GitHubReviewClient.class);
     when(client.getReview(anyString(), anyString(), anyString(), anyString(), anyInt(), anyLong()))
         .thenCallRealMethod();
-    var review = new ReviewResponse(9L, "", "PENDING", "sha", null, "PRR_9");
+    var review =
+        ReviewResponse.builder(9L)
+            .body("")
+            .state("PENDING")
+            .commitId("sha")
+            .nodeId("PRR_9")
+            .build();
     when(client.getReviewOnce("auth", "json", "o", "r", 7, 9L)).thenReturn(review);
 
     assertSame(review, client.getReview("auth", "json", "o", "r", 7, 9L));
@@ -915,7 +975,7 @@ class GitHubReviewClientTest {
   @Test
   void aReviewResponseReadsItsGraphQLNodeId() throws Exception {
     var review =
-        new ObjectMapper()
+        TestMappers.strict()
             .readValue(
                 "{\"id\":9,\"body\":\"\",\"state\":\"PENDING\",\"commit_id\":\"sha\","
                     + "\"user\":null,\"node_id\":\"PRR_kwDO\"}",
@@ -923,6 +983,7 @@ class GitHubReviewClientTest {
 
     assertEquals("PRR_kwDO", review.nodeId());
     assertEquals(9L, review.id());
-    assertNull(new ReviewResponse(1L, "", "COMMENTED", "sha", null).nodeId());
+    assertNull(
+        ReviewResponse.builder(1L).body("").state("COMMENTED").commitId("sha").build().nodeId());
   }
 }

@@ -23,7 +23,6 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewResponse;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -398,26 +397,24 @@ class DescriptionGapCollapseTest {
 
   /** The Description vs. Implementation section rendered for one gap and one finding. */
   private static String section(String gap, Finding finding, String prText, String issue) {
-    var summary = new ReviewResponse.Summary(1, 0, 0, 1, 0, "ok", "Adds a service.", List.of(gap));
+    var summary =
+        ReviewResponse.Summary.builder()
+            .totalFindings(1)
+            .medium(1)
+            .overallAssessment("ok")
+            .prPurpose("Adds a service.")
+            .descriptionGaps(List.of(gap))
+            .build();
     var round =
-        new ReviewResult(
-            List.of(finding),
-            0,
-            0,
-            1,
-            0,
-            RiskLevel.MEDIUM,
-            ReviewState.COMMENT,
-            false,
-            "",
-            List.of(),
-            List.of(),
-            0,
-            false,
-            true,
-            null,
-            0);
-    var sources = new PrSummaryGenerator.DescriptionSources(prText + "\n" + issue, Set.of(), issue);
+        ReviewResult.builder(List.of(finding), ReviewResult.Verdict.of(ReviewState.COMMENT))
+            .mediumCount(1)
+            .highestRisk(RiskLevel.MEDIUM)
+            .build();
+    var sources =
+        PrSummaryGenerator.DescriptionSources.builder()
+            .claimText(prText + "\n" + issue)
+            .linkedIssues(issue)
+            .build();
     var rendered =
         new PrSummaryGenerator(false)
             .generate(

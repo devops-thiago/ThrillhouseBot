@@ -34,19 +34,43 @@ class MergeRiskSectionTest {
   }
 
   private static ReviewResult resultWithCounts(int critical, int high, int medium, int low) {
-    return new ReviewResult(
-        List.of(),
-        critical,
-        high,
-        medium,
-        low,
-        null,
-        ReviewState.COMMENT,
-        true,
-        "",
-        List.of(),
-        List.of(),
-        0);
+    return ReviewResult.builder(List.of(), ReviewResult.Verdict.of(ReviewState.COMMENT))
+        .criticalCount(critical)
+        .highCount(high)
+        .mediumCount(medium)
+        .lowCount(low)
+        .firstReview(true)
+        .build();
+  }
+
+  private static String affectedAreasLine(String... paths) {
+    var files = new ArrayList<ChangedFile>();
+    for (var path : paths) {
+      files.add(new ChangedFile(path, "modified"));
+    }
+    return new MergeRiskSection(true, 2)
+        .render(10, 2, files, cleanResult())
+        .orElseThrow()
+        .lines()
+        .filter(line -> line.startsWith("- **Affected areas:** "))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  // An area is the start of a changed path: a name the bot did not write.
+  @Test
+  void anAreaHoldingAPipeIsPostedAsACodeElement() {
+    var line = affectedAreasLine("a|b/X.java", "a|b/Y.java");
+
+    assertEquals("- **Affected areas:** " + MarkdownSafe.codeSpan("a|b") + " (2 files)", line);
+    assertFalse(line.contains("a|b"), line);
+  }
+
+  @Test
+  void anAreaIsPostedWithoutItsInvisibleCharacters() {
+    assertEquals(
+        "- **Affected areas:** `lib` (2 files)",
+        affectedAreasLine("l\u200Bib/X.java", "l\u200Bib/Y.java"));
   }
 
   @Test

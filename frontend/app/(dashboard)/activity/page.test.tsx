@@ -123,4 +123,33 @@ describe('ActivityPage', () => {
 
     expect(screen.getByRole('region', { name: 'devops-thiago/ThrillhouseBot#8' })).toBeInTheDocument();
   });
+
+  it('shows degraded reasons and superseded outcomes without error styling', async () => {
+    render(<ActivityPage />);
+    send(
+      event('review.started', 9, {}, 1),
+      event(
+        'review.completed',
+        9,
+        {
+          status: 'completed_degraded',
+          degradedReasons: ['summary_degraded'],
+          cost: 0.1,
+        },
+        2,
+      ),
+      event('review.started', 10, {}, 3),
+      event('review.superseded', 10, { category: 'superseded', reason: 'New head pushed' }, 4),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /ThrillhouseBot#9/ }));
+    const detail9 = within(screen.getByRole('region', { name: 'devops-thiago/ThrillhouseBot#9' }));
+    expect(detail9.getByText('Completed (degraded)')).toBeInTheDocument();
+    expect(detail9.getByText(/Degraded: summary_degraded/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /ThrillhouseBot#10/ }));
+    const detail10 = within(screen.getByRole('region', { name: 'devops-thiago/ThrillhouseBot#10' }));
+    expect(detail10.getByText('Superseded')).toBeInTheDocument();
+    expect(detail10.getByText('New head pushed')).toBeInTheDocument();
+  });
 });

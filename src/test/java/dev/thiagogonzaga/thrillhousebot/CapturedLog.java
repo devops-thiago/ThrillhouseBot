@@ -75,6 +75,11 @@ public final class CapturedLog implements AutoCloseable {
         : entry.getMessage() + " " + java.util.Arrays.toString(parameters);
   }
 
+  /** The raw records logged at {@code level}, for tests that need the thrown object. */
+  public List<LogRecord> recordsAt(Level level) {
+    return records.stream().filter(entry -> entry.getLevel().equals(level)).toList();
+  }
+
   @Override
   public void close() {
     logger.removeHandler(handler);

@@ -31,8 +31,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.thiagogonzaga.thrillhousebot.CapturedLog;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.BotIdentity;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.GitHubAuthClient;
@@ -80,7 +80,8 @@ class ApprovalOnPushTest {
           mock(PrLabeler.class),
           config,
           BotIdentity.of(BOT),
-          new PendingReviewGuard());
+          new PendingReviewGuard(),
+          new StrandedThreads(reviewClient, BotIdentity.of(BOT), new WithdrawalTiming()));
 
   private static final long WINDOW_MS = 60_000;
   private final AtomicLong now = new AtomicLong(1_000);
@@ -106,8 +107,11 @@ class ApprovalOnPushTest {
   private void headIs(String sha) {
     when(prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
         .thenReturn(
-            new GitHubPullRequestClient.PullRequestDetails(
-                "t", "b", new GitHubPullRequestClient.Ref(sha), null));
+            GitHubPullRequestClient.PullRequestDetails.builder()
+                .title("t")
+                .body("b")
+                .head(new GitHubPullRequestClient.Ref(sha))
+                .build());
   }
 
   private void reviewsAre(GitHubReviewClient.ReviewResponse... reviews) {
@@ -116,8 +120,12 @@ class ApprovalOnPushTest {
 
   private static GitHubReviewClient.ReviewResponse review(
       long id, String state, String commitSha, String login) {
-    return new GitHubReviewClient.ReviewResponse(
-        id, "", state, commitSha, new GitHubReviewClient.ReviewResponse.User(login));
+    return GitHubReviewClient.ReviewResponse.builder(id)
+        .body("")
+        .state(state)
+        .commitId(commitSha)
+        .user(new GitHubReviewClient.ReviewResponse.User(login))
+        .build();
   }
 
   private void verifyDismissed(long reviewId, String headSha) {
@@ -129,7 +137,7 @@ class ApprovalOnPushTest {
             "r",
             1,
             reviewId,
-            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(headSha));
+            ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT), headSha));
   }
 
   private void verifyNothingDismissed() {
@@ -283,7 +291,7 @@ class ApprovalOnPushTest {
               "r",
               1,
               1L,
-              ApprovalWithdrawals.approvalWithdrawnOnPushMessage("shaB"));
+              ApprovalWithdrawals.approvalWithdrawnOnPushMessage(BotIdentity.of(BOT), "shaB"));
       awaitIdle(dispatcher);
       reviewsAre(review(1L, "DISMISSED", "shaA", BOT));
 
@@ -317,8 +325,16 @@ class ApprovalOnPushTest {
   }
 
   private static ReviewOrchestrator.ReviewRequest request(String sha) {
-    return new ReviewOrchestrator.ReviewRequest(
-        "o", "r", 1, sha, "title", "", "base", "main", 77L, 7L, false, "main");
+    return ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+        .commitSha(sha)
+        .prTitle("title")
+        .prDescription("")
+        .baseSha("base")
+        .defaultBranch("main")
+        .installationId(77L)
+        .repositoryId(7L)
+        .baseRef("main")
+        .build();
   }
 
   private static void awaitIdle(ReviewDispatcher dispatcher) {
@@ -529,8 +545,12 @@ class ApprovalOnPushTest {
     reviewsAre(review(1L, "APPROVED", "sha1", BOT));
     when(prClient.getPullRequest("auth", ACCEPT, "o", "r", 1))
         .thenReturn(
-            new GitHubPullRequestClient.PullRequestDetails(
-                "t", "b", new GitHubPullRequestClient.Ref("sha2"), null, 0, 0, 0, "closed", false));
+            GitHubPullRequestClient.PullRequestDetails.builder()
+                .title("t")
+                .body("b")
+                .head(new GitHubPullRequestClient.Ref("sha2"))
+                .state("closed")
+                .build());
 
     // Merged or closed since the push: the approval gates nothing, and it is part of the record
     // of what was merged.
@@ -560,7 +580,7 @@ class ApprovalOnPushTest {
                 ReviewListing.MAX_LISTED_REVIEWS, review(9L, "COMMENTED", "sha1", "someone")));
     when(graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[
@@ -583,7 +603,7 @@ class ApprovalOnPushTest {
     // GitHub dismissed the approval on the push, and the listing no longer reaches back to it.
     when(graphQLClient.execute(eq("auth"), any()))
         .thenReturn(
-            new ObjectMapper()
+            TestMappers.strict()
                 .readTree(
                     """
                     {"data":{"repository":{"pullRequest":{"reviews":{"nodes":[],"pageInfo":{"hasPreviousPage":false}},

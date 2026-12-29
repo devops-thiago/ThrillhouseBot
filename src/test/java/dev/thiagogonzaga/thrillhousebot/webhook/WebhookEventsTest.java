@@ -20,12 +20,13 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.thiagogonzaga.thrillhousebot.TestMappers;
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
 import dev.thiagogonzaga.thrillhousebot.github.AllowedAccounts;
 import dev.thiagogonzaga.thrillhousebot.github.InstallationChange;
 import dev.thiagogonzaga.thrillhousebot.github.PullRequestClosure;
 import dev.thiagogonzaga.thrillhousebot.github.RepoScope;
+import dev.thiagogonzaga.thrillhousebot.github.RetryBudgets;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
 import dev.thiagogonzaga.thrillhousebot.review.ApprovalOnPush;
 import dev.thiagogonzaga.thrillhousebot.review.AutoReviewRateLimiter;
@@ -63,6 +64,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import tools.jackson.databind.ObjectMapper;
 
 class WebhookEventsTest {
 
@@ -108,7 +110,7 @@ class WebhookEventsTest {
 
   @Mock private ThrillhouseConfig.FixConfig fixConfig;
 
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = TestMappers.strict();
 
   /** A non-null delivery id; the mocked deduplicator reports it unseen unless a test overrides. */
   private static final String DELIVERY = "00000000-0000-0000-0000-000000000001";
@@ -176,19 +178,16 @@ class WebhookEventsTest {
     verify(deduplicator).isDuplicate(DELIVERY);
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                42,
-                "sha",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 42)
+                .commitSha("sha")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @ParameterizedTest
@@ -426,9 +425,14 @@ class WebhookEventsTest {
   }
 
   private WebhookEvents newEvents(ReviewTriggerFilter filter, AutoReviewRateLimiter limiter) {
+    return newEvents(filter, limiter, triggerDetector);
+  }
+
+  private WebhookEvents newEvents(
+      ReviewTriggerFilter filter, AutoReviewRateLimiter limiter, TriggerDetector detector) {
     return new WebhookEvents(
         config,
-        triggerDetector,
+        detector,
         filter,
         labelGate,
         limiter,
@@ -519,19 +523,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "myrepo",
-                99,
-                "headsha123",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "default",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "default"));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "myrepo", 99)
+                .commitSha("headsha123")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("default")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("default")
+                .build());
   }
 
   @Test
@@ -583,19 +584,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "org",
-                "app",
-                55,
-                "newsha",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "develop",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "develop"));
+            ReviewOrchestrator.ReviewRequest.builder("org", "app", 55)
+                .commitSha("newsha")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("develop")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("develop")
+                .build());
   }
 
   @Test
@@ -609,19 +607,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "a",
-                "b",
-                10,
-                "sha10",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("a", "b", 10)
+                .commitSha("sha10")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @Test
@@ -637,19 +632,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "org",
-                "svc",
-                21,
-                "sha21",
-                "Test PR title",
-                "PR body",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("org", "svc", 21)
+                .commitSha("sha21")
+                .prTitle("Test PR title")
+                .prDescription("PR body")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @Test
@@ -663,19 +655,16 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "a",
-                "b",
-                12,
-                "sha12",
-                "Test PR title",
-                "",
-                "basesha456",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                false,
-                "main"));
+            ReviewOrchestrator.ReviewRequest.builder("a", "b", 12)
+                .commitSha("sha12")
+                .prTitle("Test PR title")
+                .prDescription("")
+                .baseSha("basesha456")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .baseRef("main")
+                .build());
   }
 
   @Test
@@ -852,7 +841,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("push-paused", "synchronize", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55));
+    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55), eq(ReviewSkipReason.PAUSED));
   }
 
   @Test
@@ -863,7 +852,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("push-draft", "synchronize", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55));
+    verify(reviewDispatcher).ruleOut(any(RepoScope.class), eq(55), eq(ReviewSkipReason.DRAFT));
     verify(reviewDispatcher, never()).holdForRateWindow(any());
   }
 
@@ -1035,7 +1024,7 @@ class WebhookEventsTest {
 
     deliverPullRequest("to-draft", "converted_to_draft", 55, "owner/repo", "sha55");
 
-    verify(reviewDispatcher, never()).ruleOut(any(), anyInt());
+    verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any());
     verify(reviewDispatcher, never()).ruleOut(any(), anyInt(), any(), any());
   }
 
@@ -1323,6 +1312,30 @@ class WebhookEventsTest {
         new ReviewTriggerFilter(false, List.of(), List.of("dependencies"), List.of(), List.of()));
   }
 
+  /**
+   * #1799: the observers run on the thread that took the delivery, so a read made there keeps its
+   * one attempt on a 5xx instead of waiting a backoff out on that thread. The scope ends with the
+   * delivery.
+   */
+  @Test
+  void aReadOnTheDeliveryThreadDoesNotWaitToRepeatAServerError() {
+    var allowed = new ArrayList<Boolean>();
+    when(labelGate.currentLabels(12345L, "owner", "repo", 1012))
+        .thenAnswer(
+            _ -> {
+              allowed.add(RetryBudgets.serverErrorWaitsAllowed());
+              return Optional.of(List.of("java"));
+            });
+    var body =
+        buildPullRequestPayload("opened", 1012, "owner/repo", "sha1012", "main")
+            .getBytes(StandardCharsets.UTF_8);
+
+    excludingDependencies().routeEvent("pull_request", event("pull_request", DELIVERY, body));
+
+    assertEquals(List.of(false), allowed);
+    assertTrue(RetryBudgets.serverErrorWaitsAllowed());
+  }
+
   @Test
   void dependabotOpenedPayloadWithoutLabelsIsSkippedOnTheLabelsReadFromTheApi() {
     // Dependabot opens the pull request, then labels it: the opened payload has no labels.
@@ -1574,18 +1587,14 @@ class WebhookEventsTest {
 
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                77,
-                "",
-                "(manual review)",
-                "",
-                "",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 77)
+                .prTitle("(manual review)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .build());
   }
 
   @Test
@@ -1605,18 +1614,14 @@ class WebhookEventsTest {
     // even a PR deep inside the throttle window is reviewed on request.
     verify(reviewDispatcher)
         .dispatch(
-            new ReviewOrchestrator.ReviewRequest(
-                "owner",
-                "repo",
-                77,
-                "",
-                "(manual review)",
-                "",
-                "",
-                "main",
-                12345L,
-                TestScopes.REPOSITORY_ID,
-                true));
+            ReviewOrchestrator.ReviewRequest.builder("owner", "repo", 77)
+                .prTitle("(manual review)")
+                .prDescription("")
+                .defaultBranch("main")
+                .installationId(12345L)
+                .repositoryId(TestScopes.REPOSITORY_ID)
+                .manualTrigger(true)
+                .build());
     verifyNoInteractions(autoReviewRateLimiter);
   }
 
@@ -2340,10 +2345,10 @@ class WebhookEventsTest {
   @Test
   void shouldDispatchFixForFixCommandOnFindingThread() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.handle(any())).thenReturn(true);
 
@@ -2366,10 +2371,10 @@ class WebhookEventsTest {
   @Test
   void shouldAnchorFixOnOwnCommentWhenItStartsTheThread() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.handle(any())).thenReturn(true);
 
@@ -2389,10 +2394,10 @@ class WebhookEventsTest {
   @Test
   void shouldSayFixIsDisabledToAnAuthorizedRequester() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(false);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.declineDisabled(any())).thenReturn(true);
 
@@ -2417,10 +2422,10 @@ class WebhookEventsTest {
   @Test
   void shouldRollBackDedupeWhenTheFixCannotBeQueued() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(fixService.handle(any())).thenReturn(false);
 
@@ -2437,10 +2442,10 @@ class WebhookEventsTest {
   @Test
   void shouldStaySilentOnADisabledFixFromSomeoneWithoutWriteAccess() {
     when(triggerDetector.isBotComment("drive-by")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(false);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "drive-by", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "drive-by", "OWNER"))
         .thenReturn(false);
 
     var body =
@@ -2457,10 +2462,10 @@ class WebhookEventsTest {
   @Test
   void shouldIgnoreUnauthorizedFixCommand() {
     when(triggerDetector.isBotComment("drive-by")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "drive-by", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "drive-by", "OWNER"))
         .thenReturn(false);
 
     var body =
@@ -2469,17 +2474,17 @@ class WebhookEventsTest {
 
     deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
 
-    // /fix pushes a branch and spends AI budget, so it is gated like a manual /review.
+    // /fix pushes a branch and spends AI budget, so it needs write access.
     verify(fixService, never()).handle(any());
   }
 
   @Test
   void shouldIgnoreFixCommandOnPausedPr() {
     when(triggerDetector.isBotComment("octocat")).thenReturn(false);
-    when(triggerDetector.detectCommand("/fix")).thenReturn(CommentCommand.FIX);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
     when(reviewConfig.fix()).thenReturn(fixConfig);
     when(fixConfig.enabled()).thenReturn(true);
-    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "octocat", "OWNER"))
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
         .thenReturn(true);
     when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(42))).thenReturn(true);
 
@@ -2491,6 +2496,78 @@ class WebhookEventsTest {
 
     verifyNoInteractions(fixService);
     verify(ackReactionService, never()).addEyes(anyLong(), any(), any(), anyLong(), any());
+  }
+
+  // The manual-trigger allowlist lets a login spend the review budget; /fix also writes a branch,
+  // so it needs write access confirmed by GitHub, like the directives that close a finding.
+  @Test
+  void shouldIgnoreFixFromAnAllowlistedLoginWithoutWriteAccess() {
+    when(triggerDetector.isBotComment("listed")).thenReturn(false);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(true);
+    when(manualReviewAuthorizer.isAuthorized("owner", "repo", 12345L, "listed", "OWNER"))
+        .thenReturn(true);
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "listed", "OWNER"))
+        .thenReturn(false);
+
+    var body =
+        buildReviewCommentPayload("created", 42, "owner/repo", "listed", "/fix", 99L, 1000L)
+            .getBytes(StandardCharsets.UTF_8);
+
+    deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
+
+    verifyNoInteractions(fixService);
+    verify(ackReactionService, never()).addEyes(anyLong(), any(), any(), anyLong(), any());
+  }
+
+  // A paused pull request gets no answer to /fix, whether the command is on or off.
+  @Test
+  void shouldStaySilentOnADisabledFixOnAPausedPr() {
+    when(triggerDetector.isBotComment("octocat")).thenReturn(false);
+    when(triggerDetector.isSlashFix("/fix")).thenReturn(true);
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(false);
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
+        .thenReturn(true);
+    when(prPauseService.isPaused(any(), eq("owner"), eq("repo"), eq(42))).thenReturn(true);
+
+    var body =
+        buildReviewCommentPayload("created", 42, "owner/repo", "octocat", "/fix", 99L, 1000L)
+            .getBytes(StandardCharsets.UTF_8);
+
+    deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
+
+    verifyNoInteractions(fixService);
+    verify(ackReactionService, never()).addEyes(anyLong(), any(), any(), anyLong(), any());
+  }
+
+  // On a finding thread only the slash form runs /fix: a reply that addresses the bot and uses the
+  // word is a question for the conversational reply.
+  @Test
+  void shouldAnswerTheMentionFormOfFixOnAThreadConversationally() {
+    events = newEvents(triggerFilter, autoReviewRateLimiter, new TriggerDetector());
+    when(reviewConfig.fix()).thenReturn(fixConfig);
+    when(fixConfig.enabled()).thenReturn(true);
+    when(manualReviewAuthorizer.holdsWriteAccess("owner", "repo", 12345L, "octocat", "OWNER"))
+        .thenReturn(true);
+    when(replyDispatcher.dispatch(any(MaintainerReplyService.ReplyTask.class))).thenReturn(true);
+
+    var body =
+        buildReviewCommentPayload(
+                "created",
+                42,
+                "owner/repo",
+                "octocat",
+                "@thrillhousebot fix the typo too?",
+                99L,
+                1000L)
+            .getBytes(StandardCharsets.UTF_8);
+
+    deliver("pull_request_review_comment", event("pull_request_review_comment", DELIVERY, body));
+
+    verifyNoInteractions(fixService);
+    verify(replyDispatcher).dispatch(any(MaintainerReplyService.ReplyTask.class));
   }
 
   @ParameterizedTest

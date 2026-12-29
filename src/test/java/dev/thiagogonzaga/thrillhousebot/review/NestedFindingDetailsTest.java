@@ -19,13 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class NestedFindingDetailsTest {
 
   @Test
-  void rendersTitleRiskLocatorInSummaryAndSanitizedDescriptionAndDisclaimerInDetails() {
+  void rendersRiskAndTitleInTheSummaryAndTheRestAsMarkdownUnderIt() {
     var finding =
         new Finding(
             RiskLevel.MEDIUM,
@@ -43,7 +44,7 @@ class NestedFindingDetailsTest {
 
     assertTrue(
         rendered.startsWith(
-            "<details>\n<summary>**MEDIUM:** Null check &lt;/summary> @&#8203;alice (`src/App.java:42`)</summary>\n\n"),
+            "<details>\n<summary><strong>MEDIUM:</strong> Null check &lt;/summary> @&#8203;alice</summary>\n\n`src/App.java:42`\n\n"),
         rendered);
     assertTrue(
         rendered.contains("Possible NPE on @&#8203;bob when &lt;/details> is passed."), rendered);
@@ -54,7 +55,7 @@ class NestedFindingDetailsTest {
   }
 
   @Test
-  void neutralizesHtmlBreakoutInFilePathAndHandlesBlankDescriptionAndEmptyNotes() {
+  void writesThePathAsACodeSpanAndLeavesOutABlankDescriptionAndEmptyNotes() {
     var finding =
         new Finding(
             RiskLevel.HIGH,
@@ -69,9 +70,36 @@ class NestedFindingDetailsTest {
     var rendered = NestedFindingDetails.renderFinding(finding, "");
 
     assertEquals(
-        "<details>\n<summary>**HIGH:** Bad path (`src/&lt;/summary>.java:7`)</summary>\n\n</details>\n\n",
+        "<details>\n<summary><strong>HIGH:</strong> Bad path</summary>\n\n`src/</summary>.java:7`\n\n</details>\n\n",
         rendered);
     assertBalancedDetails(rendered);
+  }
+
+  /** GitHub shows markdown in the summary as written, so the title gets no backslash escapes. */
+  @Test
+  void theTitleIsWrittenAsHtmlText() {
+    var rendered = NestedFindingDetails.renderFinding(finding("src/A.java", "a | b ~~~ `c`"), "");
+
+    assertTrue(
+        rendered.startsWith(
+            "<details>\n<summary><strong>LOW:</strong> a | b ~~~ &#96;c&#96;</summary>\n\n"),
+        rendered);
+  }
+
+  /** The location is the one a flat bullet shows, whatever the path holds and without a path. */
+  @Test
+  void theLocationIsTheOneAFlatBulletShows() {
+    for (var path : Arrays.asList("src/A.java", "a|@cli.java", "src/\u202Egpj.java", null)) {
+      var rendered = NestedFindingDetails.renderFinding(finding(path, "Note"), "");
+
+      assertTrue(
+          rendered.contains("</summary>\n\n" + ClosedFindingNames.locator(path, 1) + "\n\n"),
+          rendered);
+    }
+  }
+
+  private static Finding finding(String path, String title) {
+    return new Finding(RiskLevel.LOW, Confidence.MEDIUM, path, 1, title, null, null, null);
   }
 
   @Test
@@ -82,7 +110,8 @@ class NestedFindingDetailsTest {
     var rendered = NestedFindingDetails.renderFinding(finding, null);
 
     assertEquals(
-        "<details>\n<summary>**LOW:** Note (`src/A.java:1`)</summary>\n\n</details>\n\n", rendered);
+        "<details>\n<summary><strong>LOW:</strong> Note</summary>\n\n`src/A.java:1`\n\n</details>\n\n",
+        rendered);
   }
 
   @Test

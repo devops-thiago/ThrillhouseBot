@@ -126,19 +126,14 @@ public class CiHoldRevisit {
     var startedAt = Instant.now();
     var auth = authClient.getAuthHeader(task.installationId(), task.repo());
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            task.owner(),
-            task.repo(),
-            task.prNumber(),
-            task.headSha(),
-            "",
-            "",
-            "",
-            "",
-            task.installationId(),
-            task.repositoryId(),
-            false,
-            verdict.baseRef());
+        ReviewOrchestrator.ReviewRequest.builder(task.owner(), task.repo(), task.prNumber())
+            .defaultBranch("")
+            .commitSha(task.headSha())
+            .prDescription("")
+            .installationId(task.installationId())
+            .repositoryId(task.repositoryId())
+            .baseRef(verdict.baseRef())
+            .build();
     var currentHead = contextLoader.currentHeadSha(auth, req);
     if (currentHead.isEmpty()) {
       Log.warnf(
@@ -191,7 +186,7 @@ public class CiHoldRevisit {
           task.prNumber(),
           evaluation.offendingChecks().size(),
           evaluation.unreadable());
-      var stillHeld = resultFor(ReviewState.COMMENT, evaluation);
+      var stillHeld = resultFor(ReviewState.COMMENT, evaluation, verdict.checkRunSettings());
       refreshSummary(auth, task, verdict, stillHeld);
       updateCheckRun(
           auth,
@@ -216,7 +211,7 @@ public class CiHoldRevisit {
     Log.infof(
         "CI on %s for %s/%s #%d is green — posted the held approval",
         task.headSha(), task.owner(), task.repo(), task.prNumber());
-    var approved = resultFor(ReviewState.APPROVE, evaluation);
+    var approved = resultFor(ReviewState.APPROVE, evaluation, verdict.checkRunSettings());
     refreshSummary(auth, task, verdict, approved);
     // The approval is on the pull request; concluding the check run is best-effort after it, as
     // it is for a review's own post-result steps.
@@ -288,23 +283,14 @@ public class CiHoldRevisit {
    * render through the same copy a review's own verdict uses.
    */
   private static ReviewResult resultFor(
-      ReviewState state, CiStatusEvaluator.CiEvaluation evaluation) {
-    return new ReviewResult(
-        List.of(),
-        0,
-        0,
-        0,
-        0,
-        null,
-        state,
-        false,
-        "",
-        List.of(),
-        evaluation.offendingChecks(),
-        0,
-        evaluation.unreadable(),
-        evaluation.requiredContextsKnown(),
-        ReviewResult.TruncationDetail.EMPTY);
+      ReviewState state,
+      CiStatusEvaluator.CiEvaluation evaluation,
+      ReviewResult.CheckRunSettings checkRunSettings) {
+    return ReviewResult.builder(List.of(), new ReviewResult.Verdict(state, false, checkRunSettings))
+        .offendingCiChecks(evaluation.offendingChecks())
+        .ciUnreadable(evaluation.unreadable())
+        .requiredContextsKnown(evaluation.requiredContextsKnown())
+        .build();
   }
 
   private void updateCheckRun(
@@ -320,7 +306,7 @@ public class CiHoldRevisit {
             task.repo(),
             verdict.checkRunId(),
             "completed",
-            VerdictBuilder.conclusionForResult(result),
+            result.checkRunConclusion(),
             verdictBuilder.checkTitle(result),
             summary,
             verdict.detailsUrl()));

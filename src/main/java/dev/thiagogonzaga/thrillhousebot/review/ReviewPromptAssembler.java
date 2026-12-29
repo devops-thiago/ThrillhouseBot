@@ -16,24 +16,25 @@
 package dev.thiagogonzaga.thrillhousebot.review;
 
 import dev.thiagogonzaga.thrillhousebot.config.ThrillhouseConfig;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Turns a loaded {@link ReviewContextLoader.ReviewContext} into the {@link
- * AiReviewService.PromptInputs} the model is called with — fencing the diff and every untrusted
- * prose slot in an unforgeable CSPRNG boundary, and assembling the trailing guidance of each call.
- * The review call's ({@code repoInstructions}) carries the review-only requests (mock fidelity, bug
- * fix efficacy, config-key definitions, heuristic failure modes, patch coverage, the opt-in
- * CI-failure list) and the repository instructions, global then path-scoped; its system prompt is
- * the one the {@link ReviewDimensionRouter} picks for the pull request's files (#665). The summary
- * call's ({@code summaryInstructions}) carries the label and diagram requests — they gate {@code
- * suggested_labels} and {@code walkthrough_diagram}, which only the summary call writes (#664) —
- * and the project-wide instructions. Extracted from {@code ReviewOrchestrator} as the pure
- * prompt-shaping transform.
+ * Turns a loaded {@link ReviewContextLoader.ReviewContext} into the {@link PromptInputs} the model
+ * is called with — fencing the diff and every untrusted prose slot in an unforgeable CSPRNG
+ * boundary, and assembling the trailing guidance of each call. The review call's ({@code
+ * repoInstructions}) carries the review-only requests (mock fidelity, bug fix efficacy, config-key
+ * definitions, heuristic failure modes, patch coverage, the opt-in CI-failure list) and the
+ * repository instructions, global then path-scoped; its system prompt is the one the {@link
+ * ReviewDimensionRouter} picks for the pull request's files (#665). The summary call's ({@code
+ * summaryInstructions}) carries the label and diagram requests — they gate {@code suggested_labels}
+ * and {@code walkthrough_diagram}, which only the summary call writes (#664) — and the project-wide
+ * instructions. Extracted from {@code ReviewOrchestrator} as the pure prompt-shaping transform.
  */
 @ApplicationScoped
 public class ReviewPromptAssembler {
@@ -82,31 +83,54 @@ public class ReviewPromptAssembler {
    * The opt-in, per-review sections the orchestrator resolves before assembly, each the unfenced
    * text its resolver built or blank when there is none: the CI-failure list (#59, {@link
    * CiFailureContextResolver}), the static-analysis annotations (#34, {@link
-   * StaticAnalysisContextResolver}), the linked issues (#58, {@link TicketContextResolver}) and the
-   * learnings (#38, {@link ReviewLearnings#promptSection}). One record rather than an overload per
-   * section, so a new section is one component and every caller is visible to the compiler.
+   * StaticAnalysisContextResolver}), the linked issues (#58, {@link TicketContextResolver}), with
+   * the keys of every issue linked, read or not (#1846), and the learnings (#38, {@link
+   * ReviewLearnings#promptSection}). One record rather than an overload per section, so a new
+   * section is one component and every caller is visible to the compiler.
    */
   record TrailingContext(
-      String ciFailures, String staticAnalysis, String linkedIssues, String learnings) {
+      String ciFailures,
+      String staticAnalysis,
+      TicketContextResolver.LinkedIssues linkedIssues,
+      String learnings) {
 
     /** No opt-in section: the review as it is with every feature off. */
-    static final TrailingContext NONE = new TrailingContext("", "", "", "");
+    static final TrailingContext NONE =
+        new TrailingContext("", "", TicketContextResolver.LinkedIssues.NONE, "");
 
     TrailingContext {
       ciFailures = ciFailures == null ? "" : ciFailures;
       staticAnalysis = staticAnalysis == null ? "" : staticAnalysis;
-      linkedIssues = linkedIssues == null ? "" : linkedIssues;
+      linkedIssues = linkedIssues == null ? TicketContextResolver.LinkedIssues.NONE : linkedIssues;
       learnings = learnings == null ? "" : learnings;
     }
 
     boolean hasLinkedIssues() {
-      return !linkedIssues.isBlank();
+      return !linkedIssues.section().isBlank();
     }
   }
 
-  AiReviewService.PromptInputs assemble(
+  PromptInputs assemble(
       ReviewContextLoader.ReviewContext ctx, ReviewOrchestrator.ReviewRequest req) {
     return assemble(ctx, req, TrailingContext.NONE);
+  }
+
+  /**
+   * The inputs of a review with nothing in it: no file, description, earlier round, instructions or
+   * opt-in section. What is left is the fixed prompt every review sends, with every dimension in
+   * the system prompt, since there is no file to route on.
+   */
+  PromptInputs assembleEmpty() {
+    var context =
+        ReviewContextLoader.ReviewContext.builder(List.of(), () -> new DiffLineResolver(Map.of()))
+            .build();
+    var request =
+        ReviewOrchestrator.ReviewRequest.builder("", "", 0)
+            .installationId(0)
+            .repositoryId(0)
+            .defaultBranch("")
+            .build();
+    return assemble(context, request);
   }
 
   /**
@@ -122,12 +146,12 @@ public class ReviewPromptAssembler {
    * maintainer guidance — learnings next to the instructions they refine. Each section is fenced
    * separately with its own request above its fence, so none can read as part of another.
    */
-  AiReviewService.PromptInputs assemble(
+  PromptInputs assemble(
       ReviewContextLoader.ReviewContext ctx,
       ReviewOrchestrator.ReviewRequest req,
       TrailingContext extra) {
     var ciFailures = extra.ciFailures();
-    var linkedIssues = extra.linkedIssues();
+    var linkedIssues = extra.linkedIssues().section();
     var hasLinkedIssues = extra.hasLinkedIssues();
     String fencedDiff = PromptTemplateEscaper.fence(ctx.diff());
     String fencedStack = PromptTemplateEscaper.fence(ctx.projectStack());
@@ -137,7 +161,7 @@ public class ReviewPromptAssembler {
         config.review().diagram().enabled() ? PrReviewPrompts.DIAGRAM_REQUEST : "";
     String globalInstructions =
         PromptSections.instructionsSection(ctx.instructions(), INSTRUCTIONS_GUIDANCE);
-    String languageGuidance = languageSection(ctx.reviewLanguage());
+    String languageGuidance = PrReviewPrompts.reviewLanguageSection(ctx.reviewLanguage());
     // Include pure-renamed test files so mock-fidelity / related-tests guidance still sees moves
     // even though empty rename hunks are excluded from the reviewable diff (#386).
     String relatedTests =
@@ -187,20 +211,24 @@ public class ReviewPromptAssembler {
                         linkedIssuesSection(TicketContextPrompts.SUMMARY_REQUEST, linkedIssues),
                         ciFailuresSummarySection(ciFailures)))),
             languageGuidance);
-    return new AiReviewService.PromptInputs(
-        fencedDiff,
-        PromptTemplateEscaper.fence(PromptSections.prContext(req.prTitle(), req.prDescription())),
-        PromptTemplateEscaper.fence(ctx.baseComparison()),
-        fencedStack,
-        PromptTemplateEscaper.fence(relatedTests),
-        PromptTemplateEscaper.fence(ctx.previousFindings()),
-        reviewGuidance,
-        summaryGuidance,
+    return PromptInputs.builder()
+        .diff(fencedDiff)
+        .prContext(
+            PromptTemplateEscaper.fence(
+                PromptSections.prContext(req.prTitle(), req.prDescription())))
+        .baseComparison(PromptTemplateEscaper.fence(ctx.baseComparison()))
+        .projectStack(fencedStack)
+        .relatedTests(PromptTemplateEscaper.fence(relatedTests))
+        .previousFindings(PromptTemplateEscaper.fence(ctx.previousFindings()))
+        .repoInstructions(reviewGuidance)
+        .summaryInstructions(summaryGuidance)
         // The whole pull request's system prompt (#665): the largest any batch of it can get, so
         // the planner sizes the shared overhead from a prompt no batch's own exceeds. The pipeline
         // swaps in each batch's own; budgeting off, the one call reviews exactly these files.
-        dimensionRouter.systemPromptFor(ctx.reviewableFiles()),
-        linkedIssues);
+        .reviewSystemPrompt(dimensionRouter.systemPromptFor(ctx.reviewableFiles()))
+        .linkedIssues(linkedIssues)
+        .linkedIssueSet(extra.linkedIssues().linked())
+        .build();
   }
 
   /**
@@ -339,35 +367,6 @@ public class ReviewPromptAssembler {
       return "";
     }
     return request + "\n\n" + PromptTemplateEscaper.fence(linkedIssues);
-  }
-
-  /**
-   * Trusted review-language instruction (#1255) — empty when the repository uses the default
-   * English output so prompts stay byte-for-byte unchanged. When set, instructs the model to write
-   * review prose in {@code language} while keeping JSON keys, enum values, code/suggestions, and
-   * the literal English lead-ins that downstream parsers read in English.
-   *
-   * <p>The confidence narration the review prompt forbids is pinned as a whole clause, not as its
-   * last word: {@link PromptLabelScrubber} recognizes the English rating clause ("I am rating this
-   * claim at the required … confidence"), so a narration translated around the token "confidence"
-   * is no longer recognized and would reach the maintainer.
-   */
-  static String languageSection(String language) {
-    if (language == null || language.isBlank()) {
-      return "";
-    }
-    return "## Review Language\n\n"
-        + "Override the default English prose rule: write all review prose (finding titles,\n"
-        + "descriptions, overview, gap explanations, and file summaries) in "
-        + language
-        + ".\n"
-        + "Keep all JSON field names, enum values, code snippets, suggestions, identifiers,\n"
-        + "file paths, and the literal English parser lead-ins (\"The description \",\n"
-        + "\"Linked issue #<N>: \") in English.\n"
-        + "Should you narrate the confidence rule anyway, write that whole clause in English,\n"
-        + "as the review prompt words it (\"I am rating this claim at the required confidence\"):\n"
-        + "only the English clause is recognized and removed before posting, so a translated one\n"
-        + "would reach the maintainer.";
   }
 
   /** Joins two optional prompt sections with a blank line, dropping any that are blank. */

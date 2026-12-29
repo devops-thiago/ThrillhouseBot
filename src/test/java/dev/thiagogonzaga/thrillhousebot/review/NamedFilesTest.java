@@ -83,7 +83,15 @@ class NamedFilesTest {
   }
 
   private static ReviewResponse.Finding finding(String file, String title, String description) {
-    return new ReviewResponse.Finding("medium", "high", file, 1, title, description, "", null);
+    return ReviewResponse.Finding.builder()
+        .risk("medium")
+        .confidence("high")
+        .file(file)
+        .line(1)
+        .title(title)
+        .description(description)
+        .suggestionOld("")
+        .build();
   }
 
   /**
@@ -95,15 +103,15 @@ class NamedFilesTest {
     var code = "src/app/CreditRepository.java";
     var patches = Map.of(code, "@@ -1,0 +1,1 @@\n+writeReversal();");
     var finding =
-        new ReviewResponse.Finding(
-            "medium",
-            "high",
-            code,
-            1,
-            "DATABASE.md omits the reversal type",
-            "",
-            "writeReversal();",
-            null);
+        ReviewResponse.Finding.builder()
+            .risk("medium")
+            .confidence("high")
+            .file(code)
+            .line(1)
+            .title("DATABASE.md omits the reversal type")
+            .description("")
+            .suggestionOld("writeReversal();")
+            .build();
     var status =
         new ReviewResponse.PreviousFindingStatus(
             1, "resolved", "documented", SuggestionFormatter.findingKey(code, 1, finding.title()));

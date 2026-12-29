@@ -22,9 +22,12 @@ import java.util.List;
 /**
  * The prior findings a follow-up round lists to the model by number, each beside the prior round
  * that raised it (#1319): first the effective previous round's findings, ids {@code 1..effective}
- * as always, then the findings older rounds left open whose file changed since the round that
- * raised them ({@link FollowUpAnalyzer#priorListing}), numbered on from there. A finding whose file
- * is unchanged is still open without asking, so it is not listed.
+ * as always, then the findings older rounds left open that a {@code resolved} could stand for
+ * ({@link FollowUpAnalyzer#priorListing}), numbered on from there: those whose file changed since
+ * the round that raised them, then those whose change is not known or that name a file that changed
+ * (#1316), and last those about the PR description whose quoted claims the PR text no longer holds
+ * (#1701). Any other finding an older round left open is still open without asking, so it is not
+ * listed.
  *
  * <p>Only ids up to {@code effective} name the effective round's findings, the id space every
  * stored round and every id-keyed consumer reads. A status on a later id is about an older round's

@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The record of what the review calls judged of each acceptance criterion of the one linked issue,
@@ -196,6 +197,26 @@ final class LinkedIssueRecords {
       }
     }
     return standing;
+  }
+
+  /**
+   * The criteria the stored rounds recorded, by the key of the issue that listed them, each as the
+   * issue worded it then. A round records the criteria its calls judged, so a criterion no call
+   * judged is not here; the carry-over reads this to tell a criterion the issue dropped from one it
+   * never held (#1781). A verdict stored without its issue's key records nothing.
+   */
+  static Map<String, List<String>> recordedCriteria(List<ReviewResponse> earlier) {
+    var byIssue = new LinkedHashMap<String, List<String>>();
+    for (var response : earlier) {
+      for (var verdict : response.linkedIssueCriteria()) {
+        if (verdict.issueKey() != null && verdict.criterion() != null) {
+          byIssue
+              .computeIfAbsent(verdict.issueKey(), key -> new ArrayList<>())
+              .add(verdict.criterion());
+        }
+      }
+    }
+    return byIssue;
   }
 
   /** Whether a stored {@code verdict} was given on {@code head}; an unknown commit is no commit. */

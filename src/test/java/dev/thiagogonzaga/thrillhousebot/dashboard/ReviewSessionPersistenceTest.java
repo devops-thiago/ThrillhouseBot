@@ -149,6 +149,72 @@ class ReviewSessionPersistenceTest extends ReviewSessionTestSupport {
     assertEquals(
         java.util.List.of(startedAt(second), startedAt(first)),
         persistence.findAllPriorStartTimes(TestScopes.scope("owner/repo"), 3, current.id));
+    assertEquals(
+        java.util.List.of(second.id, first.id),
+        persistence.findAllPriorIds(TestScopes.scope("owner/repo"), 3, current.id));
+  }
+
+  /**
+   * A session that stored no response has its start too: its findings' rows may name it (#1897).
+   */
+  @Test
+  void aSessionsStartIsKnownWhateverBecameOfIt() throws Exception {
+    var failed =
+        persistSessionWith("owner/repo", 3, ReviewSession.STATUS_FAILED, null, "sha-failed");
+
+    assertEquals(startedAt(failed), persistence.findStartTime(failed.id));
+    assertNull(persistence.findStartTime(failed.id + 1000));
+  }
+
+  @Test
+  void completedDegradedRoundsStayInPriorHistoryWhileSupersededAndSkippedStayOut()
+      throws Exception {
+    persistSessionWith(
+        "owner/repo", 9, ReviewSession.STATUS_COMPLETED_DEGRADED, "{\"v\":10}", "sha-deg");
+    persistSessionWith("owner/repo", 9, ReviewSession.STATUS_SUPERSEDED, "{\"v\":11}", "sha-sup");
+    persistSessionWith("owner/repo", 9, ReviewSession.STATUS_SKIPPED, "{\"v\":12}", "sha-skip");
+    var current =
+        persistSessionWith("owner/repo", 9, ReviewSession.STATUS_IN_PROGRESS, null, "sha-now");
+
+    assertEquals(
+        Optional.of("{\"v\":10}"),
+        persistence.findPreviousAiResponseJson(TestScopes.scope("owner/repo"), 9, current.id));
+    assertEquals(
+        java.util.List.of("{\"v\":10}"),
+        persistence.findAllPriorAiResponseJsons(TestScopes.scope("owner/repo"), 9, current.id));
+  }
+
+  /**
+   * A round ended its duration after it started, and no later than the next review of the pull
+   * request started, whatever became of that one (#1916).
+   */
+  @Test
+  void aRoundsEndIsItsDurationAfterItsStartAndNoLaterThanTheNextReview() throws Exception {
+    var start = java.time.Instant.parse("2026-01-01T12:00:00Z");
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start, 60_000);
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start.plusSeconds(600), 90_000);
+    persistTimed(4, ReviewSession.STATUS_FAILED, null, start.plusSeconds(610), 0);
+    persistTimed(3, ReviewSession.STATUS_FAILED, null, start.plusSeconds(630), 0);
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", start.plusSeconds(900), 0);
+    persistTimed(3, ReviewSession.STATUS_COMPLETED, "{}", null, 60_000);
+    var current =
+        persistTimed(3, ReviewSession.STATUS_IN_PROGRESS, null, start.plusSeconds(1200), 0);
+
+    assertEquals(
+        java.util.Arrays.asList(null, null, start.plusSeconds(630), start.plusSeconds(60)),
+        persistence.findAllPriorEndTimes(TestScopes.scope("owner/repo"), 3, current.id));
+  }
+
+  private ReviewSession persistTimed(
+      int prNumber, String status, String json, java.time.Instant start, long durationMs)
+      throws Exception {
+    var session = persistSessionWith("owner/repo", prNumber, status, json);
+    tx.begin();
+    ReviewSession stored = ReviewSession.findById(session.id);
+    stored.setTimestamp(start);
+    stored.setDurationMs(durationMs);
+    tx.commit();
+    return session;
   }
 
   /** The start time as the database holds it, which may be coarser than the one set. */

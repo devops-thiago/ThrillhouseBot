@@ -22,6 +22,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -35,7 +37,7 @@ public record ReviewResult(
     int mediumCount,
     int lowCount,
     RiskLevel highestRisk,
-    ReviewState reviewState,
+    Verdict verdict,
     boolean isFirstReview,
     String summaryMarkdown,
     List<PreviousFindingStatus> previousStatuses,
@@ -54,12 +56,7 @@ public record ReviewResult(
     // describes the pull request's current state, so it lists these beside the round's own
     // findings. Not part of findings(), which stays this round's set for the verdict, the check
     // run and the inline comments.
-    List<Finding> openPreviousFindings,
-    // True when the only thing between this verdict and APPROVE, besides CI and diff coverage, is
-    // that earlier rounds are stored for the pull request and one could not be read that no round
-    // was held for — see
-    // #PRIOR_ROUNDS_UNREADABLE_NOTICE.
-    boolean priorRoundsUnreadable) {
+    List<Finding> openPreviousFindings) {
 
   private static final String STATUS_SUPERSEDED = "superseded";
 
@@ -69,161 +66,261 @@ public record ReviewResult(
     openPreviousFindings = List.copyOf(openPreviousFindings);
     offendingCiChecks = offendingCiChecks == null ? List.of() : List.copyOf(offendingCiChecks);
     truncation = truncation == null ? TruncationDetail.EMPTY : truncation;
-    // Check-run conclusion derivation relies on a non-null state.
-    if (reviewState == null) {
-      reviewState = ReviewState.fromHighestRisk(highestRisk);
+    if (verdict == null) {
+      verdict =
+          new Verdict(ReviewState.fromHighestRisk(highestRisk), false, CheckRunSettings.DEFAULT);
+    } else if (verdict.reviewState() == null) {
+      verdict =
+          new Verdict(
+              ReviewState.fromHighestRisk(highestRisk),
+              verdict.priorRoundsUnreadable(),
+              verdict.checkRunSettings(),
+              verdict.heldUntilPush());
     }
   }
 
-  /**
-   * Constructor for results that carry no earlier round's open findings: a first review, and every
-   * caller that renders nothing from them.
-   */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
+  @RegisterForReflection
+  public record CheckRunSettings(CheckFailOn checkFailOn, BlockingStrictness blockingStrictness) {
+    public static final CheckRunSettings DEFAULT =
+        new CheckRunSettings(CheckFailOn.BLOCKING, BlockingStrictness.BALANCED);
+
+    public CheckRunSettings {
+      checkFailOn = checkFailOn == null ? CheckFailOn.BLOCKING : checkFailOn;
+      blockingStrictness =
+          blockingStrictness == null ? BlockingStrictness.BALANCED : blockingStrictness;
+    }
+  }
+
+  @RegisterForReflection
+  public record Verdict(
       ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles,
-      boolean ciUnreadable,
-      boolean requiredContextsKnown,
-      TruncationDetail truncation,
-      int blockingWithheldByConfidence) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        reviewState,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        ciUnreadable,
-        requiredContextsKnown,
-        truncation,
-        blockingWithheldByConfidence,
-        List.of(),
-        false);
+      boolean priorRoundsUnreadable,
+      CheckRunSettings checkRunSettings,
+      boolean heldUntilPush) {
+    public Verdict {
+      checkRunSettings = checkRunSettings == null ? CheckRunSettings.DEFAULT : checkRunSettings;
+    }
+
+    /** A verdict whose hold on unreadable rounds, if it has one, is for this round alone. */
+    public Verdict(
+        ReviewState reviewState, boolean priorRoundsUnreadable, CheckRunSettings checkRunSettings) {
+      this(reviewState, priorRoundsUnreadable, checkRunSettings, false);
+    }
+
+    /**
+     * The verdict of a round whose earlier rounds were all readable, under the default check-run
+     * settings. A null state is derived from the result's highest risk.
+     */
+    public static Verdict of(ReviewState reviewState) {
+      return new Verdict(reviewState, false, CheckRunSettings.DEFAULT);
+    }
+  }
+
+  public ReviewState reviewState() {
+    return verdict.reviewState();
+  }
+
+  public boolean priorRoundsUnreadable() {
+    return verdict.priorRoundsUnreadable();
   }
 
   /**
-   * Convenience constructor for results built before the confidence-hold count existed (and tests):
-   * nothing was withheld from blocking by confidence, so no such disclosure is rendered. The
-   * production path ({@code VerdictBuilder}) passes the real count through the canonical
-   * constructor.
+   * The banner of a round held for an earlier one that could not be read, or an empty string when
+   * it is not: it says how long the hold lasts, and names the threads only when what is missing may
+   * have one.
    */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
-      ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles,
-      boolean ciUnreadable,
-      boolean requiredContextsKnown,
-      TruncationDetail truncation) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        reviewState,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        ciUnreadable,
-        requiredContextsKnown,
-        truncation,
-        0);
+  String priorRoundsNotice() {
+    if (!priorRoundsUnreadable()) {
+      return "";
+    }
+    return verdict.heldUntilPush()
+        ? PRIOR_ROUNDS_HELD_UNTIL_PUSH_NOTICE
+        : PRIOR_ROUNDS_UNREADABLE_NOTICE;
   }
 
-  /** Convenience constructor for results whose CI status was fully readable (the common case). */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
-      ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        reviewState,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        false);
+  /** The one-sentence check-run form of {@link #priorRoundsNotice} for a held round. */
+  String priorRoundsBrief() {
+    return verdict.heldUntilPush()
+        ? PRIOR_ROUNDS_HELD_UNTIL_PUSH_BRIEF
+        : PRIOR_ROUNDS_UNREADABLE_BRIEF;
+  }
+
+  public CheckRunSettings checkRunSettings() {
+    return verdict.checkRunSettings();
+  }
+
+  public CheckFailOn checkFailOn() {
+    return checkRunSettings().checkFailOn();
   }
 
   /**
-   * Convenience constructor for results built before the required-context flag existed (and tests):
-   * assumes the required set was resolved, so rendered CI copy keeps the accurate "required"
-   * wording. The production path ({@code VerdictBuilder}) passes the real flag through the
-   * canonical constructor.
+   * Starts a result from the two components no result may leave to a default: the round's findings
+   * and its verdict. A verdict left out would be read as one with every earlier round readable,
+   * which can allow an approval that should be held, so both are arguments here and not setters.
+   * Every other component starts at the value of a complete review of a clean change: no counts, no
+   * risk, an empty summary, nothing omitted, CI readable and its required set known. The result is
+   * not a first review unless {@link Builder#firstReview} says so.
    */
-  public ReviewResult(
-      List<Finding> findings,
-      int criticalCount,
-      int highCount,
-      int mediumCount,
-      int lowCount,
-      RiskLevel highestRisk,
-      ReviewState reviewState,
-      boolean isFirstReview,
-      String summaryMarkdown,
-      List<PreviousFindingStatus> previousStatuses,
-      List<CiCheck> offendingCiChecks,
-      int omittedFiles,
-      boolean ciUnreadable) {
-    this(
-        findings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        highestRisk,
-        reviewState,
-        isFirstReview,
-        summaryMarkdown,
-        previousStatuses,
-        offendingCiChecks,
-        omittedFiles,
-        ciUnreadable,
-        true,
-        TruncationDetail.EMPTY);
+  public static Builder builder(List<Finding> findings, Verdict verdict) {
+    return new Builder(findings, verdict);
+  }
+
+  /**
+   * A builder holding every component of this result, for a copy that changes some of them. A
+   * component added to the record later is carried by the copy without a change at the call site.
+   */
+  public Builder toBuilder() {
+    return new Builder(findings, verdict)
+        .criticalCount(criticalCount)
+        .highCount(highCount)
+        .mediumCount(mediumCount)
+        .lowCount(lowCount)
+        .highestRisk(highestRisk)
+        .firstReview(isFirstReview)
+        .summaryMarkdown(summaryMarkdown)
+        .previousStatuses(previousStatuses)
+        .offendingCiChecks(offendingCiChecks)
+        .omittedFiles(omittedFiles)
+        .ciUnreadable(ciUnreadable)
+        .requiredContextsKnown(requiredContextsKnown)
+        .truncation(truncation)
+        .blockingWithheldByConfidence(blockingWithheldByConfidence)
+        .openPreviousFindings(openPreviousFindings);
+  }
+
+  /** Builds a {@link ReviewResult} by component name; see {@link ReviewResult#builder}. */
+  public static final class Builder {
+    private List<Finding> findings;
+    private Verdict verdict;
+    private int criticalCount;
+    private int highCount;
+    private int mediumCount;
+    private int lowCount;
+    private RiskLevel highestRisk;
+    private boolean firstReview;
+    private String summaryMarkdown = "";
+    private List<PreviousFindingStatus> previousStatuses = List.of();
+    private List<CiCheck> offendingCiChecks = List.of();
+    private int omittedFiles;
+    private boolean ciUnreadable;
+    private boolean requiredContextsKnown = true;
+    private TruncationDetail truncation = TruncationDetail.EMPTY;
+    private int blockingWithheldByConfidence;
+    private List<Finding> openPreviousFindings = List.of();
+
+    private Builder(List<Finding> findings, Verdict verdict) {
+      findings(findings);
+      verdict(verdict);
+    }
+
+    public Builder findings(List<Finding> findings) {
+      this.findings = List.copyOf(findings);
+      return this;
+    }
+
+    public Builder verdict(Verdict verdict) {
+      this.verdict = Objects.requireNonNull(verdict, "verdict");
+      return this;
+    }
+
+    public Builder criticalCount(int criticalCount) {
+      this.criticalCount = criticalCount;
+      return this;
+    }
+
+    public Builder highCount(int highCount) {
+      this.highCount = highCount;
+      return this;
+    }
+
+    public Builder mediumCount(int mediumCount) {
+      this.mediumCount = mediumCount;
+      return this;
+    }
+
+    public Builder lowCount(int lowCount) {
+      this.lowCount = lowCount;
+      return this;
+    }
+
+    public Builder highestRisk(RiskLevel highestRisk) {
+      this.highestRisk = highestRisk;
+      return this;
+    }
+
+    public Builder firstReview(boolean firstReview) {
+      this.firstReview = firstReview;
+      return this;
+    }
+
+    public Builder summaryMarkdown(String summaryMarkdown) {
+      this.summaryMarkdown = summaryMarkdown;
+      return this;
+    }
+
+    public Builder previousStatuses(List<PreviousFindingStatus> previousStatuses) {
+      this.previousStatuses = List.copyOf(previousStatuses);
+      return this;
+    }
+
+    /** A null list is read as no offending check, as the record reads it. */
+    public Builder offendingCiChecks(List<CiCheck> offendingCiChecks) {
+      this.offendingCiChecks =
+          offendingCiChecks == null ? List.of() : List.copyOf(offendingCiChecks);
+      return this;
+    }
+
+    public Builder omittedFiles(int omittedFiles) {
+      this.omittedFiles = omittedFiles;
+      return this;
+    }
+
+    public Builder ciUnreadable(boolean ciUnreadable) {
+      this.ciUnreadable = ciUnreadable;
+      return this;
+    }
+
+    public Builder requiredContextsKnown(boolean requiredContextsKnown) {
+      this.requiredContextsKnown = requiredContextsKnown;
+      return this;
+    }
+
+    /** A null detail is read as {@link TruncationDetail#EMPTY}, as the record reads it. */
+    public Builder truncation(TruncationDetail truncation) {
+      this.truncation = truncation == null ? TruncationDetail.EMPTY : truncation;
+      return this;
+    }
+
+    public Builder blockingWithheldByConfidence(int blockingWithheldByConfidence) {
+      this.blockingWithheldByConfidence = blockingWithheldByConfidence;
+      return this;
+    }
+
+    public Builder openPreviousFindings(List<Finding> openPreviousFindings) {
+      this.openPreviousFindings = List.copyOf(openPreviousFindings);
+      return this;
+    }
+
+    public ReviewResult build() {
+      return new ReviewResult(
+          findings,
+          criticalCount,
+          highCount,
+          mediumCount,
+          lowCount,
+          highestRisk,
+          verdict,
+          firstReview,
+          summaryMarkdown,
+          previousStatuses,
+          offendingCiChecks,
+          omittedFiles,
+          ciUnreadable,
+          requiredContextsKnown,
+          truncation,
+          blockingWithheldByConfidence,
+          openPreviousFindings);
+    }
   }
 
   /**
@@ -249,10 +346,10 @@ public record ReviewResult(
    * covered (#623): like the summary degradation it is not a file-coverage gap — the verifier fails
    * open by design, so every finding posts either way — but a finding set the audit never (or only
    * partially) screened must say so instead of reading exactly like a verified one. The file
-   * classes and the summary degradation are all empty on the legacy line-cap path, where only a
-   * count is known — the rendered copy then falls back to the numeric clause — but {@code
-   * verification} is carried on that lane too: the legacy uncapped single call verifies its
-   * findings like any other, so its disclosure does not depend on the plan being budgeted.
+   * classes are all empty on the legacy line-cap path, where only a count is known — the rendered
+   * copy then falls back to the numeric clause — but {@code summaryDegradation} (#1372) and {@code
+   * verification} are carried on that lane too: the legacy uncapped single call summarizes and
+   * verifies like any other, so neither disclosure depends on the plan being budgeted.
    */
   @RegisterForReflection
   public record TruncationDetail(
@@ -265,106 +362,128 @@ public record ReviewResult(
       SummaryDegradation summaryDegradation,
       VerificationCoverage verification,
       Map<String, String> callFailureCauses) {
-    public static final TruncationDetail EMPTY =
-        new TruncationDetail(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            SummaryDegradation.NONE,
-            VerificationCoverage.EMPTY);
+    public static final TruncationDetail EMPTY = builder().build();
 
     /**
-     * Convenience constructor for details built before failure causes were recorded (and tests):
-     * the call-failed clause then names its files without a cause.
+     * Starts a detail with nothing uncovered: no file in any class, a complete summary, every
+     * attempted verification completed and no failure cause. Every component has that empty value
+     * and {@link #EMPTY} is built from it, so none is an argument here; the six file classes are
+     * adjacent lists of names, each one clause of the posted note, and are set by name.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> patchlessFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation,
-        VerificationCoverage verification) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          patchlessFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          verification,
-          Map.of());
+    public static Builder builder() {
+      return new Builder();
     }
 
     /**
-     * Convenience constructor for details built before the patchless class existed (and tests): no
-     * patchless file was seen, so no such clause is rendered. The production path ({@code
-     * VerdictBuilder}) passes the real list through the canonical constructor.
+     * A builder holding every component of this detail, for a copy that changes some of them. A
+     * component added to the record must be added here too, or a copy carries its default.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation,
-        VerificationCoverage verification) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          List.of(),
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          verification);
+    public Builder toBuilder() {
+      return new Builder()
+          .omittedFileNames(omittedFileNames)
+          .clippedFileNames(clippedFileNames)
+          .patchlessFileNames(patchlessFileNames)
+          .spendCeilingSkippedFileNames(spendCeilingSkippedFileNames)
+          .responseCutFileNames(responseCutFileNames)
+          .callFailedFileNames(callFailedFileNames)
+          .summaryDegradation(summaryDegradation)
+          .verification(verification)
+          .callFailureCauses(callFailureCauses);
     }
 
     /**
-     * Convenience constructor for details built before the verification-coverage class existed (and
-     * tests): every attempted verification completed, so no such clause is rendered. The production
-     * path ({@code VerdictBuilder}) passes the real coverage through the canonical constructor.
+     * Builds a {@link TruncationDetail} by component name; see {@link TruncationDetail#builder}.
      */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        List<String> callFailedFileNames,
-        SummaryDegradation summaryDegradation) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          callFailedFileNames,
-          summaryDegradation,
-          VerificationCoverage.EMPTY);
-    }
+    public static final class Builder {
+      private List<String> omittedFileNames = List.of();
+      private List<String> clippedFileNames = List.of();
+      private List<String> patchlessFileNames = List.of();
+      private List<String> spendCeilingSkippedFileNames = List.of();
+      private List<String> responseCutFileNames = List.of();
+      private List<String> callFailedFileNames = List.of();
+      private SummaryDegradation summaryDegradation = SummaryDegradation.NONE;
+      private VerificationCoverage verification = VerificationCoverage.EMPTY;
+      private Map<String, String> callFailureCauses = Map.of();
 
-    /**
-     * Convenience constructor for details built before the call-failed class existed (and tests):
-     * no review call failed, so no such clause is rendered. The production path ({@code
-     * VerdictBuilder}) passes the real list through the canonical constructor.
-     */
-    public TruncationDetail(
-        List<String> omittedFileNames,
-        List<String> clippedFileNames,
-        List<String> spendCeilingSkippedFileNames,
-        List<String> responseCutFileNames,
-        SummaryDegradation summaryDegradation) {
-      this(
-          omittedFileNames,
-          clippedFileNames,
-          spendCeilingSkippedFileNames,
-          responseCutFileNames,
-          List.of(),
-          summaryDegradation);
+      private Builder() {}
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder omittedFileNames(List<String> omittedFileNames) {
+        this.omittedFileNames =
+            omittedFileNames == null ? List.of() : List.copyOf(omittedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder clippedFileNames(List<String> clippedFileNames) {
+        this.clippedFileNames =
+            clippedFileNames == null ? List.of() : List.copyOf(clippedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder patchlessFileNames(List<String> patchlessFileNames) {
+        this.patchlessFileNames =
+            patchlessFileNames == null ? List.of() : List.copyOf(patchlessFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder spendCeilingSkippedFileNames(List<String> spendCeilingSkippedFileNames) {
+        this.spendCeilingSkippedFileNames =
+            spendCeilingSkippedFileNames == null
+                ? List.of()
+                : List.copyOf(spendCeilingSkippedFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder responseCutFileNames(List<String> responseCutFileNames) {
+        this.responseCutFileNames =
+            responseCutFileNames == null ? List.of() : List.copyOf(responseCutFileNames);
+        return this;
+      }
+
+      /** A null list is read as no file, as the record reads it. */
+      public Builder callFailedFileNames(List<String> callFailedFileNames) {
+        this.callFailedFileNames =
+            callFailedFileNames == null ? List.of() : List.copyOf(callFailedFileNames);
+        return this;
+      }
+
+      /** A null degradation is read as none, as the record reads it. */
+      public Builder summaryDegradation(SummaryDegradation summaryDegradation) {
+        this.summaryDegradation = summaryDegradation;
+        return this;
+      }
+
+      /**
+       * A null coverage is read as every attempted verification completed, as the record reads it.
+       */
+      public Builder verification(VerificationCoverage verification) {
+        this.verification = verification;
+        return this;
+      }
+
+      /** A null map is read as no cause known, as the record reads it. */
+      public Builder callFailureCauses(Map<String, String> callFailureCauses) {
+        this.callFailureCauses =
+            callFailureCauses == null ? Map.of() : Map.copyOf(callFailureCauses);
+        return this;
+      }
+
+      public TruncationDetail build() {
+        return new TruncationDetail(
+            omittedFileNames,
+            clippedFileNames,
+            patchlessFileNames,
+            spendCeilingSkippedFileNames,
+            responseCutFileNames,
+            callFailedFileNames,
+            summaryDegradation,
+            verification,
+            callFailureCauses);
+      }
     }
 
     public TruncationDetail {
@@ -430,6 +549,14 @@ public record ReviewResult(
 
   public boolean hasIssues() {
     return !findings.isEmpty();
+  }
+
+  /** GitHub check-run conclusion under the effective threshold and blocking mode. */
+  public String checkRunConclusion() {
+    var settings = checkRunSettings();
+    return settings.checkFailOn().failsCheck(this, settings.blockingStrictness())
+        ? "failure"
+        : reviewState().checkRunConclusion();
   }
 
   /**
@@ -534,7 +661,7 @@ public record ReviewResult(
     // Reflects the verdict after mode-aware gating: APPROVE means CI did not hold (strict), or the
     // operator chose warn/off. Callers that only need "are there CI issues to surface" should check
     // offendingCiChecks / ciUnreadable instead.
-    return reviewState != ReviewState.APPROVE && (!offendingCiChecks.isEmpty() || ciUnreadable);
+    return reviewState() != ReviewState.APPROVE && (!offendingCiChecks.isEmpty() || ciUnreadable);
   }
 
   /**
@@ -544,12 +671,36 @@ public record ReviewResult(
    * the same head, the APPROVE it already earned can be posted without another review.
    */
   public boolean heldOnCiOnly() {
-    return reviewState == ReviewState.COMMENT
+    return reviewState() == ReviewState.COMMENT
         && ciHoldsApproval()
         && !hasIssues()
         && unresolvedPreviousCount() == 0
         && !truncated()
-        && !priorRoundsUnreadable;
+        && !priorRoundsUnreadable();
+  }
+
+  /**
+   * True when a diff not reviewed in full was the only thing between this verdict and APPROVE
+   * (#1813): no finding, nothing open, no check to name and every earlier round readable. The round
+   * then states the hold with {@link #partialReviewHold()}.
+   */
+  public boolean heldOnCoverageOnly() {
+    return reviewState() == ReviewState.COMMENT
+        && truncated()
+        && !ciHoldsApproval()
+        && !hasIssues()
+        && unresolvedPreviousCount() == 0
+        && !priorRoundsUnreadable();
+  }
+
+  /**
+   * The sentence that says approval is held because the review is partial. The check run and the
+   * review body of a round {@linkplain #heldOnCoverageOnly() held for that alone} both carry it.
+   */
+  String partialReviewHold() {
+    return "No new issues found, but the diff was too large to review in full ("
+        + coverageGapBrief()
+        + ") — this is a partial review, so approval is held.";
   }
 
   /** True when the line budget dropped whole files, so this review covers only part of the diff. */
@@ -602,6 +753,35 @@ public record ReviewResult(
   }
 
   /**
+   * How many previous findings this round closed as justified (#1410): the {@code justified}
+   * statuses of the effective previous round's findings, and the {@link #newlyDeclined} ones of the
+   * rounds before it, each about one open finding. A decline an earlier round recorded already is
+   * left out: the approval backstop works it out again every round, so counting it would repeat one
+   * decline on every push. Every surface that shows a justified count reads this one, so resolved,
+   * superseded, justified and still open add up to the findings carried in.
+   */
+  public long justifiedPreviousCount() {
+    return previousStatuses.stream()
+            .filter(
+                s ->
+                    s.id() >= 1
+                        && !s.fromEarlierRound()
+                        && ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(s.status()))
+            .count()
+        + newlyDeclined().size();
+  }
+
+  /**
+   * The statuses of the findings raised before the effective previous round that a maintainer
+   * declined since the last review (#1410), as opposed to the standing declines of earlier ones.
+   */
+  List<PreviousFindingStatus> newlyDeclined() {
+    return previousStatuses.stream()
+        .filter(s -> s.fromEarlierRound() && s.earlierRound().declinedNow())
+        .toList();
+  }
+
+  /**
    * How many previous findings this round superseded, the effective previous round's and the
    * earlier rounds', each defect once (#1318).
    */
@@ -611,10 +791,12 @@ public record ReviewResult(
 
   /**
    * The earlier rounds' findings this round closed (#1066): each {@code resolved} (a maintainer's
-   * clear, its suggested fix landed, or the model reported it resolved on a changed file) or {@code
-   * superseded} (its code left the diff) status the backstop gave a finding raised before the
-   * effective previous round, one per finding, in status order. They are named under the round's
-   * closures.
+   * clear, its suggested fix landed, the model reported it resolved when its file or a file it
+   * names changed, the change is not known, or the PR description dropped what it quotes, #1701, or
+   * it reports a secret on lines that assign only an interpolation or a placeholder, #1631) or
+   * {@code superseded} (its code left the diff) status the backstop gave a finding raised before
+   * the effective previous round, one per finding, in status order. They are named under the
+   * round's closures.
    */
   public List<ReviewResponse.Finding> earlierRoundCloses() {
     return previousStatuses.stream()
@@ -655,9 +837,11 @@ public record ReviewResult(
    * these statuses, so a finding the code closed here stays closed and is not closed, named or
    * counted again; one the code reopened stays open. It also records whether this round was held
    * for an unreadable earlier round ({@link #priorRoundsUnreadable}), which is what ends that hold.
-   * The backstop's own statuses are left out: their ids are relative to the rounds that raised
-   * them, and the closes among them are recorded as {@code closed_earlier_round}. A status keeps
-   * the key the model echoed under the same id.
+   * The backstop's own statuses are left out, since their ids are relative to the rounds that
+   * raised the findings, except the closes among them: beside {@code closed_earlier_round}, each is
+   * kept under {@link FollowUpAnalyzer#EARLIER_ROUND_ID}, which names no finding of any round, with
+   * the finding's key and the note that says what closed it (#1897). A status keeps the key the
+   * model echoed under the same id.
    */
   public ReviewResponse recordedResponse(ReviewResponse response) {
     var echoedKeys =
@@ -669,14 +853,27 @@ public record ReviewResult(
                     ReviewResponse.PreviousFindingStatus::key,
                     (first, ignored) -> first));
     var finalStatuses =
-        previousStatuses.stream()
-            .filter(status -> !status.fromEarlierRound())
-            .map(
-                status ->
-                    new ReviewResponse.PreviousFindingStatus(
-                        status.id(), status.status(), status.note(), echoedKeys.get(status.id())))
+        Stream.concat(
+                previousStatuses.stream()
+                    .filter(status -> !status.fromEarlierRound())
+                    .map(
+                        status ->
+                            new ReviewResponse.PreviousFindingStatus(
+                                status.id(),
+                                status.status(),
+                                status.note(),
+                                echoedKeys.get(status.id()))),
+                previousStatuses.stream()
+                    .filter(PreviousFindingStatus::closesEarlierRound)
+                    .map(
+                        status ->
+                            new ReviewResponse.PreviousFindingStatus(
+                                FollowUpAnalyzer.EARLIER_ROUND_ID,
+                                status.status(),
+                                status.note(),
+                                FindingLedger.Subject.of(status.earlierRound().finding()).key())))
             .toList();
-    return response.asRecorded(finalStatuses, earlierRoundClosedMembers(), priorRoundsUnreadable);
+    return response.asRecorded(finalStatuses, earlierRoundClosedMembers(), priorRoundsUnreadable());
   }
 
   /**
@@ -754,13 +951,30 @@ public record ReviewResult(
   }
 
   /**
-   * Lead-in of the no-new-findings review body posted when CI checks hold approval back. Shared
-   * with {@link ReviewPublisher} so the recognizer above cannot drift from the producer.
+   * Lead-in of the no-new-findings review body posted when CI checks hold approval back, under
+   * {@code botName}. The body puts it under {@link ReadBackMarkers#STATUS}, by which a later round
+   * knows the body for the bot's own.
+   */
+  static String noIssuesCiPendingLeadIn(String botName) {
+    return botName + " found no issues in this PR, but some checks are still pending or failed:";
+  }
+
+  /** Lead-in of the no-new-findings review body posted when the CI status could not be read. */
+  static String noIssuesCiUnreadableLeadIn(String botName) {
+    return botName
+        + " found no issues in this PR, but the CI status could not be read, so approval is held"
+        + " until it can be confirmed.";
+  }
+
+  /**
+   * {@link #noIssuesCiPendingLeadIn} as bodies posted before the status marker (#1260) open, under
+   * the product's name: {@code FollowUpAnalyzer.isSelfAuthoredStatusBody} still recognizes them by
+   * it, so it stays word for word.
    */
   static final String NO_ISSUES_CI_PENDING_LEAD_IN =
       "ThrillhouseBot found no issues in this PR, but some checks are still pending or failed:";
 
-  /** Lead-in of the no-new-findings review body posted when the CI status could not be read. */
+  /** {@link #noIssuesCiUnreadableLeadIn} as bodies posted before the status marker open. */
   static final String NO_ISSUES_CI_UNREADABLE_LEAD_IN =
       "ThrillhouseBot found no issues in this PR, but the CI status could not be read, so approval"
           + " is held until it can be confirmed.";
@@ -768,8 +982,8 @@ public record ReviewResult(
   /**
    * Lead-in of the CI-hold section of a no-new-findings review body when earlier findings are still
    * open. That body opens with {@link #unresolvedPreviousMessage(long)}, so this one states only
-   * the CI hold: {@link #NO_ISSUES_CI_PENDING_LEAD_IN} says the PR has no issues, which is false
-   * while any finding is open (#933).
+   * the CI hold: {@link #noIssuesCiPendingLeadIn} says the PR has no issues, which is false while
+   * any finding is open (#933).
    */
   static final String CI_PENDING_ALSO_LEAD_IN = "Some checks are also still pending or failed:";
 
@@ -810,6 +1024,22 @@ public record ReviewResult(
   static final String PRIOR_ROUNDS_UNREADABLE_BRIEF =
       "An earlier review round on this pull request could not be read — holding approval"
           + " for this round.";
+
+  /**
+   * {@link #PRIOR_ROUNDS_UNREADABLE_NOTICE} for a finding with no file (#1437): no review can check
+   * it, so the hold is given on every review of this head, and it has no thread to look at.
+   */
+  static final String PRIOR_ROUNDS_HELD_UNTIL_PUSH_NOTICE =
+      PRIOR_ROUNDS_UNREADABLE_LEAD_IN
+          + " The stored result of an earlier review of this pull request could not be"
+          + " read. It raised a finding that names no file, so no review can confirm that it is"
+          + " closed, and approval is held until a new commit is pushed. Check what the earlier"
+          + " reviews raised before merging.\n\n";
+
+  /** The one-sentence check-run form of {@link #PRIOR_ROUNDS_HELD_UNTIL_PUSH_NOTICE}. */
+  static final String PRIOR_ROUNDS_HELD_UNTIL_PUSH_BRIEF =
+      "An earlier review round on this pull request could not be read, and a finding it raised"
+          + " names no file — holding approval until a new commit is pushed.";
 
   /** Lead-in of {@link #truncationNotice(int, TruncationDetail)}'s partial-review banner. */
   static final String TRUNCATION_NOTICE_LEAD_IN = "> ⚠️ **Large PR — partial review.**";
@@ -1365,6 +1595,27 @@ public record ReviewResult(
     return findings.size();
   }
 
+  /** Stable degradation reasons derived from {@link #truncation()} in canonical order (#1372). */
+  public List<DegradationReason> degradedReasons() {
+    return DegradationReason.of(truncation);
+  }
+
+  /** Whether this completed review suffered any disclosed degradation (#1372). */
+  public boolean isDegraded() {
+    return !degradedReasons().isEmpty();
+  }
+
+  /**
+   * Stable terminal outcome for this completed result: {@link
+   * ReviewTerminalOutcome#COMPLETED_DEGRADED} when {@link #isDegraded()}, otherwise {@link
+   * ReviewTerminalOutcome#COMPLETED}.
+   */
+  public ReviewTerminalOutcome terminalOutcome() {
+    return isDegraded()
+        ? ReviewTerminalOutcome.COMPLETED_DEGRADED
+        : ReviewTerminalOutcome.COMPLETED;
+  }
+
   /**
    * One previous finding's status this round.
    *
@@ -1399,6 +1650,23 @@ public record ReviewResult(
           && ("resolved".equalsIgnoreCase(status) || STATUS_SUPERSEDED.equalsIgnoreCase(status));
     }
 
+    /**
+     * This status, marked as a decline this round is the first to record when it is the backstop's
+     * {@code justified} on a finding whose key is one of {@code openBefore} (#1410).
+     */
+    PreviousFindingStatus declinedSince(Set<String> openBefore) {
+      if (!fromEarlierRound()
+          || !ClosedFindingNames.JUSTIFIED.equalsIgnoreCase(status)
+          || !openBefore.contains(FindingLedger.Subject.of(earlierRound.finding()).key())) {
+        return this;
+      }
+      return new PreviousFindingStatus(
+          id,
+          status,
+          note,
+          new EarlierRound(earlierRound.finding(), earlierRound.threadRootId(), true));
+    }
+
     /** The same status under another note. */
     public PreviousFindingStatus withNote(String newNote) {
       return new PreviousFindingStatus(id, status, newNote, earlierRound);
@@ -1413,9 +1681,17 @@ public record ReviewResult(
    * @param threadRootId the root comment of the finding's own thread, located by marker and
    *     content: the thread a standing decline was written on, or the thread of a finding the round
    *     closed (cleared or superseded, #1066); {@code null} when there is no such thread
+   * @param declinedNow whether this round is the first to record a maintainer's decline of the
+   *     finding, which was open until then (#1410)
    */
   @RegisterForReflection
-  public record EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {}
+  public record EarlierRound(
+      ReviewResponse.Finding finding, Long threadRootId, boolean declinedNow) {
+
+    public EarlierRound(ReviewResponse.Finding finding, Long threadRootId) {
+      this(finding, threadRootId, false);
+    }
+  }
 
   @RegisterForReflection
   public record CiCheck(String name, String type, String status, String conclusion) {

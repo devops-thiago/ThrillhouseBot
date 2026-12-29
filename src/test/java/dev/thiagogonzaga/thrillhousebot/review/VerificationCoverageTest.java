@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for {@link VerificationCoverage}'s outcome derivation and accumulation. */
@@ -52,15 +53,8 @@ class VerificationCoverageTest {
     var live = new java.util.concurrent.atomic.AtomicReference<>(new VerificationCoverage(1, 1));
     var plan =
         new DiffBudgetPlanner.BudgetPlan(
-            java.util.List.of(),
-            java.util.List.of(),
-            java.util.List.of(),
-            true,
-            null,
-            null,
-            null,
-            null,
-            live);
+            List.of(), List.of(), List.of(), List.of(), true, null, null, null, null, live, null,
+            null);
 
     plan.recordVerificationCoverage(new VerificationCoverage(2, 0));
     plan.recordVerificationCoverage(null);
@@ -74,15 +68,7 @@ class VerificationCoverageTest {
 
   @Test
   void truncationDetailDefaultsANullCoverageToEmpty() {
-    var detail =
-        new ReviewResult.TruncationDetail(
-            java.util.List.of(),
-            java.util.List.of(),
-            java.util.List.of(),
-            java.util.List.of(),
-            java.util.List.of(),
-            SummaryDegradation.NONE,
-            null);
+    var detail = ReviewResult.TruncationDetail.builder().verification(null).build();
 
     assertEquals(VerificationCoverage.EMPTY, detail.verification());
     assertTrue(detail.isEmpty());

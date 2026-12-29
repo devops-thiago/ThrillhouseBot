@@ -49,7 +49,12 @@ class StaticAnalysisContextResolverTest {
   }
 
   private static GitHubPullRequestClient.FileDiff file(String path) {
-    return new GitHubPullRequestClient.FileDiff(path, "modified", 1, 0, 1, "@@ -1 +1 @@\n+x");
+    return GitHubPullRequestClient.FileDiff.builder(path)
+        .status("modified")
+        .additions(1)
+        .changes(1)
+        .patch("@@ -1 +1 @@\n+x")
+        .build();
   }
 
   private static CiStatusEvaluator.AnnotatedCheck check(long id, String name) {
@@ -263,7 +268,12 @@ class StaticAnalysisContextResolverTest {
                 "r",
                 evaluation(check(1L, "CodeQL")),
                 List.of(
-                    new GitHubPullRequestClient.FileDiff(null, "modified", 1, 0, 1, ""),
+                    GitHubPullRequestClient.FileDiff.builder(null)
+                        .status("modified")
+                        .additions(1)
+                        .changes(1)
+                        .patch("")
+                        .build(),
                     file("src/App.java")));
 
     assertTrue(section.contains("src/App.java:4 [warning] T: kept"), section);

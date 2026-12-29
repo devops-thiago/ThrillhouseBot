@@ -27,8 +27,8 @@ import dev.thiagogonzaga.thrillhousebot.github.GitHubPullRequestClient;
 import dev.thiagogonzaga.thrillhousebot.github.InstructionsResolver;
 import dev.thiagogonzaga.thrillhousebot.github.RepoSettings;
 import dev.thiagogonzaga.thrillhousebot.github.TestScopes;
-import dev.thiagogonzaga.thrillhousebot.review.ai.AiReviewService;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PrReviewPrompts;
+import dev.thiagogonzaga.thrillhousebot.review.ai.PromptInputs;
 import dev.thiagogonzaga.thrillhousebot.review.ai.PromptVocabulary;
 import dev.thiagogonzaga.thrillhousebot.review.ai.ReviewDimension;
 import dev.thiagogonzaga.thrillhousebot.review.ai.TicketContextPrompts;
@@ -57,13 +57,21 @@ class AssembledPromptVocabularyTest {
       +  private static final Pattern P = Pattern.compile("/pause");
       """;
 
-  private static AiReviewService.PromptInputs assembled() {
+  private static PromptInputs assembled() {
     var files =
         List.of(
-            new GitHubPullRequestClient.FileDiff(
-                "payments/Charge.java", "modified", 1, 0, 1, "@@ -1 +1 @@\n+x"),
-            new GitHubPullRequestClient.FileDiff(
-                TEST_FILE, "modified", 1, 0, 1, "@@ -1 +1 @@\n+when(x.m()).thenReturn(1);"));
+            GitHubPullRequestClient.FileDiff.builder("payments/Charge.java")
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -1 +1 @@\n+x")
+                .build(),
+            GitHubPullRequestClient.FileDiff.builder(TEST_FILE)
+                .status("modified")
+                .additions(1)
+                .changes(1)
+                .patch("@@ -1 +1 @@\n+when(x.m()).thenReturn(1);")
+                .build());
     var settings =
         new RepoSettings(
             List.of(),
@@ -80,60 +88,51 @@ class AssembledPromptVocabularyTest {
             new ReviewDiffFormatter(List.of(), 5000),
             ReviewDimensionRouter.disabled());
     var ctx =
-        new ReviewContextLoader.ReviewContext(
-                files,
-                DIFF,
-                "base comparison",
-                0,
-                List.of(),
-                List.of(),
-                List.of(),
-                false,
-                true,
-                null,
-                List.of(),
-                "1. (key ab12cd34) Charge rounds down — payments/Charge.java:3",
+        ReviewContextLoader.ReviewContext.builder(files, () -> new DiffLineResolver(Map.of()))
+            .diff(DIFF)
+            .baseComparison("base comparison")
+            .firstVisibleReview(false)
+            .hasContext(true)
+            .previousFindings("1. (key ab12cd34) Charge rounds down — payments/Charge.java:3")
+            .instructions(
                 new InstructionsResolver.ResolvedInstructions(
-                    "Prefer small diffs.", ".github/thrillhousebot.md"),
-                PathScopedInstructions.resolve(settings, List.of("payments/Charge.java")),
-                List.of(new GitHubLabelClient.Label("bug", "Something is broken", "d73a4a")),
-                "pom.xml: quarkus 3",
-                "### Linked issue #7\nCharges are rounded half up.",
-                ConfigKeyContextResolver.SECTION_HEADING + "\npayments/Config.java: CHARGE_UNIT",
-                PatchCoverageResolver.SECTION_HEADING + "\n- payments/Charge.java: 3-4",
-                files,
-                () -> new DiffLineResolver(Map.of()),
-                null)
+                    "Prefer small diffs.", ".github/thrillhousebot.md"))
+            .pathInstructions(
+                PathScopedInstructions.resolve(settings, List.of("payments/Charge.java")))
+            .repoLabels(
+                List.of(new GitHubLabelClient.Label("bug", "Something is broken", "d73a4a")))
+            .projectStack("pom.xml: quarkus 3")
+            .linkedIssuesContext("### Linked issue #7\nCharges are rounded half up.")
+            .configKeyContext(
+                ConfigKeyContextResolver.SECTION_HEADING + "\npayments/Config.java: CHARGE_UNIT")
+            .patchCoverage(PatchCoverageResolver.SECTION_HEADING + "\n- payments/Charge.java: 3-4")
+            .build()
             .withVerifiedWriters(KnownWriters.ALL);
     var req =
-        new ReviewOrchestrator.ReviewRequest(
-            "o",
-            "r",
-            1,
-            "headsha",
-            "Round charges half up",
-            "Fixes #7",
-            "basesha",
-            "main",
-            1L,
-            TestScopes.REPOSITORY_ID,
-            false,
-            "main",
-            false);
+        ReviewOrchestrator.ReviewRequest.builder("o", "r", 1)
+            .commitSha("headsha")
+            .prTitle("Round charges half up")
+            .prDescription("Fixes #7")
+            .baseSha("basesha")
+            .defaultBranch("main")
+            .installationId(1L)
+            .repositoryId(TestScopes.REPOSITORY_ID)
+            .baseRef("main")
+            .build();
     return assembler.assemble(
         ctx,
         req,
         new ReviewPromptAssembler.TrailingContext(
             "### unit-tests (conclusion: failure)",
             "### CodeQL (conclusion: success)",
-            "### Issue #7: Round charges half up",
+            Carries.allRead("### Issue #7: Round charges half up"),
             "- [L4] Convention on the whole repository: threads are flat."));
   }
 
   /**
    * The review call as sent, part by part, with the routed prompt of a call that left areas out.
    */
-  private static Map<String, String> reviewCall(AiReviewService.PromptInputs inputs) {
+  private static Map<String, String> reviewCall(PromptInputs inputs) {
     var parts = new LinkedHashMap<String, String>();
     parts.put("review system prompt", inputs.reviewSystemPrompt());
     parts.put(
@@ -147,7 +146,7 @@ class AssembledPromptVocabularyTest {
   /**
    * The summary call as sent, part by part, with the request for the gaps an earlier round listed.
    */
-  private static Map<String, String> summaryCall(AiReviewService.PromptInputs inputs) {
+  private static Map<String, String> summaryCall(PromptInputs inputs) {
     var parts = new LinkedHashMap<String, String>();
     parts.put("summary system prompt", PrReviewPrompts.SUMMARY_SYSTEM);
     parts.put("summary user template", PrReviewPrompts.SUMMARY_USER);
